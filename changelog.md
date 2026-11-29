@@ -185,6 +185,7 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
 
 ### Fixed
+- macOS `.pkg` build: runs under macOS's own bash 3.2 (empty arrays with `set -u`), as on GitHub's runners.
 - Two tests that use the macOS trust store and keychain took up to 6 s and were killed on a busy
   machine; they now get 15 s (`.config/nextest.toml`).
 - scribed refused to start when a history sink (such as a central Postgres) was unreachable at start

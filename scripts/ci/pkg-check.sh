@@ -30,7 +30,9 @@ cleanup() {
   local status=$?
   if [[ $status != 0 ]]; then
     echo "--- logs"
-    sudo sh -c 'tail -n 60 /var/log/scribe/* /Library/Logs/scribe/* /var/log/install.log 2>/dev/null' | tail -120 || true
+    sudo sh -c 'tail -n 60 /var/log/scribe/* /Library/Logs/scribe/* 2>/dev/null' || true
+    echo "--- install.log (scribe)"
+    grep -iE 'scribe|installer\[' /var/log/install.log 2>/dev/null | tail -40 || true
   fi
   if [[ -x /usr/local/share/scribe/uninstall.sh ]]; then
     sudo /usr/local/share/scribe/uninstall.sh uninstall --purge >/dev/null 2>&1 || true

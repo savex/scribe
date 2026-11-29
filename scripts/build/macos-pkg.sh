@@ -22,6 +22,7 @@
 #                          an App Store Connect API key (.p8 file, key ID, issuer ID): the signed
 #                          .pkg is notarized with notarytool and the ticket stapled
 set -euo pipefail
+# Runs under macOS's bash 3.2 too: empty arrays are expanded as ${a[@]+"${a[@]}"} (set -u).
 # shellcheck source=common.sh
 source "$(dirname "$0")/common.sh"
 
@@ -65,7 +66,7 @@ if [[ -n ${SCRIBE_SIGN_APP:-} ]]; then
   say "signing the programs ($SCRIBE_SIGN_APP)"
   for b in scribed scribe; do
     codesign --force --timestamp --options runtime --identifier "io.github.savex.$b" \
-      --sign "$SCRIBE_SIGN_APP" "${keychain[@]}" "$root/usr/local/bin/$b"
+      --sign "$SCRIBE_SIGN_APP" ${keychain[@]+"${keychain[@]}"} "$root/usr/local/bin/$b"
     codesign --verify --strict --verbose=2 "$root/usr/local/bin/$b"
   done
 else
@@ -82,13 +83,13 @@ mkdir -p "$ROOT/dist"
 out=$ROOT/dist/scribe-$version-universal-apple-darwin.pkg
 sign=()
 if [[ -n ${SCRIBE_SIGN_INSTALLER:-} ]]; then
-  sign=(--sign "$SCRIBE_SIGN_INSTALLER" "${keychain[@]}" --timestamp)
+  sign=(--sign "$SCRIBE_SIGN_INSTALLER" ${keychain[@]+"${keychain[@]}"} --timestamp)
   say "productbuild, signed ($SCRIBE_SIGN_INSTALLER)"
 else
   say "productbuild, not signed (no SCRIBE_SIGN_INSTALLER)"
 fi
 productbuild --distribution "$work/distribution.xml" --package-path "$work" \
-  --resources "$ROOT/packaging/macos/resources" "${sign[@]}" "$out" >/dev/null
+  --resources "$ROOT/packaging/macos/resources" ${sign[@]+"${sign[@]}"} "$out" >/dev/null
 [[ ${#sign[@]} == 0 ]] || pkgutil --check-signature "$out" | sed 's/^/    /'
 
 if [[ -n ${SCRIBE_NOTARY_KEY:-} ]]; then

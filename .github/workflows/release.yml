@@ -249,7 +249,8 @@ jobs:
           NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
         run: |
-          team=$(tr -d '[:space:]' < packaging/macos/team-id 2>/dev/null || true)
+          team=""
+          if [[ -f packaging/macos/team-id ]]; then team=$(tr -d '[:space:]' < packaging/macos/team-id); fi
           if [[ -z $APP_P12 || -z $INSTALLER_P12 || -z $NOTARY_KEY || -z $NOTARY_KEY_ID || -z $NOTARY_ISSUER ]]; then
             if [[ $DRY_RUN == true ]]; then
               echo "::notice::no Apple signing secrets: building an unsigned .pkg for this dry run"
