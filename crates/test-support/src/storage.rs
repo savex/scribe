@@ -390,7 +390,8 @@ impl EventSink for MemorySink {
     }
 }
 
-/// Wraps a sink and fails or slows down writes on command, for outage and backpressure tests.
+/// Wraps a sink and fails (migrations, writes, health) or slows down writes on command, for
+/// outage and backpressure tests.
 pub struct FaultySink<S> {
     inner: S,
     failing: AtomicBool,
@@ -437,6 +438,13 @@ impl<S: EventSink> EventSink for FaultySink<S> {
     }
 
     fn migrate(&self) -> BoxFuture<'_, Result<()>> {
+        if self.failing.load(Ordering::SeqCst) {
+            return Box::pin(async {
+                Err(StorageError::Backend(Box::new(std::io::Error::other(
+                    "injected failure",
+                ))))
+            });
+        }
         self.inner.migrate()
     }
 

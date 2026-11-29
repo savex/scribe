@@ -166,6 +166,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
 
 ### Fixed
+- scribed refused to start when a history sink (such as a central Postgres) was unreachable at start
+  ("storage migration failed"). It now warns, spools that sink's events, and the Postgres sink
+  creates or upgrades its tables when the database is back. The state store must still be reachable.
 - Postgres errors from the server said only "db error"; they now carry the server's message.
 - Docs and the shipped config named the Postgres password `keychain:scribe-postgres` and
   `dpapi:scribe-postgres`, which scribed refuses: keychain references are `keychain:<service>/<account>`

@@ -16,7 +16,7 @@ mod writer;
 
 use std::sync::Arc;
 
-use scribe_storage_api::{EventSink, Result, StateStore, StoredEvent};
+use scribe_storage_api::{EventSink, Result, StateStore, StorageError, StoredEvent};
 
 pub use cache::{CacheLimits, CacheStatus, CachedState};
 pub use config::{BackendConfig, SinkConfig, StorageConfig};
@@ -54,10 +54,22 @@ impl StorageManager {
         self.sinks.iter().map(|(_, sink)| sink.as_ref())
     }
 
+    /// Bring every backend's schema up to date. The state store must succeed. A sink that can't
+    /// be reached (a backend error: a database away at start) only logs a warning: its events
+    /// wait in the spool, and the sink migrates when it is back. Other sink errors (a schema
+    /// newer than this version, bad settings) still fail.
     pub async fn migrate(&self) -> Result<()> {
         self.state.migrate().await?;
-        for (_, sink) in &self.sinks {
-            sink.migrate().await?;
+        for (config, sink) in &self.sinks {
+            match sink.migrate().await {
+                Ok(()) => {}
+                Err(StorageError::Backend(e)) => tracing::warn!(
+                    "sink \"{}\" is not reachable at start ({e}); its events wait in the spool \
+                     until it is",
+                    config.name
+                ),
+                Err(e) => return Err(e),
+            }
         }
         Ok(())
     }

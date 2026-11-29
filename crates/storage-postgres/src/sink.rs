@@ -74,6 +74,9 @@ struct Worker {
     settings: Settings,
     client: Option<Client>,
     rights: Arc<Rights>,
+    /// A `migrate` that failed (the database was away at start): run again before the next
+    /// write, query or retention, so events spooled meanwhile land in up-to-date tables.
+    migrate_pending: bool,
 }
 
 impl Worker {
@@ -87,16 +90,30 @@ impl Worker {
     async fn handle(&mut self, request: Request) {
         match request {
             Request::Migrate(reply) => {
-                let _ = reply.send(self.migrate().await);
+                let result = self.migrate().await;
+                self.migrate_pending = result.is_err();
+                let _ = reply.send(result);
             }
             Request::Write(batch, reply) => {
-                let _ = reply.send(self.write(&batch).await);
+                let result = match self.catch_up().await {
+                    Ok(()) => self.write(&batch).await,
+                    Err(e) => Err(e),
+                };
+                let _ = reply.send(result);
             }
             Request::Query(q, reply) => {
-                let _ = reply.send(self.query(&q).await);
+                let result = match self.catch_up().await {
+                    Ok(()) => self.query(&q).await,
+                    Err(e) => Err(e),
+                };
+                let _ = reply.send(result);
             }
             Request::DeleteBefore(cutoff, reply) => {
-                let _ = reply.send(self.delete_before(cutoff).await);
+                let result = match self.catch_up().await {
+                    Ok(()) => self.delete_before(cutoff).await,
+                    Err(e) => Err(e),
+                };
+                let _ = reply.send(result);
             }
             Request::Health(reply) => {
                 let health = match tokio::time::timeout(HEALTH_TIMEOUT, self.ping()).await {
@@ -111,6 +128,15 @@ impl Worker {
                 let _ = reply.send(health);
             }
         }
+    }
+
+    /// The migration that failed earlier, if any.
+    async fn catch_up(&mut self) -> Result<()> {
+        if self.migrate_pending {
+            self.migrate().await?;
+            self.migrate_pending = false;
+        }
+        Ok(())
     }
 
     async fn ping(&mut self) -> Result<()> {
@@ -420,6 +446,7 @@ impl Connection {
                             settings,
                             client: None,
                             rights,
+                            migrate_pending: false,
                         };
                         while let Some(request) = rx.recv().await {
                             worker.handle(request).await;

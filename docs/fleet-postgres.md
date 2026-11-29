@@ -139,8 +139,8 @@ address their certificate doesn't list. The default, `verify-full`, also checks 
 
 - **Encrypted.** A database on another machine is always reached over TLS, with its certificate
   checked against the system's trusted certificates (or `ca`). `sslmode=disable` is refused for it.
-- **Offline is fine.** If the database is away, events wait on disk (`[storage.spool]`) and are sent
-  in order when it is back. `scribe status` shows `sink_spooling` meanwhile.
+- **Offline is fine.** If the database is away, even when scribed starts, events wait on disk
+  (`[storage.spool]`) and are sent in order when it is back. `scribe status` shows `sink_spooling` meanwhile.
 - **Batched.** Events are written in batches of up to 500, or every second (`batch_max_events`,
   `batch_max_wait`).
 - **Safe upgrades.** Several computers can start at once; table upgrades take a lock so they run once.

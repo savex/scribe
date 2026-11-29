@@ -198,3 +198,58 @@ fn an_insert_only_role_writes_its_own_rows_and_nothing_else() {
     drop(direct);
     let _ = runtime.block_on(admin.batch_execute(&format!("DROP ROLE {role}")));
 }
+
+/// A database away when scribed starts: `migrate` fails, and the first write once it is back
+/// creates the tables first (the events spooled meanwhile go into up-to-date tables).
+#[test]
+fn a_database_away_at_start_is_migrated_when_it_comes_back() {
+    use scribe_storage_api::{AuditRecord, EventQuery, EventSink, StoredEvent};
+    use std::net::{TcpListener, TcpStream};
+    let Some(mut opts) = options() else { return };
+    let url = opts["url"].clone();
+    let (scheme, rest) = url.split_once("://").unwrap();
+    let (user, location) = rest.rsplit_once('@').unwrap();
+    let (target, path) = location.split_once('/').unwrap();
+    let target = target.to_owned();
+    // A free port with nothing listening on it yet.
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    opts.insert(
+        "url".into(),
+        format!("{scheme}://{user}@127.0.0.1:{port}/{path}"),
+    );
+    let sink = PostgresSink::from_options("away", &opts).unwrap();
+    assert!(block_on(sink.migrate()).is_err());
+
+    // The database comes back: forward the port to it.
+    let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    std::thread::spawn(move || {
+        for client in listener.incoming() {
+            let Ok(client) = client else { return };
+            let Ok(server) = TcpStream::connect(&target) else {
+                return;
+            };
+            for (mut from, mut to) in [
+                (client.try_clone().unwrap(), server.try_clone().unwrap()),
+                (server, client),
+            ] {
+                std::thread::spawn(move || {
+                    let _ = std::io::copy(&mut from, &mut to);
+                    let _ = to.shutdown(std::net::Shutdown::Write);
+                });
+            }
+        }
+    });
+    let ts = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    block_on(sink.write_batch(&[StoredEvent::Audit(AuditRecord {
+        ts,
+        message: "spooled while away".into(),
+        link: None,
+    })]))
+    .expect("migrated, then written");
+    let page = block_on(sink.query(&EventQuery::default())).unwrap();
+    assert_eq!(page.items.len(), 1);
+}

@@ -298,3 +298,15 @@ fn sink_defaults() {
     assert_eq!(s.batch_max_wait, Duration::from_secs(1));
     assert!(s.accepts(&EventKind::Audit));
 }
+
+#[test]
+fn a_sink_away_at_start_only_warns() {
+    let (registry, created) = registry();
+    let config = StorageConfig {
+        state: backend("memory"),
+        sinks: vec![sink("central", "sink-only", vec![])],
+    };
+    let manager = StorageManager::from_config(&registry, &config).unwrap();
+    created.lock().unwrap()[0].1.set_failing(true);
+    block_on(manager.migrate()).expect("a sink that is away only warns");
+}
