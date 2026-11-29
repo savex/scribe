@@ -164,7 +164,9 @@ store or a root-only file). `pin_sha256` accepts only one exact server certifica
 
 scribed keeps two kinds of data:
 
-- **state**: what it has learned (known hosts, alerts). `[storage.state]`, SQLite file `state.db`.
+- **state**: what it has learned (known hosts, alerts). `[storage.state]`, SQLite file `state.db`;
+  or `kind = "postgres"` with the options below, for servers that share one database (each
+  computer's state stays apart, under its `machine`).
 - **history**: every connection and event, in one or more **sinks**. `[[storage.sinks]]`, by default
   SQLite file `events.db`, kept 30 days.
 

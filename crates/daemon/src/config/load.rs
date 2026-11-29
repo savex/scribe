@@ -317,14 +317,6 @@ pub fn validate(
 
     check_backend(config.storage.state.get_ref(), "[storage.state]", ctx)
         .map_err(|m| at(config.storage.state.span(), m))?;
-    if config.storage.state.get_ref().kind == StorageKind::Postgres {
-        return Err(at(
-            config.storage.state.span(),
-            "[storage.state]: postgres as the state store is not implemented yet; keep sqlite here \
-             and use postgres in [[storage.sinks]] for the shared history"
-                .into(),
-        ));
-    }
 
     let mut names = HashSet::new();
     for sink in &config.storage.sinks {

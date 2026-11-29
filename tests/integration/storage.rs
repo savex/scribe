@@ -192,3 +192,53 @@ async fn the_running_storage_writes_through_to_postgres() {
     assert_eq!(page.total, Some(3));
     storage.shutdown().await;
 }
+
+/// A shared Postgres state store through the storage manager (schema v6): the host counters of
+/// two computers on one database stay apart. Needs `SCRIBE_TEST_POSTGRES_URL`; returns at once
+/// without it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_postgres_state_store_keeps_each_computer_apart() {
+    use scribe_storage_manager::BackendConfig;
+    let Ok(url) = std::env::var("SCRIBE_TEST_POSTGRES_URL") else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let schema = format!("scribe_int15_state_{}", std::process::id());
+    let manager = |machine: &str| {
+        let mut config =
+            StorageConfig::sqlite_default(dir.path().join("events.db").to_str().unwrap());
+        config.state = BackendConfig {
+            kind: "postgres".into(),
+            options: [
+                ("url".to_owned(), url.clone()),
+                ("schema".to_owned(), schema.clone()),
+                ("machine".to_owned(), machine.to_owned()),
+            ]
+            .into(),
+        };
+        StorageManager::from_config(&Registry::with_builtin(), &config).unwrap()
+    };
+    let (a, b) = (manager("a.example.com"), manager("b.example.com"));
+    a.migrate().await.unwrap();
+    b.migrate().await.unwrap();
+    let delta = |connections| HostDelta {
+        name: "api.example.com".into(),
+        seen_at: std::time::SystemTime::now(),
+        connections,
+        requests: 0,
+        bytes_out: 0,
+        security: scribe_core::Security::Tls,
+        unresolved: false,
+        process: None,
+    };
+    a.state().upsert_host(&delta(2)).await.unwrap();
+    b.state().upsert_host(&delta(3)).await.unwrap();
+    a.state().upsert_host(&delta(1)).await.unwrap();
+    let mut counts = Vec::new();
+    for m in [&a, &b] {
+        let host = m.state().get_host("api.example.com").await.unwrap();
+        counts.push(host.unwrap().conn_count);
+    }
+    assert_eq!(counts, [3, 3]);
+    assert_eq!(a.state().health().await, Health::Ok);
+}

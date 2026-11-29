@@ -6,6 +6,8 @@
 //! storage manager's writer task, spool and retention sit in front of it as for any sink. A lost
 //! connection is opened again on the next request.
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
@@ -35,9 +37,15 @@ enum Request {
     Query(EventQuery, oneshot::Sender<Result<Page<StoredEvent>>>),
     DeleteBefore(SystemTime, oneshot::Sender<Result<u64>>),
     Health(oneshot::Sender<Health>),
+    /// Any other work on the connection (the state store's queries).
+    Call(Job),
 }
 
-fn backend(context: &str, e: tokio_postgres::Error) -> StorageError {
+/// Work run on the worker thread with the open connection, or the error opening it; it sends
+/// its own reply.
+type Job = Box<dyn FnOnce(Result<Arc<Client>>) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send>;
+
+pub(crate) fn backend(context: &str, e: tokio_postgres::Error) -> StorageError {
     StorageError::Backend(format!("{KIND}: {context}: {}", describe(&e)).into())
 }
 
@@ -72,7 +80,7 @@ impl Rights {
 /// The worker side: one connection, opened when needed.
 struct Worker {
     settings: Settings,
-    client: Option<Client>,
+    client: Option<Arc<Client>>,
     rights: Arc<Rights>,
     /// A `migrate` that failed (the database was away at start): run again before the next
     /// write, query or retention, so events spooled meanwhile land in up-to-date tables.
@@ -80,11 +88,11 @@ struct Worker {
 }
 
 impl Worker {
-    async fn client(&mut self) -> Result<&Client> {
-        if self.client.as_ref().is_none_or(Client::is_closed) {
-            self.client = Some(self.settings.connect().await?);
+    async fn client(&mut self) -> Result<Arc<Client>> {
+        if self.client.as_ref().is_none_or(|c| c.is_closed()) {
+            self.client = Some(Arc::new(self.settings.connect().await?));
         }
-        Ok(self.client.as_ref().expect("connected above"))
+        Ok(self.client.clone().expect("connected above"))
     }
 
     async fn handle(&mut self, request: Request) {
@@ -114,6 +122,10 @@ impl Worker {
                     Err(e) => Err(e),
                 };
                 let _ = reply.send(result);
+            }
+            Request::Call(job) => {
+                let client = self.client().await;
+                job(client).await;
             }
             Request::Health(reply) => {
                 let health = match tokio::time::timeout(HEALTH_TIMEOUT, self.ping()).await {
@@ -487,6 +499,30 @@ impl Connection {
     pub async fn delete_before(&self, cutoff: SystemTime) -> Result<u64> {
         self.ask(|tx| Request::DeleteBefore(cutoff, tx), Err(Self::stopped()))
             .await
+    }
+
+    /// Run `f` with the connection on the worker thread.
+    pub async fn call<T, F, Fut>(&self, f: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(Arc<Client>) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<T>> + Send + 'static,
+    {
+        self.ask(
+            |tx| {
+                Request::Call(Box::new(move |client| {
+                    Box::pin(async move {
+                        let result = match client {
+                            Ok(client) => f(client).await,
+                            Err(e) => Err(e),
+                        };
+                        let _ = tx.send(result);
+                    })
+                }))
+            },
+            Err(Self::stopped()),
+        )
+        .await
     }
 
     pub async fn health(&self) -> Health {

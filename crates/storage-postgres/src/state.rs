@@ -1,0 +1,395 @@
+//! The Postgres state store's queries (schema v6): hosts, counters, baselines, alert and module
+//! state, each row under the computer that keeps it (`machine`), so many computers can share one
+//! database. They behave like the SQLite store's (`scribe-storage-sqlite` `state.rs`): counters
+//! are added as deltas in one statement, `tls_seen` / `plaintext_seen` / `unresolved` only turn
+//! on, the first baseline entry for a host is kept, and `%` / `_` in a name filter match
+//! themselves. Lists are ordered by byte value (`COLLATE "C"`), as SQLite orders them. Times are
+//! stored at millisecond precision.
+
+use std::net::IpAddr;
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use scribe_core::Security;
+use scribe_storage_api::codec::{from_millis, to_millis};
+use scribe_storage_api::{
+    hour_of, AlertState, Baseline, BaselineEntry, EntrySource, Host, HostDelta, HostHour, HostId,
+    HostQuery, ModuleState, Page, ProcessHost, Result, StorageError,
+};
+use tokio_postgres::{Client, Row};
+
+use crate::sink::backend;
+
+/// Postgres integers are signed; counters beyond `i64::MAX` saturate.
+fn int(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+fn uint(n: i64) -> u64 {
+    u64::try_from(n).unwrap_or(0)
+}
+
+/// `t` at millisecond precision, as stored.
+fn ms(t: SystemTime) -> SystemTime {
+    from_millis(to_millis(t))
+}
+
+/// Longest IP link kept: far beyond any DNS answer, well within Postgres's time range.
+const MAX_TTL: Duration = Duration::from_secs(100 * 365 * 24 * 3600);
+
+const HOST_COLUMNS: &str = "id, name, first_seen, last_seen, conn_count, req_count, bytes_out, tls_seen, plaintext_seen, unresolved";
+
+fn host(r: &Row) -> Host {
+    Host {
+        id: r.get(0),
+        name: r.get(1),
+        first_seen: r.get(2),
+        last_seen: r.get(3),
+        conn_count: uint(r.get(4)),
+        req_count: uint(r.get(5)),
+        bytes_out: uint(r.get(6)),
+        tls_seen: r.get(7),
+        plaintext_seen: r.get(8),
+        unresolved: r.get(9),
+    }
+}
+
+/// Host counters, the hour's bucket and, when the delta names a process, its process + host
+/// counters: one statement, so all or nothing is stored.
+pub async fn upsert_host(c: Arc<Client>, m: String, d: HostDelta) -> Result<HostId> {
+    let seen = ms(d.seen_at);
+    let hour = hour_of(d.seen_at);
+    let counted = d.connections + d.requests + d.bytes_out > 0;
+    let row = c
+        .query_one(
+            "WITH h AS (
+                 INSERT INTO hosts (machine, name, first_seen, last_seen, conn_count, req_count,
+                                    bytes_out, tls_seen, plaintext_seen, unresolved)
+                 VALUES ($1, $2, $3, $3, $4, $5, $6, $7, $8, $9)
+                 ON CONFLICT (machine, name) DO UPDATE SET
+                     first_seen     = least(hosts.first_seen, excluded.first_seen),
+                     last_seen      = greatest(hosts.last_seen, excluded.last_seen),
+                     conn_count     = hosts.conn_count + excluded.conn_count,
+                     req_count      = hosts.req_count + excluded.req_count,
+                     bytes_out      = hosts.bytes_out + excluded.bytes_out,
+                     tls_seen       = hosts.tls_seen OR excluded.tls_seen,
+                     plaintext_seen = hosts.plaintext_seen OR excluded.plaintext_seen,
+                     unresolved     = hosts.unresolved OR excluded.unresolved
+                 RETURNING id
+             ), hh AS (
+                 INSERT INTO host_hours (machine, host, hour, conn_count, req_count, bytes_out)
+                 SELECT $1, $2, $10, $4, $5, $6 WHERE $11
+                 ON CONFLICT (machine, host, hour) DO UPDATE SET
+                     conn_count = host_hours.conn_count + excluded.conn_count,
+                     req_count  = host_hours.req_count + excluded.req_count,
+                     bytes_out  = host_hours.bytes_out + excluded.bytes_out
+             ), ph AS (
+                 INSERT INTO process_hosts (machine, process, host, first_seen, last_seen,
+                                            conn_count, req_count, bytes_out)
+                 SELECT $1, $12, $2, $3, $3, $4, $5, $6 WHERE $12::text IS NOT NULL
+                 ON CONFLICT (machine, process, host) DO UPDATE SET
+                     first_seen = least(process_hosts.first_seen, excluded.first_seen),
+                     last_seen  = greatest(process_hosts.last_seen, excluded.last_seen),
+                     conn_count = process_hosts.conn_count + excluded.conn_count,
+                     req_count  = process_hosts.req_count + excluded.req_count,
+                     bytes_out  = process_hosts.bytes_out + excluded.bytes_out
+             )
+             SELECT id FROM h",
+            &[
+                &m,
+                &d.name,
+                &seen,
+                &int(d.connections),
+                &int(d.requests),
+                &int(d.bytes_out),
+                &(d.security == Security::Tls),
+                &(d.security == Security::Plaintext),
+                &d.unresolved,
+                &hour,
+                &counted,
+                &d.process,
+            ],
+        )
+        .await
+        .map_err(|e| backend("upsert host", e))?;
+    Ok(row.get(0))
+}
+
+pub async fn get_host(c: Arc<Client>, m: String, name: String) -> Result<Option<Host>> {
+    let row = c
+        .query_opt(
+            &format!("SELECT {HOST_COLUMNS} FROM hosts WHERE machine = $1 AND name = $2"),
+            &[&m, &name],
+        )
+        .await
+        .map_err(|e| backend("get host", e))?;
+    Ok(row.as_ref().map(host))
+}
+
+pub async fn link_ip(
+    c: Arc<Client>,
+    m: String,
+    id: HostId,
+    ip: IpAddr,
+    ttl: Duration,
+    now: SystemTime,
+) -> Result<()> {
+    let expires = ms(now + ttl.min(MAX_TTL));
+    c.execute(
+        "INSERT INTO host_ips (machine, host_id, ip, expires_at) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (host_id, ip) DO UPDATE SET
+             expires_at = greatest(host_ips.expires_at, excluded.expires_at)",
+        &[&m, &id, &ip, &expires],
+    )
+    .await
+    .map(drop)
+    .map_err(|e| backend("link ip", e))
+}
+
+/// `%` and `_` in the filter match themselves.
+fn like_pattern(text: &str) -> String {
+    let escaped = text
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    format!("%{escaped}%")
+}
+
+pub async fn list_hosts(c: Arc<Client>, m: String, q: HostQuery) -> Result<Page<Host>> {
+    let pattern = like_pattern(q.name_contains.as_deref().unwrap_or(""));
+    let total: i64 = c
+        .query_one(
+            "SELECT count(*) FROM hosts WHERE machine = $1 AND name LIKE $2 ESCAPE '\\'",
+            &[&m, &pattern],
+        )
+        .await
+        .map_err(|e| backend("count hosts", e))?
+        .get(0);
+    let limit = q.limit.map(|n| i64::try_from(n).unwrap_or(i64::MAX));
+    let offset = int(q.offset as u64);
+    let rows = c
+        .query(
+            &format!(
+                "SELECT {HOST_COLUMNS} FROM hosts WHERE machine = $1 AND name LIKE $2 ESCAPE '\\'
+                 ORDER BY name COLLATE \"C\" LIMIT $3 OFFSET $4"
+            ),
+            &[&m, &pattern, &limit, &offset],
+        )
+        .await
+        .map_err(|e| backend("list hosts", e))?;
+    Ok(Page {
+        items: rows.iter().map(host).collect(),
+        total: Some(uint(total)),
+    })
+}
+
+pub async fn process_hosts(
+    c: Arc<Client>,
+    m: String,
+    process: Option<String>,
+) -> Result<Vec<ProcessHost>> {
+    let rows = c
+        .query(
+            "SELECT process, host, first_seen, last_seen, conn_count, req_count, bytes_out
+             FROM process_hosts WHERE machine = $1 AND ($2::text IS NULL OR process = $2)
+             ORDER BY process COLLATE \"C\", host COLLATE \"C\"",
+            &[&m, &process],
+        )
+        .await
+        .map_err(|e| backend("process hosts", e))?;
+    Ok(rows
+        .iter()
+        .map(|r| ProcessHost {
+            process: r.get(0),
+            host: r.get(1),
+            first_seen: r.get(2),
+            last_seen: r.get(3),
+            conn_count: uint(r.get(4)),
+            req_count: uint(r.get(5)),
+            bytes_out: uint(r.get(6)),
+        })
+        .collect())
+}
+
+pub async fn host_hours(
+    c: Arc<Client>,
+    m: String,
+    host: String,
+    since: SystemTime,
+) -> Result<Vec<HostHour>> {
+    let rows = c
+        .query(
+            "SELECT host, hour, conn_count, req_count, bytes_out FROM host_hours
+             WHERE machine = $1 AND host = $2 AND hour >= $3 ORDER BY hour",
+            &[&m, &host, &hour_of(since)],
+        )
+        .await
+        .map_err(|e| backend("host hours", e))?;
+    Ok(rows
+        .iter()
+        .map(|r| HostHour {
+            host: r.get(0),
+            hour: r.get(1),
+            conn_count: uint(r.get(2)),
+            req_count: uint(r.get(3)),
+            bytes_out: uint(r.get(4)),
+        })
+        .collect())
+}
+
+pub async fn prune_host_hours(c: Arc<Client>, m: String, before: SystemTime) -> Result<u64> {
+    c.execute(
+        "DELETE FROM host_hours WHERE machine = $1 AND hour < $2",
+        &[&m, &hour_of(before)],
+    )
+    .await
+    .map_err(|e| backend("prune host hours", e))
+}
+
+pub async fn baseline(c: Arc<Client>, m: String, profile: String) -> Result<Baseline> {
+    let rows = c
+        .query(
+            "SELECT host, source, added_at FROM baseline_entries
+             WHERE machine = $1 AND profile = $2 ORDER BY host COLLATE \"C\"",
+            &[&m, &profile],
+        )
+        .await
+        .map_err(|e| backend("baseline", e))?;
+    let entries = rows
+        .iter()
+        .map(|r| BaselineEntry {
+            host: r.get(0),
+            source: if r.get::<_, &str>(1) == "manual" {
+                EntrySource::Manual
+            } else {
+                EntrySource::Learned
+            },
+            added_at: r.get(2),
+        })
+        .collect();
+    Ok(Baseline { profile, entries })
+}
+
+/// Adding a host that is already listed keeps the first entry.
+pub async fn add_to_baseline(
+    c: Arc<Client>,
+    m: String,
+    profile: String,
+    e: BaselineEntry,
+) -> Result<()> {
+    let source = match e.source {
+        EntrySource::Learned => "learned",
+        EntrySource::Manual => "manual",
+    };
+    c.execute(
+        "INSERT INTO baseline_entries (machine, profile, host, source, added_at)
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (machine, profile, host) DO NOTHING",
+        &[&m, &profile, &e.host, &source, &ms(e.added_at)],
+    )
+    .await
+    .map(drop)
+    .map_err(|e| backend("add to baseline", e))
+}
+
+pub async fn remove_from_baseline(
+    c: Arc<Client>,
+    m: String,
+    profile: String,
+    host: String,
+) -> Result<bool> {
+    let n = c
+        .execute(
+            "DELETE FROM baseline_entries WHERE machine = $1 AND profile = $2 AND host = $3",
+            &[&m, &profile, &host],
+        )
+        .await
+        .map_err(|e| backend("remove from baseline", e))?;
+    Ok(n > 0)
+}
+
+pub async fn put_alert_state(c: Arc<Client>, m: String, s: AlertState) -> Result<()> {
+    c.execute(
+        "INSERT INTO alert_state (machine, key, last_alerted, acknowledged) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (machine, key) DO UPDATE SET
+             last_alerted = excluded.last_alerted, acknowledged = excluded.acknowledged",
+        &[&m, &s.key, &ms(s.last_alerted), &s.acknowledged],
+    )
+    .await
+    .map(drop)
+    .map_err(|e| backend("put alert state", e))
+}
+
+fn alert_state(r: &Row) -> AlertState {
+    AlertState {
+        key: r.get(0),
+        last_alerted: r.get(1),
+        acknowledged: r.get(2),
+    }
+}
+
+pub async fn get_alert_state(c: Arc<Client>, m: String, key: String) -> Result<Option<AlertState>> {
+    let row = c
+        .query_opt(
+            "SELECT key, last_alerted, acknowledged FROM alert_state
+             WHERE machine = $1 AND key = $2",
+            &[&m, &key],
+        )
+        .await
+        .map_err(|e| backend("get alert state", e))?;
+    Ok(row.as_ref().map(alert_state))
+}
+
+pub async fn alert_states(c: Arc<Client>, m: String) -> Result<Vec<AlertState>> {
+    let rows = c
+        .query(
+            "SELECT key, last_alerted, acknowledged FROM alert_state
+             WHERE machine = $1 ORDER BY key COLLATE \"C\"",
+            &[&m],
+        )
+        .await
+        .map_err(|e| backend("alert states", e))?;
+    Ok(rows.iter().map(alert_state).collect())
+}
+
+pub async fn module_state(c: Arc<Client>, m: String, module: String) -> Result<ModuleState> {
+    let rows = c
+        .query(
+            "SELECT key, value FROM module_state WHERE machine = $1 AND module = $2",
+            &[&m, &module],
+        )
+        .await
+        .map_err(|e| backend("module state", e))?;
+    let mut state = ModuleState::new();
+    for r in rows {
+        state.insert(r.get(0), r.get(1));
+    }
+    Ok(state)
+}
+
+pub async fn put_module_state(
+    c: Arc<Client>,
+    m: String,
+    module: String,
+    key: String,
+    value: serde_json::Value,
+    now: SystemTime,
+) -> Result<()> {
+    c.execute(
+        "INSERT INTO module_state (machine, module, key, value, updated_at)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (machine, module, key) DO UPDATE SET
+             value = excluded.value, updated_at = excluded.updated_at",
+        &[&m, &module, &key, &value, &ms(now)],
+    )
+    .await
+    .map(drop)
+    .map_err(|e| backend("put module state", e))
+}
+
+/// The error for a state store without a machine name (scribed always passes one).
+pub fn no_machine() -> StorageError {
+    StorageError::Config(
+        "postgres: the state store needs option 'machine' (scribed sets it from [daemon] machine)"
+            .into(),
+    )
+}

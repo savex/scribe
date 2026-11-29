@@ -11,6 +11,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Postgres as the state store (`[storage.state] kind = "postgres"`, schema v6): each computer's
+  hosts, counters, baselines and alert and module state are kept apart under its `[daemon] machine`,
+  so servers can share one database. `roles.sql` adds `scribe_state`, which may read and change only
+  its own computer's state rows. The fleet guide explains when to use it (not on laptops).
 - Heartbeat module (`heartbeat`, built by default, enabled through `[modules] enabled`): a numbered
   `heartbeat.beat` record at start and every `[modules.heartbeat] every` (default 60 s), so a central
   Postgres shows computers that stopped reporting and gaps where rows were deleted. The fleet guide
@@ -96,6 +100,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- Schema v6 (migration `0006_state_machine.sql`; a no-op for SQLite). The Tests workflow's
+  `backend_conformance` input is gone: the Postgres job now runs every Postgres test.
 - Install scripts: a build found in the repository's `target/` must be of the checked-out commit (an older one stopped
   the socket fixes from reaching a manual install); `--from` installs what it is given. On Linux and macOS the
   person who ran `sudo` joins the `scribe` group (`--no-join` skips it).

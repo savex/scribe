@@ -1,4 +1,4 @@
--- scribe: least-privilege accounts for the central Postgres history (specs 12.1.1).
+-- scribe: least-privilege accounts for the central Postgres history and state (specs 12.1.1).
 --
 -- Each computer logs in with its own role, named exactly like its `[daemon] machine` (by default
 -- its host name). That role may only INSERT history, and row-level security lets it insert only
@@ -24,6 +24,11 @@
 --       DELETE FROM events  WHERE ts < now() - interval '365 days';
 --       DELETE FROM metrics WHERE ts < now() - interval '365 days'$$);
 --
+-- A computer that also keeps its state here (`[storage.state] kind = "postgres"`, schema v6) is
+-- added to `scribe_state` as well: it may read and change only state rows under its own name.
+--
+--   GRANT scribe_state TO "anna-laptop";
+--
 -- People who look at the history get a read-only role in `scribe_reader` (with row-level security
 -- on, a role without a policy sees no rows):
 --
@@ -37,12 +42,16 @@ BEGIN
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'scribe_reader') THEN
         CREATE ROLE scribe_reader NOLOGIN;
     END IF;
-    EXECUTE format('GRANT USAGE ON SCHEMA %I TO scribe_writer, scribe_reader', current_schema());
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'scribe_state') THEN
+        CREATE ROLE scribe_state NOLOGIN;
+    END IF;
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO scribe_writer, scribe_reader, scribe_state',
+                   current_schema());
 END
 $$;
 
 -- scribed checks the schema version when it connects.
-GRANT SELECT ON schema_migrations TO scribe_writer;
+GRANT SELECT ON schema_migrations TO scribe_writer, scribe_state;
 GRANT INSERT ON events, metrics TO scribe_writer;
 GRANT USAGE ON SEQUENCE events_id_seq, metrics_id_seq TO scribe_writer;
 GRANT SELECT ON events, metrics TO scribe_reader;
@@ -64,3 +73,29 @@ CREATE POLICY scribe_reader_select ON events FOR SELECT TO scribe_reader USING (
 
 DROP POLICY IF EXISTS scribe_reader_select ON metrics;
 CREATE POLICY scribe_reader_select ON metrics FOR SELECT TO scribe_reader USING (true);
+
+-- The state store (schema v6): each computer's own rows only.
+GRANT SELECT, INSERT, UPDATE, DELETE
+    ON hosts, host_ips, baseline_entries, alert_state, module_state, process_hosts, host_hours
+    TO scribe_state;
+GRANT USAGE ON SEQUENCE hosts_id_seq TO scribe_state;
+GRANT SELECT
+    ON hosts, host_ips, baseline_entries, alert_state, module_state, process_hosts, host_hours
+    TO scribe_reader;
+
+DO $$
+DECLARE
+    t text;
+BEGIN
+    FOREACH t IN ARRAY ARRAY['hosts', 'host_ips', 'baseline_entries', 'alert_state',
+                             'module_state', 'process_hosts', 'host_hours'] LOOP
+        EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
+        EXECUTE format('DROP POLICY IF EXISTS scribe_state_own ON %I', t);
+        EXECUTE format('CREATE POLICY scribe_state_own ON %I TO scribe_state
+                            USING (machine = current_user) WITH CHECK (machine = current_user)', t);
+        EXECUTE format('DROP POLICY IF EXISTS scribe_reader_select ON %I', t);
+        EXECUTE format('CREATE POLICY scribe_reader_select ON %I FOR SELECT TO scribe_reader
+                            USING (true)', t);
+    END LOOP;
+END
+$$;

@@ -23,12 +23,95 @@ fn options() -> Option<HashMap<String, String>> {
     ]))
 }
 
+fn store(opts: &HashMap<String, String>, machine: &str) -> PostgresStore {
+    let mut opts = opts.clone();
+    opts.insert("machine".to_owned(), machine.to_owned());
+    PostgresStore::from_options(&opts).unwrap()
+}
+
 #[test]
-#[ignore = "the postgres state store is not implemented yet (phase 12 after the sink)"]
 fn postgres_state_store_conforms() {
     let Some(opts) = options() else { return };
-    let store = PostgresStore::from_options(&opts).unwrap();
-    block_on(state_store_suite(&store));
+    block_on(state_store_suite(&store(&opts, "laptop.example.com")));
+}
+
+#[test]
+fn the_state_store_needs_a_machine() {
+    let opts = HashMap::from([("url".to_owned(), "postgres://localhost/scribe".to_owned())]);
+    let err = PostgresStore::from_options(&opts).err().expect("refused");
+    assert!(err.to_string().contains("machine"), "{err}");
+}
+
+/// Schema v6: computers sharing one database each see only their own state.
+#[test]
+fn computers_sharing_a_database_keep_their_state_apart() {
+    use scribe_core::Security;
+    use scribe_storage_api::{AlertState, BaselineEntry, EntrySource, HostDelta, StateStore};
+    use serde_json::json;
+    use std::time::{Duration, UNIX_EPOCH};
+    let Some(opts) = options() else { return };
+    let (a, b) = (store(&opts, "a.example.com"), store(&opts, "b.example.com"));
+    block_on(a.migrate()).unwrap();
+    block_on(b.migrate()).unwrap();
+    let at = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let delta = |conns| HostDelta {
+        name: "api.example.com".into(),
+        seen_at: at,
+        connections: conns,
+        requests: 0,
+        bytes_out: 10,
+        security: Security::Tls,
+        unresolved: false,
+        process: Some("/usr/bin/curl".into()),
+    };
+    let id_a = block_on(a.upsert_host(&delta(1))).unwrap();
+    let id_b = block_on(b.upsert_host(&delta(5))).unwrap();
+    assert_ne!(id_a, id_b, "one host row per computer");
+    block_on(a.link_ip(id_a, "192.0.2.10".parse().unwrap(), Duration::from_secs(60))).unwrap();
+    let entry = BaselineEntry {
+        host: "api.example.com".into(),
+        source: EntrySource::Manual,
+        added_at: at,
+    };
+    block_on(a.add_to_baseline("default", &entry)).unwrap();
+    block_on(a.put_alert_state(&AlertState {
+        key: "api.example.com|/usr/bin/curl".into(),
+        last_alerted: at,
+        acknowledged: true,
+    }))
+    .unwrap();
+    block_on(a.put_module_state("heartbeat", "seq", &json!(7))).unwrap();
+
+    let host_a = block_on(a.get_host("api.example.com")).unwrap().unwrap();
+    let host_b = block_on(b.get_host("api.example.com")).unwrap().unwrap();
+    assert_eq!((host_a.conn_count, host_b.conn_count), (1, 5));
+    assert_eq!(
+        block_on(b.process_hosts(None)).unwrap()[0].conn_count,
+        5,
+        "process counters per computer"
+    );
+    assert_eq!(
+        block_on(b.host_hours("api.example.com", at)).unwrap()[0].conn_count,
+        5
+    );
+    assert!(block_on(b.baseline("default")).unwrap().entries.is_empty());
+    assert!(block_on(b.alert_states()).unwrap().is_empty());
+    assert!(block_on(b.module_state("heartbeat")).unwrap().is_empty());
+    assert!(!block_on(b.remove_from_baseline("default", "api.example.com")).unwrap());
+    assert_eq!(
+        block_on(b.prune_host_hours(at + Duration::from_secs(7200))).unwrap(),
+        1
+    );
+    assert_eq!(
+        block_on(a.host_hours("api.example.com", at)).unwrap().len(),
+        1,
+        "pruning one computer's buckets leaves the other's"
+    );
+    assert_eq!(block_on(a.baseline("default")).unwrap().entries.len(), 1);
+    assert_eq!(
+        block_on(a.module_state("heartbeat")).unwrap()["seq"],
+        json!(7)
+    );
 }
 
 #[test]
@@ -252,4 +335,64 @@ fn a_database_away_at_start_is_migrated_when_it_comes_back() {
     .expect("migrated, then written");
     let page = block_on(sink.query(&EventQuery::default())).unwrap();
     assert_eq!(page.items.len(), 1);
+}
+
+/// `packaging/postgres/roles.sql`: a computer in `scribe_state` reads and changes only state
+/// rows under its own name.
+#[test]
+fn a_state_role_sees_only_its_own_state() {
+    use scribe_storage_api::{AlertState, StateStore};
+    let Some(owner) = options() else { return };
+    let schema = owner["schema"].clone();
+    let role = format!("scribe_test_s_{schema}");
+    let owner_store = store(&owner, "other.example.com");
+    block_on(owner_store.migrate()).unwrap();
+    let alert = |key: &str| AlertState {
+        key: key.into(),
+        last_alerted: std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000),
+        acknowledged: false,
+    };
+    block_on(owner_store.put_alert_state(&alert("theirs"))).unwrap();
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let (admin, connection) = runtime
+        .block_on(tokio_postgres::connect(
+            &owner["url"],
+            tokio_postgres::NoTls,
+        ))
+        .unwrap();
+    runtime.spawn(connection);
+    runtime
+        .block_on(admin.batch_execute(&format!(
+            "SET search_path TO {schema};\n{}\nCREATE ROLE {role} LOGIN PASSWORD 's' IN ROLE scribe_state;",
+            include_str!("../../../../packaging/postgres/roles.sql")
+        )))
+        .unwrap();
+
+    let url = &owner["url"];
+    let (scheme, rest) = url.split_once("://").unwrap();
+    let host = rest.rsplit_once('@').map_or(rest, |(_, h)| h);
+    let mut mine = owner.clone();
+    mine.insert("url".into(), format!("{scheme}://{role}:s@{host}"));
+    let own = store(&mine, &role);
+    block_on(own.migrate()).unwrap();
+    block_on(own.put_alert_state(&alert("mine"))).unwrap();
+    let keys: Vec<String> = block_on(own.alert_states())
+        .unwrap()
+        .into_iter()
+        .map(|s| s.key)
+        .collect();
+    assert_eq!(keys, ["mine"]);
+    // Under another computer's name: no rows to see, and writes are refused.
+    let forger = store(&mine, "other.example.com");
+    assert!(block_on(forger.alert_states()).unwrap().is_empty());
+    assert!(block_on(forger.put_alert_state(&alert("forged"))).is_err());
+    let theirs = block_on(owner_store.alert_states()).unwrap();
+    assert_eq!(theirs.len(), 1, "{theirs:?}");
+    drop((own, forger));
+    let _ =
+        runtime.block_on(admin.batch_execute(&format!("DROP OWNED BY {role}; DROP ROLE {role}")));
 }

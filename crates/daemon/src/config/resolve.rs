@@ -207,7 +207,16 @@ pub fn resolve(
         name => name.to_owned(),
     };
     let storage = StorageConfig {
-        state: backend_config(config.storage.state.get_ref(), &abs),
+        state: {
+            let state = config.storage.state.get_ref();
+            let mut backend = backend_config(state, &abs);
+            // A shared Postgres state store keeps each computer's rows apart (schema v6); a
+            // SQLite one belongs to this computer alone.
+            if state.kind == StorageKind::Postgres {
+                backend.options.insert("machine".into(), machine.clone());
+            }
+            backend
+        },
         sinks: config
             .storage
             .sinks

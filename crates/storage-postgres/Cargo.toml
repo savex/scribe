@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 serde_json.workspace = true
+scribe-core.workspace = true
 scribe-storage-api.workspace = true
 scribe-net.workspace = true
 rustls.workspace = true
@@ -19,7 +20,6 @@ tokio-postgres.workspace = true
 tokio-postgres-rustls.workspace = true
 
 [dev-dependencies]
-scribe-core.workspace = true
 scribe-storage-conformance.workspace = true
 tempfile.workspace = true
 rcgen.workspace = true

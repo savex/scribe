@@ -118,7 +118,7 @@ Hosts and alerts carry the process path and pid when the sensor can see them (na
 The admin changes the mode at runtime (`scribe mode caution`); it applies from the next flow, and hosts learned before stay quiet. Baselines are kept per profile and edited with `scribe baseline add/rm`. Scenario: `mode-switch-via-api`.
 
 ### UC-9 Send history to a central database
-The fleet operator adds a PostgreSQL event sink to each host's config, subscribed to `flow` and `alert` events; every row names the host that sent it (`machine`, schema v5). Local SQLite stays the state store. If the central database is unreachable, events are spooled locally and replayed in order when it returns.
+The fleet operator adds a PostgreSQL event sink to each host's config, subscribed to `flow` and `alert` events; every row names the host that sent it (`machine`, schema v5). Local SQLite stays the state store (servers may share a Postgres state store instead, each computer's state apart under its `machine`, schema v6). If the central database is unreachable, events are spooled locally and replayed in order when it returns.
 
 ### UC-10 Install, upgrade, uninstall
 The admin installs a package (`.deb` / `.rpm`, notarized `.pkg`, MSI); the service starts and reports healthy. Upgrades keep hosts, counters, baselines and mode. Uninstall removes the service and binaries, and the data only on request. Covered by `tests/e2e/`.
@@ -147,7 +147,7 @@ A developer adds a storage backend by implementing `StorageFactory` plus `StateS
 | FR-7 | Track hosts without a name by IP, flagged unresolved; never drop them | Implemented (hosts keyed by IP when nameless, `hosts.unresolved` since schema v3; shown by `scribe hosts` in phase 10) | Scenario `hostname-unresolved`; fixture `doh` |
 | FR-8 | Record the full URL for plaintext HTTP requests (URL module, section 7.4.6) | Implemented (request parser, all `query` modes including `hash`; wired to traffic in phase 5) | Fixture `http_plain`; module conformance |
 | FR-9 | Keep connection, request and byte counters per host and per process + host, plus hourly buckets; updates are deltas | Implemented (per host and per process + host since schema v3; hourly buckets per host since schema v4) | Scenario `counters-exact`; storage conformance |
-| FR-10 | Keep each host's first seen, last seen, `tls_seen` and `plaintext_seen` (flags only turn on) | Implemented in the SQLite state store (Postgres in phase 12) | Storage conformance |
+| FR-10 | Keep each host's first seen, last seen, `tls_seen` and `plaintext_seen` (flags only turn on) | Implemented in the SQLite and Postgres state stores | Storage conformance |
 | FR-11 | Support the modes `learn`, `caution` and `alert` with the behaviour in section 8 | Implemented (`scribe-policy`; fed by the pipeline in phase 5) | Scenarios |
 | FR-12 | Support time-limited learn mode that switches to a chosen mode | Implemented (pausing the timer while hibernating arrives with phase 5) | Scenario `learn-auto-switch` |
 | FR-13 | Keep baselines per profile with learned / manual entries; add and remove entries | Partly (stored per profile with learned / manual entries in SQLite; the policy adds and removes entries in memory; saving them and the commands arrive in phases 5 and 10) | Storage conformance; scenarios |
@@ -309,7 +309,7 @@ outputs; the CLI and UI read and control everything through the local API.
 | Storage API | `crates/storage-api` | `StateStore`, `EventSink`, `StorageFactory`, data model, errors | core | Implemented (interfaces) |
 | Storage manager | `crates/storage-manager` | Backend registry, routing to sinks; later host cache, batching, spool, retention | storage-api, backends | Implemented (registry, writer tasks, spool, outage buffer, host cache, health)
 | SQLite backend | `crates/storage-sqlite` | Default state store and event sink | storage-api | Implemented (schemas v1–v2, both conformance suites)
-| PostgreSQL backend | `crates/storage-postgres` | Optional state store and event sink | storage-api | Stub (schema v1 done) |
+| PostgreSQL backend | `crates/storage-postgres` | Optional state store and event sink | storage-api | Implemented (phase 12; schema v6) |
 | Policy engine | `crates/policy` (`scribe-policy`), no I/O | Modes, scoring rules, threat lists, dedupe, learn time limit | core | Implemented (phase 4) |
 | Alert outputs | `crates/alerts` (`scribe-alerts`) | Dispatcher (queue and rate limit per output), log, webhook; OS notifications come from the `scribe notify` agent in the user's session | core, net, secrets | Implemented (phase 11) |
 | Local API | `crates/api` (`scribe-api`, features `server` / `client`) + `proto/scribe/v1/api.proto` | gRPC service and client | core, storage-api | Planned |
@@ -749,6 +749,19 @@ index `events (machine, ts)`. Sinks write the backend option `machine` into ever
 each sink from `[daemon] machine` (`""` = the host name, at most 255 bytes, no control characters or outer
 spaces; needs a restart), which webhooks send as `machine` too. Fleet queries group or filter by it (UC-9).
 Reads don't return it (`StoredEvent` has no machine). Heartbeats (NFR-18) came without a schema change, as the `heartbeat` module's records (2026-11-29).
+
+### 10.3.4 Schema v6: each computer's state apart (implemented in phase 12)
+
+Migration `0006_state_machine.sql`, snapshots `testdata/db/sqlite/v6.db` and `postgres/v6_seed.sql` (from
+`seed_v6.sql`). Postgres: `machine TEXT NOT NULL DEFAULT ''` on `hosts`, `host_ips`, `baseline_entries`,
+`alert_state`, `module_state`, `process_hosts` and `host_hours`; keys start with it (`hosts` unique on
+`(machine, name)`, primary keys `(machine, profile, host)`, `(machine, key)`, `(machine, module, key)`,
+`(machine, process, host)`, `(machine, host, hour)`). Rows from before v6 belong to machine `''`. The
+Postgres state store requires the backend option `machine`, which `scribed` sets from `[daemon] machine`,
+and reads and writes only that machine's rows, so computers can share one database. SQLite: no change (a
+SQLite state store belongs to one computer); the migration is a no-op so both backends keep one schema
+version. `packaging/postgres/roles.sql` adds `scribe_state` (row-level security `machine = current_user`
+for every state statement) and read access for `scribe_reader`.
 
 ### 10.4 SQLite backend (implemented in phase 1)
 

@@ -225,7 +225,9 @@ batch_max_wait = "1s"     # …or when the oldest has waited this long
 # always reached over TLS with its certificate checked: sslmode "verify-full" (the default there:
 # the system trust store, or `ca`, and the host name) or "verify-ca" (only the chain to `ca`);
 # "disable" is refused for it. A server on this machine goes without TLS unless asked.
-# The state store stays SQLite: postgres there is not implemented yet.
+# [storage.state] can be postgres too (same options, no events or retention): each computer's
+# state is kept apart under its `[daemon] machine`. It must be reachable when scribed starts, so
+# keep SQLite there for laptops; see docs/fleet-postgres.md.
 # Passwords and keys never go in this file: credentials and client_key name a secret in the OS
 # store (keychain:<service>/<account> on macOS, dpapi:<absolute file> on Windows,
 # secret-service:<label> on Linux) or a root-only file (file:<absolute path>);

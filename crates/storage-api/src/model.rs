@@ -8,7 +8,8 @@ use scribe_core::{FlowEvent, MetricSample, ModuleRecord, Security};
 /// Version of the stored record layout. Bump on incompatible changes.
 /// 2: module records, metric samples and module state (specs 10.3).
 /// 5: the recording computer in `machine` (backend option `machine`; specs 10.3.3).
-pub const SCHEMA_VERSION: u32 = 5;
+/// 6: the Postgres state store keeps each computer's state apart (`machine` in every state table).
+pub const SCHEMA_VERSION: u32 = 6;
 
 pub type HostId = i64;
 

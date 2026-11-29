@@ -157,11 +157,6 @@ const BAD: &[(&str, &str, usize)] = &[
         1,
     ),
     (
-        "[storage.state]\nkind = \"postgres\"\nurl = \"postgres://scribe@db.example.com/s\"\n",
-        "postgres as the state store is not implemented yet",
-        1,
-    ),
-    (
         "[[storage.sinks]]\nname = \"fleet\"\nkind = \"postgres\"\nurl = \"postgres://scribe@db.example.com/s?sslmode=disable\"\n",
         "sslmode=disable is only allowed for a server on this machine",
         1,
@@ -999,7 +994,10 @@ mod functional {
             .sinks
             .iter()
             .all(|k| k.backend.options["machine"] == "laptop.example.com"));
-        assert!(!s.storage.state.options.contains_key("machine"));
+        assert!(
+            !s.storage.state.options.contains_key("machine"),
+            "a SQLite state store is this computer's alone"
+        );
 
         let named = resolve_text("[daemon]\nmachine = \"build-7\"\n");
         assert_eq!(named.machine, "build-7");
@@ -1024,6 +1022,19 @@ mod functional {
         let summary = s.summary().join("\n");
         assert!(summary.contains("client_key=<secret>"), "{summary}");
         assert!(!summary.contains("scribe/pg-key"), "{summary}");
+    }
+
+    #[test]
+    fn a_postgres_state_store_gets_the_machine_name() {
+        let s = resolve_text(
+            "[daemon]\nmachine = \"build-7\"\n[storage.state]\nkind = \"postgres\"\nurl = \"postgres://scribe@db.example.com/s\"\n",
+        );
+        assert_eq!(s.storage.state.kind, "postgres");
+        assert_eq!(s.storage.state.options["machine"], "build-7");
+        assert_eq!(
+            s.storage.state.options["url"],
+            "postgres://scribe@db.example.com/s"
+        );
     }
 
     #[test]

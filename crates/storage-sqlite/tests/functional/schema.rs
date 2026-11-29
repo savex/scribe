@@ -145,7 +145,7 @@ fn v4_migrates_to_v5_and_old_rows_name_no_machine() {
     let path = snapshot(4, dir.path());
     let s = store(&path);
     block_on(s.migrate()).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 5);
+    assert_eq!(s.schema_version().unwrap(), SCHEMA_VERSION, "v5 and later");
     let db = rusqlite_open(&path);
     let named: i64 = db
         .query_row(

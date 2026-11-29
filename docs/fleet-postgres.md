@@ -57,6 +57,7 @@ psql -d scribe -f packaging/postgres/roles.sql
 ```sql
 CREATE ROLE "anna-laptop" LOGIN PASSWORD '<a long random password>' IN ROLE scribe_writer;
 CREATE ROLE analyst LOGIN PASSWORD '<a long random password>' IN ROLE scribe_reader;  -- for people
+GRANT scribe_state TO "build-7";  -- only for a computer that keeps its state here too (below)
 ```
 
 What changes with an insert-only account:
@@ -141,6 +142,28 @@ client_key = "keychain:scribe/postgres-key"
 
 `sslmode = "verify-ca"` accepts any name on a certificate from `ca`, for servers reached by an
 address their certificate doesn't list. The default, `verify-full`, also checks the name.
+
+### Optional: keep the state in the same database
+
+scribed's **state** (known hosts, counters, baselines, alert and module state) normally stays in
+a SQLite file on each computer. Servers that should share one database can keep it in Postgres
+instead, with the same options as the sink:
+
+```toml
+[storage.state]
+kind = "postgres"
+url = "postgres://build-7@db.internal:5432/scribe"
+credentials = "keychain:scribe/postgres"
+```
+
+Each computer's state stays apart, under its `machine`: two computers never see or change each
+other's hosts or baselines. With `roles.sql`, an account in `scribe_state` may read and change
+only state rows under its own name, and `scribe_reader` may read everyone's.
+
+Unlike the sink, the state store needs the database when scribed starts. While it is away later,
+changes wait in memory (`[storage.buffer]`, up to 50,000 by default) and are written when it is
+back; beyond that the oldest are dropped. Keep SQLite as the state store on laptops and other
+computers that are often offline.
 
 ## How it behaves
 
