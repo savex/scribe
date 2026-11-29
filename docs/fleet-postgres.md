@@ -18,7 +18,7 @@ What each computer has learned (known hosts, alerts) stays in its local SQLite. 
 events you choose) goes to Postgres.
 
 > **Status:** the Postgres history sink works and is tested against Postgres 16, with its own CA,
-> client certificates and insert-only accounts if you need them. Still to come: heartbeats.
+> client certificates, insert-only accounts and heartbeats if you need them.
 
 ## 1. Get a scribed with Postgres
 
@@ -89,11 +89,18 @@ name = "central"
 kind = "postgres"
 url = "postgres://anna-laptop@db.example.com:5432/scribe"   # this computer's account
 credentials = "keychain:scribe/postgres"
-events = ["flow", "alert", "audit"]
+events = ["flow", "alert", "audit", "heartbeat.beat"]
 retention = ""                # keep forever; or e.g. "365d" (owner account only)
 ```
 
 Keep the local `local-history` sink too, so `scribe` still works offline.
+
+Turn on heartbeats, so the database notices a computer that stops reporting:
+
+```toml
+[modules]
+enabled = ["url", "heartbeat"]
+```
 
 **Each computer is named in its rows.** Every row carries the computer's host name in the
 `machine` column. If several computers share a name (`MacBook-Pro`), give each its own:
@@ -172,3 +179,34 @@ SELECT machine, max(ts) AS last_seen FROM events GROUP BY machine ORDER BY last_
 ```
 
 Rows written by scribe 0.3.0-alpha.2 and older (schema v4 and before) have no `machine`.
+
+## Is every computer still reporting?
+
+With heartbeats on, each computer writes a `heartbeat.beat` row when scribed starts and every minute.
+Each beat has a number (`seq`) that keeps counting across restarts.
+
+```sql
+-- Computers with no heartbeat in the last 5 minutes
+SELECT machine, max(ts) AS last_beat
+FROM events WHERE kind = 'heartbeat.beat'
+GROUP BY machine
+HAVING max(ts) < now() - interval '5 minutes'
+ORDER BY last_beat;
+```
+
+```sql
+-- Missing beat numbers: rows deleted from the database
+SELECT machine, seq + 1 AS first_missing, next_seq - 1 AS last_missing
+FROM (
+    SELECT machine, (payload->>'seq')::bigint AS seq,
+           lead((payload->>'seq')::bigint) OVER (PARTITION BY machine
+                                                 ORDER BY (payload->>'seq')::bigint) AS next_seq
+    FROM events WHERE kind = 'heartbeat.beat'
+) beats
+WHERE next_seq > seq + 1;
+```
+
+A beat with `"first": true` marks a start of scribed; the `audit` rows around it say whether the
+previous run stopped cleanly. While scribed hibernates it sends no beats; the `audit` rows show
+when hibernation began and ended. Server-side retention (see `roles.sql`) also deletes old beats,
+so check for gaps only within the period you keep.

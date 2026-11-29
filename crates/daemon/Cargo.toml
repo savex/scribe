@@ -15,11 +15,13 @@ name = "scribed"
 path = "src/main.rs"
 
 [features]
-default = ["sqlite", "url"]
+default = ["sqlite", "url", "heartbeat"]
 sqlite = ["scribe-storage-manager/sqlite"]
 postgres = ["scribe-storage-manager/postgres"]
-# Modules (specs 7.4); `url` is on by default.
+# Modules (specs 7.4), both built by default; only `url` is enabled by default
+# (`[modules] enabled`).
 url = ["dep:scribe-module-url", "scribe-module-url/server"]
+heartbeat = ["dep:scribe-module-heartbeat"]
 
 [dependencies]
 scribe-core.workspace = true
@@ -39,6 +41,7 @@ tonic-health.workspace = true
 tokio-stream.workspace = true
 serde_json.workspace = true
 scribe-module-url = { workspace = true, optional = true }
+scribe-module-heartbeat = { workspace = true, optional = true }
 scribe-sensor-pcap.workspace = true
 scribe-process.workspace = true
 serde.workspace = true

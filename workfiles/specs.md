@@ -195,7 +195,7 @@ A developer adds a storage backend by implementing `StorageFactory` plus `StateS
 | NFR-15 | Quality | Coverage ≥ 80% for `core`, `enrich`, `storage-*` and the policy engine; ≥ 60% overall | Proposed (today 5% of product code) |
 | NFR-16 | Extensibility | New backends, sensors and modules must pass their conformance suites | Implemented |
 | NFR-17 | Transport security | Everything that leaves the host (Postgres sink, webhook, threat lists) uses TLS with certificate verification; plaintext only to loopback | Implemented (`scribe-net` for webhooks and threat lists: OS verifier or pin, loopback-only http; the Postgres sink with the same verifier); custom CA files for Postgres still to come |
-| NFR-18 | Tamper evidence | Audit and alert records are hash-chained; hosts send heartbeats to the remote sink, so stopped daemons and deleted rows are visible | Partly (chain, start / stop / unclean-stop audits since phase 5; heartbeats with the remote sink in phase 12) |
+| NFR-18 | Tamper evidence | Audit and alert records are hash-chained; hosts send heartbeats to the remote sink, so stopped daemons and deleted rows are visible | Implemented (chain, start / stop / unclean-stop audits since phase 5; heartbeats as the `heartbeat` module, 2026-11-29) |
 | NFR-19 | Release integrity | Release checksums signed, build provenance attested, dependencies checked by `cargo deny` / `cargo audit` | Proposed |
 | NFR-20 | Module isolation | A slow, failing or panicking module never blocks capture, storage or other modules: per-flow time budget, bounded queues with counted drops, a panic disables only that module and reports degraded health | Implemented in `ModuleHost` (budget counting, panic isolation, bounded output queue); per-module flow queues for slow hooks arrive with the pipeline (phase 5) |
 
@@ -748,7 +748,7 @@ Migration `0005_machine.sql` for both backends, snapshots `testdata/db/sqlite/v5
 index `events (machine, ts)`. Sinks write the backend option `machine` into every row; `scribed` sets it for
 each sink from `[daemon] machine` (`""` = the host name, at most 255 bytes, no control characters or outer
 spaces; needs a restart), which webhooks send as `machine` too. Fleet queries group or filter by it (UC-9).
-Reads don't return it (`StoredEvent` has no machine). Heartbeats (NFR-18) come with the next schema version.
+Reads don't return it (`StoredEvent` has no machine). Heartbeats (NFR-18) came without a schema change, as the `heartbeat` module's records (2026-11-29).
 
 ### 10.4 SQLite backend (implemented in phase 1)
 
@@ -852,7 +852,7 @@ everything that leaves the host uses TLS plus authentication. All crypto uses `r
 **Tamper evidence (NFR-18)**
 
 - Audit and alert records carry a sequence number and `prev_hmac`, so deleted or edited rows show up locally and in the sink. Implemented in phase 5 (`scribe_daemon::chain`): HMAC-SHA256 over the sequence, the previous HMAC and `codec::chain_bytes` (kind, host, time and payload as sorted compact JSON); key `audit.key` in `data_dir` (created on first start, mode 600), state `audit.chain`; `chain::verify` reports gaps, mismatches and unlinked records.
-- Each host writes a heartbeat to the remote sink; the central side alerts on gaps.
+- Each host writes a heartbeat to the remote sink; the central side alerts on gaps. Implemented 2026-11-29 as a module (`crates/module-heartbeat`, feature `heartbeat`, built by default, enabled through `[modules] enabled`): a `heartbeat.beat` record (schema 1: `seq`, `started_ms`, `every_s`, `version`, `first`) at start and every `[modules.heartbeat] every` (`60s`, 5 s – 1 h, restart); `seq` continues across restarts from module state, so a gap shows deleted rows; none while hibernating (the hibernation audits explain the gap). The sink's `events` must include `heartbeat.beat`; the fleet guide has the stale-computer and missing-number queries.
 - Daemon stops, crashes and sequence gaps are stored as `audit` events. Implemented in phase 5 for starts, clean stops and unclean stops (a `scribed.running` marker left in `data_dir`); gap checks run in `scribe audit verify` (phase 10).
 
 **Remote / fleet API**

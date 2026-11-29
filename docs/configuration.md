@@ -91,12 +91,18 @@ used.
 
 ## Modules: `[modules]`
 
-Extra features that can be turned on or off. Today there is one, `url`, on by default.
+Extra features that can be turned on or off: `url` (on by default) and `heartbeat` (off).
 
 ```toml
 [modules]
-enabled = ["url"]
+enabled = ["url"]              # add "heartbeat" for a central Postgres
 ```
+
+`[modules.heartbeat]` writes a numbered `heartbeat.beat` record when scribed starts and then every
+`every` (default `60s`, between `5s` and `1h`, restart needed). In a central database, a computer
+whose beats stop has stopped scribed (or lost its network), and a gap in the numbers means rows
+were deleted. No beats are sent while scribed hibernates. See
+[Many computers, one database](fleet-postgres.md#is-every-computer-still-reporting).
 
 `[modules.url]` records the addresses of plain (not encrypted) web requests. Because addresses can
 hold private data, `query` chooses how much is kept, shown for

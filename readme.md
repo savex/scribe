@@ -72,7 +72,8 @@ scribe then records the public name it can see and marks the connection as `ech`
 ### 3. Modules add details
 
 Modules are built-in features that you can switch on or off.
-The first one is **URL tracking**. It records the address of each plain HTTP request.
+**URL tracking** (on by default) records the address of each plain HTTP request.
+**Heartbeats** (off by default) let a central database notice a computer that stops reporting.
 More modules can be added later, for example kernel performance metrics.
 
 ### 4. The policy decides if it is normal
@@ -271,6 +272,7 @@ crates/
   storage-postgres/     PostgreSQL storage (feature `postgres`)
   module-api/           interface for modules
   module-url/           URL tracking module (feature `url`, on by default)
+  module-heartbeat/     heartbeats for a central sink (feature `heartbeat`, enabled in config)
   *-conformance/        test suites every storage backend, sensor and module must pass
   test-support/         test helpers, packet builders, fixture generator
   daemon/               the scribed service

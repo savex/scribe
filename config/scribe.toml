@@ -87,6 +87,7 @@ min_bits_per_char = 3.5   # Shannon entropy of the longest label
 # ─── Modules ─────────────────────────────────────────────────────────────────
 
 # Compiled-in modules to run (Cargo features). Each has a [modules.<id>] table it checks itself.
+# Built by default: "url" (enabled) and "heartbeat" (add it to send heartbeats to a central sink).
 [modules]
 enabled = ["url"]
 
@@ -106,6 +107,12 @@ query = "redact_values"
 # Key for "hash": a secret reference (file:/absolute/path, mode 600). Default: url_hash.key in
 # data_dir, created on first start. Keychain, DPAPI and Secret Service references arrive in phase 11.
 # hash_key = "file:/var/lib/scribe/url_hash.key"
+
+# Heartbeats: a numbered `heartbeat.beat` record at start and every `every`, so a central sink
+# (Postgres) shows a stopped scribed as missing beats and deleted rows as gaps in the numbers.
+# Off unless "heartbeat" is in [modules] enabled; none while hibernating.
+# [modules.heartbeat]
+# every = "60s"           # 5s to 1h; a change needs a restart
 
 
 # ─── Sensor ──────────────────────────────────────────────────────────────────
@@ -232,7 +239,7 @@ batch_max_wait = "1s"     # …or when the oldest has waited this long
 # ca = "tls/ca.pem"         # trust only these CA certificates (PEM), not the system's
 # client_cert = "tls/laptop.pem"            # TLS client certificate (PEM chain)…
 # client_key = "keychain:scribe/postgres-key"   # …and its PEM private key, as a secret
-# events = ["flow", "alert"]
+# events = ["flow", "alert", "audit", "heartbeat.beat"]
 # retention = ""
 
 

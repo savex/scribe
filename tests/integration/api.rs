@@ -1078,3 +1078,31 @@ async fn status_and_health_report_the_process_attribution_hit_rate() {
     );
     daemon.stop().await;
 }
+
+/// The heartbeat module beats at start; its numbers continue after a restart (module state).
+#[tokio::test(flavor = "multi_thread")]
+async fn heartbeats_are_stored_and_numbered_across_restarts() {
+    use scribe_storage_api::{EventQuery, EventSink, StoredEvent};
+    let config = "[modules]\nenabled = [\"heartbeat\"]";
+    let daemon = Daemon::start_with("learn", config, vec![]).await;
+    let dir = daemon.stop().await;
+    let daemon = Daemon::start_in(dir, "learn", config, vec![]).await;
+    let dir = daemon.stop().await;
+
+    let sink = scribe_tests::sqlite_sink("local-history", &dir.path().join("events.db"));
+    let beats: Vec<(u64, bool)> = sink
+        .query(&EventQuery::default())
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .filter_map(|e| match e {
+            StoredEvent::Module(r) if r.kind == "heartbeat.beat" => Some((
+                r.payload["seq"].as_u64().unwrap(),
+                r.payload["first"].as_bool().unwrap(),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(beats, [(1, true), (2, true)]);
+}

@@ -342,6 +342,11 @@ async fn a_module_that_is_not_enabled_is_named() {
         "scribe: module url is not enabled in this scribed\n"
     );
     let modules = ok(&scribe(&daemon.socket, &["modules"]).await, 0);
-    assert!(modules.contains("url     1        no"), "{modules}");
+    assert!(
+        modules
+            .lines()
+            .any(|l| l.split_whitespace().take(3).eq(["url", "1", "no"])),
+        "{modules}"
+    );
     daemon.stop().await;
 }

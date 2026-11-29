@@ -2265,6 +2265,7 @@ dependencies = [
  "scribe-core",
  "scribe-enrich",
  "scribe-module-api",
+ "scribe-module-heartbeat",
  "scribe-module-url",
  "scribe-net",
  "scribe-policy",
@@ -2322,6 +2323,19 @@ dependencies = [
  "scribe-module-api",
  "scribe-test-support",
  "serde_json",
+]
+
+[[package]]
+name = "scribe-module-heartbeat"
+version = "0.3.0-alpha.2"
+dependencies = [
+ "scribe-core",
+ "scribe-module-api",
+ "scribe-module-conformance",
+ "scribe-test-support",
+ "serde",
+ "serde_json",
+ "toml",
 ]
 
 [[package]]

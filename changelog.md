@@ -11,6 +11,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Heartbeat module (`heartbeat`, built by default, enabled through `[modules] enabled`): a numbered
+  `heartbeat.beat` record at start and every `[modules.heartbeat] every` (default 60 s), so a central
+  Postgres shows computers that stopped reporting and gaps where rows were deleted. The fleet guide
+  has queries for both.
 - Postgres insert-only accounts: `packaging/postgres/roles.sql` sets up `scribe_writer` and
   `scribe_reader` with row-level security, so each computer may only add rows under its own name and
   can't read or delete history. scribed notices such an account, leaves retention to the server and
