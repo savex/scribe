@@ -100,6 +100,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- Plan and status: phase 12 (Postgres) marked done after Tests run 46300885280; 10.5–14 days remain
+  (phases 13 and 14).
 - Schema v6 (migration `0006_state_machine.sql`; a no-op for SQLite). The Tests workflow's
   `backend_conformance` input is gone: the Postgres job now runs every Postgres test.
 - Install scripts: a build found in the repository's `target/` must be of the checked-out commit (an older one stopped
