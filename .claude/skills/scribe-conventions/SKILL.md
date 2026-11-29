@@ -324,6 +324,8 @@ Full design: `workfiles/specs.md` 7.4 (7.4.9 lists what changed from the draft).
 Notes:
 - Bump version starts Release itself, because pushes made with `GITHUB_TOKEN` don't trigger other workflows.
 - Bump version pushes straight to `main`; it fails if `main` requires pull requests.
+- Every job that compiles the workspace on Linux (Bump version's `cargo check` too) uses `.github/actions/linux-build-deps` (clang, libelf, zlib for the eBPF sensor); Bump version lacked it until 2026-11-29 (run `46086733681` failed on `libelf.h`).
+- End-to-end checks its `tag` input before checkout: spaces trimmed, a missing `v` added, then the tag and its release must exist. It needs a release with `.deb` / `.pkg` / `.msi` assets; `v0.3.0-alpha.2` predates packaging, and no `.pkg` is built yet.
 - No scheduled (nightly) runs; the user chose manual triggers. That also rules out Dependabot schedules: Action pins are updated by hand.
 
 ## 12. Testing

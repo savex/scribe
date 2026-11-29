@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to test, e.g. v1.2.0"
+        description: "Release tag to test, e.g. v1.2.0 (the leading v may be left out)"
         required: true
         type: string
       os:
@@ -28,11 +28,30 @@ jobs:
         os: ${{ fromJSON(inputs.os == 'all' && '["ubuntu-latest","macos-latest","windows-latest"]' || format('["{0}-latest"]', inputs.os)) }}
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ inputs.tag }}
     steps:
+      # Before checkout, so a mistyped tag gets a clear error instead of a git refspec failure.
+      - name: Check the tag
+        id: tag
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          tag=$(printf '%s' "$INPUT_TAG" | tr -d '[:space:]')
+          tag=${tag#refs/tags/}
+          [[ $tag == v* ]] || tag="v$tag"
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$ ]] \
+            || { echo "::error::'$INPUT_TAG' is not a version tag like v1.2.0"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2>/dev/null \
+            || { echo "::error::tag $tag does not exist on $GITHUB_REPOSITORY"; exit 1; }
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" --json tagName >/dev/null 2>&1 \
+            || { echo "::error::tag $tag has no published release"; exit 1; }
+          echo "Testing $tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          ref: ${{ inputs.tag }}
+          ref: refs/tags/${{ steps.tag.outputs.tag }}
 
       - name: Download package
         id: pkg

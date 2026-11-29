@@ -46,6 +46,9 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
 
+      # cargo check builds the Linux eBPF sensor, which needs clang, libelf and zlib.
+      - uses: ./.github/actions/linux-build-deps
+
       - name: Fetch every tag
         run: git fetch --tags --force origin
 
