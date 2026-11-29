@@ -314,6 +314,21 @@ fn backend_config(b: &Backend, abs: &dyn Fn(&Path) -> PathBuf) -> BackendConfig 
     if let Some(credentials) = &b.credentials {
         options.insert("credentials".into(), credentials.clone());
     }
+    if !b.sslmode.is_empty() {
+        options.insert("sslmode".into(), b.sslmode.clone());
+    }
+    if let Some(ca) = &b.ca {
+        options.insert("ca".into(), abs(ca).to_string_lossy().into_owned());
+    }
+    if let Some(cert) = &b.client_cert {
+        options.insert(
+            "client_cert".into(),
+            abs(cert).to_string_lossy().into_owned(),
+        );
+    }
+    if let Some(key) = &b.client_key {
+        options.insert("client_key".into(), key.clone());
+    }
     BackendConfig {
         kind: b.kind.name().into(),
         options,
@@ -510,7 +525,7 @@ fn describe_options(options: &BackendOptions) -> String {
     let mut parts: Vec<String> = options
         .iter()
         .map(|(k, v)| {
-            if k == "credentials" {
+            if k == "credentials" || k == "client_key" {
                 format!("{k}=<secret>")
             } else {
                 format!("{k}={v}")

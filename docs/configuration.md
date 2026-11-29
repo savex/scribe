@@ -176,6 +176,14 @@ A **Postgres sink** sends history from many computers to one central database. I
 encrypted, checked connection to another machine. The password never goes in the config file:
 `credentials` names a secret in the system's store, saved with `scribed --set-secret`.
 
+| Postgres option | Default | What it does |
+|---|---|---|
+| `url` | (required) | `postgres://user@host:5432/database`, without the password. |
+| `credentials` | none | The password, as a secret: `keychain:scribe/postgres` (macOS), `secret-service:scribe-postgres` (Linux), `dpapi:C:\…\postgres.dpapi` (Windows) or `file:/etc/scribe/postgres.pass`. |
+| `sslmode` | `""` | `verify-full`: the server's certificate must come from a trusted CA and name the host in `url`. `verify-ca`: from the CA in `ca`, any name. `require`, `prefer`, `disable`: on this machine only (another machine always gets `verify-full` or `verify-ca`). `""` means `verify-full` for another machine and no encryption on this one. |
+| `ca` | none | A PEM file of CA certificates to trust instead of the system's, for a database with its own CA. |
+| `client_cert`, `client_key` | none | A TLS client certificate (PEM file) and its private key (a secret, like `credentials`), for databases that check who connects. |
+
 ## Logs: `[log]`
 
 | Option | Default | What it does |

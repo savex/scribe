@@ -166,6 +166,46 @@ const BAD: &[(&str, &str, usize)] = &[
         "sslmode=disable is only allowed for a server on this machine",
         1,
     ),
+    (
+        "[[storage.sinks]]\nname = \"fleet\"\nkind = \"postgres\"\nurl = \"postgres://scribe@db.example.com/s\"\nsslmode = \"verify-ca\"\n",
+        "sslmode = \"verify-ca\" needs `ca`",
+        1,
+    ),
+    (
+        "[[storage.sinks]]\nname = \"fleet\"\nkind = \"postgres\"\nurl = \"postgres://scribe@db.example.com/s\"\nsslmode = \"sometimes\"\n",
+        "sslmode \"sometimes\": use verify-full",
+        1,
+    ),
+    (
+        "[[storage.sinks]]\nname = \"fleet\"\nkind = \"postgres\"\nurl = \"postgres://scribe@db.example.com/s\"\nsslmode = \"allow\"\n",
+        "sslmode=allow is only allowed for a server on this machine",
+        1,
+    ),
+    (
+        "[[storage.sinks]]\nname = \"fleet\"\nkind = \"postgres\"\nurl = \"postgres://scribe@db.example.com/s?sslmode=require\"\nsslmode = \"verify-full\"\n",
+        "set it in one place",
+        1,
+    ),
+    (
+        "[[storage.sinks]]\nname = \"fleet\"\nkind = \"postgres\"\nurl = \"postgres://scribe@db.example.com/s\"\nclient_cert = \"laptop.pem\"\n",
+        "client_cert and client_key go together",
+        1,
+    ),
+    (
+        "[[storage.sinks]]\nname = \"fleet\"\nkind = \"postgres\"\nurl = \"postgres://scribe@db.example.com/s\"\nclient_cert = \"laptop.pem\"\nclient_key = \"hunter2\"\n",
+        "client_key:",
+        1,
+    ),
+    (
+        "[[storage.sinks]]\nname = \"fleet\"\nkind = \"postgres\"\nurl = \"postgres://scribe@db.example.com/s\"\ncredentials = \"keychain:scribe-postgres\"\n",
+        "credentials: malformed secret reference",
+        1,
+    ),
+    (
+        "[[storage.sinks]]\nname = \"a\"\npath = \"a.db\"\nca = \"ca.pem\"\n",
+        "`ca` is not an option of sqlite",
+        1,
+    ),
     ("[storage.cache]\nmax_memory = \"32MB\"\n", "use binary units (MiB)", 2),
     ("[storage.spool]\nmax_size = \"150%\"\n", "invalid percentage \"150%\"", 2),
     ("[storage.buffer]\nmax_events = 0\n", "nonzero", 2),
@@ -573,7 +613,7 @@ mod functional {
     #[test]
     fn summary_hides_credentials() {
         let s = resolve_text(
-        "[[storage.sinks]]\nname = \"fleet\"\nkind = \"postgres\"\nurl = \"postgres://scribe@db/s\"\ncredentials = \"keychain:pg\"\n",
+        "[[storage.sinks]]\nname = \"fleet\"\nkind = \"postgres\"\nurl = \"postgres://scribe@db/s\"\ncredentials = \"keychain:scribe/pg\"\n",
     );
         let summary = s.summary().join("\n");
         assert!(
@@ -582,7 +622,7 @@ mod functional {
             ),
             "{summary}"
         );
-        assert!(!summary.contains("keychain:pg"));
+        assert!(!summary.contains("keychain:scribe/pg"));
         assert!(summary.contains("mode: learn, profile: default"));
     }
 
@@ -964,6 +1004,26 @@ mod functional {
         let named = resolve_text("[daemon]\nmachine = \"build-7\"\n");
         assert_eq!(named.machine, "build-7");
         assert_eq!(named.storage.sinks[0].backend.options["machine"], "build-7");
+    }
+
+    #[test]
+    fn postgres_tls_options_reach_the_backend_with_paths_in_data_dir() {
+        let s = resolve_text(
+            "[[storage.sinks]]\nname = \"fleet\"\nkind = \"postgres\"\nurl = \"postgres://scribe@db.example.com/s\"\nsslmode = \"verify-ca\"\nca = \"tls/ca.pem\"\nclient_cert = \"tls/laptop.pem\"\nclient_key = \"keychain:scribe/pg-key\"\n",
+        );
+        let sink = s.storage.sinks.iter().find(|k| k.name == "fleet").unwrap();
+        let o = &sink.backend.options;
+        assert_eq!(o["sslmode"], "verify-ca");
+        let data = &s.data_dir;
+        assert_eq!(o["ca"], data.join("tls/ca.pem").to_string_lossy());
+        assert_eq!(
+            o["client_cert"],
+            data.join("tls/laptop.pem").to_string_lossy()
+        );
+        assert_eq!(o["client_key"], "keychain:scribe/pg-key");
+        let summary = s.summary().join("\n");
+        assert!(summary.contains("client_key=<secret>"), "{summary}");
+        assert!(!summary.contains("scribe/pg-key"), "{summary}");
     }
 
     #[test]

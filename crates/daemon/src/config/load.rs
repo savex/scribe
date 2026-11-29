@@ -540,7 +540,11 @@ fn check_backend(backend: &Backend, what: &str, ctx: &Context) -> Result<(), Str
                 return Err(format!("{what}: sqlite needs `path`"));
             }
             forbid("url", backend.url.is_some())?;
-            forbid("credentials", backend.credentials.is_some())
+            forbid("credentials", backend.credentials.is_some())?;
+            forbid("sslmode", !backend.sslmode.is_empty())?;
+            forbid("ca", backend.ca.is_some())?;
+            forbid("client_cert", backend.client_cert.is_some())?;
+            forbid("client_key", backend.client_key.is_some())
         }
         StorageKind::Postgres => {
             match &backend.url {
@@ -553,28 +557,70 @@ fn check_backend(backend: &Backend, what: &str, ctx: &Context) -> Result<(), Str
                         "{what}: url must not contain a password; use `credentials` to name a stored secret"
                     ))
                 }
-                Some(url) if plaintext_to_remote(url) => {
-                    return Err(format!(
-                        "{what}: sslmode=disable is only allowed for a server on this machine; \
-                         other servers are always reached over TLS with certificate checks"
-                    ))
+                Some(url) => {
+                    let in_url = url_sslmode(url);
+                    let mode = match (in_url, backend.sslmode.as_str()) {
+                        (Some(a), b) if !b.is_empty() && a != b => {
+                            return Err(format!(
+                                "{what}: sslmode is \"{a}\" in the url but \"{b}\" here; set it in one place"
+                            ))
+                        }
+                        (Some(a), _) => a,
+                        (None, b) => b,
+                    };
+                    if !matches!(
+                        mode,
+                        "" | "disable" | "allow" | "prefer" | "require" | "verify-ca" | "verify-full"
+                    ) {
+                        return Err(format!(
+                            "{what}: sslmode \"{mode}\": use verify-full, verify-ca, require, prefer or disable"
+                        ));
+                    }
+                    if matches!(mode, "disable" | "allow") && has_remote_host(url) {
+                        return Err(format!(
+                            "{what}: sslmode={mode} is only allowed for a server on this machine; \
+                             other servers are always reached over TLS with certificate checks"
+                        ));
+                    }
+                    if mode == "verify-ca" && backend.ca.is_none() {
+                        return Err(format!(
+                            "{what}: sslmode = \"verify-ca\" needs `ca`, the CA certificate file"
+                        ));
+                    }
+                    if backend.client_cert.is_some() != backend.client_key.is_some() {
+                        return Err(format!(
+                            "{what}: client_cert and client_key go together: set both or neither"
+                        ));
+                    }
+                    if mode == "disable" && backend.client_cert.is_some() {
+                        return Err(format!(
+                            "{what}: client_cert needs TLS, but sslmode=disable turns it off"
+                        ));
+                    }
+                    if let Some(credentials) = &backend.credentials {
+                        credentials
+                            .parse::<scribe_secrets::SecretRef>()
+                            .map_err(|e| format!("{what}: credentials: {e}"))?;
+                    }
+                    if let Some(key) = &backend.client_key {
+                        key.parse::<scribe_secrets::SecretRef>()
+                            .map_err(|e| format!("{what}: client_key: {e}"))?;
+                    }
                 }
-                _ => {}
             }
             forbid("path", backend.path.is_some())
         }
     }
 }
 
-/// `sslmode=disable` (or `allow`) for a server that isn't on this machine (specs 12.1.1).
-fn plaintext_to_remote(url: &str) -> bool {
+/// The `sslmode` in a URL's query, if any.
+fn url_sslmode(url: &str) -> Option<&str> {
     let query = url.split_once('?').map_or("", |(_, q)| q);
-    let plain = query
-        .split('&')
-        .any(|kv| matches!(kv, "sslmode=disable" | "sslmode=allow"));
-    if !plain {
-        return false;
-    }
+    query.split('&').find_map(|kv| kv.strip_prefix("sslmode="))
+}
+
+/// Whether the URL names a server that isn't on this machine (not loopback, not a Unix socket).
+fn has_remote_host(url: &str) -> bool {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
     let authority = rest.split(['/', '?']).next().unwrap_or("");
     let hosts = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
@@ -586,6 +632,13 @@ fn plaintext_to_remote(url: &str) -> bool {
         };
         !host.is_empty() && !host.starts_with('/') && !scribe_net::is_loopback(host)
     })
+}
+
+/// `sslmode=disable` (or `allow`) in the URL for a server that isn't on this machine
+/// (specs 12.1.1).
+#[cfg(test)]
+fn plaintext_to_remote(url: &str) -> bool {
+    matches!(url_sslmode(url), Some("disable" | "allow")) && has_remote_host(url)
 }
 
 /// `postgres://user:secret@host/db` has a password; `postgres://user@host/db` doesn't.

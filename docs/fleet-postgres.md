@@ -17,8 +17,9 @@ flowchart LR
 What each computer has learned (known hosts, alerts) stays in its local SQLite. Only history (the
 events you choose) goes to Postgres.
 
-> **Status:** the Postgres history sink works and is tested against Postgres 16. Still to come:
-> custom CA and client-certificate options, a ready-made least-privilege role, and heartbeats.
+> **Status:** the Postgres history sink works and is tested against Postgres 16, with its own CA
+> and client certificates if you need them. Still to come: a ready-made least-privilege role and
+> heartbeats.
 
 ## 1. Get a scribed with Postgres
 
@@ -47,11 +48,11 @@ database (or at least be allowed to create a schema in it).
 The password never goes in the config file. Put it in the system's secret store:
 
 ```bash
-sudo scribed --set-secret keychain:scribe-postgres
+sudo scribed --set-secret keychain:scribe/postgres
 ```
 
 Type the password and press Ctrl-D. Use `secret-service:scribe-postgres` on Linux desktops,
-`dpapi:scribe-postgres` on Windows, or `file:/etc/scribe/postgres.pass` (a root-only file) on servers.
+`dpapi:C:\Program Files\scribe\data\postgres.dpapi` on Windows, or `file:/etc/scribe/postgres.pass` (a root-only file) on servers.
 
 ## 4. Add the sink to each computer's config
 
@@ -60,7 +61,7 @@ Type the password and press Ctrl-D. Use `secret-service:scribe-postgres` on Linu
 name = "central"
 kind = "postgres"
 url = "postgres://scribe@db.example.com:5432/scribe"
-credentials = "keychain:scribe-postgres"
+credentials = "keychain:scribe/postgres"
 events = ["flow", "alert", "audit"]
 retention = ""                # keep forever; or e.g. "365d"
 ```
@@ -83,10 +84,34 @@ scribe status
 
 The `storage` line should show `sink central: postgres ok`.
 
+### A database with its own CA, or client certificates
+
+If the database's certificate comes from your organisation's CA rather than a public one, give
+scribed that CA:
+
+```toml
+ca = "tls/company-ca.pem"       # inside the data folder, or an absolute path
+```
+
+If the database checks a certificate from each computer (`hostssl … cert` in `pg_hba.conf`), add
+the certificate and store its key as a secret:
+
+```bash
+sudo scribed --set-secret keychain:scribe/postgres-key < laptop.key
+```
+
+```toml
+client_cert = "tls/laptop.pem"
+client_key = "keychain:scribe/postgres-key"
+```
+
+`sslmode = "verify-ca"` accepts any name on a certificate from `ca`, for servers reached by an
+address their certificate doesn't list. The default, `verify-full`, also checks the name.
+
 ## How it behaves
 
 - **Encrypted.** A database on another machine is always reached over TLS, with its certificate
-  checked against the system's trusted certificates. `sslmode=disable` is refused for it.
+  checked against the system's trusted certificates (or `ca`). `sslmode=disable` is refused for it.
 - **Offline is fine.** If the database is away, events wait on disk (`[storage.spool]`) and are sent
   in order when it is back. `scribe status` shows `sink_spooling` meanwhile.
 - **Batched.** Events are written in batches of up to 500, or every second (`batch_max_events`,

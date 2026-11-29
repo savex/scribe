@@ -510,6 +510,19 @@ pub struct Backend {
     /// PostgreSQL secret reference: `keychain:`, `dpapi:`, `secret-service:` or `file:`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credentials: Option<String>,
+    /// PostgreSQL TLS: `verify-full`, `verify-ca`, `require`, `prefer`, `disable`; `""` = the URL's
+    /// `sslmode`, else verify-full for another machine and no TLS on this one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sslmode: String,
+    /// PostgreSQL: PEM file of the CA certificates to trust instead of the system's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ca: Option<PathBuf>,
+    /// PostgreSQL: PEM file with this computer's client certificate (chain).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_cert: Option<PathBuf>,
+    /// PostgreSQL: secret reference holding the client certificate's PEM private key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_key: Option<String>,
 }
 
 impl Backend {
@@ -519,6 +532,10 @@ impl Backend {
             path: Some(path.into()),
             url: None,
             credentials: None,
+            sslmode: String::new(),
+            ca: None,
+            client_cert: None,
+            client_key: None,
         }
     }
 }
@@ -602,6 +619,19 @@ pub struct Sink {
     pub url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credentials: Option<String>,
+    /// PostgreSQL TLS: `verify-full`, `verify-ca`, `require`, `prefer`, `disable`; `""` = the URL's
+    /// `sslmode`, else verify-full for another machine and no TLS on this one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sslmode: String,
+    /// PostgreSQL: PEM file of the CA certificates to trust instead of the system's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ca: Option<PathBuf>,
+    /// PostgreSQL: PEM file with this computer's client certificate (chain).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_cert: Option<PathBuf>,
+    /// PostgreSQL: secret reference holding the client certificate's PEM private key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_key: Option<String>,
     /// Event kind names (`flow`, `alert`, `audit`, `metric`, module kinds like `url.request`);
     /// checked in `validate`. Empty means all kinds.
     #[serde(default)]
@@ -634,6 +664,10 @@ impl Default for Sink {
             path: Some("events.db".into()),
             url: None,
             credentials: None,
+            sslmode: String::new(),
+            ca: None,
+            client_cert: None,
+            client_key: None,
             events: vec![],
             retention: default_retention(),
             batch_max_events: default_batch_events(),
@@ -650,6 +684,10 @@ impl Sink {
             path: self.path.clone(),
             url: self.url.clone(),
             credentials: self.credentials.clone(),
+            sslmode: self.sslmode.clone(),
+            ca: self.ca.clone(),
+            client_cert: self.client_cert.clone(),
+            client_key: self.client_key.clone(),
         }
     }
 }

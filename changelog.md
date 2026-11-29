@@ -11,6 +11,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Postgres TLS options: `sslmode` (`verify-full`, `verify-ca`, `require`, `prefer`, `disable`, also read
+  from the URL), `ca` (trust only these CA certificates) and `client_cert` / `client_key` (a TLS client
+  certificate, the key kept as a secret), in `[storage.state]` and `[[storage.sinks]]`. A server on
+  another machine always gets its certificate checked (`verify-full` or `verify-ca`).
 - Schema v5: every event and metric row names the computer that recorded it (`machine` column, both
   backends), so a central Postgres history keeps computers apart. New config key `[daemon] machine`
   (default: the host name; needs a restart), also sent by webhooks.
@@ -158,6 +162,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
 
 ### Fixed
+- Docs and the shipped config named the Postgres password `keychain:scribe-postgres` and
+  `dpapi:scribe-postgres`, which scribed refuses: keychain references are `keychain:<service>/<account>`
+  (now `keychain:scribe/postgres`) and `dpapi:` takes an absolute file. The config check now reads
+  `credentials` references, so a malformed one stops at load with its line instead of at the first write.
 - Bump version: install the Linux build tools (clang, libelf, zlib) before `cargo check`, which failed on
   `libelf.h` since the eBPF sensor arrived. End-to-end checks its tag first (adds a missing `v`, clear error
   for an unknown tag or release) instead of failing in checkout.

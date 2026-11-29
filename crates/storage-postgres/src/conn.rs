@@ -1,8 +1,7 @@
 //! Connection settings: the URL (no password in it), the password from `credentials`, an optional
 //! `schema`, and the TLS rule of specs 12.1.1: a server that isn't on this machine is reached only
-//! over TLS with full certificate checks (the system trust store through `scribe-net`, like
-//! webhooks); `sslmode=disable` or `prefer` is refused for it. A loopback or Unix-socket server
-//! may go without TLS.
+//! over TLS with its certificate checked (the system trust store, or `ca`); `sslmode=disable` is
+//! refused for it. A loopback or Unix-socket server may go without TLS. See `Settings::from_options`.
 
 use std::str::FromStr;
 use std::sync::Arc;
@@ -11,7 +10,7 @@ use scribe_storage_api::{required_option, BackendOptions, Result, StorageError};
 use tokio_postgres::config::{Host, SslMode};
 use tokio_postgres::{Client, Config, NoTls};
 
-use crate::KIND;
+use crate::{tls, KIND};
 
 #[derive(Clone)]
 pub struct Settings {
@@ -39,6 +38,13 @@ fn config_error(message: String) -> StorageError {
     StorageError::Config(format!("{KIND}: {message}"))
 }
 
+fn read_secret(reference: &str, what: &str) -> Result<scribe_secrets::Secret> {
+    let reference: scribe_secrets::SecretRef = reference
+        .parse()
+        .map_err(|e| config_error(format!("{what}: {e}")))?;
+    scribe_secrets::read(&reference).map_err(|e| config_error(format!("{what}: {e}")))
+}
+
 fn is_local(host: &Host) -> bool {
     match host {
         Host::Tcp(name) => scribe_net::is_loopback(name),
@@ -64,19 +70,88 @@ fn check_schema(name: &str) -> Result<()> {
     }
 }
 
+/// `sslmode`, as libpq names it; `Auto` is the default when neither the option nor the URL
+/// sets one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Auto,
+    Disable,
+    Allow,
+    Prefer,
+    Require,
+    VerifyCa,
+    VerifyFull,
+}
+
+impl Mode {
+    fn parse(value: &str) -> Result<Self> {
+        Ok(match value {
+            "" => Mode::Auto,
+            "disable" => Mode::Disable,
+            "allow" => Mode::Allow,
+            "prefer" => Mode::Prefer,
+            "require" => Mode::Require,
+            "verify-ca" => Mode::VerifyCa,
+            "verify-full" => Mode::VerifyFull,
+            other => {
+                return Err(config_error(format!(
+                    "sslmode `{other}`: use verify-full, verify-ca, require, prefer or disable"
+                )))
+            }
+        })
+    }
+}
+
+/// Takes `sslmode=…` out of a URL's query: tokio-postgres knows only disable / prefer / require,
+/// and scribed decides the TLS settings itself.
+fn take_sslmode(url: &str) -> (String, Option<String>) {
+    let Some((base, query)) = url.split_once('?') else {
+        return (url.to_owned(), None);
+    };
+    let mut mode = None;
+    let rest: Vec<&str> = query
+        .split('&')
+        .filter(|kv| match kv.strip_prefix("sslmode=") {
+            Some(v) => {
+                mode = Some(v.to_owned());
+                false
+            }
+            None => true,
+        })
+        .collect();
+    let url = if rest.is_empty() {
+        base.to_owned()
+    } else {
+        format!("{base}?{}", rest.join("&"))
+    };
+    (url, mode)
+}
+
 impl Settings {
     /// From the backend options: `url` (required), `credentials` (secret reference holding the
-    /// password), `schema` (tables in this schema instead of `public`; created if missing).
+    /// password), `schema` (tables in this schema instead of `public`; created if missing),
+    /// `sslmode`, `ca`, `client_cert`, `client_key` (secret reference holding the PEM key).
+    ///
+    /// TLS (specs 12.1.1): a server on another machine always gets TLS with its certificate
+    /// checked: `verify-full` (the default; `require` and `prefer` mean the same there) or
+    /// `verify-ca`; `disable` and `allow` are refused for it. A server on this machine goes
+    /// without TLS unless `sslmode`, `ca` or a client certificate asks for it.
     pub fn from_options(options: &BackendOptions) -> Result<Self> {
-        let url = required_option(options, KIND, "url")?;
+        let (url, url_mode) = take_sslmode(required_option(options, KIND, "url")?);
+        let mode = match (url_mode, options.get("sslmode")) {
+            (Some(a), Some(b)) if a != *b => {
+                return Err(config_error(format!(
+                    "sslmode is `{a}` in the url but `{b}` in the option; set it in one place"
+                )))
+            }
+            (Some(m), _) => Mode::parse(&m)?,
+            (None, Some(m)) => Mode::parse(m)?,
+            (None, None) => Mode::Auto,
+        };
         let mut config =
-            Config::from_str(url).map_err(|e| config_error(format!("url can't be read: {e}")))?;
+            Config::from_str(&url).map_err(|e| config_error(format!("url can't be read: {e}")))?;
         if let Some(reference) = options.get("credentials") {
-            let reference: scribe_secrets::SecretRef = reference
-                .parse()
-                .map_err(|e| config_error(format!("credentials: {e}")))?;
-            let secret = scribe_secrets::read(&reference)
-                .map_err(|e| config_error(format!("credentials: {e}")))?;
+            let secret = read_secret(reference, "credentials")?;
             config.password(secret.expose());
         }
         let schema = options.get("schema").cloned();
@@ -88,23 +163,82 @@ impl Settings {
             return Err(config_error("url names no host".into()));
         }
         let local = hosts.iter().all(is_local);
-        let tls = if local && config.get_ssl_mode() != SslMode::Require {
-            None
+
+        let ca = match options.get("ca") {
+            Some(path) => tls::read_certificates(path, "ca").map_err(config_error)?,
+            None => Vec::new(),
+        };
+        let client = match (options.get("client_cert"), options.get("client_key")) {
+            (None, None) => None,
+            (Some(cert), Some(key)) => {
+                let chain = tls::read_certificates(cert, "client_cert").map_err(config_error)?;
+                let secret = read_secret(key, "client_key")?;
+                let key = tls::read_key(secret.expose())
+                    .map_err(|e| config_error(format!("client_key: {e}")))?;
+                Some((chain, key))
+            }
+            _ => {
+                return Err(config_error(
+                    "client_cert and client_key go together: set both or neither".into(),
+                ))
+            }
+        };
+        let wants_tls = !ca.is_empty() || client.is_some();
+        let checked = |ca: &Vec<_>| {
+            if ca.is_empty() {
+                tls::Check::None
+            } else {
+                tls::Check::Chain
+            }
+        };
+        // (TLS check, tokio-postgres mode); `None` = plain text.
+        let plan = if local {
+            match mode {
+                Mode::Auto if !wants_tls => None,
+                Mode::Disable => None,
+                Mode::Auto | Mode::Require => Some((checked(&ca), SslMode::Require)),
+                Mode::Allow | Mode::Prefer => Some((checked(&ca), SslMode::Prefer)),
+                Mode::VerifyCa => Some((tls::Check::Chain, SslMode::Require)),
+                Mode::VerifyFull => Some((tls::Check::Full, SslMode::Require)),
+            }
         } else {
-            if !local && config.get_ssl_mode() != SslMode::Require {
-                if url.contains("sslmode=") && config.get_ssl_mode() == SslMode::Disable {
+            match mode {
+                Mode::Disable | Mode::Allow => {
+                    let name = if mode == Mode::Disable {
+                        "disable"
+                    } else {
+                        "allow"
+                    };
+                    return Err(config_error(format!(
+                        "sslmode={name} is only allowed for a server on this machine"
+                    )));
+                }
+                // `prefer` could fall back to plain text and `require` checks nothing:
+                // a server elsewhere always gets its certificate checked.
+                Mode::Auto | Mode::Prefer | Mode::Require | Mode::VerifyFull => {
+                    Some((tls::Check::Full, SslMode::Require))
+                }
+                Mode::VerifyCa => Some((tls::Check::Chain, SslMode::Require)),
+            }
+        };
+        let tls = match plan {
+            None => {
+                if client.is_some() {
                     return Err(config_error(
-                        "sslmode=disable is only allowed for a server on this machine".into(),
+                        "client_cert needs TLS, but sslmode=disable turns it off".into(),
                     ));
                 }
-                // `prefer` (the default) could fall back to plain text: always require TLS.
-                config.ssl_mode(SslMode::Require);
+                config.ssl_mode(SslMode::Disable);
+                None
             }
-            let rustls = scribe_net::tls_config(None)
-                .map_err(|e| config_error(format!("TLS settings: {e}")))?;
-            Some(Arc::new(tokio_postgres_rustls::MakeRustlsConnect::new(
-                (*rustls).clone(),
-            )))
+            Some((check, ssl_mode)) => {
+                config.ssl_mode(ssl_mode);
+                let rustls = tls::client_config(check, tls::Material { ca, client })
+                    .map_err(config_error)?;
+                Some(Arc::new(tokio_postgres_rustls::MakeRustlsConnect::new(
+                    rustls,
+                )))
+            }
         };
         let label = format!(
             "{}/{}",

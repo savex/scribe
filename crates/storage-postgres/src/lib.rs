@@ -2,12 +2,14 @@
 //! history of UC-9); the [`StateStore`] is not yet and reports so.
 //!
 //! Options: `url` (required) — connection string without password; `credentials` — secret
-//! reference holding the password; `schema` — tables in this schema instead of `public`.
-//! TLS with full certificate checks for any server not on this machine (see `conn`). Schema
-//! lives in `migrations/`.
+//! reference holding the password; `schema` — tables in this schema instead of `public`;
+//! `sslmode`, `ca`, `client_cert`, `client_key` — TLS (see `conn`); `machine` — the computer's
+//! name written into rows. TLS with certificate checks for any server not on this machine.
+//! Schema lives in `migrations/`.
 
 mod conn;
 mod sink;
+mod tls;
 
 pub use conn::Settings;
 

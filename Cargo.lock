@@ -2493,6 +2493,9 @@ dependencies = [
 name = "scribe-storage-postgres"
 version = "0.3.0-alpha.2"
 dependencies = [
+ "rcgen",
+ "rustls",
+ "rustls-platform-verifier",
  "scribe-core",
  "scribe-net",
  "scribe-secrets",

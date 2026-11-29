@@ -215,16 +215,23 @@ batch_max_events = 500    # write a batch when this many events are waiting…
 batch_max_wait = "1s"     # …or when the oldest has waited this long
 
 # Central PostgreSQL history (build with `--features postgres`). A server on another machine is
-# always reached over TLS with certificate checks (the system trust store); sslmode=disable is
-# refused for it. The state store stays SQLite: postgres there is not implemented yet.
-# The password never goes in this file: credentials name a secret in the OS store
-# (keychain: on macOS, dpapi: on Windows, secret-service: on Linux) or a root-only file (file:);
-# `scribed --set-secret keychain:scribe-postgres` stores it.
+# always reached over TLS with its certificate checked: sslmode "verify-full" (the default there:
+# the system trust store, or `ca`, and the host name) or "verify-ca" (only the chain to `ca`);
+# "disable" is refused for it. A server on this machine goes without TLS unless asked.
+# The state store stays SQLite: postgres there is not implemented yet.
+# Passwords and keys never go in this file: credentials and client_key name a secret in the OS
+# store (keychain:<service>/<account> on macOS, dpapi:<absolute file> on Windows,
+# secret-service:<label> on Linux) or a root-only file (file:<absolute path>);
+# `scribed --set-secret keychain:scribe/postgres` stores one from standard input.
 # [[storage.sinks]]
 # name = "central"
 # kind = "postgres"
 # url = "postgres://scribe@db.internal:5432/scribe"
-# credentials = "keychain:scribe-postgres"
+# credentials = "keychain:scribe/postgres"
+# sslmode = ""              # "" | verify-full | verify-ca | require | prefer | disable
+# ca = "tls/ca.pem"         # trust only these CA certificates (PEM), not the system's
+# client_cert = "tls/laptop.pem"            # TLS client certificate (PEM chain)…
+# client_key = "keychain:scribe/postgres-key"   # …and its PEM private key, as a secret
 # events = ["flow", "alert"]
 # retention = ""
 

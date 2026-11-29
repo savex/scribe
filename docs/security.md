@@ -49,7 +49,7 @@ are written in Rust, which rules out most memory bugs, and are tested with rando
 - scribed refuses to start if its config or data folder can be changed by other users.
 - Passwords and keys never go in the config file. They are kept in the system's secret store
   (macOS Keychain, Windows DPAPI, Linux Secret Service) or in a file only root can read, and the
-  config names them, for example `credentials = "keychain:scribe-postgres"`.
+  config names them, for example `credentials = "keychain:scribe/postgres"`.
 
 ## Connections scribed makes
 
