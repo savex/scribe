@@ -107,6 +107,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- Plan and status: the macOS `.pkg` and signed packages passed Sensor tests run 46307759734 and Release dry run
+  46307762308.
 - Plan and status: phase 12 (Postgres) marked done after Tests run 46300885280; 10.5–14 days remain
   (phases 13 and 14).
 - Schema v6 (migration `0006_state_machine.sql`; a no-op for SQLite). The Tests workflow's
