@@ -178,6 +178,13 @@ impl PostgresSink {
     pub fn uses_tls(&self) -> bool {
         self.conn.settings().uses_tls()
     }
+
+    /// Whether the account may read and delete history (known after `migrate`; an
+    /// insert-only writer role may do neither).
+    pub fn may_read_and_delete(&self) -> (bool, bool) {
+        let rights = self.conn.rights();
+        (rights.read(), rights.delete())
+    }
 }
 
 impl EventSink for PostgresSink {
@@ -186,9 +193,12 @@ impl EventSink for PostgresSink {
     }
 
     fn capabilities(&self) -> SinkCaps {
+        // An insert-only account (roles.sql) can't read or delete: the server keeps
+        // retention and history is read from another sink. Known after `migrate`.
+        let rights = self.conn.rights();
         SinkCaps {
-            queryable: true,
-            native_retention: false,
+            queryable: rights.read(),
+            native_retention: !rights.delete(),
             max_batch: 5000,
         }
     }

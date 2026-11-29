@@ -6,7 +6,8 @@
 //! storage manager's writer task, spool and retention sit in front of it as for any sink. A lost
 //! connection is opened again on the next request.
 
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
@@ -16,10 +17,11 @@ use scribe_storage_api::{
 };
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
+use tokio_postgres::error::SqlState;
 use tokio_postgres::types::ToSql;
 use tokio_postgres::Client;
 
-use crate::conn::Settings;
+use crate::conn::{describe, Settings};
 use crate::{KIND, MIGRATIONS};
 
 /// Serialises scribed processes that migrate the same database.
@@ -36,13 +38,42 @@ enum Request {
 }
 
 fn backend(context: &str, e: tokio_postgres::Error) -> StorageError {
-    StorageError::Backend(format!("{KIND}: {context}: {e}").into())
+    StorageError::Backend(format!("{KIND}: {context}: {}", describe(&e)).into())
+}
+
+/// What the account may do besides `INSERT`, learnt at `migrate`. A writer role set up with
+/// `packaging/postgres/roles.sql` may only insert (specs 12.1.1): then retention is the
+/// server's job and history is read from another sink. Until known, both are assumed.
+#[derive(Debug)]
+pub struct Rights {
+    read: AtomicBool,
+    delete: AtomicBool,
+}
+
+impl Default for Rights {
+    fn default() -> Self {
+        Self {
+            read: AtomicBool::new(true),
+            delete: AtomicBool::new(true),
+        }
+    }
+}
+
+impl Rights {
+    pub fn read(&self) -> bool {
+        self.read.load(Ordering::Relaxed)
+    }
+
+    pub fn delete(&self) -> bool {
+        self.delete.load(Ordering::Relaxed)
+    }
 }
 
 /// The worker side: one connection, opened when needed.
 struct Worker {
     settings: Settings,
     client: Option<Client>,
+    rights: Arc<Rights>,
 }
 
 impl Worker {
@@ -128,9 +159,32 @@ impl Worker {
                         "BEGIN;\n{sql}\nINSERT INTO schema_migrations (version) VALUES ({version}) ON CONFLICT DO NOTHING;\nCOMMIT;"
                     ))
                     .await
-                    .map_err(|e| backend(&format!("migration {version}"), e))?;
+                    .map_err(|e| {
+                        if e.code() == Some(&SqlState::INSUFFICIENT_PRIVILEGE) {
+                            StorageError::Backend(
+                                format!(
+                                    "{KIND} {label}: the database has schema version {current} and \
+                                     needs {latest}, but this account may not change tables; start \
+                                     scribed once with the database owner's account to upgrade it"
+                                )
+                                .into(),
+                            )
+                        } else {
+                            backend(&format!("migration {version}"), e)
+                        }
+                    })?;
             }
-            Ok(())
+            let row = client
+                .query_one(
+                    "SELECT has_table_privilege('events', 'SELECT')
+                            AND has_table_privilege('metrics', 'SELECT'),
+                            has_table_privilege('events', 'DELETE')
+                            AND has_table_privilege('metrics', 'DELETE')",
+                    &[],
+                )
+                .await
+                .map_err(|e| backend("account rights", e))?;
+            Ok((row.get::<_, bool>(0), row.get::<_, bool>(1)))
         }
         .await;
         if result.is_err() {
@@ -139,7 +193,10 @@ impl Worker {
         let _ = client
             .execute("SELECT pg_advisory_unlock($1)", &[&MIGRATION_LOCK])
             .await;
-        result
+        let (read, delete) = result?;
+        self.rights.read.store(read, Ordering::Relaxed);
+        self.rights.delete.store(delete, Ordering::Relaxed);
+        Ok(())
     }
 
     /// One statement for the whole batch, so it is stored entirely or not at all.
@@ -193,6 +250,11 @@ impl Worker {
     /// Events and metric samples matching `q`, oldest first (by time, then events before
     /// metrics, then insertion order), with the total count, as the SQLite sink returns them.
     async fn query(&mut self, q: &EventQuery) -> Result<Page<StoredEvent>> {
+        if !self.rights.read() {
+            return Err(StorageError::Unsupported(
+                "postgres: this account may only insert; history is read from another sink",
+            ));
+        }
         let event_kinds: Vec<String> = q
             .kinds
             .iter()
@@ -236,11 +298,19 @@ impl Worker {
             .iter()
             .map(|a| a.as_ref() as &(dyn ToSql + Sync))
             .collect();
-        let total: i64 = client
+        let total: i64 = match client
             .query_one(&format!("SELECT count(*) FROM ({union}) u"), &params)
             .await
-            .map_err(|e| backend("count", e))?
-            .get(0);
+        {
+            Ok(row) => row.get(0),
+            Err(e) if e.code() == Some(&SqlState::INSUFFICIENT_PRIVILEGE) => {
+                self.rights.read.store(false, Ordering::Relaxed);
+                return Err(StorageError::Unsupported(
+                    "postgres: this account may only insert; history is read from another sink",
+                ));
+            }
+            Err(e) => return Err(backend("count", e)),
+        };
         let limit = q.limit.map(|n| i64::try_from(n).unwrap_or(i64::MAX));
         let offset = i64::try_from(q.offset).unwrap_or(i64::MAX);
         let n = args.len();
@@ -278,18 +348,29 @@ impl Worker {
     }
 
     async fn delete_before(&mut self, cutoff: SystemTime) -> Result<u64> {
+        if !self.rights.delete() {
+            // An insert-only account: the server deletes old rows (roles.sql).
+            return Ok(0);
+        }
         let cutoff = from_millis(to_millis(cutoff));
         let client = self.client().await?;
-        let removed: i64 = client
+        let removed = client
             .query_one(
                 "WITH e AS (DELETE FROM events WHERE ts < $1 RETURNING 1),
                       m AS (DELETE FROM metrics WHERE ts < $1 RETURNING 1)
                  SELECT (SELECT count(*) FROM e) + (SELECT count(*) FROM m)",
                 &[&cutoff],
             )
-            .await
-            .map_err(|e| backend("retention", e))?
-            .get(0);
+            .await;
+        let removed: i64 = match removed {
+            Ok(row) => row.get(0),
+            // Learnt here when `migrate` couldn't reach the database at start.
+            Err(e) if e.code() == Some(&SqlState::INSUFFICIENT_PRIVILEGE) => {
+                self.rights.delete.store(false, Ordering::Relaxed);
+                return Ok(0);
+            }
+            Err(e) => return Err(backend("retention", e)),
+        };
         Ok(removed as u64)
     }
 }
@@ -299,6 +380,7 @@ impl Worker {
 pub struct Connection {
     settings: Settings,
     worker: OnceLock<mpsc::UnboundedSender<Request>>,
+    rights: Arc<Rights>,
 }
 
 impl Connection {
@@ -306,7 +388,12 @@ impl Connection {
         Self {
             settings,
             worker: OnceLock::new(),
+            rights: Arc::default(),
         }
+    }
+
+    pub fn rights(&self) -> &Rights {
+        &self.rights
     }
 
     pub fn settings(&self) -> &Settings {
@@ -317,6 +404,7 @@ impl Connection {
         self.worker.get_or_init(|| {
             let (tx, mut rx) = mpsc::unbounded_channel::<Request>();
             let settings = self.settings.clone();
+            let rights = self.rights.clone();
             thread::Builder::new()
                 .name(format!("postgres:{}", settings.label))
                 .spawn(move || {
@@ -331,6 +419,7 @@ impl Connection {
                         let mut worker = Worker {
                             settings,
                             client: None,
+                            rights,
                         };
                         while let Some(request) = rx.recv().await {
                             worker.handle(request).await;

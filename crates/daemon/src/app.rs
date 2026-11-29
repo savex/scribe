@@ -566,6 +566,23 @@ pub async fn serve_full(
         }
         Err(e) => return Err(e).context("storage migration failed"),
     }
+    // An insert-only account (Postgres `roles.sql`) can neither read nor delete history.
+    for (config, sink) in settings.storage.sinks.iter().zip(manager.sinks()) {
+        let caps = sink.capabilities();
+        if !caps.queryable {
+            info!(
+                "sink \"{}\" can't be read back with this account; history is read from another sink",
+                config.name
+            );
+        }
+        if caps.native_retention && config.retention.is_some() {
+            info!(
+                "sink \"{}\" keeps no retention of its own here: old rows are deleted on the server, \
+                 so its `retention` doesn't apply",
+                config.name
+            );
+        }
+    }
 
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let started_at = clock.now();

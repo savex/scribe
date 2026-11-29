@@ -11,6 +11,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Postgres insert-only accounts: `packaging/postgres/roles.sql` sets up `scribe_writer` and
+  `scribe_reader` with row-level security, so each computer may only add rows under its own name and
+  can't read or delete history. scribed notices such an account, leaves retention to the server and
+  reads history from another sink.
 - Postgres TLS options: `sslmode` (`verify-full`, `verify-ca`, `require`, `prefer`, `disable`, also read
   from the URL), `ca` (trust only these CA certificates) and `client_cert` / `client_key` (a TLS client
   certificate, the key kept as a secret), in `[storage.state]` and `[[storage.sinks]]`. A server on
@@ -162,6 +166,7 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
 
 ### Fixed
+- Postgres errors from the server said only "db error"; they now carry the server's message.
 - Docs and the shipped config named the Postgres password `keychain:scribe-postgres` and
   `dpapi:scribe-postgres`, which scribed refuses: keychain references are `keychain:<service>/<account>`
   (now `keychain:scribe/postgres`) and `dpapi:` takes an absolute file. The config check now reads

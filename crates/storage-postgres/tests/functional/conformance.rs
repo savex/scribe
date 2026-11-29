@@ -98,3 +98,103 @@ fn every_row_names_the_machine_from_the_options() {
         ]
     );
 }
+
+/// `packaging/postgres/roles.sql`: a computer's role may insert only rows naming itself, and may
+/// not read or delete history; scribed notices and leaves retention and reads to others.
+#[test]
+fn an_insert_only_role_writes_its_own_rows_and_nothing_else() {
+    use scribe_storage_api::{AuditRecord, EventQuery, EventSink, StorageError, StoredEvent};
+    let Some(owner) = options() else { return };
+    let schema = owner["schema"].clone();
+    let role = format!("scribe_test_w_{schema}");
+    let owner_sink = PostgresSink::from_options("owner", &owner).unwrap();
+    block_on(owner_sink.migrate()).unwrap();
+    assert_eq!(owner_sink.may_read_and_delete(), (true, true));
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let connect = |url: String| {
+        runtime.block_on(async move {
+            let (client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+                .await
+                .unwrap();
+            tokio::spawn(connection);
+            client
+        })
+    };
+    let admin = connect(owner["url"].clone());
+    runtime
+        .block_on(admin.batch_execute(&format!(
+            "SET search_path TO {schema};\n{}\nCREATE ROLE {role} LOGIN PASSWORD 'w' IN ROLE scribe_writer;",
+            include_str!("../../../../packaging/postgres/roles.sql")
+        )))
+        .unwrap();
+
+    // The owner's URL with the new role's name and password.
+    let url = &owner["url"];
+    let (scheme, rest) = url.split_once("://").unwrap();
+    let host = rest.rsplit_once('@').map_or(rest, |(_, h)| h);
+    let writer_url = format!("{scheme}://{role}:w@{host}");
+    let writer = |machine: &str| {
+        let mut o = owner.clone();
+        o.insert("url".into(), writer_url.clone());
+        o.insert("machine".into(), machine.into());
+        PostgresSink::from_options("writer", &o).unwrap()
+    };
+    let event = |message: &str| {
+        StoredEvent::Audit(AuditRecord {
+            ts: std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000),
+            message: message.into(),
+            link: None,
+        })
+    };
+
+    let sink = writer(&role);
+    block_on(sink.migrate()).unwrap();
+    assert_eq!(sink.may_read_and_delete(), (false, false));
+    let caps = sink.capabilities();
+    assert!(!caps.queryable && caps.native_retention, "{caps:?}");
+    block_on(sink.write_batch(&[event("own")])).unwrap();
+    assert_eq!(
+        block_on(sink.delete_before(std::time::SystemTime::now())).unwrap(),
+        0
+    );
+    assert!(matches!(
+        block_on(sink.query(&EventQuery::default())),
+        Err(StorageError::Unsupported(_))
+    ));
+    // Rows under another computer's name are refused.
+    let forger = writer("laptop.example.com");
+    block_on(forger.migrate()).unwrap();
+    assert!(block_on(forger.write_batch(&[event("forged")])).is_err());
+
+    let direct = connect(writer_url.clone());
+    for sql in [
+        format!("SELECT count(*) FROM {schema}.events"),
+        format!("DELETE FROM {schema}.events"),
+        format!("UPDATE {schema}.events SET machine = 'x'"),
+    ] {
+        let err = runtime.block_on(direct.batch_execute(&sql)).unwrap_err();
+        let message = err.as_db_error().map(|d| d.message().to_owned());
+        assert!(
+            message
+                .as_deref()
+                .is_some_and(|m| m.contains("permission denied")),
+            "{sql}: {message:?}"
+        );
+    }
+
+    let rows = runtime
+        .block_on(admin.query(
+            &format!("SELECT machine, payload->>'message' FROM {schema}.events"),
+            &[],
+        ))
+        .unwrap();
+    let seen: Vec<(Option<String>, Option<String>)> =
+        rows.iter().map(|r| (r.get(0), r.get(1))).collect();
+    assert_eq!(seen, [(Some(role.clone()), Some("own".to_owned()))]);
+    drop(direct);
+    let _ = runtime.block_on(admin.batch_execute(&format!("DROP ROLE {role}")));
+}

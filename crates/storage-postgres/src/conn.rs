@@ -38,6 +38,18 @@ fn config_error(message: String) -> StorageError {
     StorageError::Config(format!("{KIND}: {message}"))
 }
 
+/// The server's own message: tokio-postgres' `Display` says only "db error" for errors the server
+/// sent.
+pub fn describe(e: &tokio_postgres::Error) -> String {
+    match e.as_db_error() {
+        Some(db) => match db.detail() {
+            Some(detail) => format!("{} ({detail})", db.message()),
+            None => db.message().to_owned(),
+        },
+        None => e.to_string(),
+    }
+}
+
 fn read_secret(reference: &str, what: &str) -> Result<scribe_secrets::Secret> {
     let reference: scribe_secrets::SecretRef = reference
         .parse()
@@ -269,7 +281,9 @@ impl Settings {
     /// Connect; the connection runs as a task on the current (worker) runtime.
     pub async fn connect(&self) -> Result<Client> {
         let failed = |e: tokio_postgres::Error| {
-            StorageError::Backend(format!("{KIND} {}: cannot connect: {e}", self.label).into())
+            StorageError::Backend(
+                format!("{KIND} {}: cannot connect: {}", self.label, describe(&e)).into(),
+            )
         };
         let client = match &self.tls {
             Some(tls) => {
@@ -285,14 +299,25 @@ impl Settings {
             }
         };
         if let Some(schema) = &self.schema {
-            client
-                .batch_execute(&format!(
-                    "CREATE SCHEMA IF NOT EXISTS {schema}; SET search_path TO {schema}"
-                ))
+            let failed = |e| {
+                StorageError::Backend(format!("{KIND}: schema {schema}: {}", describe(&e)).into())
+            };
+            // Created only when missing: `CREATE SCHEMA IF NOT EXISTS` needs the right to create
+            // even when the schema exists, which an insert-only account lacks.
+            let exists = client
+                .query_opt("SELECT 1 FROM pg_namespace WHERE nspname = $1", &[schema])
                 .await
-                .map_err(|e| {
-                    StorageError::Backend(format!("{KIND}: schema {schema}: {e}").into())
-                })?;
+                .map_err(failed)?
+                .is_some();
+            let create = if exists {
+                String::new()
+            } else {
+                format!("CREATE SCHEMA IF NOT EXISTS {schema}; ")
+            };
+            client
+                .batch_execute(&format!("{create}SET search_path TO {schema}"))
+                .await
+                .map_err(failed)?;
         }
         Ok(client)
     }

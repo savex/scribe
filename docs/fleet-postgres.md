@@ -17,9 +17,8 @@ flowchart LR
 What each computer has learned (known hosts, alerts) stays in its local SQLite. Only history (the
 events you choose) goes to Postgres.
 
-> **Status:** the Postgres history sink works and is tested against Postgres 16, with its own CA
-> and client certificates if you need them. Still to come: a ready-made least-privilege role and
-> heartbeats.
+> **Status:** the Postgres history sink works and is tested against Postgres 16, with its own CA,
+> client certificates and insert-only accounts if you need them. Still to come: heartbeats.
 
 ## 1. Get a scribed with Postgres
 
@@ -33,15 +32,43 @@ and install that build (`--from target/release` for the install scripts).
 
 ## 2. Prepare the database
 
-As the database admin, create a database and one account for scribe:
+As the database admin, create a database and an owner account for scribe:
 
 ```sql
 CREATE ROLE scribe LOGIN PASSWORD '<a long random password>';
 CREATE DATABASE scribe OWNER scribe;
 ```
 
-scribed creates and upgrades its own tables on first connect, so the account needs to own the
-database (or at least be allowed to create a schema in it).
+scribed creates and upgrades its own tables on first connect, so the first computer (or a test run)
+connects with this owner account. That's all you need to try it out.
+
+### Recommended: one insert-only account per computer
+
+With the owner account, any computer could read or erase every computer's history. Instead, give
+each computer an account that may only **add** rows, and only rows under its own name. Once the
+tables exist, run [`packaging/postgres/roles.sql`](../packaging/postgres/roles.sql) as the owner,
+then create one role per computer, named exactly like its `machine` (its host name unless you set
+`[daemon] machine`):
+
+```bash
+psql -d scribe -f packaging/postgres/roles.sql
+```
+
+```sql
+CREATE ROLE "anna-laptop" LOGIN PASSWORD '<a long random password>' IN ROLE scribe_writer;
+CREATE ROLE analyst LOGIN PASSWORD '<a long random password>' IN ROLE scribe_reader;  -- for people
+```
+
+What changes with an insert-only account:
+
+- A computer can't read, change or delete any history, not even its own, and rows naming another
+  computer are refused. Someone who breaks into one computer can't cover their tracks in the
+  central database.
+- scribed can't delete old rows there, so the sink's `retention` doesn't apply (scribed says so
+  at start). Delete old rows on the server instead; `roles.sql` shows a pg_cron job for it.
+- `scribe` commands read history from the local sink.
+- A new scribed version that changes the tables needs the owner account once: upgrade one computer
+  with the owner's password, or start scribed once with it, then switch back.
 
 ## 3. Store the password on each computer
 
@@ -60,10 +87,10 @@ Type the password and press Ctrl-D. Use `secret-service:scribe-postgres` on Linu
 [[storage.sinks]]
 name = "central"
 kind = "postgres"
-url = "postgres://scribe@db.example.com:5432/scribe"
+url = "postgres://anna-laptop@db.example.com:5432/scribe"   # this computer's account
 credentials = "keychain:scribe/postgres"
 events = ["flow", "alert", "audit"]
-retention = ""                # keep forever; or e.g. "365d"
+retention = ""                # keep forever; or e.g. "365d" (owner account only)
 ```
 
 Keep the local `local-history` sink too, so `scribe` still works offline.

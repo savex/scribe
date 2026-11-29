@@ -57,7 +57,7 @@ are written in Rust, which rules out most memory bugs, and are tested with rando
 |---|---|
 | Webhooks | https only, certificates checked (or pinned), each request signed with HMAC so the receiver can check it |
 | Threat-list downloads | https only, size limits, optional exact checksum or minisign signature; a bad download keeps the last good list |
-| Postgres | always encrypted and certificate-checked when the server is on another machine |
+| Postgres | always encrypted and certificate-checked when the server is on another machine (optionally against your own CA, with a client certificate); with [insert-only accounts](fleet-postgres.md#recommended-one-insert-only-account-per-computer) a computer can add rows only under its own name and can't read or delete any |
 
 ## Releases
 
@@ -70,7 +70,7 @@ problems and licences (`cargo deny`).
 
 - **Root on the same computer.** Someone with root can stop scribed, change its files or its key.
   The audit chain shows tampering only if the records were copied elsewhere first (for example, to a
-  central Postgres).
+  central Postgres with insert-only accounts, which root on the computer can't erase).
 - **Traffic scribed can't see:** inside VMs, or hidden behind a VPN or relay (see
   [Status and health](status-and-health.md#why-connections-have-no-program)).
 - **Encrypted content.** scribed knows where data went, not what it was.
