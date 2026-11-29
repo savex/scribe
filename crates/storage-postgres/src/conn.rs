@@ -20,6 +20,8 @@ pub struct Settings {
     schema: Option<String>,
     /// For messages: host and database, never the user or password.
     pub label: String,
+    /// Written into every event and metric row (option `machine`, schema v5).
+    pub machine: Option<String>,
 }
 
 impl std::fmt::Debug for Settings {
@@ -28,6 +30,7 @@ impl std::fmt::Debug for Settings {
             .field("label", &self.label)
             .field("tls", &self.tls.is_some())
             .field("schema", &self.schema)
+            .field("machine", &self.machine)
             .finish()
     }
 }
@@ -121,6 +124,7 @@ impl Settings {
             tls,
             schema,
             label,
+            machine: options.get("machine").cloned(),
         })
     }
 

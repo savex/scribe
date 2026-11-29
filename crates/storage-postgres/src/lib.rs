@@ -29,6 +29,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0002_modules.sql"),
     include_str!("../migrations/0003_processes.sql"),
     include_str!("../migrations/0004_hours.sql"),
+    include_str!("../migrations/0005_machine.sql"),
 ];
 
 pub struct PostgresFactory;

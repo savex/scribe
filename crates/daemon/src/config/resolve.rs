@@ -45,6 +45,8 @@ use super::model::{Backend, Config, LogFormat, LogLevel, LogOutput, Rotate, Stor
 pub trait SystemFacts {
     fn total_memory(&self) -> io::Result<u64>;
     fn volume_total(&self, path: &Path) -> io::Result<u64>;
+    /// This computer's host name, the default `[daemon] machine`.
+    fn host_name(&self) -> String;
 }
 
 /// The real host.
@@ -57,6 +59,9 @@ impl SystemFacts for HostFacts {
 
     fn volume_total(&self, path: &Path) -> io::Result<u64> {
         platform::volume_space(path).map(|v| v.total)
+    }
+    fn host_name(&self) -> String {
+        crate::app::machine_name()
     }
 }
 
@@ -96,6 +101,8 @@ pub struct Settings {
     pub mode: Mode,
     pub profile: String,
     pub storage: StorageConfig,
+    /// `[daemon] machine`, or the host name: written into every sink row and webhook.
+    pub machine: String,
     pub limits: Limits,
     pub log: LogSettings,
     /// How each percentage was resolved, for the startup log.
@@ -195,6 +202,10 @@ pub fn resolve(
         "storage.spool.min_free_disk",
     )?;
 
+    let machine = match config.daemon.machine.as_str() {
+        "" => facts.host_name(),
+        name => name.to_owned(),
+    };
     let storage = StorageConfig {
         state: backend_config(config.storage.state.get_ref(), &abs),
         sinks: config
@@ -205,7 +216,11 @@ pub fn resolve(
                 let s = s.get_ref();
                 SinkConfig {
                     name: s.name.clone(),
-                    backend: backend_config(&s.backend(), &abs),
+                    backend: {
+                        let mut backend = backend_config(&s.backend(), &abs);
+                        backend.options.insert("machine".into(), machine.clone());
+                        backend
+                    },
                     events: s
                         .events
                         .iter()
@@ -256,6 +271,7 @@ pub fn resolve(
     };
     Ok(Settings {
         api_socket,
+        machine,
         limits: Limits {
             cache_hosts: config.storage.cache.max_hosts.get(),
             cache_memory,

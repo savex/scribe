@@ -32,6 +32,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0002_modules.sql"),
     include_str!("../migrations/0003_processes.sql"),
     include_str!("../migrations/0004_hours.sql"),
+    include_str!("../migrations/0005_machine.sql"),
 ];
 
 pub struct SqliteFactory;
@@ -215,6 +216,8 @@ impl StateStore for SqliteStore {
 pub struct SqliteSink {
     name: String,
     db: Db,
+    /// Written into every row (option `machine`, schema v5).
+    machine: Option<String>,
 }
 
 impl SqliteSink {
@@ -223,6 +226,7 @@ impl SqliteSink {
         Ok(Self {
             name: name.to_owned(),
             db: Db::new(path.into()),
+            machine: options.get("machine").cloned(),
         })
     }
 
@@ -260,7 +264,11 @@ impl EventSink for SqliteSink {
 
     fn write_batch<'a>(&'a self, batch: &'a [StoredEvent]) -> BoxFuture<'a, Result<()>> {
         let batch = batch.to_vec();
-        Box::pin(self.db.with(move |c| sink::write_batch(c, &batch)))
+        let machine = self.machine.clone();
+        Box::pin(
+            self.db
+                .with(move |c| sink::write_batch(c, &batch, machine.as_deref())),
+        )
     }
 
     fn query<'a>(&'a self, query: &'a EventQuery) -> BoxFuture<'a, Result<Page<StoredEvent>>> {

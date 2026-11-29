@@ -14,6 +14,9 @@ use crate::modules::ModuleSpec;
 
 use super::model::{Backend, Config, LogOutput, StorageKind, CONFIG_VERSION};
 
+/// Longest `[daemon] machine`.
+pub const MACHINE_MAX: usize = 255;
+
 /// Where the config came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
@@ -374,6 +377,16 @@ pub fn validate(
         return Err(at(
             0..0,
             "daemon.user is for Unix; on Windows the installer sets the service account (plan phase 13)".into(),
+        ));
+    }
+    let machine = &config.daemon.machine;
+    if machine.len() > MACHINE_MAX
+        || machine.chars().any(char::is_control)
+        || machine.trim() != machine
+    {
+        return Err(at(
+            0..0,
+            format!("daemon.machine must be at most {MACHINE_MAX} bytes, without control characters or leading and trailing spaces"),
         ));
     }
     if config.log.max_size.get_ref().is_percent() {

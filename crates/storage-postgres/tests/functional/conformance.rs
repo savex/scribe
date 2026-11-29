@@ -44,3 +44,57 @@ fn postgres_event_sink_conforms() {
         scribe_storage_api::Health::Ok
     ));
 }
+
+#[test]
+fn every_row_names_the_machine_from_the_options() {
+    use scribe_core::MetricSample;
+    use scribe_storage_api::{AuditRecord, EventSink, StoredEvent};
+    let Some(mut opts) = options() else { return };
+    opts.insert("machine".to_owned(), "laptop.example.com".to_owned());
+    let sink = PostgresSink::from_options("test", &opts).unwrap();
+    block_on(sink.migrate()).unwrap();
+    let ts = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    block_on(sink.write_batch(&[
+        StoredEvent::Audit(AuditRecord {
+            ts,
+            message: "started".into(),
+            link: None,
+        }),
+        StoredEvent::Metric(MetricSample {
+            ts,
+            module: "kperf".into(),
+            name: "kperf.tcp_retrans".into(),
+            labels: Default::default(),
+            value: 1.0,
+        }),
+    ]))
+    .unwrap();
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let machines = runtime.block_on(async {
+        let (client, connection) = tokio_postgres::connect(&opts["url"], tokio_postgres::NoTls)
+            .await
+            .unwrap();
+        tokio::spawn(connection);
+        let schema = &opts["schema"];
+        let mut machines = Vec::new();
+        for table in ["events", "metrics"] {
+            let rows = client
+                .query(&format!("SELECT machine FROM {schema}.{table}"), &[])
+                .await
+                .unwrap();
+            machines.extend(rows.iter().map(|r| r.get::<_, Option<String>>(0)));
+        }
+        machines
+    });
+    assert_eq!(
+        machines,
+        [
+            Some("laptop.example.com".to_owned()),
+            Some("laptop.example.com".to_owned())
+        ]
+    );
+}

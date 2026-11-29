@@ -166,22 +166,23 @@ impl Worker {
                 payload.push(row.payload);
             }
         }
+        let machine = self.settings.machine.clone();
         let client = self.client().await?;
         client
             .execute(
                 "WITH e AS (
-                     INSERT INTO events (ts, kind, module, host, schema_version, payload)
-                     SELECT * FROM unnest($1::timestamptz[], $2::text[], $3::text[], $4::text[],
-                                          $5::int4[], $6::jsonb[])
+                     INSERT INTO events (ts, kind, module, host, schema_version, payload, machine)
+                     SELECT *, $12::text FROM unnest($1::timestamptz[], $2::text[], $3::text[],
+                                                     $4::text[], $5::int4[], $6::jsonb[])
                  ), m AS (
-                     INSERT INTO metrics (ts, module, name, labels, value)
-                     SELECT * FROM unnest($7::timestamptz[], $8::text[], $9::text[], $10::jsonb[],
-                                          $11::float8[])
+                     INSERT INTO metrics (ts, module, name, labels, value, machine)
+                     SELECT *, $12::text FROM unnest($7::timestamptz[], $8::text[], $9::text[],
+                                                     $10::jsonb[], $11::float8[])
                  )
                  SELECT 1",
                 &[
                     &ts, &kind, &module, &host, &schema, &payload, &m_ts, &m_module, &m_name,
-                    &m_labels, &m_value,
+                    &m_labels, &m_value, &machine,
                 ],
             )
             .await

@@ -18,8 +18,7 @@ What each computer has learned (known hosts, alerts) stays in its local SQLite. 
 events you choose) goes to Postgres.
 
 > **Status:** the Postgres history sink works and is tested against Postgres 16. Still to come:
-> custom CA and client-certificate options, a ready-made least-privilege role, heartbeats, and a
-> column naming the sending computer.
+> custom CA and client-certificate options, a ready-made least-privilege role, and heartbeats.
 
 ## 1. Get a scribed with Postgres
 
@@ -62,15 +61,19 @@ name = "central"
 kind = "postgres"
 url = "postgres://scribe@db.example.com:5432/scribe"
 credentials = "keychain:scribe-postgres"
-schema = "laptop_anna"        # one per computer, see below
 events = ["flow", "alert", "audit"]
 retention = ""                # keep forever; or e.g. "365d"
 ```
 
 Keep the local `local-history` sink too, so `scribe` still works offline.
 
-**Give each computer its own `schema`.** Records don't yet say which computer sent them, so each
-computer writes to its own schema (created on first connect): lower-case letters, digits and `_`.
+**Each computer is named in its rows.** Every row carries the computer's host name in the
+`machine` column. If several computers share a name (`MacBook-Pro`), give each its own:
+
+```toml
+[daemon]
+machine = "anna-laptop"
+```
 
 Restart scribed, then check:
 
@@ -92,22 +95,28 @@ The `storage` line should show `sink central: postgres ok`.
 
 ## Looking at the data
 
-Everything is in the `events` table of each schema. The details are in the `payload` column (JSON).
+Everything is in the `events` table: `machine` says which computer, `host` where it connected, and
+the details are in the `payload` column (JSON). Metric samples are in `metrics`, also with `machine`.
 
 ```sql
--- Alerts from one computer in the last day
-SELECT ts, host, payload->>'reason' AS reason, payload->>'process_path' AS program
-FROM laptop_anna.events
+-- Alerts from every computer in the last day
+SELECT ts, machine, host, payload->>'reason' AS reason, payload->>'process_path' AS program
+FROM events
 WHERE kind = 'alert' AND ts > now() - interval '1 day'
 ORDER BY ts;
 ```
 
 ```sql
--- Hosts contacted most, by connections
+-- Hosts one computer contacted most
 SELECT host, count(*) AS connections
-FROM laptop_anna.events
-WHERE kind = 'flow' AND payload->>'kind' = 'new_flow'
+FROM events
+WHERE machine = 'anna-laptop' AND kind = 'flow' AND payload->>'kind' = 'new_flow'
 GROUP BY host ORDER BY connections DESC LIMIT 20;
 ```
 
-A view with `UNION ALL` over every computer's schema gives one list for all of them.
+```sql
+-- When each computer last sent anything
+SELECT machine, max(ts) AS last_seen FROM events GROUP BY machine ORDER BY last_seen;
+```
+
+Rows written by scribe 0.3.0-alpha.2 and older (schema v4 and before) have no `machine`.

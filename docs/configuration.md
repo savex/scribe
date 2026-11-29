@@ -128,6 +128,7 @@ On Linux (eBPF) and Windows (ETW) scribed knows the program directly and these o
 |---|---|---|
 | `max_hibernate` | `4h` | The longest pause `scribe daemon hibernate` may take. scribed always wakes up on its own. |
 | `user` | `""` | Linux and macOS: after opening the capture and databases, run on as this user instead of root. |
+| `machine` | `""` (the host name) | This computer's name in records sent elsewhere: each history row and each webhook. Set it when host names repeat (several `MacBook-Pro`). Restart needed. |
 
 ## Who may use scribed: `[api]`
 

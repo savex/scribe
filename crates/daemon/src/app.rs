@@ -1283,7 +1283,7 @@ pub fn alert_outputs(settings: &Settings, clock: Arc<dyn Clock>) -> Result<Dispa
     if config.log {
         outputs.push(Arc::new(LogOutput));
     }
-    let machine = machine_name();
+    let machine = settings.machine.clone();
     for hook in &config.webhooks {
         let h = hook.get_ref();
         let reference: scribe_secrets::SecretRef = h
@@ -1316,7 +1316,7 @@ pub fn alert_outputs(settings: &Settings, clock: Arc<dyn Clock>) -> Result<Dispa
     Ok(dispatcher)
 }
 
-/// This machine's name for webhook payloads (`machine`).
+/// This machine's host name: the default `[daemon] machine` (sink rows, webhook payloads).
 pub fn machine_name() -> String {
     #[cfg(unix)]
     {

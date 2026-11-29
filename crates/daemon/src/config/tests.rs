@@ -44,6 +44,10 @@ impl SystemFacts for FakeHost {
     fn volume_total(&self, _path: &Path) -> io::Result<u64> {
         Ok(100 << 30)
     }
+
+    fn host_name(&self) -> String {
+        "laptop.example.com".into()
+    }
 }
 
 struct BrokenHost;
@@ -55,6 +59,10 @@ impl SystemFacts for BrokenHost {
 
     fn volume_total(&self, _path: &Path) -> io::Result<u64> {
         Err(io::Error::other("no statvfs"))
+    }
+
+    fn host_name(&self) -> String {
+        "laptop.example.com".into()
     }
 }
 
@@ -570,7 +578,7 @@ mod functional {
         let summary = s.summary().join("\n");
         assert!(
             summary.contains(
-                "event sink \"fleet\": postgres credentials=<secret> url=postgres://scribe@db/s"
+                "event sink \"fleet\": postgres credentials=<secret> machine=laptop.example.com url=postgres://scribe@db/s"
             ),
             "{summary}"
         );
@@ -940,6 +948,45 @@ mod functional {
         let text = "mode = \"caution\"\n[policy]\nthreshold = 40\n";
         let p = plan(&resolve_text(text), resolve_text(text));
         assert!(p.applied.is_empty() && p.needs_restart.is_empty());
+    }
+
+    #[test]
+    fn daemon_machine_defaults_to_the_host_name_and_reaches_every_sink() {
+        let s = resolve_text("");
+        assert_eq!(s.machine, "laptop.example.com");
+        assert!(s
+            .storage
+            .sinks
+            .iter()
+            .all(|k| k.backend.options["machine"] == "laptop.example.com"));
+        assert!(!s.storage.state.options.contains_key("machine"));
+
+        let named = resolve_text("[daemon]\nmachine = \"build-7\"\n");
+        assert_eq!(named.machine, "build-7");
+        assert_eq!(named.storage.sinks[0].backend.options["machine"], "build-7");
+    }
+
+    #[test]
+    fn daemon_machine_rejects_odd_names() {
+        for bad in [
+            "\" laptop\"",
+            "\"a\\tb\"",
+            &format!("\"{}\"", "x".repeat(256)),
+        ] {
+            let err = parse_err(&format!("[daemon]\nmachine = {bad}\n"));
+            assert!(err.to_string().contains("daemon.machine"), "{bad}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_new_daemon_machine_needs_a_restart() {
+        use crate::config::reload::plan;
+        let running = resolve_text("");
+        let p = plan(&running, resolve_text("[daemon]\nmachine = \"build-7\"\n"));
+        assert_eq!(p.needs_restart, ["daemon.machine"]);
+        assert!(p.applied.is_empty(), "{:?}", p.applied);
+        assert_eq!(p.settings.machine, "laptop.example.com");
+        assert_eq!(p.settings.config.daemon.machine, "");
     }
 
     #[test]

@@ -163,6 +163,10 @@ pub struct Daemon {
     /// belong to it.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub user: String,
+    /// This computer's name in records that leave it: event sinks (`machine` column) and
+    /// webhooks. `""` = the host name.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub machine: String,
 }
 
 impl Default for Daemon {
@@ -170,6 +174,7 @@ impl Default for Daemon {
         Self {
             max_hibernate: Some(HumanDuration::from_secs(4 * 3600)),
             user: String::new(),
+            machine: String::new(),
         }
     }
 }

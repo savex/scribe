@@ -11,6 +11,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Schema v5: every event and metric row names the computer that recorded it (`machine` column, both
+  backends), so a central Postgres history keeps computers apart. New config key `[daemon] machine`
+  (default: the host name; needs a restart), also sent by webhooks.
 - More docs in `docs/`: install and uninstall, troubleshooting, privacy and data, security model,
   fleet history with Postgres, writing a module.
 - User docs in `docs/`: how scribe works (with a diagram), status and health warnings, configuration,

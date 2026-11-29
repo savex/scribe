@@ -16,15 +16,21 @@ pub(crate) fn delete_before(c: &mut Connection, cutoff: i64) -> rusqlite::Result
     Ok((events + metrics) as u64)
 }
 
-pub(crate) fn write_batch(c: &mut Connection, batch: &[StoredEvent]) -> rusqlite::Result<()> {
+/// `machine` goes into every row (schema v5); `None` leaves it NULL.
+pub(crate) fn write_batch(
+    c: &mut Connection,
+    batch: &[StoredEvent],
+    machine: Option<&str>,
+) -> rusqlite::Result<()> {
     let tx = c.transaction()?;
     {
         let mut event = tx.prepare_cached(
-            "INSERT INTO events (ts, kind, module, host, schema_version, payload)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO events (ts, kind, module, host, schema_version, payload, machine)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         )?;
         let mut metric = tx.prepare_cached(
-            "INSERT INTO metrics (ts, module, name, labels, value) VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO metrics (ts, module, name, labels, value, machine)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
         )?;
         for e in batch {
             let row = encode(e);
@@ -35,7 +41,8 @@ pub(crate) fn write_batch(c: &mut Connection, batch: &[StoredEvent]) -> rusqlite
                     m.module.as_ref(),
                     m.name.as_ref(),
                     labels,
-                    m.value
+                    m.value,
+                    machine
                 ])?;
             } else {
                 event.execute(params![
@@ -44,7 +51,8 @@ pub(crate) fn write_batch(c: &mut Connection, batch: &[StoredEvent]) -> rusqlite
                     row.module,
                     row.host,
                     row.schema,
-                    row.payload.to_string()
+                    row.payload.to_string(),
+                    machine
                 ])?;
             }
         }

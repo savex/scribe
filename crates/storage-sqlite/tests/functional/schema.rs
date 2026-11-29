@@ -106,7 +106,7 @@ fn v3_migrates_to_v4_with_empty_hourly_buckets() {
     let dir = tempfile::tempdir().unwrap();
     let s = store(&snapshot(3, dir.path()));
     block_on(s.migrate()).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 4);
+    assert_eq!(s.schema_version().unwrap(), SCHEMA_VERSION);
     let hours = block_on(s.host_hours("api.example.com", std::time::UNIX_EPOCH)).unwrap();
     assert!(hours.is_empty(), "hours before v4 were never counted");
 }
@@ -137,4 +137,46 @@ fn the_v4_snapshot_reads_back() {
             )
         ]
     );
+}
+
+#[test]
+fn v4_migrates_to_v5_and_old_rows_name_no_machine() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = snapshot(4, dir.path());
+    let s = store(&path);
+    block_on(s.migrate()).unwrap();
+    assert_eq!(s.schema_version().unwrap(), 5);
+    let db = rusqlite_open(&path);
+    let named: i64 = db
+        .query_row(
+            "SELECT count(*) FROM events WHERE machine IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(named, 0, "rows from before v5 have no machine");
+}
+
+#[test]
+fn the_v5_snapshot_reads_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = snapshot(5, dir.path());
+    block_on(store(&path).migrate()).unwrap();
+    let db = rusqlite_open(&path);
+    let rows: Vec<(i64, Option<String>)> = db
+        .prepare("SELECT id, machine FROM events ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        rows.last(),
+        Some(&(8, Some("laptop.example.com".to_owned())))
+    );
+    assert!(rows[..rows.len() - 1].iter().all(|(_, m)| m.is_none()));
+    let metric: Option<String> = db
+        .query_row("SELECT machine FROM metrics WHERE id = 2", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(metric.as_deref(), Some("laptop.example.com"));
 }

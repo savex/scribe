@@ -40,9 +40,9 @@ Nothing, unless you set it up:
 
 | You configure | What is sent |
 |---|---|
-| A webhook (`[[alerts.webhooks]]`) | each alert: time, host, address, program, reason |
+| A webhook (`[[alerts.webhooks]]`) | each alert: time, host, address, program, reason, and this computer's name |
 | A threat-list download (`[[policy.threat_lists]] url`) | an ordinary download; nothing about you |
-| A Postgres sink (`[[storage.sinks]] kind = "postgres"`) | the history you choose (`events`), over an encrypted connection |
+| A Postgres sink (`[[storage.sinks]] kind = "postgres"`) | the history you choose (`events`), with this computer's name, over an encrypted connection |
 
 scribe has no telemetry and doesn't check for updates.
 

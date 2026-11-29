@@ -59,7 +59,10 @@ pub fn plan(running: &Settings, new: Settings) -> ReloadPlan {
         "modules",
         old.modules != cfg.modules || old.privacy != cfg.privacy,
     );
-    live("daemon", old.daemon != cfg.daemon);
+    live(
+        "daemon",
+        old.daemon.max_hibernate != cfg.daemon.max_hibernate || old.daemon.user != cfg.daemon.user,
+    );
     live("log.level", old.log.level != cfg.log.level);
     live("alerts", old.alerts != cfg.alerts);
     let mut restart = |key, changed: bool| {
@@ -68,6 +71,8 @@ pub fn plan(running: &Settings, new: Settings) -> ReloadPlan {
         }
     };
     restart("data_dir", running.data_dir != new.data_dir);
+    // The sinks get it when they are built; webhooks keep the running name too, so all agree.
+    restart("daemon.machine", old.daemon.machine != cfg.daemon.machine);
     restart("api", old.api != cfg.api);
     restart("sensor", old.sensor != cfg.sensor);
     restart("storage.state", old.storage.state != cfg.storage.state);
@@ -97,7 +102,10 @@ pub fn plan(running: &Settings, new: Settings) -> ReloadPlan {
     settings.config.policy = cfg.policy.clone();
     settings.config.modules = cfg.modules.clone();
     settings.config.privacy = cfg.privacy.clone();
-    settings.config.daemon = cfg.daemon.clone();
+    settings.config.daemon = crate::config::model::Daemon {
+        machine: old.daemon.machine.clone(),
+        ..cfg.daemon.clone()
+    };
     settings.config.alerts = cfg.alerts.clone();
     settings.config.log.level = cfg.log.level;
     settings.log.level = new.log.level;

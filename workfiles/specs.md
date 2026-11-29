@@ -118,7 +118,7 @@ Hosts and alerts carry the process path and pid when the sensor can see them (na
 The admin changes the mode at runtime (`scribe mode caution`); it applies from the next flow, and hosts learned before stay quiet. Baselines are kept per profile and edited with `scribe baseline add/rm`. Scenario: `mode-switch-via-api`.
 
 ### UC-9 Send history to a central database
-The fleet operator adds a PostgreSQL event sink to each host's config, subscribed to `flow` and `alert` events. Local SQLite stays the state store. If the central database is unreachable, events are spooled locally and replayed in order when it returns.
+The fleet operator adds a PostgreSQL event sink to each host's config, subscribed to `flow` and `alert` events; every row names the host that sent it (`machine`, schema v5). Local SQLite stays the state store. If the central database is unreachable, events are spooled locally and replayed in order when it returns.
 
 ### UC-10 Install, upgrade, uninstall
 The admin installs a package (`.deb` / `.rpm`, notarized `.pkg`, MSI); the service starts and reports healthy. Upgrades keep hosts, counters, baselines and mode. Uninstall removes the service and binaries, and the data only on request. Covered by `tests/e2e/`.
@@ -740,6 +740,15 @@ hour's start). Every host upsert with a non-zero delta adds to the bucket of its
 transaction. `StateStore::host_hours(host, since)` reads them (API `ListHostHours`, `scribe hosts --hourly`);
 `prune_host_hours(before)` deletes old ones, which `scribed` does at start and every hour for buckets older
 than `[storage.hours] keep` (default `90d`, `""` = forever). Host totals are never pruned.
+
+### 10.3.3 Schema v5: the recording computer (implemented in phase 12)
+
+Migration `0005_machine.sql` for both backends, snapshots `testdata/db/sqlite/v5.db` and `postgres/v5_seed.sql`
+(from `seed_v5.sql`): `events.machine` and `metrics.machine` (text, NULL for rows from before v5), Postgres
+index `events (machine, ts)`. Sinks write the backend option `machine` into every row; `scribed` sets it for
+each sink from `[daemon] machine` (`""` = the host name, at most 255 bytes, no control characters or outer
+spaces; needs a restart), which webhooks send as `machine` too. Fleet queries group or filter by it (UC-9).
+Reads don't return it (`StoredEvent` has no machine). Heartbeats (NFR-18) come with the next schema version.
 
 ### 10.4 SQLite backend (implemented in phase 1)
 

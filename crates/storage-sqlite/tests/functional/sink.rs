@@ -131,3 +131,38 @@ fn a_bad_record_rolls_back_the_whole_batch() {
         "nothing from the failed batch is stored"
     );
 }
+
+#[test]
+fn every_row_names_the_machine_from_the_options() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("events.db");
+    let options = HashMap::from([
+        ("path".to_owned(), path.to_string_lossy().into_owned()),
+        ("machine".to_owned(), "laptop.example.com".to_owned()),
+    ]);
+    let s = SqliteSink::from_options("local", &options).unwrap();
+    block_on(s.migrate()).unwrap();
+    block_on(s.write_batch(&[audit(1, "started"), metric(2)])).unwrap();
+
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let machines = |table: &str| -> Vec<Option<String>> {
+        db.prepare(&format!("SELECT machine FROM {table}"))
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert_eq!(machines("events"), [Some("laptop.example.com".to_owned())]);
+    assert_eq!(machines("metrics"), [Some("laptop.example.com".to_owned())]);
+
+    // Without the option the column stays empty.
+    let other = tempfile::tempdir().unwrap();
+    let plain = sink(other.path());
+    block_on(plain.write_batch(&[audit(3, "started")])).unwrap();
+    let db = rusqlite::Connection::open(plain.path()).unwrap();
+    let machine: Option<String> = db
+        .query_row("SELECT machine FROM events", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(machine, None);
+}
