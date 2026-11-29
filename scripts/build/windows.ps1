@@ -120,6 +120,7 @@ function Invoke-CargoBuild([bool]$IsRelease) {
     $arguments = @('build', '--locked', '--target', $Target)
     if ($IsRelease) { $arguments += '--release' }
     foreach ($p in ($Config.RELEASE_PACKAGES -split ' ')) { if ($p) { $arguments += @('-p', $p) } }
+    if ($Config.RELEASE_FEATURES) { $arguments += @('--features', $Config.RELEASE_FEATURES) }
     Say "build $Target ($(if ($IsRelease) { 'release' } else { 'debug' }))"
     Invoke-Tool cargo $arguments
 }

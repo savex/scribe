@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# macOS runner (sudo): the .pkg from scripts/build/macos-pkg.sh. Installer installs it and
+# scribed runs from the LaunchDaemon with universal binaries; a member of the scribe group reads its
+# status; installing it again upgrades in place and keeps the config;
+# /usr/local/share/scribe/uninstall.sh uninstall --purge leaves nothing behind, not even the receipt.
+# With --signed, the programs and the package must carry Developer ID signatures and, with
+# --notarized, the package a stapled notarization ticket that Gatekeeper accepts.
+#
+#   pkg-check.sh [--signed] [--notarized] <scribe-…-universal-apple-darwin.pkg>
+set -euo pipefail
+
+signed="" notarized=""
+while [[ $# -gt 1 ]]; do
+  case $1 in
+    --signed) signed=1; shift ;;
+    --notarized) signed=1 notarized=1; shift ;;
+    *) break ;;
+  esac
+done
+[[ $# == 1 ]] || { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+pkg=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+me=$(id -un)
+config="/Library/Application Support/scribe/scribe.toml"
+fail() { echo "::error::$*"; exit 1; }
+
+[[ $(uname -s) == Darwin ]] || fail "pkg-check.sh runs on macOS"
+[[ ! -e /usr/local/bin/scribed ]] || fail "/usr/local/bin/scribed exists (a manual install?)"
+
+cleanup() {
+  local status=$?
+  if [[ $status != 0 ]]; then
+    echo "--- logs"
+    sudo sh -c 'tail -n 60 /var/log/scribe/* /Library/Logs/scribe/* /var/log/install.log 2>/dev/null' | tail -120 || true
+  fi
+  if [[ -x /usr/local/share/scribe/uninstall.sh ]]; then
+    sudo /usr/local/share/scribe/uninstall.sh uninstall --purge >/dev/null 2>&1 || true
+  fi
+  exit "$status"
+}
+trap cleanup EXIT
+
+if [[ -n $signed ]]; then
+  pkgutil --check-signature "$pkg" | tee /dev/stderr | grep -q 'Developer ID Installer' \
+    || fail "the package is not signed with a Developer ID Installer certificate"
+fi
+if [[ -n $notarized ]]; then
+  xcrun stapler validate "$pkg" || fail "no stapled notarization ticket"
+  spctl --assess --type install --verbose=2 "$pkg" 2>&1 | tee /dev/stderr | grep -q 'source=Notarized Developer ID' \
+    || fail "Gatekeeper does not accept the package as notarized"
+fi
+
+sudo installer -pkg "$pkg" -target / -verboseR | tail -5
+for b in scribed scribe; do
+  archs=$(lipo -archs "/usr/local/bin/$b")
+  [[ $archs == *arm64* && $archs == *x86_64* ]] || fail "/usr/local/bin/$b is not universal: $archs"
+  if [[ -n $signed ]]; then
+    codesign --verify --strict "/usr/local/bin/$b" || fail "$b: signature broken"
+    codesign -dvv "/usr/local/bin/$b" 2>&1 | grep -q 'Authority=Developer ID Application' \
+      || fail "$b is not signed with a Developer ID Application certificate"
+    codesign -dvv "/usr/local/bin/$b" 2>&1 | grep -q 'flags=.*runtime' || fail "$b lacks the hardened runtime"
+  fi
+done
+pkgutil --pkg-info io.github.savex.scribe >/dev/null || fail "no receipt for io.github.savex.scribe"
+launchctl print system/io.github.savex.scribed >/dev/null || fail "the LaunchDaemon is not loaded"
+[[ -S /var/run/scribe/api.sock ]] || fail "scribed is not running (no API socket)"
+[[ -f /Library/LaunchAgents/io.github.savex.scribe-notify.plist ]] || fail "the notify LaunchAgent is missing"
+mode=$(sudo stat -f '%Lp %Su:%Sg' "$config")
+[[ $mode == "640 root:wheel" ]] || fail "$config is $mode, not 640 root:wheel"
+
+# The runner has no one at the console: join the group as the install would for that person.
+sudo dseditgroup -o edit -a "$me" -t user scribe
+status=$(sudo -u "$me" /usr/local/bin/scribe status)
+echo "$status"
+grep -q '^sensor ' <<<"$status" || fail "a member of the scribe group cannot read scribed's status"
+
+# Upgrade in place: the config stays and scribed comes back.
+echo "# kept across upgrades" | sudo tee -a "$config" >/dev/null
+sudo installer -pkg "$pkg" -target / | tail -2
+sudo grep -q 'kept across upgrades' "$config" || fail "the upgrade replaced $config"
+sudo -u "$me" /usr/local/bin/scribe status >/dev/null || fail "scribed did not come back after the upgrade"
+
+sudo /usr/local/share/scribe/uninstall.sh uninstall --purge
+for f in /usr/local/bin/scribed /usr/local/bin/scribe /usr/local/share/scribe \
+  /Library/LaunchDaemons/io.github.savex.scribed.plist \
+  /Library/LaunchAgents/io.github.savex.scribe-notify.plist "/Library/Application Support/scribe"; do
+  sudo test ! -e "$f" || fail "$f left after uninstall --purge"
+done
+! pkgutil --pkg-info io.github.savex.scribe >/dev/null 2>&1 || fail "the receipt is left"
+! dseditgroup -o read scribe >/dev/null 2>&1 || fail "group scribe left"
+echo "pkg check passed"

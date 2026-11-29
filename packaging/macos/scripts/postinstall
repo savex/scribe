@@ -1,0 +1,56 @@
+#!/bin/bash
+# scribe .pkg (plan phase 13): what scripts/install/macos.sh does after copying the files.
+# Installer runs this as root; $3 is the target volume.
+#   - groups `scribe` (may read the API) and `scribe-admin` (may also control scribed); the
+#     person at the console joins `scribe`
+#   - /Library/Application Support/scribe (config and data, 0750), logs in /var/log/scribe and
+#     /Library/Logs/scribe; the config from /usr/local/share/scribe/scribe.toml only if there is
+#     none yet (upgrades keep it)
+#   - the LaunchDaemon loaded and running (the LaunchAgent for `scribe notify` is loaded by each
+#     user: launchctl bootstrap gui/$(id -u) /Library/LaunchAgents/io.github.savex.scribe-notify.plist)
+set -euo pipefail
+SUPPORT="/Library/Application Support/scribe"
+SHARE=/usr/local/share/scribe
+LABEL=io.github.savex.scribed
+
+[[ ${3:-/} == / ]] || { echo "scribe: installed on $3; start it from that system"; exit 0; }
+
+# The owner and mode preinstall noted for folders that existed before.
+SAVED=/private/var/tmp/io.github.savex.scribe.dirs
+if [[ -f $SAVED ]]; then
+  while read -r owner mode dir; do
+    [[ -d $dir ]] && chown "$owner" "$dir" && chmod "$mode" "$dir"
+  done <"$SAVED"
+  rm -f "$SAVED"
+fi
+
+make_group() {
+  dseditgroup -o read "$1" >/dev/null 2>&1 || dseditgroup -o create -r "$2" "$1"
+}
+make_group scribe "scribe API (read)"
+make_group scribe-admin "scribe API (control)"
+
+user=$(stat -f%Su /dev/console 2>/dev/null || true)
+if [[ -n $user && $user != root && $user != _mbsetupuser && $user != loginwindow ]]; then
+  if ! dseditgroup -o checkmember -m "$user" scribe >/dev/null 2>&1; then
+    dseditgroup -o edit -a "$user" -t user scribe
+    echo "scribe: added $user to the scribe group (new terminal windows have it)"
+  fi
+fi
+
+# Not writable by others: scribed refuses to start otherwise.
+install -d -m 0750 -o root -g wheel "$SUPPORT" /var/log/scribe /Library/Logs/scribe
+if [[ ! -e $SUPPORT/scribe.toml ]]; then
+  install -m 0640 -o root -g wheel "$SHARE/scribe.toml" "$SUPPORT/scribe.toml"
+fi
+# /var/run is emptied at boot: scribed creates /var/run/scribe with the scribe group itself.
+if [[ -d /var/run/scribe ]]; then chgrp scribe /var/run/scribe; fi
+
+launchctl bootstrap system "/Library/LaunchDaemons/$LABEL.plist"
+for _ in $(seq 30); do
+  [[ -S /var/run/scribe/api.sock ]] && { echo "scribe: scribed is running"; exit 0; }
+  sleep 1
+done
+# The files are in place; a scribed that doesn't come up is reported, not a failed install.
+echo "scribe: scribed did not start; see /var/log/scribe/ and /Library/Logs/scribe/scribed.stderr.log" >&2
+exit 0

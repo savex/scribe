@@ -9,11 +9,14 @@
 # `user = "scribe"` under [daemon]: scribed leaves root once its sensor is open.
 # nfpm NFPM_VERSION (scripts/build/config) is taken from the PATH, else downloaded once into
 # target/tools/ and checked against its NFPM_SHA256_* sum. Runs on Linux and macOS.
+# Signing: with SCRIBE_PACKAGE_KEY set to an OpenPGP private key file (ASCII-armored; its
+# passphrase, if any, in NFPM_PASSPHRASE), the .rpm gets an RPM signature and the .deb a debsigs
+# origin signature (`_gpgorigin`); scripts/ci/package-signature-check.sh checks both.
 set -euo pipefail
 # shellcheck source=common.sh
 source "$(dirname "$0")/common.sh"
 
-[[ $# -ge 2 ]] || { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[[ $# -ge 2 ]] || { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 bins=$(cd "$1" && pwd)
 target=$2
 version=${3:-${SCRIBE_VERSION:-$(build_version)}}
@@ -65,6 +68,15 @@ sed -e "s|\${SCRIBE_VERSION}|$version|g" -e "s|\${PKG_ARCH}|$arch|g" \
   -e "s|\${BINS}|$bins|g" -e "s|\${STAGE}|$stage|g" \
   "$ROOT/packaging/linux/nfpm.yaml" >"$stage/nfpm.yaml"
 if grep -q '\${' "$stage/nfpm.yaml"; then die "packaging/linux/nfpm.yaml uses a variable this script doesn't set"; fi
+if [[ -n ${SCRIBE_PACKAGE_KEY:-} ]]; then
+  key=$(cd "$(dirname "$SCRIBE_PACKAGE_KEY")" && pwd)/$(basename "$SCRIBE_PACKAGE_KEY")
+  [[ -r $key ]] || die "SCRIBE_PACKAGE_KEY: cannot read $SCRIBE_PACKAGE_KEY"
+  [[ $key != *$'\n'* && $key != *'"'* ]] || die "SCRIBE_PACKAGE_KEY: odd characters in the path"
+  grep -q '^\(deb\|rpm\):' "$stage/nfpm.yaml" && die "packaging/linux/nfpm.yaml has its own deb: / rpm: section"
+  printf 'deb:\n  signature:\n    type: origin\n    key_file: "%s"\nrpm:\n  signature:\n    key_file: "%s"\n' \
+    "$key" "$key" >>"$stage/nfpm.yaml"
+  say "signing the packages with $(basename "$key")"
+fi
 
 mkdir -p "$ROOT/dist"
 for packager in deb rpm; do

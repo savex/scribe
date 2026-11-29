@@ -43,14 +43,24 @@ The script adds the person who ran `sudo` to `scribe` (`--no-join` skips it). Ru
 
 ## macOS
 
-There is no `.pkg` yet. Use the install script, from a release archive or a build of this repository:
+Needs macOS 11 or newer, Apple silicon or Intel.
+
+**With the installer:** double-click `scribe-<version>-universal-apple-darwin.pkg`, or:
+
+```bash
+sudo installer -pkg scribe-<version>-universal-apple-darwin.pkg -target /
+```
+
+The package is signed with a Developer ID and notarized by Apple. It starts scribed right away and adds
+you to the `scribe` group. Open a new terminal afterwards so the membership applies.
+
+**With the install script** (from a release archive or a build of this repository):
 
 ```bash
 sudo scripts/install/macos.sh install
 ```
 
-scribed runs as root under launchd and uses packet capture. Open a new terminal afterwards so the
-`scribe` group membership applies.
+Either way, scribed runs as root under launchd and uses packet capture.
 
 ## Windows
 
@@ -119,6 +129,7 @@ Uninstalling keeps your config, data and logs unless you ask to remove them.
 | `.deb` | `sudo apt remove scribe` | `sudo apt purge scribe` |
 | `.rpm` | `sudo dnf remove scribe` | then delete `/etc/scribe`, `/var/lib/scribe`, `/var/log/scribe` |
 | Linux script | `sudo scripts/install/linux.sh uninstall` | add `--purge` |
+| macOS `.pkg` | `sudo /usr/local/share/scribe/uninstall.sh uninstall` | add `--purge` |
 | macOS script | `sudo scripts/install/macos.sh uninstall` | add `--purge` |
 | MSI | Settings > Apps > scribe > Uninstall | then delete `C:\Program Files\scribe` |
 | Windows script | `scripts\install\windows.ps1 uninstall` | add `-Purge` |

@@ -40,6 +40,7 @@ linux_build() {
   local args=(build --locked --target "$target")
   [[ $profile == release ]] && args+=(--release)
   for p in $RELEASE_PACKAGES; do args+=(-p "$p"); done
+  [[ -n ${RELEASE_FEATURES:-} ]] && args+=(--features "$RELEASE_FEATURES")
   say "build $target ($profile)"
   cargo "${args[@]}"
 }

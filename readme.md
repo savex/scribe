@@ -128,7 +128,8 @@ uses an uncommon port, or uses a random-looking name.
 
 ## Using scribe
 
-Install packages are not published yet. Until then, build from source (see [For developers](#for-developers)).
+Packages (`.deb`, `.rpm`, MSI, macOS `.pkg`) come with the next release; see [docs/install.md](docs/install.md).
+Until then, build from source (see [For developers](#for-developers)).
 
 Check your settings, then start the service:
 
@@ -207,8 +208,9 @@ The [docs](docs/README.md) folder has guides in plain language:
 | Live capture with the pcap sensor (every system), with the process of each connection from the system's socket table | Done |
 | Command-line queries and the local API (Unix socket, Windows named pipe) | Done |
 | Alert outputs (notifications, log, webhook), threat-list downloads, OS key stores | Done |
-| Native sensors for Linux, Windows and macOS (every connection, even the shortest, with its process) | Planned |
-| PostgreSQL, installers | Planned |
+| Native sensors for Linux (eBPF) and Windows (ETW); macOS keeps packet capture with the socket table | Done |
+| PostgreSQL: a central history and a shared state store | Done |
+| Installers: `.deb`, `.rpm`, MSI, macOS `.pkg`; signed releases | Done (first published with the next release) |
 
 Details: [workfiles/status.md](workfiles/status.md) and [workfiles/plan.md](workfiles/plan.md).
 Changes: [changelog.md](changelog.md).

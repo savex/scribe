@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Installs or removes scribed as a launchd daemon by hand, until the notarized .pkg of plan phase 13
-# does it. Run with sudo.
+# Installs or removes scribed as a launchd daemon by hand. The .pkg (plan phase 13) does the same
+# install and ships this script as /usr/local/share/scribe/uninstall.sh. Run with sudo.
 #
 #   scripts/install/macos.sh install [--from <dir>] [--no-join] [--dry-run]
 #   scripts/install/macos.sh uninstall [--purge] [--dry-run]
@@ -12,8 +12,9 @@
 #            and running. Run it again to upgrade. The `scribe notify` LaunchAgent goes to
 #            /Library/LaunchAgents/ (each user loads it). scribed runs as root: pcap needs /dev/bpf
 #            each time capture starts again after hibernation.
-# uninstall  stops and removes the daemon, the agent and the binaries; keeps the config, data, logs
-#            and groups unless --purge.
+# uninstall  stops and removes the daemon, the agent and the binaries (and what the .pkg added:
+#            /usr/local/share/scribe and its receipt); keeps the config, data, logs and groups
+#            unless --purge.
 # --from     the folder with scribed and scribe: an extracted release archive (the default when
 #            this script sits in one), else this repository's release build
 #            (target/<this Mac's arch>-apple-darwin/release, target/universal-apple-darwin/release,
@@ -33,6 +34,8 @@ STDERR_LOGS=/Library/Logs/scribe
 LABEL=io.github.savex.scribed
 DAEMON=/Library/LaunchDaemons/$LABEL.plist
 AGENT=/Library/LaunchAgents/io.github.savex.scribe-notify.plist
+SHARE=/usr/local/share/scribe
+PKG_ID=io.github.savex.scribe
 
 DRY=""
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
@@ -41,7 +44,7 @@ run() {
   if [[ -n $DRY ]]; then printf '    %s\n' "$*"; else "$@"; fi
 }
 
-usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 find_bins() {
   local from=$1 arch dir
@@ -138,8 +141,8 @@ install_scribed() {
   config=$(find_file "$bins" scribe.toml config/scribe.toml)
   say "installing $("$bins/scribed" --version) from $bins"
   if xattr -p com.apple.quarantine "$bins/scribed" >/dev/null 2>&1; then
-    echo "    note: $bins/scribed is quarantined (downloaded, not notarized before phase 13);"
-    echo "    if launchd can't start it, check System Settings → Privacy & Security"
+    echo "    note: $bins/scribed is quarantined (downloaded from an archive, which isn't notarized:"
+    echo "    the .pkg is); if launchd can't start it, check System Settings → Privacy & Security"
   fi
 
   say "groups"
@@ -207,6 +210,9 @@ uninstall_scribed() {
     unloaded
   fi
   run rm -f "$DAEMON" "$AGENT" "$BIN/scribed" "$BIN/scribe"
+  # Installed from the .pkg: its shared files and the receipt, so Installer sees no scribe left.
+  if [[ -n $DRY || -d $SHARE ]]; then run rm -rf "$SHARE"; fi
+  if [[ -n $DRY ]] || pkgutil --pkg-info "$PKG_ID" >/dev/null 2>&1; then run pkgutil --forget "$PKG_ID"; fi
   if [[ -n $purge ]]; then
     say "removing config, data, logs and the groups"
     run rm -rf "$SUPPORT" "$LOGS" "$STDERR_LOGS" /var/run/scribe

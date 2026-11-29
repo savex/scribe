@@ -92,6 +92,18 @@ jobs:
         shell: pwsh
         run: scripts/ci/msi-check.ps1 -Bin (Resolve-Path target/debug).Path
 
+      - name: macOS installer (.pkg)
+        # A universal .pkg from debug builds for both architectures (unsigned: the Release job
+        # signs and notarizes); install, upgrade and remove it with Installer.
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add x86_64-apple-darwin
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build -p scribe-daemon -p scribe-cli --locked --target "$t"
+          done
+          pkg=$(scripts/build/macos-pkg.sh target/aarch64-apple-darwin/debug target/x86_64-apple-darwin/debug | tail -1)
+          scripts/ci/pkg-check.sh "$pkg"
+
       - name: Linux packages (.deb on the runner, .rpm in Fedora)
         # Build both with nfpm from the debug build; install, upgrade and purge the .deb with
         # systemd; install and remove the .rpm in a container.

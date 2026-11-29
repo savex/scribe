@@ -6,9 +6,17 @@
 # MINISIGN_SECRET_KEY, an unencrypted key made with `minisign -G -W`; its public key is
 # packaging/minisign.pub, and once that file exists a release without the secret fails), and every
 # file gets a GitHub build-provenance attestation (`gh attestation verify <file> -R <repo>`).
+# The .deb and .rpm are also signed with OpenPGP (secret PACKAGE_GPG_KEY, an ASCII-armored private
+# key, passphrase in PACKAGE_GPG_PASSPHRASE if it has one; public key packaging/scribe-packages.asc,
+# shipped in the release; same rule: once the public key exists, a release without the secret fails).
+# The macOS .pkg (universal) is signed with Developer ID certificates and notarized (secrets
+# MACOS_DEVELOPER_ID_APP_P12 / _INSTALLER_P12, base64 .p12 files, with _PASSWORD each; an App Store
+# Connect API key in APPLE_NOTARY_KEY, APPLE_NOTARY_KEY_ID, APPLE_NOTARY_ISSUER); once
+# packaging/macos/team-id names the team, a release without them fails, before that it has no .pkg.
+# The job installs, upgrades and removes the package on its runner (scripts/ci/pkg-check.sh).
 #
 # Dry run (dispatch with dry_run, any branch): builds, packages and signs what that branch builds
-# (with a key made in the job when the secret is missing), and uploads it as the run's artifact
+# (with keys made in the job when the secrets are missing), and uploads it as the run's artifact
 # `release-dry-run`; no tag needed, no release, no attestations.
 name: Release
 
@@ -110,7 +118,15 @@ jobs:
       - uses: ./.github/actions/linux-build-deps
 
       - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }} -p scribe-daemon -p scribe-cli
+        shell: bash
+        run: |
+          # The packages and features in scripts/build/config (with Postgres, phase 12).
+          packages=$(sed -n 's/^RELEASE_PACKAGES=//p' scripts/build/config)
+          features=$(sed -n 's/^RELEASE_FEATURES=//p' scripts/build/config)
+          args=()
+          for p in $packages; do args+=(-p "$p"); done
+          [[ -n $features ]] && args+=(--features "$features")
+          cargo build --release --locked --target ${{ matrix.target }} "${args[@]}"
 
       - name: Package
         shell: bash
@@ -140,6 +156,11 @@ jobs:
               || { echo "::error::scribed rejects the shipped config"; exit 1; }
             grep -q '^\[modules.url\]' <<<"$effective" \
               || { echo "::error::the URL module is missing from the effective config"; exit 1; }
+            # Built with Postgres: a config with a Postgres sink passes the check.
+            printf '%s\n' '[[storage.sinks]]' 'name = "fleet"' 'kind = "postgres"' \
+              'url = "postgres://scribe@db.example.com/scribe"' > "$RUNNER_TEMP/pg.toml"
+            "dist/$name/scribed$exe" --check-config --config "$RUNNER_TEMP/pg.toml" >/dev/null \
+              || { echo "::error::this scribed has no Postgres backend"; exit 1; }
           fi
           cd dist
           if [[ -n "$exe" ]]; then 7z a -tzip "$name.zip" "$name" >/dev/null; else tar czf "$name.tar.gz" "$name"; fi
@@ -150,9 +171,48 @@ jobs:
         shell: pwsh
         run: scripts/build/windows-msi.ps1 -Bins "target/${{ matrix.target }}/release" -Version $env:VERSION
 
-      - name: Linux packages (.deb, .rpm)
+      - name: Linux packages (.deb, .rpm), signed
         if: contains(matrix.target, 'linux')
-        run: scripts/build/linux-packages.sh "target/${{ matrix.target }}/release" "${{ matrix.target }}" "$VERSION"
+        env:
+          PACKAGE_GPG_KEY: ${{ secrets.PACKAGE_GPG_KEY }}
+          NFPM_PASSPHRASE: ${{ secrets.PACKAGE_GPG_PASSPHRASE }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          pub=packaging/scribe-packages.asc
+          key=$RUNNER_TEMP/package-key.asc
+          if [[ -n $PACKAGE_GPG_KEY ]]; then
+            printf '%s\n' "$PACKAGE_GPG_KEY" > "$key"
+          elif [[ $DRY_RUN == true ]]; then
+            echo "::notice::no PACKAGE_GPG_KEY: signing the packages with a key made for this dry run"
+            export GNUPGHOME=$RUNNER_TEMP/gnupg
+            mkdir -m 700 "$GNUPGHOME"
+            gpg --batch --pinentry-mode loopback --passphrase '' \
+              --quick-gen-key "scribe dry run <packages@example.com>" rsa4096 sign 1d
+            gpg --batch --armor --pinentry-mode loopback --passphrase '' --export-secret-keys > "$key"
+            pub=$RUNNER_TEMP/scribe-packages.asc
+            gpg --batch --armor --export > "$pub"
+            unset NFPM_PASSPHRASE
+          elif [[ -f $pub ]]; then
+            echo "::error::$pub exists but the PACKAGE_GPG_KEY secret is not set"; exit 1
+          else
+            echo "::warning::packages not signed: add packaging/scribe-packages.asc and the PACKAGE_GPG_KEY secret (packaging/README.md)"
+            key=""
+          fi
+          if [[ -n $key ]]; then chmod 600 "$key"; export SCRIBE_PACKAGE_KEY=$key; fi
+          scripts/build/linux-packages.sh "target/${{ matrix.target }}/release" "${{ matrix.target }}" "$VERSION" \
+            > "$RUNNER_TEMP/packages"
+          mapfile -t pkgs < "$RUNNER_TEMP/packages"
+          if [[ -n $key ]]; then
+            rm -f "$key"
+            if [[ -f $pub ]]; then
+              sudo apt-get install -yq --no-install-recommends rpm >/dev/null
+              scripts/ci/package-signature-check.sh "$pub" "${pkgs[@]}"
+              # The key people import to check the packages, next to them in the release.
+              if [[ $pub == packaging/* ]]; then cp "$pub" dist/; fi
+            else
+              echo "::warning::signed, but there is no $pub to check the signatures against"
+            fi
+          fi
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
@@ -160,9 +220,109 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  macos-pkg:
+    name: macOS installer (.pkg)
+    needs: [verify, build]
+    runs-on: macos-latest
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+      DRY_RUN: ${{ inputs.dry_run || false }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: dist-*-apple-darwin
+          path: in
+          merge-multiple: true
+
+      - name: Signing keychain
+        id: keys
+        env:
+          APP_P12: ${{ secrets.MACOS_DEVELOPER_ID_APP_P12 }}
+          APP_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_APP_PASSWORD }}
+          INSTALLER_P12: ${{ secrets.MACOS_DEVELOPER_ID_INSTALLER_P12 }}
+          INSTALLER_PASSWORD: ${{ secrets.MACOS_DEVELOPER_ID_INSTALLER_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: |
+          team=$(tr -d '[:space:]' < packaging/macos/team-id 2>/dev/null || true)
+          if [[ -z $APP_P12 || -z $INSTALLER_P12 || -z $NOTARY_KEY || -z $NOTARY_KEY_ID || -z $NOTARY_ISSUER ]]; then
+            if [[ $DRY_RUN == true ]]; then
+              echo "::notice::no Apple signing secrets: building an unsigned .pkg for this dry run"
+              echo "mode=unsigned" >> "$GITHUB_OUTPUT"
+            elif [[ -n $team ]]; then
+              echo "::error::packaging/macos/team-id is set but the Apple signing secrets are missing (packaging/README.md)"; exit 1
+            else
+              echo "::warning::no .pkg in this release: add packaging/macos/team-id and the Apple signing secrets (packaging/README.md)"
+              echo "mode=skip" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          import() {
+            printf '%s' "$1" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$2" -f pkcs12 \
+              -T /usr/bin/codesign -T /usr/bin/productbuild -T /usr/bin/pkgbuild >/dev/null
+            rm -f "$RUNNER_TEMP/cert.p12"
+          }
+          import "$APP_P12" "$APP_PASSWORD"
+          import "$INSTALLER_P12" "$INSTALLER_PASSWORD"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          app=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application: .*\)"$/\1/p' | head -1)
+          installer=$(security find-identity -v "$keychain" | sed -n 's/.*"\(Developer ID Installer: .*\)"$/\1/p' | head -1)
+          [[ -n $app ]] || { echo "::error::MACOS_DEVELOPER_ID_APP_P12 holds no Developer ID Application identity"; exit 1; }
+          [[ -n $installer ]] || { echo "::error::MACOS_DEVELOPER_ID_INSTALLER_P12 holds no Developer ID Installer identity"; exit 1; }
+          if [[ -n $team && ( $app != *"($team)" || $installer != *"($team)" ) ]]; then
+            echo "::error::the certificates are not from team $team (packaging/macos/team-id)"; exit 1
+          fi
+          umask 077
+          printf '%s\n' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          {
+            echo "SCRIBE_SIGN_APP=$app"
+            echo "SCRIBE_SIGN_INSTALLER=$installer"
+            echo "SCRIBE_KEYCHAIN=$keychain"
+            echo "SCRIBE_NOTARY_KEY=$RUNNER_TEMP/notary.p8"
+            echo "SCRIBE_NOTARY_KEY_ID=$NOTARY_KEY_ID"
+            echo "SCRIBE_NOTARY_ISSUER=$NOTARY_ISSUER"
+          } >> "$GITHUB_ENV"
+          echo "mode=signed" >> "$GITHUB_OUTPUT"
+
+      - name: Build the .pkg
+        if: steps.keys.outputs.mode != 'skip'
+        run: |
+          for t in aarch64 x86_64; do tar xzf "in/scribe-$VERSION-$t-apple-darwin.tar.gz" -C in; done
+          scripts/build/macos-pkg.sh "in/scribe-$VERSION-aarch64-apple-darwin" "in/scribe-$VERSION-x86_64-apple-darwin" "$VERSION"
+
+      - name: Install, upgrade and remove it
+        if: steps.keys.outputs.mode != 'skip'
+        run: scripts/ci/pkg-check.sh ${{ steps.keys.outputs.mode == 'signed' && '--notarized' || '' }} dist/*.pkg
+
+      - name: Remove the signing keychain
+        if: always()
+        run: |
+          [[ -n ${SCRIBE_KEYCHAIN:-} ]] && security delete-keychain "$SCRIBE_KEYCHAIN" || true
+          rm -f "$RUNNER_TEMP/notary.p8"
+
+      - if: steps.keys.outputs.mode != 'skip'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: dist-universal-apple-darwin-pkg
+          path: dist/*.pkg
+          if-no-files-found: error
+
   publish:
     name: ${{ inputs.dry_run && 'Sign (dry run)' || 'Sign and publish release' }}
-    needs: [verify, build]
+    needs: [verify, build, macos-pkg]
     runs-on: ubuntu-latest
     permissions:
       contents: write

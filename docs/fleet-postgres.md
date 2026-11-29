@@ -22,7 +22,8 @@ events you choose) goes to Postgres.
 
 ## 1. Get a scribed with Postgres
 
-Release builds don't include Postgres yet. Build scribed with it:
+Release builds and packages include Postgres (from the release after 0.3.0-alpha.2). To build it
+yourself:
 
 ```bash
 cargo build --release -p scribe-daemon -p scribe-cli --features scribe-daemon/postgres

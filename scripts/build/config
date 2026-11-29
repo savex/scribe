@@ -25,3 +25,5 @@ WIX_VERSION=6.0.2
 
 # Packages that make the release binaries.
 RELEASE_PACKAGES=scribe-daemon scribe-cli
+# Features added to them: release builds can use a Postgres sink or state store (phase 12).
+RELEASE_FEATURES=scribe-daemon/postgres

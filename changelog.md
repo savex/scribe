@@ -11,6 +11,13 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- macOS installer: one universal `.pkg` for Apple silicon and Intel (macOS 11+), signed with a
+  Developer ID and notarized in Release once the Apple secrets are set. It starts scribed, adds you to
+  the `scribe` group, keeps the config on upgrades, and ships `uninstall.sh`. Sensors and Release
+  install, upgrade and remove it (`scripts/ci/pkg-check.sh`).
+- The `.deb` and `.rpm` are signed with OpenPGP (key `scribe-packages.asc` in the release), checked by
+  `scripts/ci/package-signature-check.sh`.
+- Release builds include the Postgres backend (`RELEASE_FEATURES` in `scripts/build/config`).
 - Postgres as the state store (`[storage.state] kind = "postgres"`, schema v6): each computer's
   hosts, counters, baselines and alert and module state are kept apart under its `[daemon] machine`,
   so servers can share one database. `roles.sql` adds `scribe_state`, which may read and change only

@@ -6,6 +6,7 @@
 #   scripts/build/macos.sh test                   tests for this Mac's architecture
 #   scripts/build/macos.sh check                  fmt, clippy, tests, doc examples, tags, fixtures, MSRV
 #   scripts/build/macos.sh release                dist/ archives for aarch64- and x86_64-apple-darwin
+#                                                 and the universal .pkg (scripts/build/macos-pkg.sh)
 #   scripts/build/macos.sh all                    release here, then the Linux release (scripts/build/linux.sh)
 #   scripts/build/macos.sh clean
 #
@@ -39,6 +40,7 @@ cargo_build() {
   local args=(build --locked --target "$target")
   [[ $profile == release ]] && args+=(--release)
   for p in $RELEASE_PACKAGES; do args+=(-p "$p"); done
+  [[ -n ${RELEASE_FEATURES:-} ]] && args+=(--features "$RELEASE_FEATURES")
   if [[ $format == xcode ]]; then
     # Absolute paths so Xcode can open the file at the line.
     cargo "${args[@]}" --message-format=short 2>&1 |
@@ -130,6 +132,12 @@ cmd_release() {
     [[ $t == aarch64-apple-darwin ]] && smoke=smoke
     package "$t" "$(bin_dir "$t" release)" "$version" "$smoke"
   done
+  # The universal installer; signed and notarized when SCRIBE_SIGN_* / SCRIBE_NOTARY_* are set
+  # (scripts/build/macos-pkg.sh).
+  local pkg
+  pkg=$("$ROOT/scripts/build/macos-pkg.sh" "$(bin_dir aarch64-apple-darwin release)" \
+    "$(bin_dir x86_64-apple-darwin release)" "$version" | tail -1)
+  add_sum "$pkg"
 }
 
 cmd_clean() {

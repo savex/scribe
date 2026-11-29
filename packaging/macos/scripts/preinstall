@@ -1,0 +1,28 @@
+#!/bin/bash
+# scribe .pkg (plan phase 13): stop a running scribed before the files are replaced.
+# Installer runs this as root; $3 is the target volume.
+set -uo pipefail
+LABEL=io.github.savex.scribed
+
+[[ ${3:-/} == / ]] || exit 0
+
+# Installer may give folders that already exist the payload's owner (root:wheel): note the owner
+# and mode of the shared ones (Homebrew owns /usr/local/bin on Intel Macs); postinstall puts
+# them back.
+SAVED=/private/var/tmp/io.github.savex.scribe.dirs
+: >"$SAVED"
+for d in /usr/local /usr/local/bin /usr/local/share; do
+  [[ -d $d && ! -L $d ]] && stat -f '%u:%g %Lp %N' "$d" >>"$SAVED"
+done
+if launchctl print "system/$LABEL" >/dev/null 2>&1; then
+  echo "scribe: stopping the running scribed"
+  launchctl bootout "system/$LABEL" || true
+  # bootout returns before launchd lets go of the job; bootstrap fails until it has.
+  for _ in $(seq 40); do
+    launchctl print "system/$LABEL" >/dev/null 2>&1 || exit 0
+    sleep 0.25
+  done
+  echo "scribe: launchd still has $LABEL loaded" >&2
+  exit 1
+fi
+exit 0

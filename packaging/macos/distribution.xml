@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- scribe .pkg (plan phase 13), built by scripts/build/macos-pkg.sh: one universal package.
+     The build script fills in the version placeholder below. -->
+<installer-gui-script minSpecVersion="2">
+    <title>scribe</title>
+    <organization>io.github.savex</organization>
+    <options customize="never" require-scripts="true" rootVolumeOnly="true" hostArchitectures="arm64,x86_64"/>
+    <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
+    <volume-check>
+        <allowed-os-versions>
+            <os-version min="11.0"/>
+        </allowed-os-versions>
+    </volume-check>
+    <welcome file="welcome.html" mime-type="text/html"/>
+    <choices-outline>
+        <line choice="default">
+            <line choice="io.github.savex.scribe"/>
+        </line>
+    </choices-outline>
+    <choice id="default"/>
+    <choice id="io.github.savex.scribe" visible="false">
+        <pkg-ref id="io.github.savex.scribe"/>
+    </choice>
+    <pkg-ref id="io.github.savex.scribe" version="@VERSION@" onConclusion="none">scribe-component.pkg</pkg-ref>
+</installer-gui-script>
