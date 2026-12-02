@@ -420,8 +420,8 @@ Plan phase 15; details in the draft spec [kperf-spec.md](kperf-spec.md) (2026-12
 `FlowHook` module emitting metric samples in three tiers: system-wide TCP / UDP / interface counters
 on all three systems (unprivileged), connection quality per remote host (handshake time, DNS time,
 retransmits, RTT; top 20 hosts per interval), and run-queue latency on Linux through fixed eBPF
-probes in `ProbeHost`. `scribe metrics list | show`; samples go to sinks taking `metric` events.
-10–14 days.
+probes in `ProbeHost` plus Linux perf events (software, tracepoint and, with a PMU, hardware counters).
+`scribe metrics list | show`; samples go to sinks taking `metric` events. 11–15.5 days.
 
 #### 7.4.9 What phase 0b changed from the first draft
 

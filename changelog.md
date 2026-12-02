@@ -107,6 +107,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- kperf draft spec: Linux perf events (software, tracepoint and hardware counters, scribed's own
+  cost, packet drops by reason), checked in the build container; phase 15 now 11–15.5 days.
 - Plan: the kernel metrics module (`kperf`) moves from *Not included* to phase 15 (10–14 days), with
   a draft spec in `workfiles/kperf-spec.md`.
 - Plan: phase 14 gains an encrypted DNS detector module (`encdns`): it names DNS-over-TLS, -QUIC

@@ -74,6 +74,67 @@ through `ProbeHost` (section 4). Optional `{pid}` filter for scribed's own threa
 
 macOS and Windows have no supported equivalent: Tier 1 `load` stands in.
 
+### 2.4 Linux perf events (`perf_event_open`)
+
+Linux's performance-counter interface counts events in the kernel without eBPF programs. Checked
+on 2026-12-01 in the Linux build container (kernel 6.18, arm64 VM under Apple's `container`,
+`perf_event_paranoid = 2`) with a small C probe, as root, as `nobody` and as `nobody` with only
+`CAP_PERFMON`:
+
+| Event | root | `nobody` | `nobody` + `CAP_PERFMON` |
+|---|---|---|---|
+| Hardware (cycles, instructions) | no PMU in the VM (`ENOENT`) | denied | no PMU (`ENOENT`) |
+| Software, own process, user time only (`exclude_kernel`) | ok | **ok** | ok |
+| Software, own process, with kernel time | ok | denied (paranoid 2) | ok |
+| Software, system-wide per CPU (context switches, migrations) | ok | denied | **ok** |
+| Tracepoint counts (`skb:kfree_skb`, `tcp:tcp_retransmit_skb`, `sched:sched_switch`) | ok | denied | **ok** — once the tracepoint id is known; `tracefs` itself isn't readable without root |
+
+PMUs listed in that VM: `software`, `tracepoint`, `kprobe`, `uprobe`, `breakpoint`; no `cpu` /
+`armv8_pmuv3`. Hardware counters exist on bare metal and on VMs with a virtual PMU (KVM `-cpu host`,
+some larger cloud instance types); GitHub's hosted runners are not checked (open question 6).
+
+What `kperf` can take from it:
+
+| Metric | Event | Needs | Adds over tiers 1–3 |
+|---|---|---|---|
+| `kperf.ctx_switches`, `kperf.cpu_migrations` (rate, system) | software, per CPU | `CAP_PERFMON` | cheap scheduler pressure signal next to `runq_latency_us` |
+| `kperf.skb_drops` (rate, system) | tracepoint `skb:kfree_skb` count | `CAP_PERFMON` + id read as root | packets the kernel dropped; `consume_skb` is the normal free, so this counts drops (plus some `NOT_SPECIFIED` frees). **By reason** (5.17+ `reason` field) needs an eBPF probe instead: `skb_drop` in `ProbeHost`, `{reason}` label, top 10 reasons |
+| `kperf.self_task_clock_ms`, `kperf.self_ctx_switches`, `kperf.self_page_faults` | software, own process | nothing (user time) or `CAP_PERFMON` (with kernel time) | scribed's own cost, checked against the NFR CPU target |
+| `kperf.ipc`, `kperf.cache_miss_ratio`, `kperf.branch_miss_ratio` (system or scribed) | hardware: cycles, instructions, cache references / misses, branches / misses | `CAP_PERFMON` and a PMU | CPU efficiency; on a host without a PMU the series are absent and `scribe kperf status` says `no PMU` |
+| per-service counters `{cgroup}` | any of the above with `PERF_FLAG_PID_CGROUP` | `CAP_PERFMON` | cost per systemd service on servers; opt-in list `perf_cgroups` |
+
+Tracepoint **counting** of `tcp:tcp_retransmit_skb` adds nothing over `RetransSegs` (tier 1) and
+has no 4-tuple; per-host retransmits stay with eBPF / `sock_diag` (tier 2).
+
+Mechanics:
+
+- **Who opens:** the privileges keeper (it already keeps `CAP_PERFMON` for the eBPF sensor) opens
+  the counters, and scribed reads the tracepoint ids from `tracefs` while still root at start (ids
+  stay fixed until reboot). The descriptors go to the module like `ProbeHost` maps; reading a
+  counter needs no capability. Self counters need nothing and work with the pcap sensor too.
+- **Per CPU:** system-wide counting is one descriptor per CPU per event, grouped
+  (`PERF_FORMAT_GROUP`) so one `read` per CPU per tick returns every event; 64 CPUs × 6 events =
+  384 descriptors. CPUs coming online are opened on the next tick, ones going away (`ENODEV`) closed.
+- **Multiplexing:** with more hardware events than counters the kernel time-shares them; values are
+  scaled by `time_enabled / time_running` and a sample is dropped when `time_running` is under 10 %.
+- **Rates:** counters are cumulative; emitted as per-second rates like tier 1.
+- **Kernel settings:** works at the default `perf_event_paranoid = 2` with `CAP_PERFMON`. Debian and
+  Ubuntu kernels add stricter levels (3, 4); whether `CAP_PERFMON` still passes there is open
+  question 7. `kernel.perf_cpu_time_max_percent` only limits sampling, which `kperf` doesn't use
+  (counting mode only, no sampling, no ring buffers).
+- **Crate:** `perf-event-open-sys` 7.1.0 (raw bindings: the `perf_event_attr` layout and constants)
+  with the syscall through `libc`, about 250 lines in the module. The higher-level `perf-event2`
+  0.7.4 doesn't help with handing descriptors from the keeper. Neither declares a `rust-version`;
+  check against the 1.89 minimum before adding.
+
+Config (adds to section 3.1):
+
+```toml
+perf = false                 # Linux: software and tracepoint counters, scribed's own counters
+perf_hardware = "auto"       # "auto" (when a PMU exists) | "off"
+perf_cgroups = []            # e.g. ["system.slice/nginx.service"]
+```
+
 ## 3. Module shape
 
 | Item | Value |
@@ -97,6 +158,7 @@ by_process = false      # label tier 2 with the process path too
 max_interfaces = 16
 runq = false            # tier 3, Linux with the eBPF sensor only; needs restart
 runq_scope = "scribed"  # "scribed" | "all"
+# perf, perf_hardware, perf_cgroups: section 2.4
 ```
 
 The config check refuses `runq = true` on macOS / Windows and when the eBPF sensor isn't in use,
@@ -174,6 +236,7 @@ in `scribe daemon health`, not as connection alerts.
 | scenario | A replayed capture with three hosts (documentation addresses, `example.com` names), one with injected retransmits and a slow handshake: expected series and values |
 | smoke | `scribed` with `kperf` enabled for two ticks on each CI system: tier 1 series present, no errors |
 | privileged (Linux, Sensor tests) | `runqlat` and `tcp_retransmit` probes load under the keeper as `[daemon] user`, on the kernel matrix (5.8 – 6.18) |
+| privileged (Linux, Sensor tests) | perf counters opened by the keeper as `[daemon] user`: software and tracepoint counts move under load; hardware series absent without a PMU (container, virtme-ng guests) and present where one exists |
 
 New fixtures go through `crates/test-support/src/fixtures.rs` (`gen-fixtures`); never real traffic.
 
@@ -185,8 +248,9 @@ New fixtures go through `crates/test-support/src/fixtures.rs` (`gen-fixtures`); 
 | 2 | Handshake and DNS timing in the flow tracker (core field, pcap and eBPF paths), tier 2 aggregation | 2–2.5 |
 | 3 | Retransmits and srtt per host: `sock_diag` (Linux), `pcblist_n` (macOS), Kernel-Network 14 / 30 (Windows) | 2–3 |
 | 4 | `ProbeHost`, `kperf.bpf.c` (`runqlat`, `tcp_retransmit`, `tcp_state`), keeper hand-off, kernel matrix | 2.5–3.5 |
+| 4b | perf events (section 2.4): software, tracepoint and hardware counters opened by the keeper, self counters, `skb_drop` probe with reasons, cgroup counters; tests with and without a PMU | 1–1.5 |
 | 5 | Metric query in the storage API, `scribe metrics`, `scribe kperf status`, `hosts --quality`, docs | 1.5–2 |
-| | **Total** (≈ 1,800 prod LOC incl. ~300 C, ≈ 700 test) | **10–14** |
+| | **Total** (≈ 2,100 prod LOC incl. ~330 C, ≈ 800 test) | **11–15.5** |
 
 Slightly above the earlier 8–12 day guess because of the storage query and `ProbeHost`, which
 didn't exist when that guess was made.
@@ -201,5 +265,9 @@ didn't exist when that guess was made.
 3. **Health checks from metrics** (section 8): now or later?
 4. **macOS `xtcpcb_n` fields:** verify retransmit and srtt fields are filled for other users'
    sockets without root on current macOS; if not, macOS keeps tier 1 + handshake time only.
+6. **PMU on CI:** do GitHub's hosted Linux runners expose hardware counters? If not, the hardware
+   path is tested only by hand on a bare-metal or vPMU machine.
+7. **Debian / Ubuntu `perf_event_paranoid` 3–4:** does `CAP_PERFMON` still open system-wide
+   counters there (check on the Ubuntu runner)? If not, `perf = true` is refused with that reason.
 5. **Windows Kernel-Network retransmit event ids** (14 / 30 assumed from the classic kernel logger
    TcpIp events): confirm on the Windows runner before step 3.
