@@ -11,6 +11,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- `workfiles/ui_mockup/tauri.html`: a clickable mockup of the planned Tauri desktop / tray app
+  (overview, hosts with details, alerts, processes, modules, settings, OS elevation prompt for
+  changes), switching between four of the mock API scenarios; made-up data.
 - `workfiles/ui_mockup/tui.html`: a clickable mockup of a proposed terminal UI (`scribe tui`),
   self-contained, with made-up data.
 - macOS installer: one universal `.pkg` for Apple silicon and Intel (macOS 11+), signed with a
