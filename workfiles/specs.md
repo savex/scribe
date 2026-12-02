@@ -300,6 +300,7 @@ outputs; the CLI and UI read and control everything through the local API.
 | Enrichment | `crates/enrich` | DNS cache, SNI / HTTP `Host` / DNS / QUIC parsing, security classification; full HTTP request and URL parsing moves to the URL module | core | Partly (TLS detection, DNS cache) |
 | Module API | `crates/module-api` (`scribe-module-api`) | `Module`, `FlowHook`, `Source`, `Manifest`, `ModuleContext`, notes, records, metric samples | core | Implemented |
 | URL module | `crates/module-url` (`scribe-module-url`, feature `url`, default on) | Plaintext HTTP request parsing, URL privacy, request counters, `scribe url` commands | module-api | Partly (module, config, hook, conformance, request parser and URL privacy; `scribe url` in phase 10) |
+| Encrypted DNS detector | `crates/module-encdns` (`scribe-module-encdns`, feature `encdns`) | Notes flows to DNS-over-TLS / QUIC / HTTPS resolvers (port 853 with ALPN `dot` / `doq`, or a name on the resolver list), records process + resolver, signal `encdns.resolver` for processes not allowed, `scribe encdns list` | module-api | Planned (phase 14, 2026-12-01) |
 | Kernel metrics module | `crates/module-kperf` (`scribe-module-kperf`, feature `kperf`) | Example of a later module: TCP retransmits, RTT, run-queue delay from kernel probes | module-api, sensors' `ProbeHost` | Idea (not planned) |
 | Linux sensor | `crates/sensor-linux` | eBPF programs in C loaded with `libbpf-rs` (plan option 7B): `tcp_connect` / `udp_sendmsg` records with the process, joined with packets from a socket filter | core | Implemented (privilege split left) |
 | Windows sensor | `crates/sensor-windows` | ETW Kernel-Network and DNS-Client events (plan option 8A), Npcap for payloads; joined through `scribe_process::join` | core, process, sensor-pcap | In progress (event layouts, DNS answers, ETW-only flows, the session and `EtwSensor`) |
@@ -491,7 +492,7 @@ The default mode is `learn`. Hosts added to the baseline in learn mode stay list
 | Native sensor unavailable (old kernel, extension not approved) | Fall back to the pcap sensor (`FallbackSensor`); status reports no process info. Without libpcap / Npcap either, `scribed` logs it and keeps running without a sensor | Implemented (phase 6) |
 | Event sink down | Spool to disk (`storage.spool`), replay in order; when `max_size` or `min_free_disk` is reached drop the oldest and count drops | Implemented (phase 2) |
 | State store unavailable | Keep the latest events in an in-memory buffer (`storage.buffer`); when full, drop the oldest to add the newest; count drops, report unhealthy, replay in order on recovery (FR-25) | Implemented (phase 2) |
-| Hostname hidden (ECH, DoH) | Track by IP or outer name, flag it | Implemented (phase 5) |
+| Hostname hidden (ECH, DoH) | Track by IP or outer name, flag it; the `encdns` module (phase 14) names the resolver and the process that went around the system resolver | Implemented (phase 5); detector planned |
 | Invalid config | At start: refuse to start, report the error and line (Implemented). On reload: keep the running config, report the error and line (Planned) | Partly |
 
 ### 8.4.1 pcap sensor (implemented in phase 6)

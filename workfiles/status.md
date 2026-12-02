@@ -196,7 +196,7 @@ The coverage targets in the test approach (≥ 80% for `core` and the daemon con
 
 ## What this means
 
-- **Phases 0, 0b, 1–11 (7B, 8A, 9B) are done: milestone M1 is complete, M2 is complete (7B, 8A, 9B; the Npcap mode of 8A unchecked).** Phase 12 (Postgres) is done too (2026-11-29). Remaining effort: 10.5–14 days (12.5–17 with buffer), phases 13 and 14, with the Linux sensor as option 7B (`libbpf-rs`, C eBPF programs) and macOS on option 9B; option 9A (Network Extension, 13–17 days) stays outside the totals.
+- **Phases 0, 0b, 1–11 (7B, 8A, 9B) are done: milestone M1 is complete, M2 is complete (7B, 8A, 9B; the Npcap mode of 8A unchecked).** Phase 12 (Postgres) is done too (2026-11-29). Remaining effort: 7–9.5 days (8.5–11.5 with buffer), the rest of phase 13 and phase 14 (which gained the encrypted DNS detector module on 2026-12-01), with the Linux sensor as option 7B (`libbpf-rs`, C eBPF programs) and macOS on option 9B; option 9A (Network Extension, 13–17 days) stays outside the totals.
 - **`scribed` runs end to end with the pcap sensor, is controlled through `scribe` and tells people:** log, signed webhooks and desktop notifications (`scribe notify`), threat lists from files or checked downloads, secrets in the OS key stores.
 - **Next steps:**
   1. M1 tagged as `v0.3.0-alpha.2` (2026-11-25, Bump version; Tests green in run `45533785706`). The Network Extension entitlement is needed only if option 9A is picked later.

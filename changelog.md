@@ -107,6 +107,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- Plan: phase 14 gains an encrypted DNS detector module (`encdns`): it names DNS-over-TLS, -QUIC
+  and -HTTPS resolvers and the processes using them (+1–1.5 days).
 - Plan and status: the macOS `.pkg` and signed packages passed Sensor tests run 46307759734 and Release dry run
   46307762308.
 - Plan and status: phase 12 (Postgres) marked done after Tests run 46300885280; 10.5–14 days remain
