@@ -11,6 +11,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- `workfiles/ui_mockup/tui.html`: a clickable mockup of a proposed terminal UI (`scribe tui`),
+  self-contained, with made-up data.
 - macOS installer: one universal `.pkg` for Apple silicon and Intel (macOS 11+), signed with a
   Developer ID and notarized in Release once the Apple secrets are set. It starts scribed, adds you to
   the `scribe` group, keeps the config on upgrades, and ships `uninstall.sh`. Sensors and Release

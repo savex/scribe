@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>scribe TUI mockup</title>
+<!--
+  Mockup of a proposed `scribe tui` (terminal UI, not in the plan yet), saved 2026-12-01.
+  Self-contained: open this file in any browser. All data is made up (example.com /
+  example.net names, documentation addresses) and changes on a timer to look live.
+  Keys: 1-4 screens, j/k move, enter details, esc back, a acknowledge, b add to baseline, m mode.
+-->
+<style>
+:root{--bg:#f5f4ef;--panel:#ffffff;--text:#1f1e1d;--muted:#8a8984;--secondary:#5f5e5a;--border:#d3d1c7;
+  --accent:#185fa5;--accent-bg:#e6f1fb;--ok:#3b6d11;--warn:#854f0b;--err:#a32d2d;--on-primary:#ffffff;--primary:#1f1e1d;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:system-ui,-apple-system,"Segoe UI",sans-serif}
+@media (prefers-color-scheme:dark){:root{--bg:#1a1a19;--panel:#232322;--text:#ecebe6;--muted:#888780;--secondary:#b4b2a9;
+  --border:#444441;--accent:#85b7eb;--accent-bg:#0c447c;--ok:#97c459;--warn:#ef9f27;--err:#f09595;--on-primary:#1f1e1d;--primary:#ecebe6}}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans)}
+main{max-width:760px;margin:24px auto;padding:0 16px}
+h1{font-size:18px;font-weight:500;margin:0 0 4px}
+p.note{font-size:13px;color:var(--secondary);margin:0 0 12px;line-height:1.5}
+.frame{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:12px}
+.title{font-size:12px;color:var(--secondary);margin-bottom:8px;font-family:var(--mono)}
+#tui{font-family:var(--mono);font-size:12.5px;line-height:1.55;background:var(--bg);border:1px solid var(--border);border-radius:8px;
+  padding:10px 12px;outline:none;min-height:400px;white-space:pre;overflow-x:auto}
+#tui:focus{box-shadow:0 0 0 2px var(--accent)}
+.d{color:var(--muted)}.s{color:var(--secondary)}.ac{color:var(--accent)}.ok{color:var(--ok)}.wn{color:var(--warn)}.er{color:var(--err)}
+.sel{background:var(--accent-bg);color:var(--accent)}.tab{cursor:pointer}.tabon{background:var(--primary);color:var(--on-primary)}.row{cursor:pointer}
+.keys{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+button{font:12px var(--sans);color:var(--text);background:transparent;border:1px solid var(--border);border-radius:6px;padding:4px 8px;cursor:pointer}
+button:hover{background:var(--accent-bg)}
+</style>
+</head>
+<body>
+<main>
+<h1>scribe tui — mockup</h1>
+<p class="note">A proposed full-screen terminal UI for scribe (<code>scribe tui</code>), built with ratatui on the existing local API. Not in the plan yet; the data below is made up and updates on a timer. Click the terminal, then use the keys.</p>
+<div class="frame">
+<div class="title">ssh admin@server1 — scribe tui</div>
+<div id="tui" tabindex="0">Loading…</div>
+<div class="keys">
+<button data-k="1">1 dashboard</button><button data-k="2">2 hosts</button><button data-k="3">3 alerts</button><button data-k="4">4 modules</button><button data-k="j">j down</button><button data-k="k">k up</button><button data-k="Enter">enter detail</button><button data-k="a">a ack</button><button data-k="b">b baseline</button><button data-k="m">m mode</button><button data-k="Escape">esc back</button>
+</div>
+</div>
+</main>
+<script>
+const W=86;
+const pad=(s,n)=>{s=String(s);return s.length>n?s.slice(0,n-1)+'…':s+' '.repeat(n-s.length)};
+const lpad=(s,n)=>{s=String(s);return ' '.repeat(Math.max(0,n-s.length))+s};
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+const span=(c,t)=>`<span class="${c}">${esc(t)}</span>`;
+const modes=['learn','caution','alert'];
+const S={tab:1,sel:0,asel:0,detail:null,mode:1,t:0,toast:'',
+hosts:[
+{h:'api.example.com',c:1842,p:'/usr/bin/curl',tls:'tls',last:0,base:true,un:false,spark:[3,4,6,5,8,7,9,6]},
+{h:'cdn.example.net',c:1207,p:'/Applications/Browser.app',tls:'quic',last:1,base:true,un:false,spark:[5,6,6,7,5,8,9,9]},
+{h:'updates.example.com',c:388,p:'/usr/local/bin/updater',tls:'tls',last:4,base:true,un:false,spark:[1,1,2,1,3,2,2,1]},
+{h:'doh.example.net',c:241,p:'/Applications/Browser.app',tls:'tls',last:2,base:true,un:false,spark:[2,3,2,3,2,4,3,3]},
+{h:'public.example.com',c:96,p:'/Applications/Chat.app',tls:'tls·ech',last:9,base:true,un:true,spark:[0,1,1,2,1,1,0,1]},
+{h:'telemetry.example.net',c:57,p:'/opt/agent/agentd',tls:'plain',last:3,base:false,un:false,spark:[0,0,1,2,2,3,2,4]},
+{h:'192.0.2.60',c:12,p:'/tmp/x9f2/run',tls:'tls',last:6,base:false,un:true,spark:[0,0,0,0,0,1,1,2]},
+{h:'mail.example.com',c:44,p:'/Applications/Mail.app',tls:'tls',last:31,base:true,un:false,spark:[1,0,1,1,0,1,0,1]}],
+alerts:[
+{id:41,ago:62,h:'telemetry.example.net',p:'/opt/agent/agentd',r:'plaintext',sc:'—',ack:false},
+{id:40,ago:410,h:'192.0.2.60',p:'/tmp/x9f2/run',r:'raw_ip',sc:'60+30',ack:false},
+{id:39,ago:3600,h:'xk3j9qz7vw.example.net',p:'/usr/bin/python3',r:'high_entropy',sc:'50',ack:true}],
+mods:[['url','on','ok','1,204 requests · query=redact_values'],['heartbeat','on','ok','seq 18,233 · every 60s'],['encdns','planned','—','phase 14'],['kperf','planned','—','phase 15']]};
+const bars='▁▂▃▄▅▆▇█';const spark=a=>a.map(v=>bars[Math.min(7,v)]).join('');
+const ago=s=>s<60?s+'s':s<3600?Math.floor(s/60)+'m':Math.floor(s/3600)+'h';
+function header(){let t='';[['1','dashboard'],['2','hosts'],['3','alerts'],['4','modules']].forEach(([k,n])=>{const on=S.tab==+k;t+=`<span class="tab ${on?'tabon':''}" data-t="${k}"> ${k} ${n} </span> `});
+const m=modes[S.mode];const mc=m=='learn'?'ok':m=='caution'?'wn':'er';
+return ' '+span('ac','scribe')+span('d',' 0.3.0 ')+t+'  mode '+span(mc,m)+'\n'+span('d','─'.repeat(W))+'\n'}
+function dash(){const un=S.alerts.filter(a=>!a.ack).length;const tot=S.hosts.reduce((a,h)=>a+h.c,0);
+let o='';o+=' '+span('s','daemon   ')+span('ok','● running')+span('d','   up 6d 04:12   pid 812   as scribe')+'\n';
+o+=' '+span('s','sensor   ')+'linux-ebpf'+span('d','   attribution ')+span('ok','99.2%')+span('d','   flows/s ')+(14+S.t%5)+'\n';
+o+=' '+span('s','storage  ')+'sqlite '+span('ok','ok')+span('d','   postgres sink ')+span('ok','ok')+span('d','   spool 0')+'\n';
+o+=' '+span('s','health   ')+span('ok','all checks pass')+'\n\n';
+o+=' '+span('s','hosts ')+lpad(S.hosts.length,4)+span('s','    connections ')+lpad(tot.toLocaleString(),7)+span('s','    open alerts ')+(un?span('er',String(un)):span('ok','0'))+'\n\n';
+o+=' '+span('d','connections / minute, last hour')+'\n '+span('ac',spark(Array.from({length:60},(_,i)=>Math.round(3+3*Math.sin((i+S.t)/6)+((i*7+S.t)%3)))))+'\n\n';
+o+=' '+span('d','latest alerts')+'\n';S.alerts.slice(0,3).forEach(a=>{o+=' '+(a.ack?span('d','✓ '):span('er','! '))+pad(ago(a.ago),5)+pad(a.h,26)+span('s',pad(a.r,14))+span('d',a.p)+'\n'});return o}
+function hosts(){if(S.detail!==null)return detail();let o=span('d',' '+pad('host',26)+lpad('conns',7)+'  '+pad('last',6)+pad('security',9)+pad('flags',11)+'last hour')+'\n';
+S.hosts.forEach((h,i)=>{const fl=(h.base?'':'new ')+(h.un?'unres':'');const sec=h.tls=='plain'?span('er',pad(h.tls,9)):esc(pad(h.tls,9));
+const line=' '+pad(h.h,26)+lpad(h.c.toLocaleString(),7)+'  '+pad(ago(h.last),6);
+const rest=pad(fl,11)+spark(h.spark);
+o+=`<span class="row ${i==S.sel?'sel':''}" data-r="${i}">`+esc(line)+(i==S.sel?esc(pad(h.tls,9)):sec)+(i==S.sel||!fl?esc(rest):span(h.base?'d':'wn',pad(fl,11))+esc(spark(h.spark)))+'</span>\n'});
+o+='\n'+span('d',' sorted by last seen · / filter · s sort · polled every 5s');return o}
+function detail(){const h=S.hosts[S.detail];let o=' '+span('ac',h.h)+span('d','   esc back')+'\n\n';
+o+=' '+span('s','connections ')+h.c.toLocaleString()+span('s','   security ')+esc(h.tls)+span('s','   baseline ')+(h.base?span('ok','yes'):span('wn','no — b to add'))+(h.un?span('wn','   unresolved'):'')+'\n\n';
+o+=' '+span('d','processes')+'\n   '+esc(pad(h.p,40))+lpad(Math.round(h.c*0.92),6)+'\n   '+pad('/usr/bin/curl',40)+lpad(Math.round(h.c*0.08),6)+'\n\n';
+o+=' '+span('d','per hour, last 24h')+'\n   '+span('ac',spark(Array.from({length:24},(_,i)=>(i*5+h.c)%8)))+'\n\n';
+o+=' '+span('d','url module')+'\n   '+esc('GET /v1/items?id=<redacted>')+span('d','   ×412')+'\n   POST /v1/events'+span('d','   ×96')+'\n';return o}
+function alerts(){let o=span('d',' '+pad('',2)+pad('id',5)+pad('when',6)+pad('host',26)+pad('reason',14)+pad('score',7)+'process')+'\n';
+S.alerts.forEach((a,i)=>{const mk=a.ack?'✓ ':'! ';const line=' '+mk+pad(a.id,5)+pad(ago(a.ago),6)+pad(a.h,26)+pad(a.r,14)+pad(a.sc,7)+a.p;
+o+=`<span class="row ${i==S.asel?'sel':(a.ack?'d':'')}" data-a="${i}">`+esc(pad(line,W))+'</span>\n'});
+o+='\n'+span('d',' streamed live (WatchAlerts) · a acknowledge · b add host to baseline');return o}
+function mods(){let o=span('d',' '+pad('module',12)+pad('state',10)+pad('health',8)+'detail')+'\n';S.mods.forEach(m=>{o+=' '+pad(m[0],12)+(m[1]=='on'?span('ok',pad(m[1],10)):span('d',pad(m[1],10)))+(m[2]=='ok'?span('ok',pad(m[2],8)):span('d',pad(m[2],8)))+span('s',m[3])+'\n'});return o}
+function footer(n){let keys=S.tab==2?'j/k move · enter detail · b baseline':S.tab==3?'j/k move · a ack · b baseline':'1-4 screens';
+return '\n'.repeat(Math.max(1,n))+span('d','─'.repeat(W))+'\n '+(S.toast?span('ac',pad(S.toast,50)):span('d',pad(keys+' · m mode · q quit',50)))+span('d',lpad('connected · /var/run/scribe/api.sock',35))}
+function render(){const body=S.tab==1?dash():S.tab==2?hosts():S.tab==3?alerts():mods();const lines=body.split('\n').length;document.getElementById('tui').innerHTML=header()+body+footer(19-lines)}
+function toast(t){S.toast=t;render();clearTimeout(S.tt);S.tt=setTimeout(()=>{S.toast='';render()},2200)}
+function key(k){if(k>='1'&&k<='4'){S.tab=+k;S.detail=null}
+else if(k=='j'||k=='ArrowDown'){if(S.tab==2&&S.detail===null)S.sel=Math.min(S.hosts.length-1,S.sel+1);if(S.tab==3)S.asel=Math.min(S.alerts.length-1,S.asel+1)}
+else if(k=='k'||k=='ArrowUp'){if(S.tab==2&&S.detail===null)S.sel=Math.max(0,S.sel-1);if(S.tab==3)S.asel=Math.max(0,S.asel-1)}
+else if(k=='Enter'){if(S.tab==2)S.detail=S.sel}
+else if(k=='Escape'){S.detail=null}
+else if(k=='a'&&S.tab==3){const a=S.alerts[S.asel];if(a&&!a.ack){a.ack=true;toast('acknowledged alert '+a.id+' (AckAlert, audited)');return}}
+else if(k=='b'){const name=S.tab==3?(S.alerts[S.asel]||{}).h:(S.hosts[S.detail??S.sel]||{}).h;const h=S.hosts.find(x=>x.h==name);if(h&&!h.base){h.base=true;toast('added '+name+' to the baseline (EditBaseline)');return}else if(name){toast(name+' is already on the baseline');return}}
+else if(k=='m'){S.mode=(S.mode+1)%3;toast('confirm: mode → '+modes[S.mode]+' (SetMode, needs scribe-admin)');return}
+render()}
+const T=document.getElementById('tui');
+T.addEventListener('keydown',e=>{if(['1','2','3','4','j','k','a','b','m','Enter','Escape','ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();key(e.key)}});
+T.addEventListener('click',e=>{const t=e.target.closest('[data-t],[data-r],[data-a]');if(!t)return;if(t.dataset.t)key(t.dataset.t);else if(t.dataset.r!==undefined){if(S.sel==+t.dataset.r)S.detail=S.sel;S.sel=+t.dataset.r;render()}else{S.asel=+t.dataset.a;render()}});
+document.querySelectorAll('button[data-k]').forEach(b=>b.addEventListener('click',()=>{key(b.dataset.k);T.focus()}));
+setInterval(()=>{S.t++;S.hosts.forEach(h=>{h.last+=1;if(Math.random()<0.35){h.c+=1+Math.floor(Math.random()*4);h.last=0;h.spark[7]=Math.min(7,h.spark[7]+1)}});S.alerts.forEach(a=>a.ago+=1);
+if(S.t%9==0){S.hosts.forEach(h=>{h.spark.shift();h.spark.push(Math.floor(Math.random()*5))})}
+if(S.t==12){S.alerts.unshift({id:42,ago:0,h:'xn7q2vbk8z.example.com',p:'/usr/bin/python3',r:'high_entropy',sc:'50+25',ack:false});S.hosts.push({h:'xn7q2vbk8z.example.com',c:1,p:'/usr/bin/python3',tls:'tls',last:0,base:false,un:false,spark:[0,0,0,0,0,0,0,1]});toast('new alert 42: high_entropy xn7q2vbk8z.example.com');return}
+S.hosts.sort((a,b)=>a.last-b.last);render()},1000);
+render();
+</script>
+</body>
+</html>
