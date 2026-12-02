@@ -265,9 +265,9 @@ didn't exist when that guess was made.
 3. **Health checks from metrics** (section 8): now or later?
 4. **macOS `xtcpcb_n` fields:** verify retransmit and srtt fields are filled for other users'
    sockets without root on current macOS; if not, macOS keeps tier 1 + handshake time only.
+5. **Windows Kernel-Network retransmit event ids** (14 / 30 assumed from the classic kernel logger
+   TcpIp events): confirm on the Windows runner before step 3.
 6. **PMU on CI:** do GitHub's hosted Linux runners expose hardware counters? If not, the hardware
    path is tested only by hand on a bare-metal or vPMU machine.
 7. **Debian / Ubuntu `perf_event_paranoid` 3–4:** does `CAP_PERFMON` still open system-wide
    counters there (check on the Ubuntu runner)? If not, `perf = true` is refused with that reason.
-5. **Windows Kernel-Network retransmit event ids** (14 / 30 assumed from the classic kernel logger
-   TcpIp events): confirm on the Windows runner before step 3.
