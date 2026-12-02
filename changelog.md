@@ -107,6 +107,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- Plan: the kernel metrics module (`kperf`) moves from *Not included* to phase 15 (10–14 days), with
+  a draft spec in `workfiles/kperf-spec.md`.
 - Plan: phase 14 gains an encrypted DNS detector module (`encdns`): it names DNS-over-TLS, -QUIC
   and -HTTPS resolvers and the processes using them (+1–1.5 days).
 - Plan and status: the macOS `.pkg` and signed packages passed Sensor tests run 46307759734 and Release dry run

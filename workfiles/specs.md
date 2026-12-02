@@ -301,7 +301,7 @@ outputs; the CLI and UI read and control everything through the local API.
 | Module API | `crates/module-api` (`scribe-module-api`) | `Module`, `FlowHook`, `Source`, `Manifest`, `ModuleContext`, notes, records, metric samples | core | Implemented |
 | URL module | `crates/module-url` (`scribe-module-url`, feature `url`, default on) | Plaintext HTTP request parsing, URL privacy, request counters, `scribe url` commands | module-api | Partly (module, config, hook, conformance, request parser and URL privacy; `scribe url` in phase 10) |
 | Encrypted DNS detector | `crates/module-encdns` (`scribe-module-encdns`, feature `encdns`) | Notes flows to DNS-over-TLS / QUIC / HTTPS resolvers (port 853 with ALPN `dot` / `doq`, or a name on the resolver list), records process + resolver, signal `encdns.resolver` for processes not allowed, `scribe encdns list` | module-api | Planned (phase 14, 2026-12-01) |
-| Kernel metrics module | `crates/module-kperf` (`scribe-module-kperf`, feature `kperf`) | Example of a later module: TCP retransmits, RTT, run-queue delay from kernel probes | module-api, sensors' `ProbeHost` | Idea (not planned) |
+| Kernel metrics module | `crates/module-kperf` (`scribe-module-kperf`, feature `kperf`) | Connection quality per host (handshake time, DNS time, retransmits, RTT), system network counters, Linux run-queue latency ([kperf-spec.md](kperf-spec.md)) | module-api, sensors' `ProbeHost` | Planned (phase 15, draft spec 2026-12-01) |
 | Linux sensor | `crates/sensor-linux` | eBPF programs in C loaded with `libbpf-rs` (plan option 7B): `tcp_connect` / `udp_sendmsg` records with the process, joined with packets from a socket filter | core | Implemented (privilege split left) |
 | Windows sensor | `crates/sensor-windows` | ETW Kernel-Network and DNS-Client events (plan option 8A), Npcap for payloads; joined through `scribe_process::join` | core, process, sensor-pcap | In progress (event layouts, DNS answers, ETW-only flows, the session and `EtwSensor`) |
 | pcap sensor | `crates/sensor-pcap` | Capture on every OS (macOS today, the fallback on Linux and Windows), no process info of its own; libpcap / Npcap loaded at run time | core | Implemented (phase 6) |
@@ -414,12 +414,14 @@ pub trait Module: Send + Sync {
 - NFR-20: per-flow time budget, bounded queues with counted drops, a panic disables only that module (health degraded). Modules run unprivileged.
 - `scribe-module-conformance` checks: start, stop and start again; pause and resume; config errors with line numbers; reload live vs restart; hook time budget; no panic on fuzzed payloads; versioned record schemas; refusal of undeclared calls.
 
-#### 7.4.8 Example of a later module: kernel metrics (`kperf`)
+#### 7.4.8 Kernel metrics module (`kperf`)
 
-Not planned yet; shows the framework covers it. A `Source` module emitting metric samples:
-Linux via eBPF through `ProbeHost` (`tcp_retransmit_skb`, RTT from sockops, run-queue latency),
-Windows via ETW and performance counters, macOS a smaller set via `sysctl` / `nstat`.
-`scribe metrics show <name>`; samples go to sinks subscribed to `kperf.sample`. Rough size 8–12 days.
+Plan phase 15; details in the draft spec [kperf-spec.md](kperf-spec.md) (2026-12-01). A `Source` +
+`FlowHook` module emitting metric samples in three tiers: system-wide TCP / UDP / interface counters
+on all three systems (unprivileged), connection quality per remote host (handshake time, DNS time,
+retransmits, RTT; top 20 hosts per interval), and run-queue latency on Linux through fixed eBPF
+probes in `ProbeHost`. `scribe metrics list | show`; samples go to sinks taking `metric` events.
+10–14 days.
 
 #### 7.4.9 What phase 0b changed from the first draft
 
