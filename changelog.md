@@ -126,6 +126,12 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- Host updates are batched: counters for the same host, process and hour are merged in memory and
+  written together once a second (or every 500 hosts) in one transaction, instead of one transaction
+  per connection. CPU at 1,000 new connections/s falls from 33 % to 19 % of one core. A crash can
+  lose up to a second of host counters; `scribe hosts` and other reads always see every update.
+  New `StateStore::upsert_hosts` (storage conformance case added); the in-memory test store now
+  keeps the earliest `first_seen` like SQLite and Postgres.
 - kperf draft spec: Linux perf events (software, tracepoint and hardware counters, scribed's own
   cost, packet drops by reason), checked in the build container; phase 15 now 11–15.5 days.
 - Plan: the kernel metrics module (`kperf`) moves from *Not included* to phase 15 (10–14 days), with

@@ -65,6 +65,8 @@ impl StateStore for MemoryStore {
                 }
             };
             let h = &mut hosts[idx];
+            // As the real backends: the earliest and latest `seen_at`, in any order of arrival.
+            h.first_seen = h.first_seen.min(d.seen_at);
             h.last_seen = h.last_seen.max(d.seen_at);
             h.conn_count += d.connections;
             h.req_count += d.requests;

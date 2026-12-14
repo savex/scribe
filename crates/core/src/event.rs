@@ -11,7 +11,7 @@ pub enum Protocol {
 }
 
 /// Transport security observed on a flow, detected from handshake bytes, not ports.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Security {
     Tls,
     Quic,

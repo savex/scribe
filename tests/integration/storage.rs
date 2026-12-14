@@ -99,6 +99,60 @@ fn reads_the_v2_snapshot() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn host_updates_reach_sqlite_on_flush_and_shutdown() {
+    // Batched host updates in front of real SQLite: written by `flush`, and by `shutdown`.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("scribe.db");
+    let config = StorageConfig::sqlite_default(path.to_str().unwrap());
+    let start = || async {
+        let manager = StorageManager::from_config(&Registry::with_builtin(), &config).unwrap();
+        manager.migrate().await.unwrap();
+        manager.start(RunOptions::default())
+    };
+    let delta = |name: &str| HostDelta {
+        name: name.into(),
+        seen_at: std::time::SystemTime::now(),
+        connections: 1,
+        requests: 0,
+        bytes_out: 10,
+        security: scribe_core::Security::Tls,
+        unresolved: false,
+        process: Some("/usr/bin/curl".into()),
+    };
+    let conns = |name: &str| -> i64 {
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .query_row(
+                "SELECT coalesce(sum(conn_count), 0) FROM hosts WHERE name = ?1",
+                [name],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+
+    let storage = start().await;
+    for _ in 0..3 {
+        storage
+            .state()
+            .upsert_host(&delta("api.example.com"))
+            .await
+            .unwrap();
+    }
+    assert_eq!(conns("api.example.com"), 0, "waiting in the batch");
+    storage.flush().await;
+    assert_eq!(conns("api.example.com"), 3);
+    assert_eq!(storage.batch_status().flushes, 1);
+
+    storage
+        .state()
+        .upsert_host(&delta("cdn.example.com"))
+        .await
+        .unwrap();
+    storage.shutdown().await;
+    assert_eq!(conns("cdn.example.com"), 1, "shutdown writes what waits");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_running_storage_writes_through_to_sqlite() {
     // Writer tasks, spool, outage buffer and cache in front of real SQLite files.
     let dir = tempfile::tempdir().unwrap();

@@ -250,6 +250,28 @@ impl StateStore for BufferedState {
         Box::pin(self.write(Write::UpsertHost(delta.clone())))
     }
 
+    /// The batch in one write while the store works; during an outage each delta is buffered on
+    /// its own, so the buffer's limits and replay stay per delta.
+    fn upsert_hosts<'a>(&'a self, deltas: &'a [HostDelta]) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let _gate = self.gate.lock().await;
+            if !self.is_buffering() {
+                match self.inner.upsert_hosts(deltas).await {
+                    Ok(()) => return Ok(()),
+                    Err(e) if is_outage(&e) => {
+                        self.note_error(&e);
+                        tracing::warn!("state store unavailable, buffering writes: {e}");
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            for d in deltas {
+                self.push(Write::UpsertHost(d.clone()));
+            }
+            Ok(())
+        })
+    }
+
     fn get_host<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<Host>>> {
         self.inner.get_host(name)
     }

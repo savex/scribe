@@ -108,6 +108,19 @@ impl StateStore for SqliteStore {
         }))
     }
 
+    fn upsert_hosts<'a>(&'a self, deltas: &'a [HostDelta]) -> BoxFuture<'a, Result<()>> {
+        let deltas = deltas.to_vec();
+        Box::pin(self.db.with(move |c| {
+            // One transaction for the batch: all of it is stored or none.
+            let tx = c.transaction()?;
+            for d in &deltas {
+                state::upsert_host(&tx, d)?;
+            }
+            tx.commit()?;
+            Ok(())
+        }))
+    }
+
     fn get_host<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<Host>>> {
         let name = name.to_owned();
         Box::pin(self.db.with(move |c| state::get_host(c, &name)))

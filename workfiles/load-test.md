@@ -78,11 +78,29 @@ Smaller findings:
 - Memory grows slowly over the minute (+5.6 MiB), consistent with the host cache filling (14,914
   hosts, default 32 MiB budget); a soak run (NFR-5) should show it level off.
 
+### 2026-12-14 — after host-update batching
+
+Same machine, traffic and seed. The state store now gets host updates merged and in one
+transaction per batch (`BatchedState` in `scribe-storage-manager`, specs 10.5 *Host-update
+batching*).
+
+| Measure | Before | After |
+|---|---|---|
+| CPU | 33.3 % of one core | **18.9 %** |
+| New flows lost | 0 | 0 |
+| Peak memory | 30.7 MiB | 30.3 MiB |
+| Lag p99 | 262 ms | 272 ms |
+| Stored hosts | 14,914 | 14,914 |
+
+What a crash can lose now: up to 1 s of host counters (already the case for flow events in the
+sinks' batches). Readers (`scribe hosts`, `--hourly`, process lists) flush first and see every
+update.
+
 ### Next
 
-1. Decide on host-update batching in the state store (write-behind with coalescing per host,
-   flushed every `batch_max_wait` or 500 hosts, in one transaction) and what a crash may lose.
-2. Profile the remaining ~16 % (pipeline per-observation path, events sink, tokio hand-offs).
+1. ~~Host-update batching~~ done (above).
+2. Profile the remaining ~19 % (pipeline per-observation path, the writer awaiting each
+   observation's writes, events sink, tokio hand-offs).
 3. Decide whether NFR-2's "< 2 % of one core at 1,000 new connections/s" stays the target: with
    every flow stored in SQLite it is about 20 µs of CPU per connection, everything included.
 4. Linux run (build container and the Ubuntu runner), then the 24 h soak (NFR-5) with `--duration 24h`.

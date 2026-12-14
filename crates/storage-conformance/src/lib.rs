@@ -51,6 +51,7 @@ pub async fn state_store_suite(store: &dyn StateStore) {
     unresolved_flag_is_sticky(store).await;
     process_counters_follow_deltas(store).await;
     hourly_buckets_add_up(store).await;
+    batched_deltas_match_single_ones(store).await;
     list_hosts_paginates(store).await;
     baseline_round_trip(store).await;
     alert_state_round_trip(store).await;
@@ -533,6 +534,92 @@ async fn hourly_buckets_add_up(store: &dyn StateStore) {
         .expect("after prune");
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].hour, base + Duration::from_secs(3600));
+}
+
+/// `upsert_hosts` stores the same as `upsert_host` for each delta: counters, flags, first and last
+/// seen, hourly buckets and process rows.
+async fn batched_deltas_match_single_ones(store: &dyn StateStore) {
+    use std::time::Duration;
+    let base = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_002_800);
+    let deltas = |name: &str| {
+        let d = |secs: u64, conns: u64, bytes: u64, security: Security, process: Option<&str>| {
+            HostDelta {
+                seen_at: base + Duration::from_secs(secs),
+                security,
+                process: process.map(str::to_owned),
+                ..delta(
+                    name,
+                    conns,
+                    u64::from(security == Security::Plaintext),
+                    bytes,
+                )
+            }
+        };
+        vec![
+            d(30, 1, 100, Security::Tls, Some("/usr/bin/curl")),
+            d(10, 0, 0, Security::Tls, Some("/usr/bin/curl")),
+            d(3_700, 2, 5, Security::Plaintext, Some("/usr/bin/wget")),
+            d(20, 1, 0, Security::Tls, None),
+        ]
+    };
+    store
+        .upsert_hosts(&[])
+        .await
+        .expect("an empty batch is fine");
+    store
+        .upsert_hosts(&deltas("batch.example"))
+        .await
+        .expect("upsert_hosts");
+    for d in deltas("single.example") {
+        store.upsert_host(&d).await.expect("upsert_host");
+    }
+    let get = |name: &'static str| async move {
+        let h = store.get_host(name).await.expect("get").expect("host");
+        let hours: Vec<_> = store
+            .host_hours(name, base)
+            .await
+            .expect("hours")
+            .into_iter()
+            .map(|b| (b.hour, b.conn_count, b.req_count, b.bytes_out))
+            .collect();
+        let procs: Vec<_> = store
+            .process_hosts(None)
+            .await
+            .expect("processes")
+            .into_iter()
+            .filter(|r| r.host == name)
+            .map(|r| {
+                (
+                    r.process,
+                    r.conn_count,
+                    r.req_count,
+                    r.bytes_out,
+                    r.first_seen,
+                    r.last_seen,
+                )
+            })
+            .collect();
+        (
+            (
+                h.first_seen,
+                h.last_seen,
+                h.conn_count,
+                h.req_count,
+                h.bytes_out,
+            ),
+            (h.tls_seen, h.plaintext_seen, h.unresolved),
+            hours,
+            procs,
+        )
+    };
+    let batched = get("batch.example").await;
+    assert_eq!(batched, get("single.example").await);
+    assert_eq!(
+        batched.0 .0,
+        base + Duration::from_secs(10),
+        "earliest seen_at"
+    );
+    assert_eq!(batched.0 .2, 4);
 }
 
 fn now() -> SystemTime {

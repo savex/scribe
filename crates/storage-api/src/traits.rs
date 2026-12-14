@@ -23,6 +23,16 @@ pub trait StateStore: Send + Sync {
     fn migrate(&self) -> BoxFuture<'_, Result<()>>;
 
     fn upsert_host<'a>(&'a self, delta: &'a HostDelta) -> BoxFuture<'a, Result<HostId>>;
+    /// Several deltas with the same result as `upsert_host` for each, in order. Backends that can
+    /// should write them in one transaction (all or none); the default writes them one by one.
+    fn upsert_hosts<'a>(&'a self, deltas: &'a [HostDelta]) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            for d in deltas {
+                self.upsert_host(d).await?;
+            }
+            Ok(())
+        })
+    }
     fn get_host<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<Host>>>;
     fn link_ip(&self, host: HostId, ip: IpAddr, ttl: Duration) -> BoxFuture<'_, Result<()>>;
     fn list_hosts<'a>(&'a self, query: &'a HostQuery) -> BoxFuture<'a, Result<Page<Host>>>;

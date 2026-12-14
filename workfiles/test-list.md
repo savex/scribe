@@ -106,10 +106,10 @@ limit). Compile time is not included.
 | Tag | Tests now | Tests planned (M3) | Planned wall time | Per-test limit (warn / kill) |
 |---|---|---|---|---|
 | `smoke` | 16 | ~20 (+ 6 live) | ≤ 5 s | 2 s / 6 s |
-| `functional` | 537 | ~560 | ≤ 30 s | 2 s / 6 s (suites ≤ 5 s) |
-| `integration` | 36 | ~38 | ≤ 15 s | 5 s / 10 s |
+| `functional` | 542 | ~560 | ≤ 30 s | 2 s / 6 s (suites ≤ 5 s) |
+| `integration` | 37 | ~38 | ≤ 15 s | 5 s / 10 s |
 | `scenario` | 31 | 33 | ≤ 10 s | 5 s / 10 s |
-| **Total** | **620** (after the load test, 2026-12-14) | **~650** | **≤ 60 s** (limit 120 s) | |
+| **Total** | **626** (after host-update batching, 2026-12-14) | **~650** | **≤ 60 s** (limit 120 s) | |
 
 **How the budget holds:** runs are parallel, so wall time ≈ the longer of (total test time ÷ cores) and
 the slowest single test. With ~400 tests averaging under 0.5 s and no test over 10 s, a 4-core CI runner
@@ -264,6 +264,7 @@ Grouped by area. Rows that cover many existing tests list the test names in the 
 | FUN-SM04 | `spool.rs` (8) | Spool, ordered replay, back-off, size and disk limits, restart, shared budget | Temp dir | 50 ms | Exists |
 | FUN-SM05 | `state.rs` (7) | Outage buffer: order, count and memory limits, links by name, poison writes, health | In memory | < 10 ms | Exists |
 | FUN-SM06 | `cache.rs` (5) | LRU by host count and memory, write-through updates, baselines, clear | In memory | < 10 ms | Exists |
+| FUN-SM07 | `batch.rs` (5); conformance `batched_deltas_match_single_ones`; INT `storage::host_updates_reach_sqlite_on_flush_and_shutdown` | Host-update batching: merged into one batch, same result as one by one over 2,000 random deltas, full batch, `max_wait` (paused time), reads and `link_ip` flush first; real SQLite written on `flush` and `shutdown` | In memory, temp dir | < 50 ms | Exists |
 
 **Policy and alerts**
 

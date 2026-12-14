@@ -8,6 +8,7 @@ use scribe_storage_api::{EventQuery, Health, Page, StateStore, StorageError, Sto
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
+use crate::batch::{BatchStatus, BatchedState, HostBatch};
 use crate::cache::{CacheLimits, CacheStatus, CachedState};
 use crate::spool::{Spool, SpoolBudget, SpoolOptions};
 use crate::state::{BufferLimits, BufferedState, StateStatus};
@@ -32,6 +33,8 @@ pub struct RunOptions {
     pub buffer: BufferLimits,
     /// The host and baseline cache.
     pub cache: CacheLimits,
+    /// When batched host updates are written (`batch.rs`).
+    pub host_batch: HostBatch,
 }
 
 impl Default for RunOptions {
@@ -45,6 +48,7 @@ impl Default for RunOptions {
             retry_max: Duration::from_secs(60),
             buffer: BufferLimits::default(),
             cache: CacheLimits::default(),
+            host_batch: HostBatch::default(),
         }
     }
 }
@@ -61,9 +65,11 @@ struct SinkHandle {
 /// runtime.
 pub struct Storage {
     state: Arc<CachedState>,
+    batched: Arc<BatchedState>,
     buffered: Arc<BufferedState>,
     sinks: Vec<SinkHandle>,
     replay: JoinHandle<()>,
+    batch_timer: JoinHandle<()>,
 }
 
 impl StorageManager {
@@ -102,24 +108,30 @@ impl StorageManager {
                 }
             })
             .collect();
+        // cache → host batching → outage buffer → store
         let buffered = Arc::new(BufferedState::new(self.state, options.buffer));
-        let state = Arc::new(CachedState::new(buffered.clone(), options.cache));
+        let batched = Arc::new(BatchedState::new(buffered.clone(), options.host_batch));
+        let state = Arc::new(CachedState::new(batched.clone(), options.cache));
         let replay = tokio::spawn(replay_state(
             buffered.clone(),
             options.retry_min,
             options.retry_max,
         ));
+        let batch_timer = tokio::spawn(flush_host_batches(batched.clone()));
         Storage {
             state,
+            batched,
             buffered,
             sinks,
             replay,
+            batch_timer,
         }
     }
 }
 
 impl Storage {
-    /// The state store, with the host cache and the outage buffer in front of it.
+    /// The state store, with the host cache, host-update batching and the outage buffer in front
+    /// of it.
     pub fn state(&self) -> &dyn StateStore {
         self.state.as_ref()
     }
@@ -130,6 +142,10 @@ impl Storage {
 
     pub fn cache_status(&self) -> CacheStatus {
         self.state.status()
+    }
+
+    pub fn batch_status(&self) -> BatchStatus {
+        self.batched.status()
     }
 
     /// Empty the host and baseline cache (`scribe daemon reset --caches`).
@@ -199,8 +215,10 @@ impl Storage {
         }
     }
 
-    /// Wait until every sink has written what was queued before this call.
+    /// Write the waiting host updates, then wait until every sink has written what was queued
+    /// before this call.
     pub async fn flush(&self) {
+        self.batched.flush().await;
         let mut waits = Vec::new();
         for sink in &self.sinks {
             let (done, wait) = oneshot::channel();
@@ -234,9 +252,12 @@ impl Storage {
             .collect()
     }
 
-    /// Write what is queued, stop the writer tasks and flush the sinks. Buffered state writes get
-    /// one last replay; whatever still can't be stored is lost (and was counted as buffered).
+    /// Write what is queued, stop the writer tasks and flush the sinks. Waiting host updates are
+    /// written first; buffered state writes get one last replay; whatever still can't be stored
+    /// is lost (and was counted as buffered).
     pub async fn shutdown(self) {
+        self.batch_timer.abort();
+        self.batched.flush().await;
         self.replay.abort();
         self.buffered.replay().await;
         let mut tasks = Vec::new();
@@ -271,6 +292,16 @@ fn worse(a: Health, b: &Health) -> Health {
         b.clone()
     } else {
         a
+    }
+}
+
+/// Writes waiting host updates once the oldest has waited `max_wait` (checked four times per
+/// `max_wait`).
+async fn flush_host_batches(batched: Arc<BatchedState>) {
+    let every = (batched.limits().max_wait / 4).max(Duration::from_millis(10));
+    loop {
+        tokio::time::sleep(every).await;
+        batched.flush_due().await;
     }
 }
 

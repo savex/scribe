@@ -179,7 +179,7 @@ A developer adds a storage backend by implementing `StorageFactory` plus `StateS
 | ID | Requirement | Target | Status |
 |---|---|---|---|
 | NFR-1 | Throughput | 1,000 new connections/s | Proposed; **met** on macOS (2026-12-14, `scribe-load`, [load-test.md](load-test.md)) |
-| NFR-2 | CPU overhead | < 2% of one core at NFR-1 | Proposed; **missed**: 33 % on macOS (2026-12-14), mostly one state-store transaction per connection ([load-test.md](load-test.md)) |
+| NFR-2 | CPU overhead | < 2% of one core at NFR-1 | Proposed; **missed**: 33 % on macOS (2026-12-14), 19 % after batching host updates; the rest not profiled yet ([load-test.md](load-test.md)) |
 | NFR-3 | Memory | Daemon < 100 MB; the default cache (32 MiB) and buffer (32 MiB) budgets fit inside it | Proposed; **met**: peak 31 MiB at NFR-1 for 60 s on macOS (2026-12-14) |
 | NFR-4 | Latency | Flow to database p99 < 1 s; sensor reports each flow within 1 s | Proposed (1 s sensor deadline is decided); flow to database **met**: p99 262 ms at NFR-1 on macOS (2026-12-14) |
 | NFR-5 | Stability | 24 h soak with flat memory, no handle leaks, empty spool | Proposed |
@@ -787,13 +787,14 @@ for every state statement) and read access for `scribe_reader`.
 
 | Item | Value |
 |---|---|
-| Lifecycle | `StorageManager::from_config` builds the backends; `start(RunOptions)` returns a running `Storage` on the Tokio runtime; `shutdown` writes what is queued, gives buffered state writes a last replay and flushes every sink |
+| Lifecycle | `StorageManager::from_config` builds the backends; `start(RunOptions)` returns a running `Storage` on the Tokio runtime; `shutdown` writes waiting host updates and what is queued, gives buffered state writes a last replay and flushes every sink |
 | Writer tasks | One per sink. `publish` never waits: events go to each subscribed sink's queue (1,024 messages); a full queue drops that sink's share and counts it (NFR-7). Batches are written at `batch_max_events` (capped by the sink's `max_batch`) or after `batch_max_wait` |
 | Spool | `<spool dir>/<sink>/<seq>.jsonl`, one stored row per line, 4 MiB segments. A failed batch and every later one go to the spool, so order holds; replay oldest first with back-off 1 s doubling to 60 s; at-least-once. All spools share `max_size` and `min_free_disk`; at a limit the sink's oldest segments are dropped (counted), or the new batch if nothing older is left. Replayed at start after a restart |
 | Retention | Hourly `EventSink::delete_before(now − retention)` for sinks without native retention |
 | State outage buffer | Backend or config errors start buffering; that write and all later ones wait in order within `storage.buffer` (oldest dropped, counted); replay with back-off. Buffered `upsert_host` returns id 0; a following `link_ip(0, …)` is linked by name on replay. `Data` errors go back to the caller, or are dropped on replay |
+| Host-update batching | Between the host cache and the outage buffer (`BatchedState`, 2026-12-14): `upsert_host` deltas wait in memory, merged by host, process, hour, security and unresolved flag (exact: a zero delta at the earliest `seen_at` keeps first seen), and go to the store through `StateStore::upsert_hosts` (one transaction on SQLite; the default writes one by one). Written at 500 entries, when the oldest has waited 1 s, before every host read and `link_ip`, on `Storage::flush` (hibernation, `reset --caches`, exports) and at shutdown. A crash loses at most 1 s of host counters, the window the sinks' batches already have. Fixed limits (`RunOptions.host_batch`), no config key. Cut CPU at 1,000 new connections/s from 33 % to 19 % of one core ([load-test.md](load-test.md)) |
 | Host cache | LRU of hosts within `storage.cache` (`max_hosts`, `max_memory`), plus each profile's baseline; writes update cached entries; `clear_cache` for `reset --caches` |
-| Health | `Storage::health`: the state store (degraded while buffering), each sink (degraded while spooling or after drops) and the worst of them; `sink_status`, `state_status`, `cache_status` give the counters for `scribe daemon status` |
+| Health | `Storage::health`: the state store (degraded while buffering), each sink (degraded while spooling or after drops) and the worst of them; `sink_status`, `state_status`, `cache_status`, `batch_status` give the counters for `scribe daemon status` |
 | Time | Batching and retry waits use the runtime's monotonic clock (tested with paused Tokio time); retention cutoffs use `Clock` |
 
 ## 11. Platform support

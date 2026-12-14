@@ -6,6 +6,7 @@
 //! store sits behind a host and baseline cache and an in-memory outage buffer; `health` sums it
 //! all up.
 
+mod batch;
 mod cache;
 pub mod config;
 pub mod registry;
@@ -18,6 +19,7 @@ use std::sync::Arc;
 
 use scribe_storage_api::{EventSink, Result, StateStore, StorageError, StoredEvent};
 
+pub use batch::{BatchStatus, BatchedState, HostBatch};
 pub use cache::{CacheLimits, CacheStatus, CachedState};
 pub use config::{BackendConfig, SinkConfig, StorageConfig};
 pub use registry::Registry;
