@@ -249,6 +249,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 - Plan and status record Tests run `45648605321` (option 9B finished) as green on Linux, macOS and Windows.
 
 ### Security
+- `serde_json` 1.0.154 → 1.0.157 for RUSTSEC-2026-0649 (`RawValue` decoded from a map skipped
+  validation; scribe doesn't use `RawValue`, the update clears `cargo deny`).
 
 - Windows: scribed no longer runs as LocalSystem when installed with `install-service.ps1`; it runs as
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
