@@ -42,7 +42,7 @@ fn host(r: &Row<'_>) -> rusqlite::Result<Host> {
 /// The caller runs it inside a transaction.
 pub(crate) fn upsert_host(c: &Connection, d: &HostDelta) -> rusqlite::Result<HostId> {
     let seen = to_millis(d.seen_at);
-    let id = c.query_row(
+    let id = c.prepare_cached(
         "INSERT INTO hosts (name, first_seen, last_seen, conn_count, req_count, bytes_out, tls_seen, plaintext_seen, unresolved)
          VALUES (?1, ?2, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT (name) DO UPDATE SET
@@ -55,6 +55,8 @@ pub(crate) fn upsert_host(c: &Connection, d: &HostDelta) -> rusqlite::Result<Hos
              plaintext_seen = plaintext_seen OR excluded.plaintext_seen,
              unresolved     = unresolved OR excluded.unresolved
          RETURNING id",
+    )?
+    .query_row(
         params![
             d.name,
             seen,
@@ -68,24 +70,24 @@ pub(crate) fn upsert_host(c: &Connection, d: &HostDelta) -> rusqlite::Result<Hos
         |r| r.get(0),
     )?;
     if d.connections + d.requests + d.bytes_out > 0 {
-        c.execute(
+        c.prepare_cached(
             "INSERT INTO host_hours (host, hour, conn_count, req_count, bytes_out)
              VALUES (?1, ?2, ?3, ?4, ?5)
              ON CONFLICT (host, hour) DO UPDATE SET
                  conn_count = conn_count + excluded.conn_count,
                  req_count  = req_count + excluded.req_count,
                  bytes_out  = bytes_out + excluded.bytes_out",
-            params![
-                d.name,
-                to_millis(hour_of(d.seen_at)),
-                int(d.connections),
-                int(d.requests),
-                int(d.bytes_out),
-            ],
-        )?;
+        )?
+        .execute(params![
+            d.name,
+            to_millis(hour_of(d.seen_at)),
+            int(d.connections),
+            int(d.requests),
+            int(d.bytes_out),
+        ])?;
     }
     if let Some(process) = &d.process {
-        c.execute(
+        c.prepare_cached(
             "INSERT INTO process_hosts (process, host, first_seen, last_seen, conn_count, req_count, bytes_out)
              VALUES (?1, ?2, ?3, ?3, ?4, ?5, ?6)
              ON CONFLICT (process, host) DO UPDATE SET
@@ -94,6 +96,8 @@ pub(crate) fn upsert_host(c: &Connection, d: &HostDelta) -> rusqlite::Result<Hos
                  conn_count = conn_count + excluded.conn_count,
                  req_count  = req_count + excluded.req_count,
                  bytes_out  = bytes_out + excluded.bytes_out",
+)?
+.execute(
             params![
                 process,
                 d.name,
@@ -268,12 +272,12 @@ pub(crate) fn remove_from_baseline(
 }
 
 pub(crate) fn put_alert_state(c: &Connection, s: &AlertState) -> rusqlite::Result<()> {
-    c.execute(
+    c.prepare_cached(
         "INSERT INTO alert_state (key, last_alerted, acknowledged) VALUES (?1, ?2, ?3)
          ON CONFLICT (key) DO UPDATE SET
              last_alerted = excluded.last_alerted, acknowledged = excluded.acknowledged",
-        params![s.key, to_millis(s.last_alerted), s.acknowledged],
-    )?;
+    )?
+    .execute(params![s.key, to_millis(s.last_alerted), s.acknowledged])?;
     Ok(())
 }
 
@@ -330,9 +334,11 @@ pub(crate) fn put_module_state(
     value: &serde_json::Value,
     now: i64,
 ) -> rusqlite::Result<()> {
-    c.execute(
+    c.prepare_cached(
         "INSERT INTO module_state (module, key, value, updated_at) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT (module, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+)?
+.execute(
         params![module, key, value.to_string(), now],
     )?;
     Ok(())

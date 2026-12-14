@@ -179,7 +179,7 @@ A developer adds a storage backend by implementing `StorageFactory` plus `StateS
 | ID | Requirement | Target | Status |
 |---|---|---|---|
 | NFR-1 | Throughput | 1,000 new connections/s | Proposed; **met** on macOS (2026-12-14, `scribe-load`, [load-test.md](load-test.md)) |
-| NFR-2 | CPU overhead | < 2% of one core at NFR-1 | Proposed; **missed**: 33 % on macOS (2026-12-14), 19 % after batching host updates; the rest not profiled yet ([load-test.md](load-test.md)) |
+| NFR-2 | CPU overhead | < 2% of one core at NFR-1 | Proposed; **missed**: 33 % on macOS (2026-12-14), 19 % after batching host updates, 12–14 % after profiling (cached statements, chain state written in place); 1.4 % at 50 new connections/s ([load-test.md](load-test.md)) |
 | NFR-3 | Memory | Daemon < 100 MB; the default cache (32 MiB) and buffer (32 MiB) budgets fit inside it | Proposed; **met**: peak 31 MiB at NFR-1 for 60 s on macOS (2026-12-14) |
 | NFR-4 | Latency | Flow to database p99 < 1 s; sensor reports each flow within 1 s | Proposed (1 s sensor deadline is decided); flow to database **met**: p99 262 ms at NFR-1 on macOS (2026-12-14) |
 | NFR-5 | Stability | 24 h soak with flat memory, no handle leaks, empty spool | Proposed |
@@ -870,7 +870,7 @@ everything that leaves the host uses TLS plus authentication. All crypto uses `r
 
 **Tamper evidence (NFR-18)**
 
-- Audit and alert records carry a sequence number and `prev_hmac`, so deleted or edited rows show up locally and in the sink. Implemented in phase 5 (`scribe_daemon::chain`): HMAC-SHA256 over the sequence, the previous HMAC and `codec::chain_bytes` (kind, host, time and payload as sorted compact JSON); key `audit.key` in `data_dir` (created on first start, mode 600), state `audit.chain`; `chain::verify` reports gaps, mismatches and unlinked records.
+- Audit and alert records carry a sequence number and `prev_hmac`, so deleted or edited rows show up locally and in the sink. Implemented in phase 5 (`scribe_daemon::chain`): HMAC-SHA256 over the sequence, the previous HMAC and `codec::chain_bytes` (kind, host, time and payload as sorted compact JSON); key `audit.key` in `data_dir` (created on first start, mode 600), state `audit.chain` (two fixed slots written in turn in place, each with a check keyed with the chain key; a torn slot falls back to the other; the earlier one-line format is read and replaced on the next save); `chain::verify` reports gaps, mismatches and unlinked records.
 - Each host writes a heartbeat to the remote sink; the central side alerts on gaps. Implemented 2026-11-29 as a module (`crates/module-heartbeat`, feature `heartbeat`, built by default, enabled through `[modules] enabled`): a `heartbeat.beat` record (schema 1: `seq`, `started_ms`, `every_s`, `version`, `first`) at start and every `[modules.heartbeat] every` (`60s`, 5 s – 1 h, restart); `seq` continues across restarts from module state, so a gap shows deleted rows; none while hibernating (the hibernation audits explain the gap). The sink's `events` must include `heartbeat.beat`; the fleet guide has the stale-computer and missing-number queries.
 - Daemon stops, crashes and sequence gaps are stored as `audit` events. Implemented in phase 5 for starts, clean stops and unclean stops (a `scribed.running` marker left in `data_dir`); gap checks run in `scribe audit verify` (phase 10).
 

@@ -4,8 +4,13 @@
 //!
 //! The key is a per-install secret (`audit.key` in `data_dir`, created on first start, mode 600);
 //! the last sequence number and HMAC live in `audit.chain` so the chain continues across restarts.
+//!
+//! `audit.chain` holds two fixed-size slots, written in turn in place (one `pwrite` per sealed batch,
+//! no new file and rename each time). Each slot carries a check keyed with the chain key, so a torn
+//! or edited slot is ignored and the other one, one batch older at most, is used. The older
+//! one-line format is still read and replaced on the first save.
 
-use std::fs;
+use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -16,12 +21,16 @@ use scribe_storage_api::{ChainLink, StoredEvent};
 
 pub const KEY_FILE: &str = "audit.key";
 pub const STATE_FILE: &str = "audit.chain";
+/// Bytes per slot in `audit.chain`; a slot is `v2 <seq> <hmac> <check>`, padded, ending in `\n`.
+const SLOT: usize = 128;
 
 pub struct Chain {
     key: hmac::Key,
     seq: u64,
     last: String,
     state: PathBuf,
+    /// `audit.chain` in the two-slot layout, open for writing; `None` until the first save.
+    file: Option<File>,
 }
 
 /// The HMAC of one sealed record, as lowercase hex.
@@ -53,15 +62,8 @@ impl Chain {
         let key = hmac::Key::new(hmac::HMAC_SHA256, secret.expose());
         let state = data_dir.join(STATE_FILE);
         let (seq, last) = match fs::read_to_string(&state) {
-            Ok(text) => {
-                let mut parts = text.split_whitespace();
-                let seq = parts.next().and_then(|s| s.parse().ok());
-                let last = parts.next().unwrap_or("").to_owned();
-                match seq {
-                    Some(seq) => (seq, last),
-                    None => return Err(format!("{}: unreadable chain state", state.display())),
-                }
-            }
+            Ok(text) => read_state(&key, &text)
+                .ok_or_else(|| format!("{}: unreadable chain state", state.display()))?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => (0, String::new()),
             Err(e) => return Err(format!("{}: {e}", state.display())),
         };
@@ -70,6 +72,7 @@ impl Chain {
             seq,
             last,
             state,
+            file: None,
         })
     }
 
@@ -106,11 +109,69 @@ impl Chain {
         Ok(())
     }
 
-    fn save(&self) -> io::Result<()> {
+    fn save(&mut self) -> io::Result<()> {
+        let slot = slot_text(&self.key, self.seq, &self.last);
+        if let Some(file) = &self.file {
+            return write_at(file, slot.as_bytes(), (self.seq % 2) as usize * SLOT);
+        }
+        // First save since start: write the whole two-slot file once, atomically, then keep it open.
         let tmp = self.state.with_extension("chain.tmp");
-        fs::write(&tmp, format!("{} {}\n", self.seq, self.last))?;
-        fs::rename(&tmp, &self.state)
+        fs::write(&tmp, format!("{slot}{slot}"))?;
+        fs::rename(&tmp, &self.state)?;
+        self.file = Some(fs::OpenOptions::new().write(true).open(&self.state)?);
+        Ok(())
     }
+}
+
+fn slot_check(key: &hmac::Key, seq: u64, last: &str) -> String {
+    let tag = hmac::sign(key, format!("audit.chain {seq} {last}").as_bytes());
+    hex(&tag.as_ref()[..8])
+}
+
+fn slot_text(key: &hmac::Key, seq: u64, last: &str) -> String {
+    let body = format!("v2 {seq} {last} {}", slot_check(key, seq, last));
+    debug_assert!(body.len() < SLOT);
+    format!("{body:<width$}\n", width = SLOT - 1)
+}
+
+/// The newest valid slot, or the older one-line format.
+fn read_state(key: &hmac::Key, text: &str) -> Option<(u64, String)> {
+    if !text.starts_with("v2 ") {
+        let mut parts = text.split_whitespace();
+        let seq = parts.next()?.parse().ok()?;
+        return Some((seq, parts.next().unwrap_or("").to_owned()));
+    }
+    text.lines()
+        .filter_map(|line| {
+            let mut parts = line.split_whitespace();
+            (parts.next()? == "v2").then_some(())?;
+            let seq: u64 = parts.next()?.parse().ok()?;
+            let (last, check) = match (parts.next()?, parts.next()) {
+                (last, Some(check)) => (last.to_owned(), check),
+                (check, None) => (String::new(), check), // seq 0 has no previous HMAC
+            };
+            (slot_check(key, seq, &last) == check).then_some((seq, last))
+        })
+        .max_by_key(|(seq, _)| *seq)
+}
+
+#[cfg(unix)]
+fn write_at(file: &File, buf: &[u8], offset: usize) -> io::Result<()> {
+    std::os::unix::fs::FileExt::write_all_at(file, buf, offset as u64)
+}
+
+#[cfg(windows)]
+fn write_at(file: &File, mut buf: &[u8], mut offset: usize) -> io::Result<()> {
+    use std::os::windows::fs::FileExt;
+    while !buf.is_empty() {
+        let n = file.seek_write(buf, offset as u64)?;
+        if n == 0 {
+            return Err(io::ErrorKind::WriteZero.into());
+        }
+        buf = &buf[n..];
+        offset += n;
+    }
+    Ok(())
 }
 
 /// What [`verify`] found wrong.

@@ -103,6 +103,38 @@ fn flows_are_not_part_of_the_chain() {
 }
 
 #[test]
+fn the_state_file_survives_a_torn_slot_and_reads_the_old_format() {
+    use scribe_daemon::chain::STATE_FILE;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(STATE_FILE);
+    let (mut chain, _) = sealed(dir.path()); // seq 4: both slots written at the first save
+    chain.seal(&mut [audit(4, "more")]).unwrap(); // seq 5 into slot 1, in place
+    drop(chain);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(text.len(), 256, "two fixed slots");
+    assert_eq!(Chain::open(dir.path()).unwrap().seq(), 5);
+
+    // A torn (or edited) newest slot is ignored: the other slot, one batch older, is used.
+    let mut torn = text.clone().into_bytes();
+    torn[128 + 10] = if torn[128 + 10] == b'0' { b'1' } else { b'0' };
+    std::fs::write(&path, &torn).unwrap();
+    assert_eq!(Chain::open(dir.path()).unwrap().seq(), 4);
+
+    // Both slots unreadable: scribed refuses to start rather than restart the sequence.
+    std::fs::write(&path, " ".repeat(256)).unwrap();
+    assert!(Chain::open(dir.path()).is_err());
+
+    // The one-line format of earlier versions is read and replaced on the next save.
+    std::fs::write(&path, format!("7 {}\n", "ab".repeat(32))).unwrap();
+    let mut old = Chain::open(dir.path()).unwrap();
+    assert_eq!(old.seq(), 7);
+    old.seal(&mut [audit(8, "after upgrade")]).unwrap();
+    drop(old);
+    assert!(std::fs::read_to_string(&path).unwrap().starts_with("v2 8 "));
+    assert_eq!(Chain::open(dir.path()).unwrap().seq(), 8);
+}
+
+#[test]
 fn the_chain_survives_the_storage_codec() {
     let dir = tempfile::tempdir().unwrap();
     let (chain, events) = sealed(dir.path());

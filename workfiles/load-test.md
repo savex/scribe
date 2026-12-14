@@ -96,11 +96,33 @@ What a crash can lose now: up to 1 s of host counters (already the case for flow
 sinks' batches). Readers (`scribe hosts`, `--hourly`, process lists) flush first and see every
 update.
 
+### 2026-12-14 — after profiling
+
+Profiled with macOS `sample` on a release build with line tables
+(`CARGO_PROFILE_RELEASE_DEBUG=line-tables-only`), 25 s inside a 40 s run. Of scribe's busy time:
+
+| Cost | Share | Fix |
+|---|---|---|
+| SQLite parsing and planning the three host statements for every delta (`execute` with SQL text) | ~25 % | `prepare_cached` for the host, hour, process, alert-state and module-state writes |
+| `Chain::seal` creating, writing and renaming `audit.chain` for every batch with an alert (~100/s here) | ~20 % | Two fixed slots written in place (one `pwrite`), each with a keyed check; a torn slot falls back to the other |
+| SQLite page writes, commits and WAL checkpoints for ~3,000 indexed row writes/s | ~30 % | none: the counters themselves |
+| Events sink (one row per flow) | ~10 % | none |
+
+Repeated 60 s runs at 1,000 new flows/s, same seed:
+
+| Build | CPU |
+|---|---|
+| Before (after host-update batching) | 19.0 %, 19.7 % |
+| After | 11.7 %, 13.0 %, 13.8 % |
+
+At lower rates (after): **50 new flows/s 1.4 %** (meets NFR-2), 200 new flows/s 3.4 %. Memory and
+lag unchanged (peak 30.5 MiB, p99 262 ms at 1,000/s).
+
 ### Next
 
 1. ~~Host-update batching~~ done (above).
-2. Profile the remaining ~19 % (pipeline per-observation path, the writer awaiting each
-   observation's writes, events sink, tokio hand-offs).
+2. ~~Profile~~ done (above); what is left is mostly SQLite doing the writes the data model asks for.
 3. Decide whether NFR-2's "< 2 % of one core at 1,000 new connections/s" stays the target: with
-   every flow stored in SQLite it is about 20 µs of CPU per connection, everything included.
+   every flow stored in SQLite it is about 120 µs of CPU per connection, everything included; the
+   target holds at about 50 new connections/s.
 4. Linux run (build container and the Ubuntu runner), then the 24 h soak (NFR-5) with `--duration 24h`.

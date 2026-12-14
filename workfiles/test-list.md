@@ -106,10 +106,10 @@ limit). Compile time is not included.
 | Tag | Tests now | Tests planned (M3) | Planned wall time | Per-test limit (warn / kill) |
 |---|---|---|---|---|
 | `smoke` | 16 | ~20 (+ 6 live) | ≤ 5 s | 2 s / 6 s |
-| `functional` | 542 | ~560 | ≤ 30 s | 2 s / 6 s (suites ≤ 5 s) |
+| `functional` | 543 | ~560 | ≤ 30 s | 2 s / 6 s (suites ≤ 5 s) |
 | `integration` | 37 | ~38 | ≤ 15 s | 5 s / 10 s |
 | `scenario` | 31 | 33 | ≤ 10 s | 5 s / 10 s |
-| **Total** | **626** (after host-update batching, 2026-12-14) | **~650** | **≤ 60 s** (limit 120 s) | |
+| **Total** | **627** (after profiling, 2026-12-14) | **~650** | **≤ 60 s** (limit 120 s) | |
 
 **How the budget holds:** runs are parallel, so wall time ≈ the longer of (total test time ÷ cores) and
 the slowest single test. With ~400 tests averaging under 0.5 s and no test over 10 s, a 4-core CI runner
@@ -221,7 +221,7 @@ Grouped by area. Rows that cover many existing tests list the test names in the 
 | FUN-E07 | `tls::every_prefix_is_incomplete_never_a_panic`, `quic::random_datagrams_never_panic`, `mutated_rfc_packets_never_panic`, `dns::queries_failures_and_garbage_are_rejected`, `quic::fuzz_seeds_reach_the_parsers`; `malformed` in INT-18 | Prefixes, mutations and random input: no panic; fuzz seeds still reach the parsers | In memory | 0.2 s | Exists |
 | FUN-E08 | `enricher::*` (9) | Name order SNI > `Host` > sensor name > DNS cache; security for TCP and UDP; QUIC Initials turn UDP flows into named QUIC flows | In memory | < 10 ms | Exists |
 | FUN-D01 | `pipeline::*` (12) | Pipeline writes, DNS answers, QUIC holding and timeout, run states, cache reset | `FakeClock` | < 10 ms | Exists |
-| FUN-D02 | `chain::*` (5) | Audit chain seal, verify, gaps, edits, restart, codec round trip; StrictModes | Temp dir | < 10 ms | Exists |
+| FUN-D02 | `chain::*` (6) | Audit chain seal, verify, gaps, edits, restart, codec round trip, state slots (torn slot, both unreadable, old format); StrictModes | Temp dir | < 10 ms | Exists |
 | FUN-D03 | `service::*` (5; plus `service::privileges_keeper_restarts_capture_as_a_user`, ignored: root, run alone in the Sensors workflow), `daemon_user_is_unix_only`, `max_hibernate_*`, `reload_*` | Service files, privilege drop (as root on Linux: only the keeper thread can open a packet socket and start eBPF capture), systemd notify (Linux), config keys of phase 5, reload planner | Temp dir | < 10 ms | Exists |
 | FUN-SN01 | `pcap_decoder_matches_expected_flows`, `decode::*` (7), `file::*` (5), `flows::*` (9), `sensor::*` (5) | Each fixture gives its `NewFlow` and `Payload` observations with the right first bytes; link types, fragments, IPv6 headers, pcap formats, timeouts, closes, local addresses, payload switch, limits, device choice | Reads fixtures | 0.1 s | Exists |
 | FUN-SN05 | `scribe-process` functional (24): `parse::*` (3), `resolver::*` (8), `live::*` (4), `join::*` (9); daemon `the_pcap_sensor_gets_process_lookup_unless_turned_off` | `/proc/net` lines (IPv4, IPv6, v4-mapped, UDP, listen, garbage); matching by 5-tuple, wildcard UDP and v4-mapped; refresh at most every 100 ms (`FakeClock`); unreadable table; the wrapper fills in new flows only; this process's own TCP and UDP sockets found in the real table of each system; scan budget: a slow read spaces out the next ones (capped at 5 s), a fast one resets; load check: 100,000 sockets in a fake table, and 400 own connections found with one real read under 1 s (4.7 ms on a Mac, unprivileged); `join` (native sensors' connection reports with packet observations): by exact addresses, by port for unbound UDP, TTL, a reported path wins over the lookup, lookup once per 5 s per pid; late reports waited for up to the sensor's hold in order, DNS answers and known processes passed at once | In memory / loopback sockets | < 50 ms | Exists |

@@ -268,7 +268,7 @@ Full design: `workfiles/specs.md` 12.1.1. Locally, who is calling matters more t
 | File modes | `0600` / `0640 root:scribe-admin`; startup refused if config, `data_dir` or `file:` credential is group/other-writable | Proposed |
 | Encryption at rest | Default: file modes + full-disk encryption; optional `storage.encrypt = true` (SQLCipher + AES-256-GCM spool, key in OS secret store) | Proposed |
 | URL hash key | `[modules.url] hash_key` secret reference; default `file:<data_dir>/url_hash.key` (32 random bytes as hex, `0600`, created on first start); HMAC-SHA256 via `ring`, first 6 hex digits; no key → the module does not start | Decided |
-| Tamper evidence | Sequence number + `prev_hmac` on audit and alert records (one chain; HMAC-SHA256 with `audit.key` in `data_dir`; state in `audit.chain`; `chain::verify`); `audit` events for start, clean stop and unclean stop (`scribed.running` marker); StrictModes refuses a group/other-writable config file or `data_dir` (Unix); heartbeats: the `heartbeat` module (`heartbeat.beat` every `[modules.heartbeat] every`, `seq` kept in module state across restarts, none while hibernating) | Implemented (phase 5; heartbeats 2026-11-29) |
+| Tamper evidence | Sequence number + `prev_hmac` on audit and alert records (one chain; HMAC-SHA256 with `audit.key` in `data_dir`; state in `audit.chain`: two 128-byte slots `v2 <seq> <hmac> <check>` written in turn in place, check = first 8 bytes of HMAC(key, `audit.chain <seq> <hmac>`), the newest valid slot wins, the old one-line format read and replaced; `chain::verify`); `audit` events for start, clean stop and unclean stop (`scribed.running` marker); StrictModes refuses a group/other-writable config file or `data_dir` (Unix); heartbeats: the `heartbeat` module (`heartbeat.beat` every `[modules.heartbeat] every`, `seq` kept in module state across restarts, none while hibernating) | Implemented (phase 5; heartbeats 2026-11-29) |
 | Remote API | None; Postgres sink for fleet view, SSH forwarding for remote control; if ever added: off by default, client certificates only | Proposed |
 | Proposed config keys | `storage.encrypt` (after v1, decided 2026-11-29). Postgres `sslmode`, `ca`, `client_cert`, `client_key` implemented 2026-11-29; threat-list `sha256` / `minisign_key`, `max_entries` in phase 11 (specs 9.1.1) | Proposed |
 | Security work per phase | 5: StrictModes, hibernate cap, audit chain; 7–8: privilege split, service SID (XPC signing only with option 9A); 10: API access and limits; 11: HTTPS, signed webhooks, threat-list checks; 12: Postgres TLS, roles, heartbeats; 13: service hardening, release signing, optional encryption at rest; 14: `cargo deny` / `audit`, pinned Actions, review | Proposed (plan.md) |
@@ -377,7 +377,8 @@ Measured with `scribe-load` (`tests/load/main.rs`, engine `tests/support/load.rs
 generated traffic through `serve_with` and SQLite; CPU excludes the generator and measuring
 threads; `--check` exits 1 on a miss; INT-21 runs 1 s of it). First run 2026-12-14 on macOS
 (M2 Max): throughput, memory (31 MiB) and latency (p99 262 ms) met, CPU 33 % (one state-store
-transaction per connection), 19 % after host-update batching; see `workfiles/load-test.md`.
+transaction per connection), 19 % after host-update batching, 12–14 % after cached SQLite statements
+and the in-place chain state (1.4 % at 50 new connections/s); see `workfiles/load-test.md`.
 
 ## 14. Planning assumptions
 

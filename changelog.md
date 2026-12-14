@@ -141,6 +141,11 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   lose up to a second of host counters; `scribe hosts` and other reads always see every update.
   New `StateStore::upsert_hosts` (storage conformance case added); the in-memory test store now
   keeps the earliest `first_seen` like SQLite and Postgres.
+- Less CPU under load (19 % → 12–14 % of one core at 1,000 new connections/s; 1.4 % at 50/s): SQLite
+  reuses prepared statements for the host, alert-state and module-state writes, and the audit chain
+  state (`audit.chain`) is written in place into one of two checked slots instead of a new file and
+  a rename for every alert. A torn slot falls back to the other; the older one-line file is read and
+  replaced on the next save.
 - kperf draft spec: Linux perf events (software, tracepoint and hardware counters, scribed's own
   cost, packet drops by reason), checked in the build container; phase 15 now 11–15.5 days.
 - Plan: the kernel metrics module (`kperf`) moves from *Not included* to phase 15 (10–14 days), with
