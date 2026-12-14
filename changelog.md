@@ -11,6 +11,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- kperf spec: open questions decided (built by default one release later, enabled by the user;
+  health checks now; Windows srtt and macOS per-host fields later; retransmit ids and PMU checked
+  first), rows per day for each interval, and why `perf_event_paranoid` 3 / 4 can block perf
+  counters on Debian and Ubuntu. Phase 15 is now 11.5–16.5 days.
 - Encrypted DNS detector module (`encdns`, built by default, enabled through `[modules] enabled`):
   notes connections to DNS-over-TLS, DNS-over-QUIC and DNS-over-HTTPS resolvers (built-in list of
   public DoH names, plus `resolvers` and `resolver_file`), records which program used which resolver
