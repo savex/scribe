@@ -152,6 +152,7 @@ scribe alerts --watch               # new alerts as they happen
 scribe notify                       # desktop notifications (see packaging/README.md for login)
 scribe baseline add example.com     # mark a host as known
 scribe url list --host example.com  # plaintext requests the URL module stored
+scribe encdns list                  # programs using encrypted DNS (encdns module)
 scribe daemon hibernate --for 30m   # pause processing for a while
 scribe daemon health                # healthy / degraded / unhealthy, for scripts
 scribe audit verify                 # check the tamper-evident audit trail

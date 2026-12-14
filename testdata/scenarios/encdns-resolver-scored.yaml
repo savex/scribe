@@ -1,0 +1,20 @@
+name: encdns-resolver-scored
+description: The encrypted DNS module signals `encdns.resolver` for DNS over TLS (TLS on port 853). With a score in `[policy.scores]` it names the alert for an unlisted resolver (new process 25 + new TLD 20 + 60, capped at 100); a repeat within the dedupe window stays quiet, and a resolver on the baseline never alerts, signal or not.
+mode: caution
+profile: default
+baseline: [dns.example.com]
+modules: [encdns]
+scores: { "encdns.resolver": 60 }
+
+events:
+  - { at: 0s,  dst: "198.51.100.54:853", host: dns.example.net, security: tls, process: /opt/agent/agentd, pid: 200 }
+  - { at: 60s, dst: "198.51.100.54:853", host: dns.example.net, security: tls, process: /opt/agent/agentd, pid: 200 }
+  - { at: 90s, dst: "198.51.100.55:853", host: dns.example.com, security: tls, process: /usr/bin/kdig, pid: 201 }
+
+expect:
+  signals: [encdns.resolver]
+  alerts:
+    - { host: dns.example.net, dst: "198.51.100.54:853", process: /opt/agent/agentd, reason: encdns.resolver }
+  hosts:
+    dns.example.net: { connections: 2, tls_seen: true, unresolved: false }
+    dns.example.com: { connections: 1, tls_seen: true }

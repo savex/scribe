@@ -30,6 +30,9 @@ pub struct ExpectedFlow {
     pub ech: bool,
     /// `new_flow`, or `payload` for a later request on the same connection.
     pub kind: &'static str,
+    /// `notes.encdns.protocol`: what the encrypted DNS module finds with `doh.example.net` on its
+    /// resolver list (`dot`, `doq`, `doh`); its `resolver` is the host name, else the address.
+    pub encdns: Option<&'static str>,
 }
 
 impl ExpectedFlow {
@@ -42,6 +45,7 @@ impl ExpectedFlow {
             url: None,
             ech: false,
             kind: "new_flow",
+            encdns: None,
         }
     }
 
@@ -54,6 +58,7 @@ impl ExpectedFlow {
             url: None,
             ech: false,
             kind: "new_flow",
+            encdns: None,
         }
     }
 
@@ -66,6 +71,7 @@ impl ExpectedFlow {
             url: None,
             ech: false,
             kind: "new_flow",
+            encdns: None,
         }
     }
 }
@@ -87,7 +93,7 @@ impl Fixture {
                     f.dst.port(),
                     json_opt(f.hostname),
                     f.security,
-                    notes_json(f.url),
+                    notes_json(f),
                     f.ech,
                     f.kind
                 )
@@ -115,11 +121,27 @@ fn json_str(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// `{ "url": "…" }` or `{}`.
-fn notes_json(url: Option<&str>) -> String {
-    match url {
-        Some(url) => format!("{{ \"url\": {} }}", json_opt(Some(url))),
-        None => "{}".to_owned(),
+/// The notes the URL and encrypted DNS modules attach: `{ "url": "…" }`,
+/// `{ "encdns": { "protocol": "…", "resolver": "…" } }` or `{}`.
+fn notes_json(f: &ExpectedFlow) -> String {
+    let mut notes = Vec::new();
+    if let Some(url) = f.url {
+        notes.push(format!("\"url\": {}", json_str(url)));
+    }
+    if let Some(protocol) = f.encdns {
+        let resolver = f
+            .hostname
+            .map_or_else(|| f.dst.ip().to_string(), str::to_owned);
+        notes.push(format!(
+            "\"encdns\": {{ \"protocol\": {}, \"resolver\": {} }}",
+            json_str(protocol),
+            json_str(&resolver)
+        ));
+    }
+    if notes.is_empty() {
+        "{}".to_owned()
+    } else {
+        format!("{{ {} }}", notes.join(", "))
     }
 }
 
@@ -152,12 +174,13 @@ fn dns_exchange(
     ]
 }
 
-/// A ClientHello handshake message for `sni` with ALPN `h3`, as QUIC carries it (no record header).
-fn quic_hello(sni: &str) -> Vec<u8> {
+/// A ClientHello handshake message for `sni` with ALPN `alpn`, as QUIC carries it (no record
+/// header).
+fn quic_hello(sni: &str, alpn: &str) -> Vec<u8> {
     client_hello(&ClientHelloOptions {
         sni: Some(sni.into()),
         tls13: true,
-        alpn: vec!["h3".into()],
+        alpn: vec![alpn.into()],
         ..Default::default()
     })[5..]
         .to_vec()
@@ -165,8 +188,20 @@ fn quic_hello(sni: &str) -> Vec<u8> {
 
 /// Client Initials for `sni`, `chunk` CRYPTO bytes per datagram, as UDP frames.
 fn quic_session(client: &str, server: &str, dcid: &[u8], sni: &str, chunk: usize) -> Vec<Vec<u8>> {
+    quic_session_alpn(client, server, dcid, sni, "h3", chunk)
+}
+
+/// [`quic_session`] with another ALPN protocol.
+fn quic_session_alpn(
+    client: &str,
+    server: &str,
+    dcid: &[u8],
+    sni: &str,
+    alpn: &str,
+    chunk: usize,
+) -> Vec<Vec<u8>> {
     let (c, s) = (addr(client), addr(server));
-    quic::client_initials(dcid, &quic_hello(sni), chunk)
+    quic::client_initials(dcid, &quic_hello(sni, alpn), chunk)
         .iter()
         .map(|p| udp_frame(c, s, p, true))
         .collect()
@@ -399,7 +434,28 @@ pub fn all() -> Vec<Fixture> {
                 "198.51.100.53:443",
                 &[&client_hello_sni("doh.example.net")],
             ),
-            expected: vec![ExpectedFlow::tcp("198.51.100.53:443", Some("doh.example.net"), "tls")],
+            expected: vec![ExpectedFlow {
+                encdns: Some("doh"),
+                ..ExpectedFlow::tcp("198.51.100.53:443", Some("doh.example.net"), "tls")
+            }],
+        },
+        Fixture {
+            name: "dot",
+            description: "DNS over TLS: TLS on TCP port 853 with ALPN dot; the lookups inside are invisible.",
+            frames: tcp_session(
+                "10.0.0.2:50015",
+                "198.51.100.54:853",
+                &[&client_hello(&ClientHelloOptions {
+                    sni: Some("dns.example.net".into()),
+                    tls13: true,
+                    alpn: vec!["dot".into()],
+                    ..Default::default()
+                })],
+            ),
+            expected: vec![ExpectedFlow {
+                encdns: Some("dot"),
+                ..ExpectedFlow::tcp("198.51.100.54:853", Some("dns.example.net"), "tls")
+            }],
         },
         Fixture {
             name: "quic_initial",
@@ -412,6 +468,15 @@ pub fn all() -> Vec<Fixture> {
             description: "QUIC v1 ClientHello spread over three Initial datagrams (as large post-quantum key shares do); one flow.",
             frames: quic_session("10.0.0.2:50021", "192.0.2.41:443", &[0x52; 8], "split.quic.example.com", 60),
             expected: vec![ExpectedFlow::quic("192.0.2.41:443", "split.quic.example.com")],
+        },
+        Fixture {
+            name: "doq",
+            description: "DNS over QUIC: a QUIC v1 Initial to UDP port 853 with ALPN doq; the lookups inside are invisible.",
+            frames: quic_session_alpn("10.0.0.2:50022", "198.51.100.54:853", &[0x53; 8], "dns.example.net", "doq", 1000),
+            expected: vec![ExpectedFlow {
+                encdns: Some("doq"),
+                ..ExpectedFlow::quic("198.51.100.54:853", "dns.example.net")
+            }],
         },
     ]
 }
@@ -514,7 +579,7 @@ pub fn fuzz_seeds() -> Vec<(&'static str, &'static str, Vec<u8>)> {
             "split_hello",
             length_prefixed(&quic::client_initials(
                 &[0x53; 8],
-                &quic_hello("seed.example.com"),
+                &quic_hello("seed.example.com", "h3"),
                 60,
             )),
         ),

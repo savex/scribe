@@ -106,10 +106,10 @@ limit). Compile time is not included.
 | Tag | Tests now | Tests planned (M3) | Planned wall time | Per-test limit (warn / kill) |
 |---|---|---|---|---|
 | `smoke` | 16 | ~20 (+ 6 live) | ≤ 5 s | 2 s / 6 s |
-| `functional` | 430 | ~450 | ≤ 30 s | 2 s / 6 s (suites ≤ 5 s) |
-| `integration` | 31 | ~35 | ≤ 15 s | 5 s / 10 s |
-| `scenario` | 30 | 32 | ≤ 10 s | 5 s / 10 s |
-| **Total** | **507** (after phase 11) | **~540** | **≤ 60 s** (limit 120 s) | |
+| `functional` | 537 | ~560 | ≤ 30 s | 2 s / 6 s (suites ≤ 5 s) |
+| `integration` | 35 | ~38 | ≤ 15 s | 5 s / 10 s |
+| `scenario` | 31 | 33 | ≤ 10 s | 5 s / 10 s |
+| **Total** | **619** (after the encdns module, 2026-12-14; fast run 6.7 s) | **~650** | **≤ 60 s** (limit 120 s) | |
 
 **How the budget holds:** runs are parallel, so wall time ≈ the longer of (total test time ÷ cores) and
 the slowest single test. With ~400 tests averaging under 0.5 s and no test over 10 s, a 4-core CI runner
@@ -241,6 +241,7 @@ Grouped by area. Rows that cover many existing tests list the test names in the 
 | FUN-M05 | `hook::notes_records_and_counts_a_plaintext_request`, `tls_flows_get_no_url`; `http_plain`, `http_keepalive` in INT-18 | Request URL from both fixtures (both requests of the kept-alive one); user info removed | In memory / reads fixtures | < 10 ms | Exists |
 | FUN-M06 | `privacy::*` (4) | Every `query` mode against the specs 12.2 examples; origin form with odd ports | In memory | < 10 ms | Exists |
 | FUN-M07 | `hook::hash_*`, `short_hash_is_hmac_sha256_cut_to_six_digits`, `switching_to_hash_while_running_loads_the_key`, `a_bad_hash_key_reference_points_at_the_value` (6) | `hash` mode: HMAC-SHA256 vector, key created once in `data_dir` or read from `hash_key`, no key → no start | Temp dir | < 10 ms | Exists |
+| FUN-M08 | module-encdns `detect::*` (8), `resolvers::*` (4), `hook::*` (7), `api::*` (4), `encdns_module_conforms` | Encrypted DNS detector: DoT / DoQ by port or ALPN, DoH by resolver name, ordinary and malformed traffic ignored, new flows only; resolver list and file format; note, `encdns.use` record and `encdns.resolver` signal, allow list by path or file name, `builtin = false`, config and file errors, pause; `Encdns.List` grouping, filters, identity; `scribe encdns` table; module suite | In memory, temp dir | 0.3 s | Exists |
 
 **Storage**
 
@@ -297,7 +298,7 @@ Grouped by area. Rows that cover many existing tests list the test names in the 
 | INT-06 | `module_output_is_stored_and_its_state_survives_a_restart` | SQLite `module_state` → module host start → module | The counter continues after a restart | Temp dir | (same test) | Exists |
 | INT-07 | `config_reload_applies_live_keys_and_refuses_broken_files` | Config file → reload → policy, modules | Live keys applied, restart keys reported, broken file refused | Temp dir | 50 ms | Exists |
 | INT-08 | `dns_answer_names_a_later_flow` | Enrichment DNS cache → TLS flow without SNI | `dns_cname_then_tls`, `dns_aaaa_then_tls` hostnames (packet builders; fixtures also in INT-18) | In memory | 20 ms | Exists (`tests/integration/enrich.rs`) |
-| INT-09 | `pcap_to_enriched_flows` | pcap replay → pipeline (enrichment, QUIC holding, URL module, policy) | Each fixture's full JSON expectation incl. `notes.url`, `ech` | Reads fixtures | 20 ms | Exists (`tests/integration/enrich.rs`) |
+| INT-09 | `pcap_to_enriched_flows` | pcap replay → pipeline (enrichment, QUIC holding, URL and encrypted DNS modules, policy) | Each fixture's full JSON expectation incl. `notes.url`, `notes.encdns` (`dot`, `doq`, `doh`), `ech` | Reads fixtures | 20 ms | Exists (`tests/integration/enrich.rs`) |
 | INT-10 | `pipeline_stores_flows_counters_and_alerts` | `FakeSensor` → enrichment → modules → policy → SQLite | Hosts, per-process counters, alert state, flow and alert events | Temp dir | 50 ms | Exists |
 | INT-11 | `alerts::an_alert_reaches_a_signed_webhook` | `FakeSensor` → policy → dispatcher → webhook output → `scribe-net` → local receiver | The raw-IP alert arrives as JSON, signed with the key from the `file:` reference; `machine` set | Temp dir, port `:0` | 50 ms | Exists |
 | INT-12 | `cli::every_command_works_against_a_running_daemon`, `control_commands_outside_the_admin_group_exit_1`, `audit_verify_finds_deleted_and_edited_records`, `module_subcommands_reach_the_module_service`, `a_module_that_is_not_enabled_is_named` | Real `scribe` → local API (temp socket) → daemon → SQLite | Every command incl. export file mode, hourly counters, audit verify after tampering, `scribe url list` | Temp dir + socket | 0.5 s | Exists (`tests/integration/cli.rs`) |
@@ -346,6 +347,7 @@ from phase 5 it uses the real pipeline with `FakeSensor`, a temporary SQLite sta
 | SCN-24 | `config_reload_mid_run` → INT-07 | Policy and module changes by reload apply from the next flow | 50 ms | Exists (as INT-07) |
 | SCN-25 | `profiles_are_isolated` (integration test) | A host learned in `work` is unlisted in `home` | 150 ms | Exists (`tests/integration/daemon.rs`) |
 | SCN-26 | `runner_rejects_bad_scenarios` | The runner refuses unknown keys and bad times with the line (or event index) | < 10 ms | Exists |
+| SCN-27 | `encdns-resolver-scored` | DoT by an unallowed program: scored `encdns.resolver` names the alert; repeat deduped; listed resolver quiet | 20 ms | Exists |
 | SCN-UI | `cli_mocks::*` (8) | The real `scribe` against `MockApiServer` playing the UI mock scenarios: typical day, first launch, hibernating, degraded / module failed, version mismatch, 10,000 hosts, daemon down, control commands changing the mock | 0.3 s | Exists (`tests/scenario/cli_mocks.rs`, Unix) |
 
 ## 6. Coverage of the test approach
@@ -358,7 +360,7 @@ from phase 5 it uses the real pipeline with `FakeSensor`, a temporary SQLite sta
 | 5.2 OS hookup | Section 8 (privileged) |
 | 6 Daemon | FUN-CF*, FUN-D*, FUN-M04, INT-02, INT-05 – INT-11, SCN-* |
 | 7 Storage | FUN-S*, FUN-SM*, INT-01, INT-03, INT-04, INT-15 |
-| 7a Modules | FUN-M01 – M07, INT-05 – INT-07, SCN-17, SCN-23 |
+| 7a Modules | FUN-M01 – M08, INT-05 – INT-07, INT-09, SCN-17, SCN-23, SCN-27 |
 | 9 Security | FUN-D07, D08, FUN-CL04, FUN-API01 – 03, FUN-A02, A04, FUN-S11, INT-16 |
 
 ## 7. Changes needed to reach this list

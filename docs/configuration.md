@@ -91,7 +91,8 @@ used.
 
 ## Modules: `[modules]`
 
-Extra features that can be turned on or off: `url` (on by default) and `heartbeat` (off).
+Extra features that can be turned on or off: `url` (on by default), `heartbeat` (off) and
+`encdns` (off).
 
 ```toml
 [modules]
@@ -103,6 +104,31 @@ enabled = ["url"]              # add "heartbeat" for a central Postgres
 whose beats stop has stopped scribed (or lost its network), and a gap in the numbers means rows
 were deleted. No beats are sent while scribed hibernates. See
 [Many computers, one database](fleet-postgres.md#is-every-computer-still-reporting).
+
+`[modules.encdns]` finds programs that look up names through encrypted DNS instead of the
+computer's own resolver: DNS over TLS and DNS over QUIC (port 853, or the `dot` / `doq` protocol
+names in the handshake) and DNS over HTTPS (a connection to a known resolver such as `dns.google`).
+scribe can't read those lookups, so the hosts such a program then connects to may show up by
+address only (`unresolved`); this module shows why. Each connection is noted on the flow and listed
+by `scribe encdns list` (resolver, protocol, program, connections, last seen).
+
+```toml
+[modules]
+enabled = ["url", "encdns"]
+
+[modules.encdns]
+builtin = true                           # built-in list of public DoH resolvers
+resolvers = ["doh.example.net"]          # more names; each covers its subdomains
+resolver_file = ""                       # or a file, one name per line
+allow_processes = ["firefox", "/usr/lib/systemd/systemd-resolved"]
+
+[policy.scores]
+"encdns.resolver" = 40                   # alert-worthy in caution mode together with other signals
+```
+
+Programs not in `allow_processes` raise the signal `encdns.resolver`. It does nothing until you give
+it a score, and, like every signal, it only counts for resolvers not on the baseline: once a
+resolver is listed, its use is recorded but never alerted.
 
 `[modules.url]` records the addresses of plain (not encrypted) web requests. Because addresses can
 hold private data, `query` chooses how much is kept, shown for

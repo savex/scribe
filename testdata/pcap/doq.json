@@ -1,0 +1,7 @@
+{
+  "fixture": "doq.pcap",
+  "description": "DNS over QUIC: a QUIC v1 Initial to UDP port 853 with ALPN doq; the lookups inside are invisible.",
+  "expected_flows": [
+    { "proto": "quic", "dst_ip": "198.51.100.54", "dst_port": 853, "hostname": "dns.example.net", "security": "quic", "notes": { "encdns": { "protocol": "doq", "resolver": "dns.example.net" } }, "ech": false, "kind": "new_flow" }
+  ]
+}

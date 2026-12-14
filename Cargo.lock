@@ -2227,6 +2227,7 @@ dependencies = [
  "scribe-alerts",
  "scribe-api",
  "scribe-core",
+ "scribe-module-encdns",
  "scribe-module-url",
  "scribe-test-support",
  "serde",
@@ -2265,6 +2266,7 @@ dependencies = [
  "scribe-core",
  "scribe-enrich",
  "scribe-module-api",
+ "scribe-module-encdns",
  "scribe-module-heartbeat",
  "scribe-module-url",
  "scribe-net",
@@ -2323,6 +2325,30 @@ dependencies = [
  "scribe-module-api",
  "scribe-test-support",
  "serde_json",
+]
+
+[[package]]
+name = "scribe-module-encdns"
+version = "0.3.0-alpha.2"
+dependencies = [
+ "clap",
+ "prost",
+ "protox",
+ "scribe-api",
+ "scribe-core",
+ "scribe-enrich",
+ "scribe-module-api",
+ "scribe-module-conformance",
+ "scribe-module-encdns",
+ "scribe-test-support",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "toml",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
 ]
 
 [[package]]
@@ -2567,6 +2593,7 @@ dependencies = [
  "scribe-daemon",
  "scribe-enrich",
  "scribe-module-api",
+ "scribe-module-encdns",
  "scribe-module-url",
  "scribe-net",
  "scribe-policy",

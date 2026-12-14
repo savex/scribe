@@ -1,0 +1,37 @@
+// The encrypted DNS detector's service (crates/module-encdns, plan phase 14): served by scribed
+// only while the module is enabled. Same transport, identity and limits as scribe.v1.Scribe.
+syntax = "proto3";
+
+package scribe.v1.modules.encdns;
+
+service Encdns {
+  // Encrypted DNS use (`scribe encdns list`), one entry per resolver, protocol and program,
+  // least recently seen first. A read call.
+  rpc List(ListRequest) returns (UseList);
+}
+
+message ListRequest {
+  // Only this resolver (a host name or address); empty for all.
+  string resolver = 1;
+  optional int64 since_ms = 2;
+}
+
+message UseList {
+  repeated Use items = 1;
+  // How many stored `encdns.use` records the list was built from.
+  uint32 records = 2;
+  // True when the newest records reached the read limit, so older use is left out.
+  bool truncated = 3;
+}
+
+message Use {
+  // A host name (SNI or DNS) or, when the flow had none, the address.
+  string resolver = 1;
+  // `dot`, `doq` or `doh`.
+  string protocol = 2;
+  // The program's path; empty when the sensor couldn't tell.
+  string process = 3;
+  uint64 connections = 4;
+  int64 first_ms = 5;
+  int64 last_ms = 6;
+}

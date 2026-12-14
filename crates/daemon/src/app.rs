@@ -769,6 +769,11 @@ pub async fn serve_full(
                 let reader = Arc::new(crate::api::StoredRecords(storage.clone()));
                 modules = modules.add_service(scribe_module_url::api::service(reader));
             }
+            #[cfg(feature = "encdns")]
+            if enabled.iter().any(|id| id == scribe_module_encdns::ID) {
+                let reader = Arc::new(crate::api::StoredRecords(storage.clone()));
+                modules = modules.add_service(scribe_module_encdns::api::service(reader));
+            }
             let _ = enabled;
             Some(ApiServer::spawn(listener, api, stop_api, modules))
         }

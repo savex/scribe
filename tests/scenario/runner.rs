@@ -176,6 +176,7 @@ fn modules(ids: &[String]) -> Vec<Box<dyn Module>> {
         .map(|id| -> Box<dyn Module> {
             match id.as_str() {
                 "url" => Box::new(scribe_module_url::UrlModule::default()),
+                "encdns" => Box::new(scribe_module_encdns::EncdnsModule::default()),
                 "tag" => Box::new(TagModule::default()),
                 "ticks" => Box::new(TicksModule::default()),
                 other => panic!("unknown module {other:?} in scenario"),

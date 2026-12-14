@@ -56,7 +56,8 @@ fn dns_answer_names_a_later_flow() {
 //
 // Covers FUN-E02 / E03 / E05 and FUN-M05 on real captures: the sensor's decoder and flow tracker
 // (`scribe_sensor_pcap::flows::replay`), then enrichment, QUIC holding, the URL module (query
-// "full") and the policy, exactly as `scribed` runs them.
+// "full"), the encrypted DNS module (`doh.example.net` on its list) and the policy, exactly as
+// `scribed` runs them.
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -79,14 +80,20 @@ struct Seen {
     url: Option<String>,
     ech: bool,
     kind: &'static str,
+    encdns: Option<String>,
 }
 
 fn pipeline() -> Pipeline {
     let clock: Arc<dyn scribe_core::Clock> = Arc::new(FakeClock::default());
-    let modules: Vec<Box<dyn Module>> = vec![Box::new(scribe_module_url::UrlModule::default())];
+    let modules: Vec<Box<dyn Module>> = vec![
+        Box::new(scribe_module_url::UrlModule::default()),
+        Box::new(scribe_module_encdns::EncdnsModule::default()),
+    ];
     let mut host = ModuleHost::new(
         modules,
-        &ConfigDoc::new("[modules.url]\nquery = \"full\"\n"),
+        &ConfigDoc::new(
+            "[modules.url]\nquery = \"full\"\n\n[modules.encdns]\nbuiltin = false\nresolvers = [\"doh.example.net\"]\n",
+        ),
     )
     .unwrap();
     for (_, started) in host.start(
@@ -135,6 +142,12 @@ fn seen(e: &scribe_core::FlowEvent) -> Seen {
             FlowKind::Close => "close",
             FlowKind::DnsResponse => "dns_response",
         },
+        encdns: e
+            .notes
+            .get("encdns")
+            .and_then(|n| n.get("protocol"))
+            .and_then(|p| p.as_str())
+            .map(str::to_owned),
     }
 }
 
@@ -169,6 +182,7 @@ fn pcap_to_enriched_flows() {
                 url: f.url.map(str::to_owned),
                 ech: f.ech,
                 kind: f.kind,
+                encdns: f.encdns.map(str::to_owned),
             })
             .collect();
         assert_eq!(flows, expected, "fixture {}", fixture.name);

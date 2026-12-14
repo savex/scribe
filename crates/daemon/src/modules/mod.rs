@@ -61,5 +61,10 @@ pub fn builtin() -> Vec<ModuleSpec> {
         id: scribe_module_heartbeat::ID,
         make: || Box::new(scribe_module_heartbeat::HeartbeatModule::default()),
     });
+    #[cfg(feature = "encdns")]
+    specs.push(ModuleSpec {
+        id: scribe_module_encdns::ID,
+        make: || Box::new(scribe_module_encdns::EncdnsModule::default()),
+    });
     specs
 }

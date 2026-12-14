@@ -64,6 +64,21 @@ pub async fn run(command: &Command, socket: &Path) -> Outcome {
             print(&text);
             Ok(ExitCode::SUCCESS)
         }
+        #[cfg(feature = "encdns")]
+        Command::Encdns { command } => {
+            let channel = scribe_api::transport::channel(
+                socket,
+                scribe_api::ServerCheck::RootOrSelf,
+                CALL_TIMEOUT,
+            )
+            .await
+            .map_err(|e| crate::client::transport_failure(socket, e))?;
+            let text = scribe_module_encdns::api::run(command, channel)
+                .await
+                .map_err(|s| module_failure(scribe_module_encdns::ID, s))?;
+            print(&text);
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Alerts {
             action: None,
             watch: true,
@@ -323,6 +338,8 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
         }
         #[cfg(feature = "url")]
         Command::Url { .. } => unreachable!("dispatched by run"),
+        #[cfg(feature = "encdns")]
+        Command::Encdns { .. } => unreachable!("dispatched by run"),
         Command::Status(_)
         | Command::Daemon { .. }
         | Command::Audit { .. }
@@ -335,7 +352,7 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
 }
 
 /// A module call that failed: a scribed without the module answers `unimplemented`.
-#[cfg_attr(not(feature = "url"), allow(dead_code))]
+#[cfg_attr(not(any(feature = "url", feature = "encdns")), allow(dead_code))]
 fn module_failure(id: &str, status: tonic::Status) -> Failure {
     if status.code() == tonic::Code::Unimplemented {
         Failure::new(format!("module {id} is not enabled in this scribed"))

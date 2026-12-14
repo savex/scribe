@@ -50,6 +50,7 @@ Every control call is stored as an audit event, refused ones too.
 | `VerifyAudit` | Checks the audit chain; lists gaps and changed records | `scribe audit verify` |
 | `ListModules`, `GetModule(id)` | Module state, health, drops | `scribe modules` |
 | `Url.List(host, limit, since_ms)` | Stored plaintext HTTP requests (URL module only) | `scribe url list` |
+| `Encdns.List(resolver, since_ms)` | Encrypted DNS use per resolver, protocol and program, from the newest 10,000 connections (encdns module only) | `scribe encdns list` |
 
 The standard `grpc.health.v1.Health` service is served too, with the same answer as `Health`.
 

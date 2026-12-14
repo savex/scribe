@@ -1,0 +1,7 @@
+{
+  "fixture": "dot.pcap",
+  "description": "DNS over TLS: TLS on TCP port 853 with ALPN dot; the lookups inside are invisible.",
+  "expected_flows": [
+    { "proto": "tcp", "dst_ip": "198.51.100.54", "dst_port": 853, "hostname": "dns.example.net", "security": "tls", "notes": { "encdns": { "protocol": "dot", "resolver": "dns.example.net" } }, "ech": false, "kind": "new_flow" }
+  ]
+}

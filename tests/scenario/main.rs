@@ -34,6 +34,7 @@ scenario!(
     "caution-unusual-port-new-process"
 );
 scenario!(counters_exact, "counters-exact");
+scenario!(encdns_resolver_scored, "encdns-resolver-scored");
 scenario!(daemon_hibernate_capped, "daemon-hibernate-capped");
 scenario!(daemon_wakeup_and_reset, "daemon-wakeup-and-reset");
 scenario!(hostname_unresolved, "hostname-unresolved");
@@ -60,6 +61,7 @@ fn every_scenario_file_has_a_test() {
         "counters-exact",
         "daemon-hibernate-capped",
         "daemon-wakeup-and-reset",
+        "encdns-resolver-scored",
         "hostname-unresolved",
         "learn-adds-hosts-no-alerts",
         "learn-auto-switch",

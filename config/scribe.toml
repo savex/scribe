@@ -114,6 +114,20 @@ query = "redact_values"
 # [modules.heartbeat]
 # every = "60s"           # 5s to 1h; a change needs a restart
 
+# Encrypted DNS detector: notes connections to DNS over TLS (TLS on port 853 or ALPN dot), DNS over
+# QUIC (QUIC on port 853 or ALPN doq) and DNS over HTTPS (TLS or QUIC to a known resolver name),
+# records which program used which resolver (`scribe encdns list`) and raises the signal
+# `encdns.resolver` for programs not allowed below. The signal counts only with a score in
+# [policy.scores], e.g. "encdns.resolver" = 40, and like every signal only for hosts not on the
+# baseline. The lookups themselves stay unread. Off unless "encdns" is in [modules] enabled; every
+# setting applies on reload.
+# [modules.encdns]
+# builtin = true          # the built-in list of public DoH resolvers (dns.google, cloudflare-dns.com …)
+# resolvers = []          # more DoH resolver names; each also covers its subdomains
+# resolver_file = ""      # a file of more names, one per line, # for comments
+# allow_processes = []    # programs that may use encrypted DNS without the signal: a full path,
+#                         # or a file name that matches in any folder, e.g. "firefox"
+
 
 # ─── Sensor ──────────────────────────────────────────────────────────────────
 

@@ -11,6 +11,12 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Encrypted DNS detector module (`encdns`, built by default, enabled through `[modules] enabled`):
+  notes connections to DNS-over-TLS, DNS-over-QUIC and DNS-over-HTTPS resolvers (built-in list of
+  public DoH names, plus `resolvers` and `resolver_file`), records which program used which resolver
+  (`scribe encdns list`, API `Encdns.List`), and raises the signal `encdns.resolver` for programs not
+  in `allow_processes` (counts only with a score in `[policy.scores]`). New fixtures `dot` and `doq`;
+  the `doh` fixture now expects the module's note.
 - `workfiles/ui_mockup/tauri.html`: a clickable mockup of the planned Tauri desktop / tray app
   (overview, hosts with details, alerts, processes, modules, settings, OS elevation prompt for
   changes), switching between four of the mock API scenarios; made-up data.

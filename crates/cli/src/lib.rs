@@ -105,6 +105,12 @@ pub enum Command {
         #[command(subcommand)]
         command: scribe_module_url::api::UrlCommand,
     },
+    /// Programs that used encrypted DNS (needs the encdns module enabled in scribed)
+    #[cfg(feature = "encdns")]
+    Encdns {
+        #[command(subcommand)]
+        command: scribe_module_encdns::api::EncdnsCommand,
+    },
     /// The tamper-evident record of what was done to scribed
     Audit {
         #[command(subcommand)]
@@ -259,6 +265,8 @@ impl Command {
             } => "audit verify".into(),
             #[cfg(feature = "url")]
             Command::Url { .. } => "url list".into(),
+            #[cfg(feature = "encdns")]
+            Command::Encdns { .. } => "encdns list".into(),
             Command::Version => "version".into(),
         }
     }
