@@ -10,6 +10,9 @@
   scenarios in ui/tests/mocks/api-scenarios/ (typical, hibernating, daemon-down,
   empty-first-launch); names are example.com / example.net, addresses from documentation ranges.
   Read-only by default; control actions show the OS elevation prompt (specs 12.1.1).
+  Reworked 2026-12-14: a 5-line top-style summary above every page, one page per module,
+  a Keys page, a HIEW-style key line at the bottom, switches with a 3 s countdown, and a
+  status bar for messages (no pop-up toasts).
 -->
 <style>
 :root{--page:#ecebe6;--win:#ffffff;--side:#f5f4ef;--card:#f7f6f2;--text:#1f1e1d;--sec:#5f5e5a;--muted:#8a8984;--border:#dedcd3;
@@ -34,7 +37,7 @@ button.pri{background:var(--primary);color:var(--on-primary);border-color:var(--
 .bar{height:38px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--border);background:var(--side)}
 .dot{width:12px;height:12px;border-radius:50%;background:var(--border)}
 .bar .t{flex:1;text-align:center;font-size:13px;color:var(--sec);margin-right:52px}
-.body{display:flex;min-height:620px}
+.body{display:flex;min-height:640px}
 nav{width:184px;flex:none;background:var(--side);border-right:1px solid var(--border);padding:12px 8px;display:flex;flex-direction:column;gap:2px}
 nav a{display:flex;justify-content:space-between;align-items:center;padding:7px 10px;border-radius:6px;color:var(--text);text-decoration:none;cursor:pointer}
 nav a:hover{background:var(--accent-bg)}nav a.on{background:var(--accent-bg);color:var(--accent);font-weight:500}
@@ -64,7 +67,18 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--card)}tr.sel td{backg
 .overlay{position:absolute;inset:0;background:var(--shade);display:flex;align-items:center;justify-content:center;z-index:5}
 .dialog{background:var(--win);border:1px solid var(--border);border-radius:12px;padding:18px;width:340px}
 .dialog p{color:var(--sec);font-size:13px;margin:6px 0 12px}
-.toast{position:absolute;right:16px;bottom:16px;background:var(--win);border:1px solid var(--border);border-radius:10px;padding:10px 12px;width:300px;z-index:6;font-size:13px}
+.topinfo{font:11px/1.55 var(--mono);background:var(--card);border:1px solid var(--border);border-radius:8px;padding:8px 12px;margin-bottom:14px;white-space:pre;overflow-x:auto}
+.topinfo b{font-weight:600}.topinfo .k{color:var(--sec);font-weight:600}.c-ok{color:var(--ok)}.c-warn{color:var(--warn)}.c-err{color:var(--err)}.c-acc{color:var(--accent)}.c-mut{color:var(--muted)}
+.meter{display:inline-block;width:70px;height:8px;border:1px solid var(--border);border-radius:2px;vertical-align:middle;position:relative;overflow:hidden}.meter i{position:absolute;left:0;top:0;bottom:0;background:var(--bar)}
+.status{display:flex;align-items:center;gap:10px;height:30px;padding:0 12px;border-top:1px solid var(--border);background:var(--side);font-size:12.5px}
+.status .msg{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.status .conn{color:var(--muted);font-family:var(--mono);font-size:11.5px}
+.status.pending{background:var(--warn-bg);color:var(--warn)}.status button{padding:1px 8px;font-size:12px}
+.cd{display:inline-flex;align-items:center;gap:6px;margin-right:14px}.cd .meter{width:48px}.cd .meter i{background:var(--warn);transition:width .1s linear}
+.keyline{display:flex;gap:7px;padding:5px 10px;border-top:1px solid var(--border);background:var(--win);font:12px var(--mono);flex-wrap:wrap}
+.keyline span{cursor:pointer;white-space:nowrap}.keyline b{font-weight:400}.keyline em{font-style:normal;background:#00a8a8;color:#000;padding:0 3px;display:inline-block}.keyline .on em{background:#e8c33a}
+nav .sec{font-size:11px;color:var(--muted);padding:10px 10px 2px;text-transform:uppercase;letter-spacing:.04em}
+nav a kbd,.kbd{font:11px var(--mono);color:var(--muted);border:1px solid var(--border);border-radius:4px;padding:0 4px}
+table.keys td:first-child{width:90px}table.keys td:nth-child(2){width:110px}
 .side{flex:0 1 300px;display:flex;flex-direction:column;gap:12px}
 .tray{background:var(--win);border:1px solid var(--border);border-radius:12px;padding:12px}
 .tray .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
@@ -82,6 +96,7 @@ svg text{fill:var(--muted);font:11px var(--sans)}
     <option value="daemon-down">daemon-down</option><option value="empty-first-launch">empty-first-launch</option></select></label>
   <label>Theme <select id="theme"><option value="light">light</option><option value="dark">dark</option></select></label>
   <button id="burst">Simulate new alert</button>
+  <span style="font-size:12px;color:var(--muted)">Click the window, then press keys: F1 or ? lists them.</span>
 </div>
 <div class="stage">
   <div class="win" id="win">
@@ -90,6 +105,8 @@ svg text{fill:var(--muted);font:11px var(--sans)}
       <nav id="nav"></nav>
       <div class="main" id="main"></div>
     </div>
+    <div class="status" id="status"></div>
+    <div class="keyline" id="keyline"></div>
   </div>
   <div class="side">
     <p class="caption">Tray / menu-bar popover</p>
@@ -119,7 +136,28 @@ const BASE={
  modules:[{id:'url',state:'running',health:'ok',detail:'1,204 requests seen · query = redact_values'},{id:'heartbeat',state:'running',health:'ok',detail:'seq 18,233 · every 60 s'}],
  sinks:[{name:'local-history',kind:'sqlite',health:'ok',detail:''},{name:'central',kind:'postgres',health:'degraded',detail:'spooling 1,204 events'}],
  critical:[{kind:'sink_spooling',detail:'central: spooling 1,204 events'}]};
-const S={view:'overview',scenario:'typical',mode:'caution',filter:'all',q:'',sel:null,dialog:null,toast:null,data:null,flowsPerS:2.4,flows:18342,tick:0};
+const S={view:'overview',scenario:'typical',mode:'caution',filter:'all',q:'',sel:null,dialog:null,data:null,flowsPerS:2.4,flows:18342,tick:0,
+ v:{interval:'2s',profile:'work',window:'24h',sort:'last seen',names:'names',freeze:'live',hibernate:'off'},pending:{},msg:null};
+const VIEWS=[['1','keys','Keys'],['2','overview','Overview'],['3','hosts','Hosts'],['4','alerts','Alerts'],['5','processes','Processes'],['6','url','url'],['7','encdns','encdns'],['8','heartbeat','heartbeat'],['9','kperf','kperf'],['0','settings','Settings']];
+// Switches: the value changes after a 3 s countdown in the status bar. Ones that change scribed (admin) then ask for elevation.
+const SW={
+ m:{k:'mode',vals:['learn','caution','alert'],admin:true,call:'SetMode'},
+ h:{k:'hibernate',vals:['off','15m','1h','4h'],admin:true,call:'Hibernate / Wakeup'},
+ p:{k:'profile',vals:['work','home','travel'],admin:true,call:'SetProfile (proposed)'},
+ i:{k:'interval',vals:['1s','2s','5s','10s'],call:'refresh interval'},
+ w:{k:'window',vals:['1h','24h','7d'],call:'chart window'},
+ s:{k:'sort',vals:['last seen','connections','sent','name'],call:'host order'},
+ f:{k:'filter',vals:['all','new','plaintext','unresolved'],call:'host filter'},
+ n:{k:'names',vals:['names','addresses'],call:'host names or addresses'},
+ z:{k:'freeze',vals:['live','frozen'],call:'stop updating to read'}};
+const cur=k=>{const s=SW[k];return s.k=='mode'?S.mode:s.k=='filter'?S.filter:s.k=='hibernate'?(S.scenario=='hibernating'?(S.v.hibernate=='off'?'1h':S.v.hibernate):'off'):S.v[s.k]};
+function startSwitch(k){const s=SW[k],from=S.pending[k]?S.pending[k].to:cur(k),to=s.vals[(s.vals.indexOf(from)+1)%s.vals.length];
+ if(to==cur(k)){delete S.pending[k];say(s.k+': back to '+to+', nothing to change','mut',3000);return}S.pending[k]={to,left:3000}}
+function applySwitch(k){const s=SW[k],to=S.pending[k].to,from=cur(k);delete S.pending[k];
+ const set=()=>{if(s.k=='mode')S.mode=to;else if(s.k=='filter')S.filter=to;else if(s.k=='hibernate'){S.v.hibernate=to;load(to=='off'?'typical':'hibernating');$('scenario').value=S.scenario}else S.v[s.k]=to;
+  say(s.k+': '+from+' → '+to+(s.admin?' · '+s.call+', audited':''),'ok')};
+ if(s.admin)elevate((s.k=='hibernate'?(to=='off'?'Resume capture now.':'Pause capture for '+to+'. Nothing is recorded while paused.'):'Change the '+s.k+' to '+to+'.'),set);else set()}
+function say(text,cls,ms){S.msg={text,cls:cls||'',until:Date.now()+(ms||5000)}}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const ago=ms=>{const s=Math.round((NOW+S.tick*1000-ms)/1000);return s<60?s+' s ago':s<3600?Math.floor(s/60)+' min ago':s<86400?Math.floor(s/3600)+' h ago':Math.floor(s/86400)+' d ago'};
@@ -134,9 +172,22 @@ function badge(h){let b='';if(!h.on_list)b+='<span class="pill p-warn">new</span
 function reasonPill(r){const c=r=='plaintext'||r=='raw_ip'?'p-err':r=='hibernated'?'p-acc':'p-warn';return `<span class="pill ${c}">${r}</span>`}
 function chart(vals,w,h,col){const max=Math.max(1,...vals),bw=w/vals.length;return `<svg viewBox="0 0 ${w} ${h+16}" width="100%" role="img" aria-label="connections per hour">`+vals.map((v,i)=>{const bh=Math.max(1,v/max*h);return `<rect x="${i*bw+1}" y="${h-bh}" width="${bw-2}" height="${bh}" rx="2" fill="${col||'var(--bar)'}"><title>${v} connections</title></rect>`}).join('')+`<text x="0" y="${h+13}">24 h ago</text><text x="${w}" y="${h+13}" text-anchor="end">now</text></svg>`}
 function down(){return S.scenario=='daemon-down'}
-function navHtml(){const open=down()?0:S.data.alerts.filter(a=>!a.ack).length;const items=[['overview','Overview'],['hosts','Hosts'],['alerts','Alerts'],['processes','Processes'],['modules','Modules'],['settings','Settings']];
- return items.map(([k,l])=>`<a class="${S.view==k?'on':''}" data-v="${k}"><span class="lbl">${l}</span>${k=='alerts'&&open?`<span class="count">${open}</span>`:''}</a>`).join('')+'<div class="grow"></div><div class="who">Signed in as <b>you</b><br>scribe group · read-only<br>daemon 0.3.0 · API v1</div>'}
-function header(title){const m=S.mode,c=m=='learn'?'p-ok':m=='caution'?'p-warn':'p-err';return `<h2>${title}<span class="pill ${c}">${m} mode</span></h2>`}
+function navHtml(){const open=down()?0:S.data.alerts.filter(a=>!a.ack).length;
+ const a=([n,k,l])=>`<a class="${S.view==k?'on':''}" data-v="${k}"><span class="lbl">${l}</span>${k=='alerts'&&open?`<span class="count">${open}</span>`:`<kbd>${n}</kbd>`}</a>`;
+ return VIEWS.slice(1,5).map(a).join('')+'<div class="sec">Modules</div>'+VIEWS.slice(5,9).map(a).join('')+'<div class="sec">More</div>'+a(VIEWS[9])+a(VIEWS[0])+'<div class="grow"></div><div class="who">Signed in as <b>you</b><br>scribe group · read-only<br>daemon 0.3.0 · API v1</div>'}
+function header(title){const m=S.mode,c=m=='learn'?'p-ok':m=='caution'?'p-warn':'p-err';return topInfo()+`<h2>${title}<span class="pill ${c}">${m} mode</span></h2>`}
+const P=(s,n)=>{s=String(s);return s.length>=n?s:' '.repeat(n-s.length)+s};
+const M=f=>`<span class="meter"><i style="width:${Math.round(Math.max(0,Math.min(1,f))*100)}%"></i></span>`;
+function topInfo(){const d=S.data,hib=S.scenario=='hibernating',first=S.scenario=='empty-first-launch',open=d.alerts.filter(a=>!a.ack).length,acked=d.alerts.length-open;
+ const mc=S.mode=='learn'?'c-ok':S.mode=='caution'?'c-warn':'c-err';const t=new Date(Date.UTC(2026,11,14,14,2,11)+S.tick*1500).toISOString().slice(11,19);
+ const rate=hib?0:S.flowsPerS,nw=d.hosts.filter(h=>!h.on_list).length,pl=d.hosts.filter(h=>h.plaintext_seen).length,un=d.hosts.filter(h=>h.unresolved).length;
+ const sink=d.sinks.map(s=>`${s.name} <span class="${s.health=='ok'?'c-ok':'c-warn'}">${s.health=='ok'?'ok':s.detail.replace(' events','')}</span>`).join(' · ');
+ const q=hib?0:(S.tick%5==0?4:0);
+ return `<div class="topinfo"><b>scribed 0.3.0</b> - ${t} up ${first?'0d 0:04':'1d 0:12'}, pid 812, ${hib?'<span class="c-acc">◐ hibernating until 14:30</span>':'<span class="c-ok">● recording</span>'}, mode <b class="${mc}">${S.mode}</b>, profile <b>${S.v.profile}</b>, refresh ${S.v.interval}${S.v.freeze=='frozen'?' <b class="c-warn">FROZEN</b>':''}
+<span class="k">Flows:  </span>${P(fmt(S.flows),7)} today, <b>${P(rate.toFixed(1),4)}</b> new/s, ${P((rate*.22).toFixed(1),4)} payload/s, ${P((rate*.17).toFixed(1),4)} dns/s, <span class="c-ok">0</span> dropped
+<span class="k">Hosts:  </span>${P(d.hosts.length,7)} total, <span class="${nw?'c-warn':'c-mut'}">${P(nw,4)}</span> new, <span class="${pl?'c-err':'c-mut'}">${P(pl,3)}</span> plaintext, ${P(un,3)} unresolved, <b class="${open?'c-err':'c-ok'}">${open}</b> alerts open, ${acked} acked
+<span class="k">Sensor: </span>linux-ebpf <span class="c-ok">99.2%</span> attributed   queue ${M(q/1024)} ${P(q,4)}/1024   cache ${M(.987)} 98.7%   <span class="k">Mods:</span> url encdns heartbeat <span class="c-mut">kperf×</span>
+<span class="k">Store:  </span>state sqlite <span class="c-ok">ok</span> · ${sink}  <span class="k">CPU</span> ${hib?'0.1':(1.4+(S.tick%5)/10).toFixed(1)}%  <span class="k">Mem</span> 31 MB</div>`}
 function banners(){let o='';if(S.scenario=='hibernating')o+=`<div class="banner" style="background:var(--accent-bg);color:var(--accent)"><span><b>Hibernating</b> until 14:30 — capture is paused, nothing is recorded.</span><button data-act="wakeup">Wake up</button></div>`;
  S.data.critical.forEach(c=>o+=`<div class="banner" style="background:var(--warn-bg);color:var(--warn)"><span><b>${c.kind}</b> — ${esc(c.detail)}</span><button data-v="settings">Details</button></div>`);return o}
 function overview(){if(S.scenario=='empty-first-launch')return header('Overview')+`<div class="empty"><h3>scribe is learning this computer's traffic</h3><p>Hosts appear here as programs connect. In learn mode every new host joins the baseline and nothing alerts.</p><p style="color:var(--muted)">Switch to caution mode when the list looks complete.</p><button data-act="mode">Change mode…</button></div>`;
@@ -155,11 +206,12 @@ function overview(){if(S.scenario=='empty-first-launch')return header('Overview'
    <div class="row"><span>Sensor</span><span>linux-ebpf · 99.2% attributed</span></div>
    ${d.sinks.map(s=>`<div class="row"><span>${s.name} (${s.kind})</span><span class="pill ${s.health=='ok'?'p-ok':'p-warn'}">${s.health}</span></div>`).join('')}
    <div class="row"><span>Up</span><span>1 d 0 h</span></div></div></div></div>`}
-function hosts(){const d=S.data;let list=d.hosts.filter(h=>(S.filter=='all'||(S.filter=='new'&&!h.on_list)||(S.filter=='plaintext'&&h.plaintext_seen)||(S.filter=='unresolved'&&h.unresolved))&&h.name.includes(S.q));
+const addr=n=>/^[0-9.]+$/.test(n)?n:'203.0.113.'+(10+[...n].reduce((a,c)=>a+c.charCodeAt(0),0)%200);
+function hosts(){const d=S.data;let list=d.hosts.filter(h=>(S.filter=='all'||(S.filter=='new'&&!h.on_list)||(S.filter=='plaintext'&&h.plaintext_seen)||(S.filter=='unresolved'&&h.unresolved))&&h.name.includes(S.q)).sort({'last seen':(a,b)=>b.last_seen_ms-a.last_seen_ms,'connections':(a,b)=>b.conn_count-a.conn_count,'sent':(a,b)=>b.bytes_out-a.bytes_out,'name':(a,b)=>a.name.localeCompare(b.name)}[S.v.sort]);
  const chips=[['all','All'],['new','New'],['plaintext','Plaintext'],['unresolved','Unresolved']].map(([k,l])=>`<span class="chip ${S.filter==k?'on':''}" data-f="${k}">${l}</span>`).join('');
- let o=header('Hosts')+`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><input id="q" placeholder="api.example.com" value="${esc(S.q)}" style="width:220px"><div class="chips" style="margin:0">${chips}</div></div>`;
+ let o=header('Hosts')+`<p style="margin:-6px 0 10px;font-size:12px;color:var(--muted)">Sorted by ${S.v.sort} (s) · filter ${S.filter} (f) · ${S.v.names} (n) · / search · j k move</p>`+`<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><input id="q" placeholder="api.example.com" value="${esc(S.q)}" style="width:220px"><div class="chips" style="margin:0">${chips}</div></div>`;
  if(!d.hosts.length)return o+'<div class="empty">No hosts yet. They appear as programs connect.</div>';
- o+=`<table><tr><th>Host</th><th class="num">Connections</th><th class="num">Sent</th><th>Last seen</th><th>Programs</th></tr>`+list.map(h=>`<tr class="click ${S.sel==h.name?'sel':''}" data-host="${esc(h.name)}"><td>${esc(h.name)} ${badge(h)}</td><td class="num">${fmt(h.conn_count)}</td><td class="num">${bytes(h.bytes_out)}</td><td>${ago(h.last_seen_ms)}</td><td class="mono">${esc(h.processes[0].split('/').pop())}${h.processes.length>1?' +'+(h.processes.length-1):''}</td></tr>`).join('')+'</table>';
+ o+=`<table><tr><th>Host</th><th class="num">Connections</th><th class="num">Sent</th><th>Last seen</th><th>Programs</th></tr>`+list.map(h=>`<tr class="click ${S.sel==h.name?'sel':''}" data-host="${esc(h.name)}"><td>${esc(S.v.names=='names'?h.name:addr(h.name))} ${badge(h)}</td><td class="num">${fmt(h.conn_count)}</td><td class="num">${bytes(h.bytes_out)}</td><td>${ago(h.last_seen_ms)}</td><td class="mono">${esc(h.processes[0].split('/').pop())}${h.processes.length>1?' +'+(h.processes.length-1):''}</td></tr>`).join('')+'</table>';
  if(!list.length)o+='<p style="color:var(--sec);padding:10px">No hosts match.</p>';return o+drawer()}
 function drawer(){if(!S.sel)return'';const h=S.data.hosts.find(x=>x.name==S.sel);if(!h)return'';
  return `<div class="drawer"><div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(h.name)}</h3><button data-act="close" aria-label="Close">✕</button></div><p>${badge(h)||'<span class="pill p-ok">on baseline</span>'}</p>
@@ -176,32 +228,54 @@ function alerts(){const d=S.data;let o=header('Alerts');if(!d.alerts.length)retu
 function processes(){const m={};S.data.hosts.forEach(h=>h.processes.forEach(p=>{m[p]=m[p]||{hosts:0,conns:0,newh:0};m[p].hosts++;m[p].conns+=Math.round(h.conn_count/h.processes.length);if(!h.on_list)m[p].newh++}));
  const rows=Object.entries(m).sort((a,b)=>b[1].conns-a[1].conns);let o=header('Processes');if(!rows.length)return o+'<div class="empty">No programs have connected yet.</div>';
  return o+`<table><tr><th>Program</th><th class="num">Hosts</th><th class="num">Connections</th><th>New hosts</th></tr>`+rows.map(([p,v])=>`<tr><td class="mono">${esc(p)}</td><td class="num">${v.hosts}</td><td class="num">${fmt(v.conns)}</td><td>${v.newh?`<span class="pill p-warn">${v.newh}</span>`:''}</td></tr>`).join('')+'</table>'}
-function modules(){return header('Modules')+S.data.modules.concat([{id:'encdns',state:'planned',health:'—',detail:'phase 14 · encrypted DNS resolvers'},{id:'kperf',state:'planned',health:'—',detail:'phase 15 · connection quality and kernel metrics'}]).map(m=>`<div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><b>${m.id}</b><div style="font-size:13px;color:var(--sec)">${m.detail}</div></div><span class="pill ${m.state=='running'?'p-ok':'p-mut'}">${m.state}</span></div>`).join('')}
+function modHead(id,state,cls,detail){return header('Module · '+id)+`<p style="margin:-6px 0 14px;color:var(--sec);font-size:13px"><span class="pill ${cls}">${state}</span> ${detail}</p>`}
+function url(){const u=[[3,'GET','http://telemetry.example.net/v2/ping?id=<redacted>','agentd'],[64,'GET','http://telemetry.example.net/v2/ping?id=<redacted>','agentd'],[610,'GET','http://plain.example.com/ubuntu/dists/noble/InRelease','apt'],[3605,'POST','http://telemetry.example.net/v2/events','agentd']];
+ return modHead('url','running','p-ok','query = redact_values · 1,204 requests stored · only plaintext HTTP shows URLs; TLS hides them')+`<div class="card"><h3>Latest requests</h3><table><tr><th>When</th><th>Method</th><th>URL</th><th>Program</th></tr>${u.map(r=>`<tr><td>${ago(NOW+S.tick*1000-r[0]*1000)}</td><td class="mono">${r[1]}</td><td class="mono">${esc(r[2])}</td><td class="mono">${r[3]}</td></tr>`).join('')}</table></div>
+ <div class="card"><h3>Requests per host, last ${S.v.window}</h3>${chart(hrs([3,3,1]),520,70)}</div>`}
+function encdns(){const r=[['doh.example.net','DoH','/usr/lib/firefox/firefox',241,'2 min ago',true],['dns.example.net','DoT','/usr/lib/systemd/systemd-resolved',1880,'5 s ago',true],['198.51.100.54','DoQ','/opt/agent/agentd',9,'7 min ago',false]];
+ return modHead('encdns','running','p-ok','built-in list of 25 resolvers + 1 configured · 2 programs allowed · signal encdns.resolver scores 40')+`<div class="card"><h3>Encrypted DNS seen</h3><table><tr><th>Resolver</th><th>Protocol</th><th>Program</th><th class="num">Connections</th><th>Last</th><th>Allowed</th></tr>${r.map(x=>`<tr><td>${x[0]}</td><td>${x[1]}</td><td class="mono">${x[2]}</td><td class="num">${fmt(x[3])}</td><td>${x[4]}</td><td>${x[5]?'<span class="pill p-ok">yes</span>':'<span class="pill p-err">no · signal</span>'}</td></tr>`).join('')}</table></div>
+ <p style="color:var(--sec);font-size:13px">Lookups inside encrypted DNS are invisible to scribe, so hosts these programs reach may appear by address only (unresolved).</p>`}
+function heartbeat(){const every=60,next=every-(Math.floor(S.tick*1.5)%every),seq=18233+Math.floor(S.tick*1.5/every);
+ return modHead('heartbeat','running','p-ok','one heartbeat.beat every 60 s to every sink that takes it; none while hibernating')+`<div class="kpis"><div class="kpi"><div class="l">Last sequence</div><div class="v">${fmt(seq)}</div></div><div class="kpi"><div class="l">Next beat</div><div class="v">${next} s</div></div><div class="kpi"><div class="l">Gaps</div><div class="v" style="color:var(--ok)">0</div></div></div>
+ <div class="card"><h3>Recent beats</h3>${[0,1,2,3,4].map(i=>`<div class="row"><span class="mono">${fmt(seq-i)}</span><span>${(every-next)+i*every} s ago</span></div>`).join('')}<p style="font-size:12px;color:var(--muted);margin-bottom:0">Missing numbers mean deleted rows; missing beats mean scribed was stopped.</p></div>`}
+function kperf(){return modHead('kperf','not built','p-mut','plan phase 15 · this page shows what it would add')+`<div class="card" style="opacity:.7"><h3>Connection quality per host</h3><table><tr><th>Host</th><th class="num">Handshake p50</th><th class="num">p90</th><th class="num">Retransmits</th><th class="num">SRTT</th></tr>${[['api.example.com','18 ms','41 ms','0.1%','19 ms'],['cdn.example.net','9 ms','15 ms','0.0%','8 ms'],['updates.example.com','64 ms','180 ms','2.3%','70 ms']].map(r=>`<tr><td>${r[0]}</td>${r.slice(1).map(v=>`<td class="num">${v}</td>`).join('')}</tr>`).join('')}</table><p style="font-size:12px;color:var(--muted);margin-bottom:0">System: retransmits 0.4% · interface errors 0/s · CPU pressure 3% · health checks from kperf-spec.md section 8.</p></div>`}
+function keys(){const r=(k,a,d)=>`<tr><td><span class="kbd">${k}</span></td><td>${a}</td><td style="color:var(--sec)">${d}</td></tr>`;
+ return header('Keys')+`<div class="card"><h3>Pages</h3><table class="keys">${VIEWS.map(([n,k,l])=>r(n,l,k=='keys'?'this page (also F1 or ?)':'')).join('')}</table></div>
+ <div class="card"><h3>Switches</h3><p style="color:var(--sec);font-size:13px;margin-top:0">A switch applies after a 3-second countdown in the status bar. Press the key again for the next value, Enter to apply now, Esc to cancel. Several can count down at once. Ones marked admin then show the OS password prompt.</p><table class="keys">${Object.entries(SW).map(([k,s])=>r(k,s.k,s.vals.join(' / ')+(s.admin?' · <b>admin</b> · '+s.call:''))).join('')}</table></div>
+ <div class="card"><h3>Lists</h3><table class="keys">${r('j k ↑ ↓','move','')}${r('Enter','open','host details')}${r('Esc','close','details, dialog or countdown')}${r('a','acknowledge','selected alert (admin)')}${r('b','baseline','add the selected host (admin)')}${r('/','search','hosts')}</table></div>`}
 function settings(){return header('Settings')+`<div class="card"><h3>Mode</h3><p style="color:var(--sec);font-size:13px;margin-top:0">Learn records and trusts everything new; caution alerts on unusual hosts and plaintext; alert flags every unlisted host.</p><div class="seg">${['learn','caution','alert'].map(m=>`<button class="${S.mode==m?'on':''}" data-act="mode" data-m="${m}">${m}</button>`).join('')}</div></div>
  <div class="card"><h3>Storage</h3>${S.data.sinks.map(s=>`<div class="row"><span>${s.name} · ${s.kind}</span><span>${s.detail?esc(s.detail)+' ':''}<span class="pill ${s.health=='ok'?'p-ok':'p-warn'}">${s.health}</span></span></div>`).join('')}</div>
  <div class="card"><h3>Daemon</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><button data-act="hibernate">Hibernate for 1 hour…</button><button data-act="reset">Reset counters…</button><button data-act="export">Export history…</button></div><p style="font-size:12px;color:var(--muted);margin-bottom:0">Changes need an administrator: the OS asks for your password each time. Every change is written to the audit log.</p></div>`}
 function downView(){return `<div class="empty"><h3>Can't reach scribed</h3><p>The connection to <span class="mono">/var/run/scribe/api.sock</span> was refused. scribed may be stopped or still starting.</p><p style="color:var(--muted)">Retrying in 5 s…</p><button data-act="retry">Retry now</button></div>`}
 function dialogHtml(){if(!S.dialog)return'';const d=S.dialog;return `<div class="overlay"><div class="dialog"><b>scribe wants to make changes</b><p>${esc(d.text)}<br><br>Enter an administrator's password to allow this. (On Linux: polkit, on Windows: a UAC prompt.)</p><input type="password" placeholder="Password" style="width:100%;margin-bottom:12px" aria-label="Password" disabled value="••••••••"><div style="display:flex;justify-content:flex-end;gap:8px"><button data-act="cancel">Cancel</button><button class="pri" data-act="allow">Allow</button></div></div></div>`}
-function toastHtml(){return S.toast?`<div class="toast">${S.toast}</div>`:''}
 function trayHtml(){if(down())return `<div class="hd"><b>scribe</b><span class="pill p-err">not running</span></div><p style="font-size:13px;color:var(--sec);margin:0">Can't reach scribed.</p>`;
  const open=S.data.alerts.filter(a=>!a.ack),hib=S.scenario=='hibernating';return `<div class="hd"><b>scribe</b><span class="pill ${hib?'p-acc':'p-ok'}">${hib?'hibernating':'recording'}</span></div>
  <div class="row"><span>Mode</span><span>${S.mode}</span></div><div class="row"><span>Today</span><span>${fmt(S.flows)} connections</span></div><div class="row"><span>Open alerts</span><span style="color:${open.length?'var(--err)':'inherit'}">${open.length}</span></div>
  ${open[0]?`<p style="font-size:12px;margin:8px 0 0">Latest: <b>${esc(open[0].host)}</b> ${reasonPill(open[0].reason)}</p>`:''}<div style="display:flex;gap:6px;margin-top:10px"><button data-v="overview">Open scribe</button><button data-act="${hib?'wakeup':'hibernate'}">${hib?'Wake up':'Pause 1 h'}</button></div>`}
 function notifHtml(){const a=down()?null:S.data.alerts.find(a=>!a.ack&&a.reason!='hibernated');if(!a)return '<p style="font-size:13px;color:var(--sec);margin:0">No unacknowledged alert.</p>';
  return `<div style="font-size:13px"><b>scribe · ${a.reason}</b><br>${esc(a.process.split('/').pop())} connected to ${esc(a.host)}<div style="display:flex;gap:6px;margin-top:8px"><button data-act="ack" data-id="${a.id}">Acknowledge</button><button data-v="alerts">Show</button></div></div>`}
-function render(){$('nav').innerHTML=navHtml();const v={overview,hosts,alerts,processes,modules,settings}[S.view];$('main').innerHTML=(down()?downView():v())+dialogHtml()+toastHtml();$('tray').innerHTML=trayHtml();$('notif').innerHTML=notifHtml();
+function statusHtml(){const p=Object.entries(S.pending);
+ if(p.length)return {cls:'status pending',html:`<span class="msg">${p.map(([k,v])=>{const s=SW[k],n=Math.ceil(v.left/1000);return `<span class="cd"><b>${s.k}</b> ${esc(cur(k))} → <b>${esc(v.to)}</b> in ${n} s ${M(1-v.left/3000)}</span>`}).join('')}</span><button data-act="sw-now">Apply now ⏎</button><button data-act="sw-cancel">Cancel esc</button>`};
+ const m=S.msg&&Date.now()<S.msg.until?S.msg:null;const idle=down()?'<span class="c-err">Can\'t reach scribed, retrying every 5 s</span>':S.scenario=='hibernating'?'<span class="c-acc">Hibernating: capture paused, nothing recorded · h to wake up</span>':'<span class="c-mut">Ready</span>';
+ return {cls:'status',html:`<span class="msg">${m?`<span class="c-${m.cls}">${m.text}</span>`:idle}</span><span class="conn">${down()?'disconnected':'connected'} · /var/run/scribe/api.sock</span>`}}
+function keylineHtml(){return VIEWS.map(([n,k,l])=>`<span class="${S.view==k?'on':''}" data-v="${k}"><b>${n}</b><em>${l}</em></span>`).join('')+[['m','Mode'],['h','Hiber'],['i','Intvl']].map(([k,l])=>`<span data-key="${k}"><b>${k}</b><em>${l}</em></span>`).join('')}
+function paintStatus(){const st=statusHtml();$('status').className=st.cls;$('status').innerHTML=st.html}
+function render(){$('nav').innerHTML=navHtml();const v={keys,overview,hosts,alerts,processes,url,encdns,heartbeat,kperf,settings}[S.view];$('main').innerHTML=(down()?downView():v())+dialogHtml();$('tray').innerHTML=trayHtml();$('notif').innerHTML=notifHtml();paintStatus();$('keyline').innerHTML=keylineHtml();
  const q=$('q');if(q){q.oninput=e=>{S.q=e.target.value;const pos=e.target.selectionStart;render();const n=$('q');n.focus();n.setSelectionRange(pos,pos)}}}
-function toast(t){S.toast=t;render();clearTimeout(S.tt);S.tt=setTimeout(()=>{S.toast=null;render()},2600)}
+function toast(t){say(t,'ok');render()}
 function elevate(text,fn){S.dialog={text,fn};render()}
-document.addEventListener('click',e=>{const t=e.target.closest('[data-v],[data-host],[data-f],[data-act]');if(!t)return;
+document.addEventListener('click',e=>{const t=e.target.closest('[data-v],[data-host],[data-f],[data-act],[data-key]');if(!t)return;
+ if(t.dataset.key){key(t.dataset.key);return}
  if(t.dataset.v){S.view=t.dataset.v;S.sel=null;render();return}
  if(t.dataset.host){S.view='hosts';S.sel=t.dataset.host;render();return}
  if(t.dataset.f){S.filter=t.dataset.f;render();return}
  const a=t.dataset.act,d=S.data;
- if(a=='close'){S.sel=null;render()}
+ if(a=='sw-now'){Object.keys(S.pending).forEach(applySwitch);render()}
+ else if(a=='sw-cancel'){S.pending={};say('Switch cancelled','warn',3000);render()}
+ else if(a=='close'){S.sel=null;render()}
  else if(a=='cancel'){S.dialog=null;render()}
  else if(a=='allow'){const f=S.dialog.fn;S.dialog=null;f()}
- else if(a=='retry'){toast('Still can\'t reach scribed.')}
+ else if(a=='retry'){say('Still can\'t reach scribed.','err');render()}
  else if(a=='ack'){const al=d.alerts.find(x=>x.id==+t.dataset.id);elevate('Acknowledge alert #'+al.id+' for '+al.host+'.',()=>{al.ack=true;toast('Alert #'+al.id+' acknowledged · AckAlert, audited')})}
  else if(a=='list'){const n=t.dataset.h;elevate('Add '+n+' to the baseline.',()=>{const h=d.hosts.find(x=>x.name==n);if(h)h.on_list=true;toast(n+' added to the baseline · EditBaseline')})}
  else if(a=='unlist'){const n=t.dataset.h;elevate('Remove '+n+' from the baseline.',()=>{d.hosts.find(x=>x.name==n).on_list=false;toast(n+' removed from the baseline')})}
@@ -210,6 +284,18 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-v],[data-h
  else if(a=='wakeup'){elevate('Resume capture now.',()=>{load('typical');$('scenario').value='typical';toast('Recording again')})}
  else if(a=='reset'){elevate('Reset the counters. Hosts and the baseline stay.',()=>{S.flows=0;d.hosts.forEach(h=>h.conn_count=0);toast('Counters reset · Reset, audited')})}
  else if(a=='export'){toast('Saved scribe-export.jsonl · written by the app as you, not by scribed')}});
+function key(k){const list=S.view=='hosts'?S.data.hosts:null;
+ const v=VIEWS.find(x=>x[0]==k);if(v){S.view=v[1];S.sel=null}
+ else if(k=='?'||k=='F1'){S.view='keys'}
+ else if(SW[k]){if(down()){say('scribed is not reachable','err')}else startSwitch(k)}
+ else if(k=='Enter'){if(S.dialog){const f=S.dialog.fn;S.dialog=null;f()}else if(Object.keys(S.pending).length)Object.keys(S.pending).forEach(applySwitch);else if(list&&!S.sel&&list[0])S.sel=list[0].name}
+ else if(k=='Escape'){if(S.dialog)S.dialog=null;else if(Object.keys(S.pending).length){S.pending={};say('Switch cancelled','warn',3000)}else S.sel=null}
+ else if((k=='j'||k=='ArrowDown'||k=='k'||k=='ArrowUp')&&list){const i=list.findIndex(h=>h.name==S.sel),d=(k=='j'||k=='ArrowDown')?1:-1;S.sel=list[Math.max(0,Math.min(list.length-1,i<0?0:i+d))].name}
+ else if(k=='/'&&S.view=='hosts'){render();const q=$('q');if(q)q.focus();return true}
+ else return false;
+ render();return true}
+document.addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;const tg=e.target.tagName;if((tg=='INPUT'||tg=='SELECT')&&e.key!='Escape')return;if(key(e.key))e.preventDefault()});
+setInterval(()=>{const ks=Object.keys(S.pending);if(ks.length){ks.forEach(k=>{S.pending[k].left-=100;if(S.pending[k].left<=0){applySwitch(k);render()}});paintStatus()}else if(S.msg&&Date.now()>S.msg.until){S.msg=null;paintStatus()}},100);
 $('scenario').onchange=e=>load(e.target.value);
 $('theme').onchange=e=>{document.documentElement.dataset.theme=e.target.value};
 if(matchMedia('(prefers-color-scheme: dark)').matches){document.documentElement.dataset.theme='dark';$('theme').value='dark'}
@@ -218,7 +304,7 @@ $('burst').onclick=()=>{if(down()||S.scenario=='empty-first-launch'){toast('No a
  S.data.hosts.push(H('xn7q2vbk8z.example.com',false,1,640,true,false,['/usr/bin/python3'],false,false,0,0,hrs([0,0,0]).map((v,i)=>i==23?1:0)));toast('<b>New alert #'+id+'</b> · high_entropy · xn7q2vbk8z.example.com')};
 setInterval(()=>{S.tick++;if(down()||S.scenario!='typical'||S.dialog)return;S.flowsPerS=Math.max(.4,S.flowsPerS+(Math.random()-.5)*.6);S.flows+=Math.round(S.flowsPerS);
  const h=S.data.hosts[Math.floor(Math.random()*3)];h.conn_count+=1+Math.floor(Math.random()*3);h.hours[23]+=1;h.last_seen_ms=NOW+S.tick*1000;
- if(document.activeElement&&document.activeElement.id=='q')return;render()},1500);
+ if(S.v.freeze=='frozen'||(document.activeElement&&document.activeElement.id=='q'))return;render()},1500);
 load('typical');
 </script>
 </body>

@@ -30,6 +30,13 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   changes), switching between four of the mock API scenarios; made-up data.
 - `workfiles/ui_mockup/tui.html`: a clickable mockup of a proposed terminal UI (`scribe tui`),
   self-contained, with made-up data.
+- Both UI mockups reworked: a five-line summary at the top in the style of `top` (state, mode,
+  profile, flow and host counts, sensor queue and cache, stores, modules, CPU and memory); one page
+  per module (url, encdns, heartbeat, kperf); keys on their own page; a key line at the bottom with
+  pages and shortcuts in blocks, as in HIEW; switches for mode, refresh interval, hibernation,
+  profile, chart window, sort, filter, names or addresses and freeze, each applied after a 3-second
+  countdown (Enter now, Esc cancels; admin switches then ask for the password); messages in a status
+  bar instead of pop-ups.
 - macOS installer: one universal `.pkg` for Apple silicon and Intel (macOS 11+), signed with a
   Developer ID and notarized in Release once the Apple secrets are set. It starts scribed, adds you to
   the `scribe` group, keeps the config on upgrades, and ships `uninstall.sh`. Sensors and Release
