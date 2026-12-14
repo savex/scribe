@@ -830,7 +830,7 @@ everything that leaves the host uses TLS plus authentication. All crypto uses `r
 
 **Local API (CLI / UI ↔ daemon, section 6.3, phases 5 and 10)**
 
-- Unix socket inside a `root:scribe` directory with mode `0750` (e.g. `/run/scribe/api.sock`); the socket file's own mode is not relied on, because BSD-derived systems have ignored it.
+- Unix socket inside a `root:scribe` directory with mode `0750` (e.g. `/run/scribe/api.sock`); the socket file's own mode is not relied on, because BSD-derived systems have ignored it. scribed and the clients refuse a socket folder that group or others may write without the sticky bit (2026-12-14, [security-review.md](security-review.md)).
 - Windows named pipe: explicit access list (SYSTEM, Administrators, `scribe`, `scribe-admin`), `first_pipe_instance(true)` against pipe-name squatting, `reject_remote_clients(true)`.
 - Caller identity read once per connection from the OS (`peer_cred()`, pipe client token) and attached to tonic request extensions; identity claims inside messages are ignored.
 - Clients check the server: the CLI and UI require the socket to be owned by root, or the pipe server process (`GetNamedPipeServerProcessId`) to run as SYSTEM, before sending anything; this stops a fake `scribed`.
@@ -848,7 +848,7 @@ everything that leaves the host uses TLS plus authentication. All crypto uses `r
 
 - Privilege split: loading eBPF, the ETW kernel session and opening pcap stay in the small privileged part; the parsers (SNI, QUIC, HTTP, DNS) run after privileges are dropped.
 - Linux: pinned bpffs maps root-only; keep only `CAP_BPF` / `CAP_PERFMON` / `CAP_NET_RAW`, on one thread that (re)starts capture, and drop the rest; the executable path comes from the eBPF programs, so no ptrace rights over other processes are needed (implemented 2026-11-25).
-- systemd unit: `NoNewPrivileges`, `ProtectSystem=strict` with `ReadWritePaths` for data and logs, `PrivateTmp`, `CapabilityBoundingSet`, `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET` (`AF_PACKET` for the eBPF sensor's packet socket), `SystemCallFilter=@system-service`, `MemoryDenyWriteExecute`.
+- systemd unit: `NoNewPrivileges`, `ProtectSystem=strict` with `ReadWritePaths` for data and logs, `PrivateTmp`, `CapabilityBoundingSet`, `RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK AF_PACKET` (`AF_PACKET` for the eBPF sensor's packet socket), `SystemCallFilter` as a deny list (`@system-service` leaves out `bpf()` and `perf_event_open()`), `MemoryDenyWriteExecute`.
 - Windows: service SID; processing under `NT SERVICE\scribed` instead of SYSTEM where the ETW session allows it. Implemented 2026-11-25: `install-service.ps1` runs scribed as that virtual account in Performance Log Users (starts the ETW session) with `TRACELOG_GUID_ENABLE` on the three providers and real-time access to the session (`EventAccessControl`), with read access to its folder and write access to `data` and `logs`; process paths come from Microsoft-Windows-Kernel-Process (start / stop / rundown), so no rights over other processes are needed; the `scribe` client accepts a pipe server running as SYSTEM or `NT SERVICE\scribed`. `-LocalSystem` keeps the old account (e.g. Npcap restricted to Administrators).
 
 **Postgres sink (leaves the host)**
@@ -866,7 +866,7 @@ everything that leaves the host uses TLS plus authentication. All crypto uses `r
 
 **Data at rest**
 
-- Default: strict file modes plus full-disk encryption. Database, spool, logs and exports are created `0600` or `0640 root:scribe-admin`.
+- Default: strict file modes plus full-disk encryption. Database, spool, logs and exports are created `0600` or `0640 root:scribe-admin`: `scribed` sets umask `0027` at start on Unix (2026-12-14), the CLI writes exports `0600`.
 - Like sshd's StrictModes, scribed refuses to start if the config, `data_dir` or a `file:` credential is writable by group or others. Implemented in phase 5 for the config file and `data_dir` (`security::strict_modes`, Unix); `file:` credentials are checked by `scribe-secrets`; Windows ACLs by the installer (phase 13).
 - Optional `storage.encrypt = true`: SQLCipher (`rusqlite` feature `bundled-sqlcipher`) and AES-256-GCM spool records (`ring`), key in the keychain / DPAPI / Secret Service (TPM-sealed where available). The daemon must open the key unattended at boot, so this protects stolen disks and backups, not a live root attacker.
 - The per-install HMAC key for `[modules.url] query = "hash"` is a secret reference: by default a root-only `file:` in `data_dir` (`url_hash.key`, `0600`), or `hash_key` pointing at the OS store once its backends land (phase 11).

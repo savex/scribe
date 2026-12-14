@@ -57,6 +57,28 @@ async fn bind_leaves_the_socket_open_to_its_group() {
 }
 
 #[test]
+fn a_socket_folder_others_may_write_is_refused_unless_sticky() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("api.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o777)).unwrap();
+    for refused in [
+        unix::bind(&path).map(drop),
+        check_server(&path, ServerCheck::RootOrSelf),
+    ] {
+        match refused {
+            Err(TransportError::Refused(msg)) => assert!(msg.contains("writable"), "{msg}"),
+            other => panic!("expected a refusal, got {other:?}"),
+        }
+    }
+    // With the sticky bit only an entry's owner may rename or remove it (like /tmp).
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o1777)).unwrap();
+    check_server(&path, ServerCheck::RootOrSelf).unwrap();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    drop(listener);
+}
+
+#[test]
 fn clients_refuse_anything_but_a_socket_of_root_or_their_own() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("api.sock");

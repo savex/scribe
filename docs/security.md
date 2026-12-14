@@ -46,7 +46,9 @@ are written in Rust, which rules out most memory bugs, and are tested with rando
 
 ## Files and secrets
 
-- scribed refuses to start if its config or data folder can be changed by other users.
+- scribed refuses to start if its config or data folder can be changed by other users, and creates
+  its files closed to everyone but itself and its group (umask `0027`: files `0640`, folders `0750`).
+- scribed and `scribe` refuse an API socket folder that other users can write to.
 - Passwords and keys never go in the config file. They are kept in the system's secret store
   (macOS Keychain, Windows DPAPI, Linux Secret Service) or in a file only root can read, and the
   config names them, for example `credentials = "keychain:scribe/postgres"`.

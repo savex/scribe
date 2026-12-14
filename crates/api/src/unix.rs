@@ -24,8 +24,30 @@ pub fn current_uid() -> u32 {
 
 pub use crate::ServerCheck;
 
-/// Refuses `path` unless it is a socket whose owner `check` accepts.
+/// Refuses the folder holding the socket at `path` when users other than its owner may
+/// rename or remove entries in it: writable by group or others without the sticky bit. In such a
+/// folder another user could swap the socket between a client's check and its connect.
+pub fn check_folder(path: &Path) -> Result<(), TransportError> {
+    let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) else {
+        return Ok(());
+    };
+    let meta = std::fs::metadata(dir).map_err(|e| io_error(dir, e))?;
+    let mode = meta.mode() & 0o7777;
+    if mode & 0o022 != 0 && mode & 0o1000 == 0 {
+        return Err(TransportError::Refused(format!(
+            "{} is writable by group or others (mode {:03o}); run `chmod go-w {}`",
+            dir.display(),
+            mode & 0o777,
+            dir.display()
+        )));
+    }
+    Ok(())
+}
+
+/// Refuses `path` unless it is a socket whose owner `check` accepts, in a folder that
+/// [`check_folder`] accepts.
 pub fn check_server(path: &Path, check: ServerCheck) -> Result<(), TransportError> {
+    check_folder(path)?;
     let meta = std::fs::symlink_metadata(path).map_err(|e| io_error(path, e))?;
     if !meta.file_type().is_socket() {
         return Err(TransportError::Refused(format!(
@@ -156,12 +178,15 @@ mod server {
 
     /// Listens at `path`. A missing directory is created `0750` with the group
     /// [`READ_GROUP`](crate::transport::READ_GROUP) when it exists (`/run` and `/var/run` are
-    /// emptied at boot, so the installer can't set it once); a stale socket left by a crash is
+    /// emptied at boot, so the installer can't set it once); an existing one is refused when
+    /// others could replace the socket in it ([`check_folder`]); a stale socket left by a crash is
     /// replaced; a live one, or anything that isn't a socket, is refused. The socket
     /// itself is `0660` with that group, so its members can connect (the folder is the gate).
     pub fn bind(path: &Path) -> Result<UnixListener, TransportError> {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-            if !dir.exists() {
+            if dir.exists() {
+                check_folder(path)?;
+            } else {
                 std::fs::create_dir_all(dir).map_err(|e| io_error(dir, e))?;
                 std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o750))
                     .map_err(|e| io_error(dir, e))?;

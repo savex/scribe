@@ -249,6 +249,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 - Plan and status record Tests run `45648605321` (option 9B finished) as green on Linux, macOS and Windows.
 
 ### Security
+- Security review against specs 12.1.1 (`workfiles/security-review.md`). `scribed` sets umask `0027`
+  at start (Unix), so its database, spool and logs are no longer readable by others when launchd or a
+  shell leaves `0022`; scribed and the clients refuse an API socket folder that group or others may
+  write without the sticky bit.
 - `serde_json` 1.0.154 → 1.0.157 for RUSTSEC-2026-0649 (`RawValue` decoded from a map skipped
   validation; scribe doesn't use `RawValue`, the update clears `cargo deny`).
 

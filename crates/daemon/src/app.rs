@@ -64,8 +64,24 @@ pub struct Args {
     pub generate: bool,
 }
 
+/// Files scribed creates (database, spool, logs, audit chain) get no access for others: mode
+/// `0640`, folders `0750`, whatever umask the service manager or shell left (specs 12.1.1, data
+/// at rest). The systemd unit sets the same with `UMask=0027`; launchd and a shell usually leave
+/// `0022`. Only the binary does this: tests run scribed's library inside other processes.
+#[cfg(unix)]
+fn restrict_umask() {
+    // SAFETY: umask has no preconditions and cannot fail; called before any thread starts.
+    unsafe {
+        libc::umask(0o027);
+    }
+}
+
+#[cfg(not(unix))]
+fn restrict_umask() {}
+
 /// Entry point of the `scribed` binary.
 pub fn main() -> ExitCode {
+    restrict_umask();
     let args = Args::parse();
     if let Some(reference) = &args.set_secret {
         let value = if args.generate {
