@@ -179,7 +179,7 @@ A developer adds a storage backend by implementing `StorageFactory` plus `StateS
 | ID | Requirement | Target | Status |
 |---|---|---|---|
 | NFR-1 | Throughput | 1,000 new connections/s | Proposed; **met** on macOS (2026-12-14, `scribe-load`, [load-test.md](load-test.md)) |
-| NFR-2 | CPU overhead | < 2% of one core at 50 new connections/s (restated 2026-12-14; was "at NFR-1", about 120 µs per connection with every flow and counter stored) | Proposed; **met** on macOS: 1.4 % at 50/s; 12–14 % at 1,000/s, not a target (33 % before batching host updates and profiling; [load-test.md](load-test.md)) |
+| NFR-2 | CPU overhead | < 2% of one core at 50 new connections/s (restated 2026-12-14; was "at NFR-1", about 120 µs per connection with every flow and counter stored) | Proposed; **met** on macOS: 1.4 % at 50/s; Linux build container (arm64 VM) 2.0–2.2 %, a narrow miss to check on real hardware; 12–14 % at 1,000/s, not a target (33 % before batching host updates and profiling; [load-test.md](load-test.md)) |
 | NFR-3 | Memory | Daemon < 100 MB; the default cache (32 MiB) and buffer (32 MiB) budgets fit inside it | Proposed; **met**: peak 31 MiB at NFR-1 for 60 s on macOS (2026-12-14) |
 | NFR-4 | Latency | Flow to database p99 < 1 s; sensor reports each flow within 1 s | Proposed (1 s sensor deadline is decided); flow to database **met**: p99 262 ms at NFR-1 on macOS (2026-12-14) |
 | NFR-5 | Stability | 24 h soak with flat memory, no handle leaks, empty spool | Proposed |

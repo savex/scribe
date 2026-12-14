@@ -11,6 +11,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Linux load results (build container, arm64 VM): 1,000 new connections/s with nothing lost, 26 MiB,
+  p99 267 ms; CPU 2.0–2.2 % at 50/s, just over NFR-2, still to check on real hardware
+  (`workfiles/load-test.md`).
 - Phase 16 choices decided: Svelte 5 front end, elevation checked by scribed (polkit, Authorization
   Services; UAC on Windows), the desktop app as a separate or optional install (Windows feature off
   until signed), notifications stay with `scribe notify`, `scribe tui` on by default and built first.

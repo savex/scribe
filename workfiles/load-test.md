@@ -118,6 +118,38 @@ Repeated 60 s runs at 1,000 new flows/s, same seed:
 At lower rates (after): **50 new flows/s 1.4 %** (meets NFR-2 as restated below), 200 new flows/s 3.4 %. Memory and
 lag unchanged (peak 30.5 MiB, p99 262 ms at 1,000/s).
 
+### 2026-12-14 — Linux, build container (kernel 6.18, arm64 VM under Apple's `container`, 9 CPUs)
+
+Same commit as the profiling runs (`e7b05f6`), release build inside the container
+(`scripts/build/linux.sh run`), same traffic and seed:
+
+| New connections/s | CPU | Peak memory | Lag p99 | Lost |
+|---|---|---|---|---|
+| 5 | 0.4 % | 15.0 MiB | — | 0 |
+| 20 | 1.1 % | 16.0 MiB | — | 0 |
+| 50 (60 s, three runs) | **2.0 %, 2.1 %, 2.2 %** | 17.4 MiB | 254 ms | 0 |
+| 50 (300 s) | 2.1 % | 20.6 MiB | 253 ms | 0 |
+| 200 | 4.8 % | 20.7 MiB | 254 ms | 0 |
+| 1,000 (two runs) | 15.6 %, 16.1 % | 26.3 MiB | 264 – 267 ms | 0 |
+
+NFR-1, 3 and 4 hold; **NFR-2 misses narrowly** (2.0 – 2.2 % against < 2 %; `--check` exits 1).
+What it is not:
+
+- Not a fixed cost: 0.4 % at 5/s.
+- Not the disk: 2.0 % with the databases on `tmpfs` (`--data-dir /dev/shm/…`).
+- Not new hosts: 2.1 % over 300 s, 2.0 % with 200 known hosts and no new ones (`--hosts 200 --fresh 0`).
+
+Per connection, 50/s costs about 400 µs here and 280 µs on the M2 Max, against 155 µs and 130 µs
+at 1,000/s: the once-a-second work (one events-sink commit, one host batch, the alert and module
+state writes) and the hand-offs between threads are spread over fewer connections. A macOS `sample`
+at 50/s finds no single hot spot; scribed's busy time splits into the pipeline thread 32 %, the
+state store 24 % (mostly the commit of the per-second host batch), the tokio workers 19 %, the
+sensor forwarding thread 17 % and the events sink 9 %. The VM makes all of it about 1.2× (1,000/s)
+to 1.5× (50/s) slower than the M2 Max.
+
+Not done: a profile on Linux (no `perf` in the build image). The number that counts is from real
+Linux hardware or the Ubuntu runner, which needs an approved workflow run.
+
 ### Next
 
 1. ~~Host-update batching~~ done (above).
@@ -125,4 +157,8 @@ lag unchanged (peak 30.5 MiB, p99 262 ms at 1,000/s).
 3. ~~Decide NFR-2~~ decided 2026-12-14: "< 2 % of one core at 50 new connections/s" (was at
    1,000/s). With every flow stored in SQLite it is about 120 µs of CPU per connection, everything
    included. `--check` tests CPU only at rates up to 50/s; at 1,000/s it is reported, not checked.
-4. Linux run (build container and the Ubuntu runner), then the 24 h soak (NFR-5) with `--duration 24h`.
+4. ~~Linux run in the build container~~ done (above): NFR-2 at 2.0 – 2.2 %. Still to do: the Ubuntu
+   runner (one approved workflow run) or real Linux hardware. If NFR-2 still misses there, the
+   candidates are fewer thread hand-offs per observation (the sensor forwarding thread) and a longer
+   host-batch window at low rates (2 s instead of 1 s halves the state-store commits).
+5. The 24 h soak (NFR-5) with `--duration 24h`.
