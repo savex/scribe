@@ -2,6 +2,8 @@
 //! Every helper keeps tests isolated: files go to the caller's temporary folder and snapshots
 //! are copied before use (workfiles/test-list.md, section 3).
 
+pub mod load;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Output;

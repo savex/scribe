@@ -201,8 +201,8 @@ The test runner loads the scenario, plays the events through the pipeline, and c
 
 | Type | Target |
 |---|---|
-| Performance | 1,000 new connections/s: < 2% CPU on one core and < 100 MB memory for the daemon; event-to-database latency p99 < 1 s |
-| Soak | 24 h of mixed traffic: memory stays flat, no file handle leaks, spool stays empty |
+| Performance | 1,000 new connections/s: < 2% CPU on one core and < 100 MB memory for the daemon; event-to-database latency p99 < 1 s. Tool: `scribe-load` (generated traffic through the real pipeline and SQLite), results in [load-test.md](load-test.md) |
+| Soak | 24 h of mixed traffic: memory stays flat, no file handle leaks, spool stays empty (`scribe-load --duration 24h`) |
 | Fuzzing | All parsers fuzzed for 30 min per Fuzz workflow run; any crash found becomes a fixture |
 | Security | Daemon drops privileges after the sensor starts; every control call is refused (and audited) for a read-only peer and accepted for `scribe-admin`; the CLI refuses a fake server (socket not owned by root, pipe server not SYSTEM); oversized messages, slow calls and too many streams are cut off; startup refused for group / other-writable config, `data_dir` or `file:` credentials; `hibernate` is capped and alerts (`FakeClock`); Postgres `sslmode=disable` / `prefer` rejected off loopback, sink works against a TLS-only Postgres; webhook signatures match test vectors; a threat list with a wrong checksum is rejected and the last good one kept; the audit chain detects a deleted and an edited row; XPC messages and API requests are fuzzed with the parsers; malformed packets and API requests are rejected safely (specs 12.1.1) |
 | Compatibility | Oldest and newest supported version of each OS; Linux kernel matrix as in section 5.2 |

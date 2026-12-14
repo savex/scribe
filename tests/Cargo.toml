@@ -25,6 +25,11 @@ path = "bin/scribed.rs"
 name = "scribe-under-test"
 path = "bin/scribe.rs"
 
+# Load run against NFR-1 – NFR-3 (workfiles/load-test.md); not part of the test run.
+[[bin]]
+name = "scribe-load"
+path = "load/main.rs"
+
 # One test binary per tag; the binary name is the tag.
 [[test]]
 name = "smoke"
@@ -43,10 +48,20 @@ scribe-daemon.workspace = true
 scribe-cli.workspace = true
 scribe-storage-api.workspace = true
 scribe-storage-sqlite.workspace = true
+# For the load run (support/load.rs, load/main.rs).
+scribe-core.workspace = true
+scribe-test-support.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+libc.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
 
 [dev-dependencies]
 scribe-enrich.workspace = true
-scribe-core.workspace = true
 scribe-module-api.workspace = true
 scribe-module-url.workspace = true
 scribe-module-encdns.workspace = true
@@ -55,8 +70,6 @@ scribe-net.workspace = true
 scribe-secrets.workspace = true
 scribe-sensor-pcap.workspace = true
 scribe-process.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 serde_yaml_ng.workspace = true
 scribe-storage-manager = { workspace = true, features = ["sqlite", "postgres"] }
 scribe-storage-postgres.workspace = true
@@ -66,9 +79,3 @@ scribe-api = { workspace = true, features = ["client", "server"] }
 tonic.workspace = true
 tonic-health.workspace = true
 tokio-stream.workspace = true
-anyhow.workspace = true
-libc.workspace = true
-rusqlite.workspace = true
-clap.workspace = true
-tempfile.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

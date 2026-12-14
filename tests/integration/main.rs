@@ -9,4 +9,5 @@ mod api;
 mod cli;
 mod daemon;
 mod enrich;
+mod load;
 mod storage;

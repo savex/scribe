@@ -107,9 +107,9 @@ limit). Compile time is not included.
 |---|---|---|---|---|
 | `smoke` | 16 | ~20 (+ 6 live) | ≤ 5 s | 2 s / 6 s |
 | `functional` | 537 | ~560 | ≤ 30 s | 2 s / 6 s (suites ≤ 5 s) |
-| `integration` | 35 | ~38 | ≤ 15 s | 5 s / 10 s |
+| `integration` | 36 | ~38 | ≤ 15 s | 5 s / 10 s |
 | `scenario` | 31 | 33 | ≤ 10 s | 5 s / 10 s |
-| **Total** | **619** (after the encdns module, 2026-12-14; fast run 6.7 s) | **~650** | **≤ 60 s** (limit 120 s) | |
+| **Total** | **620** (after the load test, 2026-12-14) | **~650** | **≤ 60 s** (limit 120 s) | |
 
 **How the budget holds:** runs are parallel, so wall time ≈ the longer of (total test time ÷ cores) and
 the slowest single test. With ~400 tests averaging under 0.5 s and no test over 10 s, a 4-core CI runner
@@ -309,6 +309,7 @@ Grouped by area. Rows that cover many existing tests list the test names in the 
 | INT-17 | `ui_commands_against_mock_api` | Tauri commands → `MockApiServer` | Requests and error mapping | Temp socket | 0.2 s | Later (UI); `MockApiServer` exists |
 | INT-19 | `commands_drive_the_run_states` | `Command`s → running daemon → storage | Hibernate, reset, wakeup, status; audit events and the `hibernated` alert stored | Temp dir | 50 ms | Exists |
 | INT-20 | `an_unclean_stop_is_audited_and_the_chain_verifies` | Two daemon runs → audit chain | Unclean stop audited; the chain of both runs verifies | Temp dir | 100 ms | Exists |
+| INT-21 | `load::a_short_load_run_stores_every_new_flow` | Load sensor → `serve_with` pipeline → SQLite, measured | 200 new flows in 1 s all stored; CPU and memory measured on Unix | Temp dir | 1.3 s | Exists (`tests/integration/load.rs`; full runs with `scribe-load`, [load-test.md](load-test.md)) |
 | INT-18 | → INT-09 | The test-side frame reader was replaced by the pcap sensor's replay in phase 6 | — | — | — | Merged into INT-09 |
 
 ### 5.4 Scenario

@@ -178,10 +178,10 @@ A developer adds a storage backend by implementing `StorageFactory` plus `StateS
 
 | ID | Requirement | Target | Status |
 |---|---|---|---|
-| NFR-1 | Throughput | 1,000 new connections/s | Proposed |
-| NFR-2 | CPU overhead | < 2% of one core at NFR-1 | Proposed |
-| NFR-3 | Memory | Daemon < 100 MB; the default cache (32 MiB) and buffer (32 MiB) budgets fit inside it | Proposed |
-| NFR-4 | Latency | Flow to database p99 < 1 s; sensor reports each flow within 1 s | Proposed (1 s sensor deadline is decided) |
+| NFR-1 | Throughput | 1,000 new connections/s | Proposed; **met** on macOS (2026-12-14, `scribe-load`, [load-test.md](load-test.md)) |
+| NFR-2 | CPU overhead | < 2% of one core at NFR-1 | Proposed; **missed**: 33 % on macOS (2026-12-14), mostly one state-store transaction per connection ([load-test.md](load-test.md)) |
+| NFR-3 | Memory | Daemon < 100 MB; the default cache (32 MiB) and buffer (32 MiB) budgets fit inside it | Proposed; **met**: peak 31 MiB at NFR-1 for 60 s on macOS (2026-12-14) |
+| NFR-4 | Latency | Flow to database p99 < 1 s; sensor reports each flow within 1 s | Proposed (1 s sensor deadline is decided); flow to database **met**: p99 262 ms at NFR-1 on macOS (2026-12-14) |
 | NFR-5 | Stability | 24 h soak with flat memory, no handle leaks, empty spool | Proposed |
 | NFR-6 | Durability | Restart keeps hosts, counters, baselines and mode; sink outages lose no events within the spool cap | Partly (state, counters, baselines and module state survive restarts in SQLite; the spool survives restarts; mode in phase 5)
 | NFR-7 | Isolation | A slow or failing sink never blocks capture or other sinks | Implemented (writer task per sink; full queues drop and count)
@@ -1020,7 +1020,7 @@ How each requirement group is tested (see [test-approach.md](test-approach.md)):
 | Daemon controls (FR-27 – FR-31) | Daemon tests with `FakeSensor`, `FakeClock`, `FaultySink`; CLI tests against a daemon and against `MockApiServer`; mocks `daemon-down`, `daemon-restart`; sensor conformance case *stop, then start again* | Implemented (phase 10) |
 | Modules (FR-32 – FR-35, NFR-20) | `scribe-module-conformance`; storage conformance cases for module records, metric samples and module state; URL module against `http_plain` and the 12.2 table; panic and slow-hook tests; schema v2 snapshot | Implemented (module and storage conformance, `ModuleHost` tests, v2 snapshot, `http_plain` / `http_keepalive` end to end, the 12.2 table) |
 | Install and upgrade (UC-10) | End-to-end scripts | Yes (need installers) |
-| Non-functional (NFR-1 – NFR-5) | Performance and soak runs | Planned |
+| Non-functional (NFR-1 – NFR-5) | Performance and soak runs | Load tool `scribe-load` and first run (2026-12-14, [load-test.md](load-test.md)); soak planned |
 | Security (NFR-8 – NFR-10, NFR-17 – NFR-19) | API tests calling every control endpoint as a read-only and an admin peer; fake-server test for the CLI's server check; oversized messages and too many streams; StrictModes file-mode table; `hibernate` cap and alert with `FakeClock`; Postgres `sslmode` config errors and a TLS-only Postgres in CI; signed webhook test vectors; threat-list checksum mismatch; audit chain with a deleted and an edited row; XPC decoder and API requests fuzzed; `cargo deny` / `cargo audit`; release signature and attestation checked in the Release smoke test | Planned |
 
 ## 15. Open questions

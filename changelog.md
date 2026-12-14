@@ -11,6 +11,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- `scribe-load` (in `scribe-tests`): runs the real scribed pipeline with generated traffic at a set
+  rate of new connections and reports CPU, memory, database lag and lost flows against NFR-1 – NFR-4
+  (`--check` fails on a miss). First results in `workfiles/load-test.md`: 1,000 new connections/s
+  with nothing lost, 31 MiB peak, p99 lag 262 ms; CPU 33 % of one core, over the 2 % target.
 - kperf spec: open questions decided (built by default one release later, enabled by the user;
   health checks now; Windows srtt and macOS per-host fields later; retransmit ids and PMU checked
   first), rows per day for each interval, and why `perf_event_paranoid` 3 / 4 can block perf

@@ -373,6 +373,12 @@ Notes:
 | Event → database latency | p99 < 1 s |
 | Soak | 24 h mixed traffic: flat memory, no handle leaks, empty spool |
 
+Measured with `scribe-load` (`tests/load/main.rs`, engine `tests/support/load.rs`; release build;
+generated traffic through `serve_with` and SQLite; CPU excludes the generator and measuring
+threads; `--check` exits 1 on a miss; INT-21 runs 1 s of it). First run 2026-12-14 on macOS
+(M2 Max): throughput, memory (31 MiB) and latency (p99 262 ms) met, CPU 33 % (one state-store
+transaction per connection; see `workfiles/load-test.md`).
+
 ## 14. Planning assumptions
 
 | Item | Value |
