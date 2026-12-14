@@ -11,6 +11,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- UI mockups: the kperf page shows the section list beside a summary of up to three counters per
+  section; a section page has live values, the source of each metric and its mode (off / live /
+  logged, switch o); c captures a section or the summary every second for 10 s, 60 s or 5 min.
 - kperf spec: sections taken from the perf-tools map (CPU, scheduler, system calls, file systems, disk,
   network, memory, tracepoints), each off, on demand or logged; a live view, timed captures stored
   at up to 250 ms steps, and a summary page with up to three counters per section (section 12).

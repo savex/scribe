@@ -12,7 +12,8 @@
   Read-only by default; control actions show the OS elevation prompt (specs 12.1.1).
   Reworked 2026-12-14: a 5-line top-style summary above every page, one page per module,
   a Keys page, a HIEW-style key line at the bottom, switches with a 3 s countdown, and a
-  status bar for messages (no pop-up toasts).
+  status bar for messages (no pop-up toasts). kperf page (kperf-spec section 12): section list
+  beside a summary of up to three counters per section, live / logged / off, timed captures.
 -->
 <style>
 :root{--page:#ecebe6;--win:#ffffff;--side:#f5f4ef;--card:#f7f6f2;--text:#1f1e1d;--sec:#5f5e5a;--muted:#8a8984;--border:#dedcd3;
@@ -85,6 +86,12 @@ table.keys td:first-child{width:90px}table.keys td:nth-child(2){width:110px}
 .caption{font-size:12px;color:var(--muted);margin:0 0 6px}
 .seg{display:inline-flex;border:1px solid var(--border);border-radius:6px;overflow:hidden}.seg button{border:0;border-radius:0}.seg button.on{background:var(--primary);color:var(--on-primary)}
 svg text{fill:var(--muted);font:11px var(--sans)}
+.kgrid{display:grid;grid-template-columns:170px minmax(0,1fr);gap:14px;align-items:start}
+.klist{padding:6px}.ksec{display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border-radius:6px;cursor:pointer;font-size:13px}
+.ksec:hover{background:var(--card)}.ksec.on{background:var(--accent-bg);color:var(--accent);font-weight:500}.ksec .pill{font-size:11px;padding:0 7px}
+.ksum{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-bottom:4px}
+.kcard{margin:0;cursor:pointer}.kcard:hover{background:var(--card)}.kcard h3{display:flex;justify-content:space-between;align-items:center}
+.kv{display:flex;justify-content:space-between;font-size:13px;padding:2px 0}.kv span{color:var(--sec)}.kv b{font-weight:500;font-variant-numeric:tabular-nums}.kv-off{font-size:12px;color:var(--muted);margin:4px 0}
 @media (max-width:820px){nav{width:56px}nav a span.lbl,nav .who{display:none}.grid2{grid-template-columns:1fr}.drawer{width:100%}}
 </style>
 </head>
@@ -139,6 +146,33 @@ const BASE={
 const S={view:'overview',scenario:'typical',mode:'caution',filter:'all',q:'',sel:null,dialog:null,data:null,flowsPerS:2.4,flows:18342,tick:0,
  v:{interval:'2s',profile:'work',window:'24h',sort:'last seen',names:'names',freeze:'live',hibernate:'off'},pending:{},msg:null};
 const VIEWS=[['1','keys','Keys'],['2','overview','Overview'],['3','hosts','Hosts'],['4','alerts','Alerts'],['5','processes','Processes'],['6','url','url'],['7','encdns','encdns'],['8','heartbeat','heartbeat'],['9','kperf','kperf'],['0','settings','Settings']];
+// ─── kperf sections (kperf-spec section 12): [id, label, base, jitter, unit, source, short label] ──
+const KSEC=[
+ {id:'cpu',name:'CPU',mode:'demand',m:[['cpu_util','CPU busy',22,6,'%','/proc/stat','CPU'],['ipc','instructions/cycle',1.42,.15,'','PMU cycles + instructions','IPC'],['cache_miss_ratio','cache misses',3.1,.6,'%','PMU cache refs / misses','cache miss'],
+  ['branch_miss_ratio','branch misses',0.6,.1,'%','PMU branches / misses'],['stalled_frontend_ratio','stalled frontend',18,3,'%','PMU'],['stalled_backend_ratio','stalled backend',9,2,'%','PMU']]},
+ {id:'sched',name:'Scheduler',mode:'demand',m:[['runq_latency_us.p99','run-queue p99',1.2,.4,' ms','BPF runqlat','runq p99'],['ctx_switches','context switches',8400,900,'/s','perf software','ctx sw'],['execs','programs started',3.2,1.5,'/s','tracepoint sched_process_exec','execs'],
+  ['forks','forks',4.1,1.5,'/s','tracepoint sched_process_fork'],['cpu_migrations','CPU migrations',310,60,'/s','perf software'],['cpu_pressure','CPU pressure',3,1.5,'%','PSI cpu'],['signals','signals',0.8,.5,'/s','tracepoint signal_generate']]},
+ {id:'syscalls',name:'System calls',mode:'off',m:[['syscalls','system calls',52000,6000,'/s','BPF raw_syscalls','calls'],['top_syscall','top system call','read',0,'','BPF raw_syscalls','top'],['error_ratio','failed calls',1.8,.4,'%','BPF sys_exit','errors']]},
+ {id:'fs',name:'File systems',mode:'off',m:[['opens','files opened',240,60,'/s','BPF openat','opens'],['open_errors','failed opens',6,3,'/s','BPF openat exit','errors'],['page_cache_hit_ratio','page-cache hits',98.6,.5,'%','/proc/vmstat','cache hit'],['dirty_mb','dirty pages',12,4,' MB','/proc/meminfo']]},
+ {id:'disk',name:'Disk',mode:'demand',m:[['iops','reads + writes',180,60,'/s','/proc/diskstats','IOPS'],['mb','throughput',6.2,3,' MB/s','/proc/diskstats','I/O'],['io_latency_ms.p99','I/O latency p99',4.8,1.5,' ms','BPF block_rq','lat p99'],['util','busy',7,3,'%','/proc/diskstats']]},
+ {id:'net',name:'Network',mode:'log',m:[['tcp_retrans_ratio','TCP retransmits',0.4,.15,'%','/proc/net/snmp','retrans'],['connect_rtt_ms.p50','connect RTT p50',18,4,' ms','flow tracker','RTT p50'],['dns_ms.p90','DNS p90',21,6,' ms','flow tracker','DNS p90'],
+  ['tcp_out_segs','TCP segments out',1900,300,'/s','/proc/net/snmp'],['skb_drops','packets dropped',0.2,.2,'/s','BPF skb_drop'],['if_errors','interface errors',0,0,'/s','/proc/net/dev']]},
+ {id:'mem',name:'Memory',mode:'demand',m:[['mem_available_mb','available',5120,80,' MB','/proc/meminfo','avail'],['page_faults.major','major page faults',0.6,.5,'/s','/proc/vmstat','maj flt'],['mem_pressure','memory pressure',0.5,.4,'%','PSI memory','pressure'],
+  ['page_faults.minor','minor page faults',2400,500,'/s','/proc/vmstat'],['swap_io','swap in + out',0,0,'/s','/proc/vmstat']]},
+ {id:'tracepoints',name:'Tracepoints',mode:'off',m:[['skb:kfree_skb','skb:kfree_skb',41,10,'/s','allowlist, perf count','kfree_skb'],['tcp:tcp_retransmit_skb','tcp:tcp_retransmit_skb',7.6,2,'/s','allowlist, perf count','tcp_retr'],['sched:sched_switch','sched:sched_switch',8400,900,'/s','allowlist, perf count','sched_sw']]}];
+const K={sel:0,cap:null,next:7,caps:[{id:'c6',what:'net',len:'60s',rows:360,ago:7200},{id:'c5',what:'summary',len:'5m',rows:5400,ago:90000}]};
+const kv=(m,t)=>{if(typeof m[2]=='string')return m[2];const h=[...m[0]].reduce((a,c)=>a+c.charCodeAt(0),0);return Math.max(0,m[2]+m[3]*Math.sin((t+h)/3))};
+const kf=(m,t)=>{const v=kv(m,t);if(typeof v=='string')return v;return (v>=100?Math.round(v).toLocaleString('en-US'):m[0]=='ipc'?v.toFixed(2):v.toFixed(1))+m[4]};
+const klevel=(m,t)=>{const lo=m[2]-m[3],hi=m[2]+m[3];return hi>lo?(kv(m,t)-lo)/(hi-lo):0};
+const KSTEPS={'10s':10,'60s':60,'5m':300};
+// Starts or stops a capture; sec 0 = the summary counters of every section that isn't off.
+function kCapture(len,sec){if(len=='off'){if(K.cap){K.caps.unshift({...K.cap,ago:0});K.cap=null;return 'capture '+K.caps[0].id+' stopped: '+K.caps[0].rows.toLocaleString('en-US')+' rows kept'}return 'no capture running'}
+ const s=sec?KSEC[sec-1]:null;if(s&&s.mode=='off')return null;
+ const series=s?s.m.length:KSEC.filter(x=>x.mode!='off').length*3,n=KSTEPS[len];
+ K.cap={id:'c'+K.next++,what:s?s.id:'summary',len,left:n,series,rows:0};
+ return 'capture '+K.cap.id+': '+K.cap.what+' every 1s for '+len+', about '+(series*n).toLocaleString('en-US')+' rows'}
+function kTick(){if(!K.cap)return null;K.cap.rows+=K.cap.series;K.cap.left--;if(K.cap.left>0)return null;
+ const c=K.cap;K.caps.unshift({...c,ago:0});K.cap=null;return 'capture '+c.id+' done: '+c.rows.toLocaleString('en-US')+' rows · scribe metrics show --capture '+c.id}
 // Switches: the value changes after a 3 s countdown in the status bar. Ones that change scribed (admin) then ask for elevation.
 const SW={
  m:{k:'mode',vals:['learn','caution','alert'],admin:true,call:'SetMode'},
@@ -149,11 +183,18 @@ const SW={
  s:{k:'sort',vals:['last seen','connections','sent','name'],call:'host order'},
  f:{k:'filter',vals:['all','new','plaintext','unresolved'],call:'host filter'},
  n:{k:'names',vals:['names','addresses'],call:'host names or addresses'},
- z:{k:'freeze',vals:['live','frozen'],call:'stop updating to read'}};
-const cur=k=>{const s=SW[k];return s.k=='mode'?S.mode:s.k=='filter'?S.filter:s.k=='hibernate'?(S.scenario=='hibernating'?(S.v.hibernate=='off'?'1h':S.v.hibernate):'off'):S.v[s.k]};
-function startSwitch(k){const s=SW[k],from=S.pending[k]?S.pending[k].to:cur(k),to=s.vals[(s.vals.indexOf(from)+1)%s.vals.length];
- if(to==cur(k)){delete S.pending[k];say(s.k+': back to '+to+', nothing to change','mut',3000);return}S.pending[k]={to,left:3000}}
-function applySwitch(k){const s=SW[k],to=S.pending[k].to,from=cur(k);delete S.pending[k];
+ z:{k:'freeze',vals:['live','frozen'],call:'stop updating to read'},
+ o:{k:'section mode',vals:['off','demand','log'],admin:true,call:'SetModuleConfig kperf.sections (kperf page)'},
+ c:{k:'capture',vals:['off','10s','60s','5m'],admin:true,call:'Kperf.Capture, every 1 s (kperf page)'}};
+const cur=k=>{const s=SW[k];return s.k=='section mode'?(K.sel?KSEC[K.sel-1].mode:'—'):s.k=='capture'?(K.cap?K.cap.len:'off'):s.k=='mode'?S.mode:s.k=='filter'?S.filter:s.k=='hibernate'?(S.scenario=='hibernating'?(S.v.hibernate=='off'?'1h':S.v.hibernate):'off'):S.v[s.k]};
+function startSwitch(k){if((k=='o'||k=='c')&&S.view!='kperf'){say(k+': works on the kperf page (9)','mut',3000);return}
+ if(k=='o'&&!K.sel){say('o: pick a section first','mut',3000);return}
+ if(k=='c'&&K.sel&&KSEC[K.sel-1].mode=='off'){say('c: '+KSEC[K.sel-1].id+' is off, turn it on first (o)','warn',3000);return}
+ const s=SW[k],from=S.pending[k]?S.pending[k].to:cur(k),to=s.vals[(s.vals.indexOf(from)+1)%s.vals.length];
+ if(to==cur(k)){delete S.pending[k];say(s.k+': back to '+to+', nothing to change','mut',3000);return}S.pending[k]={to,left:3000,sec:K.sel}}
+function applySwitch(k){const s=SW[k],to=S.pending[k].to,sec=S.pending[k].sec,from=cur(k);delete S.pending[k];
+ if(s.k=='section mode'){const x=KSEC[sec-1],f=x.mode;elevate('Change the kperf section '+x.name+' from '+f+' to '+to+'.',()=>{x.mode=to;say('kperf '+x.id+': '+f+' → '+to+' · SetModuleConfig, audited','ok');render()});return}
+ if(s.k=='capture'){const what=sec?KSEC[sec-1].name:'the summary counters';elevate(to=='off'?'Stop the kperf capture.':'Record '+what+' every second for '+to+' and store it.',()=>{say(kCapture(to,sec),'ok');render()});return}
  const set=()=>{if(s.k=='mode')S.mode=to;else if(s.k=='filter')S.filter=to;else if(s.k=='hibernate'){S.v.hibernate=to;load(to=='off'?'typical':'hibernating');$('scenario').value=S.scenario}else S.v[s.k]=to;
   say(s.k+': '+from+' → '+to+(s.admin?' · '+s.call+', audited':''),'ok')};
  if(s.admin)elevate((s.k=='hibernate'?(to=='off'?'Resume capture now.':'Pause capture for '+to+'. Nothing is recorded while paused.'):'Change the '+s.k+' to '+to+'.'),set);else set()}
@@ -186,7 +227,7 @@ function topInfo(){const d=S.data,hib=S.scenario=='hibernating',first=S.scenario
  return `<div class="topinfo"><b>scribed 0.3.0</b> - ${t} up ${first?'0d 0:04':'1d 0:12'}, ${hib?'<span class="c-acc">◐ hibernating until 14:30</span>':'<span class="c-ok">● recording</span>'}, mode <b class="${mc}">${S.mode}</b>, profile <b>${S.v.profile}</b>, ${S.v.interval}${S.v.freeze=='frozen'?' <b class="c-warn">FROZEN</b>':''}
 <span class="k">Flows:  </span>${P(fmt(S.flows),7)} today, <b>${P(rate.toFixed(1),4)}</b> new/s, ${P((rate*.22).toFixed(1),4)} payload/s, ${P((rate*.17).toFixed(1),4)} dns/s, <span class="c-ok">0</span> dropped
 <span class="k">Hosts:  </span>${P(d.hosts.length,7)} total, <span class="${nw?'c-warn':'c-mut'}">${P(nw,4)}</span> new, <span class="${pl?'c-err':'c-mut'}">${P(pl,3)}</span> plaintext, ${P(un,3)} unresolved, <b class="${open?'c-err':'c-ok'}">${open}</b> alerts open, ${acked} acked
-<span class="k">Sensor: </span>linux-ebpf <span class="c-ok">99.2%</span> attributed  queue ${M(q/1024)} ${q}/1024  cache ${M(.987)} 98.7%  <span class="k">Mods:</span> 3 on <span class="c-mut">1 not built</span>
+<span class="k">Sensor: </span>linux-ebpf <span class="c-ok">99.2%</span> attributed  queue ${M(q/1024)} ${q}/1024  cache ${M(.987)} 98.7%  <span class="k">Mods:</span> 4 on${K.cap?' <span class="c-err">● kperf rec</span>':''}
 <span class="k">Store:  </span>state sqlite <span class="c-ok">ok</span> · ${sink}  <span class="k">CPU</span> ${hib?'0.1':(1.4+(S.tick%5)/10).toFixed(1)}%  <span class="k">Mem</span> 31 MB</div>`}
 function banners(){let o='';if(S.scenario=='hibernating')o+=`<div class="banner" style="background:var(--accent-bg);color:var(--accent)"><span><b>Hibernating</b> until 14:30 — capture is paused, nothing is recorded.</span><button data-act="wakeup">Wake up</button></div>`;
  S.data.critical.forEach(c=>o+=`<div class="banner" style="background:var(--warn-bg);color:var(--warn)"><span><b>${c.kind}</b> — ${esc(c.detail)}</span><button data-v="settings">Details</button></div>`);return o}
@@ -238,11 +279,38 @@ function encdns(){const r=[['doh.example.net','DoH','/usr/lib/firefox/firefox',2
 function heartbeat(){const every=60,next=every-(Math.floor(S.tick*1.5)%every),seq=18233+Math.floor(S.tick*1.5/every);
  return modHead('heartbeat','running','p-ok','one heartbeat.beat every 60 s to every sink that takes it; none while hibernating')+`<div class="kpis"><div class="kpi"><div class="l">Last sequence</div><div class="v">${fmt(seq)}</div></div><div class="kpi"><div class="l">Next beat</div><div class="v">${next} s</div></div><div class="kpi"><div class="l">Gaps</div><div class="v" style="color:var(--ok)">0</div></div></div>
  <div class="card"><h3>Recent beats</h3>${[0,1,2,3,4].map(i=>`<div class="row"><span class="mono">${fmt(seq-i)}</span><span>${(every-next)+i*every} s ago</span></div>`).join('')}<p style="font-size:12px;color:var(--muted);margin-bottom:0">Missing numbers mean deleted rows; missing beats mean scribed was stopped.</p></div>`}
-function kperf(){return modHead('kperf','not built','p-mut','plan phase 15 · this page shows what it would add')+`<div class="card" style="opacity:.7"><h3>Connection quality per host</h3><table><tr><th>Host</th><th class="num">Handshake p50</th><th class="num">p90</th><th class="num">Retransmits</th><th class="num">SRTT</th></tr>${[['api.example.com','18 ms','41 ms','0.1%','19 ms'],['cdn.example.net','9 ms','15 ms','0.0%','8 ms'],['updates.example.com','64 ms','180 ms','2.3%','70 ms']].map(r=>`<tr><td>${r[0]}</td>${r.slice(1).map(v=>`<td class="num">${v}</td>`).join('')}</tr>`).join('')}</table><p style="font-size:12px;color:var(--muted);margin-bottom:0">System: retransmits 0.4% · interface errors 0/s · CPU pressure 3% · health checks from kperf-spec.md section 8.</p></div>`}
+const KMODE={log:['p-ok','logged'],demand:['p-acc','live'],off:['p-mut','off']};
+function kspark(m,w,h){const n=30,pts=Array.from({length:n},(_,i)=>(i*w/(n-1)).toFixed(1)+','+(h-1-klevel(m,S.tick*1.5-n+1+i)*(h-2)).toFixed(1)).join(' ');
+ return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="var(--bar)" stroke-width="1.5"/></svg>`}
+function kperf(){const sec=K.sel?KSEC[K.sel-1]:null;
+ const list=['Summary',...KSEC.map(s=>s.name)].map((n,i)=>{const s=i?KSEC[i-1]:null,md=s?KMODE[s.mode]:null;
+  return `<a class="ksec ${i==K.sel?'on':''}" data-ks="${i}"><span>${n}</span>${md?`<span class="pill ${md[0]}">${md[1]}</span>`:''}</a>`}).join('');
+ return modHead('kperf','running','p-ok','interval 60 s · summary logged · '+(K.cap?`<b>capturing ${K.cap.what}</b> every 1 s, ${K.cap.left} s left, ${fmt(K.cap.rows)} rows`:'no capture running')+' · eBPF + perf')+
+  `<div class="kgrid"><div class="card klist">${list}<p class="caption" style="margin:10px 6px 0">j k or click · o mode · c capture</p></div><div>${sec?kSection(sec):kSummary()}</div></div>`}
+function kSummary(){const t=S.tick*1.5;
+ return `<div class="ksum">`+KSEC.map((s,i)=>{const md=KMODE[s.mode];
+  return `<div class="card kcard" data-ks="${i+1}"><h3>${s.name} <span class="pill ${md[0]}">${md[1]}</span></h3>`+(s.mode=='off'?'<p class="kv-off">Off. Open it and press o to turn it on.</p>':
+   s.m.slice(0,3).map(m=>`<div class="kv"><span>${m[6]||m[1]}</span><b>${kf(m,t)}</b></div>`).join(''))+'</div>'}).join('')+`</div>
+ <div class="card"><h3>Captures</h3><table><tr><th>Id</th><th>What</th><th>Step × length</th><th class="num">Rows</th><th>Started</th></tr>${(K.cap?[{...K.cap,ago:-1}]:[]).concat(K.caps).slice(0,4).map(c=>`<tr><td class="mono">${c.id}</td><td>${c.what}</td><td>1 s × ${c.len}</td><td class="num">${fmt(c.rows)}</td><td>${c.ago<0?`<span class="pill p-err">recording · ${c.left} s left</span>`:c.ago<3600?Math.floor(c.ago/60)+' min ago':c.ago<86400?Math.floor(c.ago/3600)+' h ago':Math.floor(c.ago/86400)+' d ago'}</td></tr>`).join('')}</table>
+ <p style="font-size:12px;color:var(--muted);margin-bottom:0">The summary counters are stored every 60 s, live sections too (<span class="mono">summary = "log"</span>). Press c here to capture them every second.</p></div>`}
+function kSection(s){const t=S.tick*1.5,off=s.mode=='off';
+ const how={log:'Stored every 60 s, and live while this page is open.',demand:'Live while this page is open; nothing is stored. Counters were opened when you came here and close 10 s after you leave.',off:'Off: nothing is opened or stored.'}[s.mode];
+ const seg=['off','demand','log'].map(v=>`<button class="${s.mode==v?'on':''}" data-act="kmode" data-m="${v}">${KMODE[v][1]}</button>`).join('');
+ let extra='';
+ if(s.id=='sched')extra=`<h3 style="margin-top:12px">Run-queue latency, last 60 s</h3><svg viewBox="0 0 320 76" width="320" role="img" aria-label="run-queue latency histogram">${[2,5,7,6,3,2,1,1].map((v,i)=>`<rect x="${i*40+2}" y="${60-v*8}" width="36" height="${v*8}" rx="2" fill="var(--bar)"/><text x="${i*40+20}" y="73" text-anchor="middle">${['≤1','2','4','8','16','32','64','128+'][i]}</text>`).join('')}</svg><p class="caption">µs, log2 buckets</p>`;
+ if(s.id=='net')extra=`<h3 style="margin-top:12px">Connection quality per host</h3><table><tr><th>Host</th><th class="num">Handshake p50</th><th class="num">Retransmits</th><th class="num">SRTT</th></tr>${[['api.example.com','18 ms','0.1%','19 ms'],['cdn.example.net','9 ms','0.0%','8 ms'],['updates.example.com','64 ms','2.3%','70 ms']].map(r=>`<tr><td>${r[0]}</td>${r.slice(1).map(v=>`<td class="num">${v}</td>`).join('')}</tr>`).join('')}</table>`;
+ if(s.id=='disk')extra=`<p style="font-size:13px;margin:12px 0 0">nvme0n1 ${Math.round(kv(s.m[0],t)*.9)}/s · sda ${Math.round(kv(s.m[0],t)*.1)}/s · request sizes mostly ≤ 4 KB</p>`;
+ if(off)extra+=`<p class="banner" style="background:var(--warn-bg);color:var(--warn);margin:12px 0 0">Turning it on loads probes that run on every ${({syscalls:'system call',fs:'file open',tracepoints:'listed tracepoint'}[s.id])}, which costs CPU.</p>`;
+ if(s.id=='fs')extra+=`<p class="caption" style="margin-top:8px">File paths are never stored; the live view keeps the last 20 opens in memory only.</p>`;
+ if(s.id=='tracepoints')extra+=`<p class="caption" style="margin-top:8px">Only tracepoints in <span class="mono">[modules.kperf.tracepoints] allow</span>; no arbitrary kprobes.</p>`;
+ return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0">${s.name}</h3><span class="seg">${seg}</span></div>
+ <p style="font-size:13px;color:var(--sec)">${how}</p><table><tr><th>Metric</th><th class="num">Now</th><th>Last 45 s</th><th>Source</th></tr>${s.m.map(m=>`<tr><td class="mono">${m[0]}</td><td class="num"><b>${off?'—':kf(m,t)}</b></td><td>${off||typeof m[2]=='string'?'':kspark(m,90,22)}</td><td style="color:var(--sec);font-size:12px;overflow-wrap:anywhere">${m[5]}</td></tr>`).join('')}</table>${extra}
+ <p style="margin:12px 0 0"><button data-act="kcap"${off?' disabled':''}>Capture every 1 s… <span class="kbd">c</span></button> <button data-ks="0">Back to summary <span class="kbd">esc</span></button></p></div>`}
 function keys(){const r=(k,a,d)=>`<tr><td><span class="kbd">${k}</span></td><td>${a}</td><td style="color:var(--sec)">${d}</td></tr>`;
  return header('Keys')+`<div class="card"><h3>Pages</h3><table class="keys">${VIEWS.map(([n,k,l])=>r(n,l,k=='keys'?'this page (also F1 or ?)':'')).join('')}</table></div>
  <div class="card"><h3>Switches</h3><p style="color:var(--sec);font-size:13px;margin-top:0">A switch applies after a 3-second countdown in the status bar. Press the key again for the next value, Enter to apply now, Esc to cancel. Several can count down at once. Ones marked admin then show the OS password prompt.</p><table class="keys">${Object.entries(SW).map(([k,s])=>r(k,s.k,s.vals.join(' / ')+(s.admin?' · <b>admin</b> · '+s.call:''))).join('')}</table></div>
- <div class="card"><h3>Lists</h3><table class="keys">${r('j k ↑ ↓','move','')}${r('Enter','open','host details')}${r('Esc','close','details, dialog or countdown')}${r('a','acknowledge','selected alert (admin)')}${r('b','baseline','add the selected host (admin)')}${r('/','search','hosts')}</table></div>`}
+ <div class="card"><h3>Lists</h3><table class="keys">${r('j k ↑ ↓','move','')}${r('Enter','open','host details')}${r('Esc','close','details, dialog or countdown')}${r('a','acknowledge','selected alert (admin)')}${r('b','baseline','add the selected host (admin)')}${r('/','search','hosts')}</table></div>
+ <div class="card"><h3>kperf page</h3><table class="keys">${r('j k','section','Summary first, then CPU … Tracepoints')}${r('o','section mode','off / live / logged (admin)')}${r('c','capture','the section, or the summary counters, every 1 s for 10 s / 60 s / 5 min (admin)')}${r('Esc','summary','back to the summary')}</table></div>`}
 function settings(){return header('Settings')+`<div class="card"><h3>Mode</h3><p style="color:var(--sec);font-size:13px;margin-top:0">Learn records and trusts everything new; caution alerts on unusual hosts and plaintext; alert flags every unlisted host.</p><div class="seg">${['learn','caution','alert'].map(m=>`<button class="${S.mode==m?'on':''}" data-act="mode" data-m="${m}">${m}</button>`).join('')}</div></div>
  <div class="card"><h3>Storage</h3>${S.data.sinks.map(s=>`<div class="row"><span>${s.name} · ${s.kind}</span><span>${s.detail?esc(s.detail)+' ':''}<span class="pill ${s.health=='ok'?'p-ok':'p-warn'}">${s.health}</span></span></div>`).join('')}</div>
  <div class="card"><h3>Daemon</h3><div style="display:flex;gap:8px;flex-wrap:wrap"><button data-act="hibernate">Hibernate for 1 hour…</button><button data-act="reset">Reset counters…</button><button data-act="export">Export history…</button></div><p style="font-size:12px;color:var(--muted);margin-bottom:0">Changes need an administrator: the OS asks for your password each time. Every change is written to the audit log.</p></div>`}
@@ -256,7 +324,7 @@ function notifHtml(){const a=down()?null:S.data.alerts.find(a=>!a.ack&&a.reason!
  return `<div style="font-size:13px"><b>scribe · ${a.reason}</b><br>${esc(a.process.split('/').pop())} connected to ${esc(a.host)}<div style="display:flex;gap:6px;margin-top:8px"><button data-act="ack" data-id="${a.id}">Acknowledge</button><button data-v="alerts">Show</button></div></div>`}
 function statusHtml(){const p=Object.entries(S.pending);
  if(p.length)return {cls:'status pending',html:`<span class="msg">${p.map(([k,v])=>{const s=SW[k],n=Math.ceil(v.left/1000);return `<span class="cd"><b>${s.k}</b> ${esc(cur(k))} → <b>${esc(v.to)}</b> in ${n} s ${M(1-v.left/3000)}</span>`}).join('')}</span><button data-act="sw-now">Apply now ⏎</button><button data-act="sw-cancel">Cancel esc</button>`};
- const m=S.msg&&Date.now()<S.msg.until?S.msg:null;const idle=down()?'<span class="c-err">Can\'t reach scribed, retrying every 5 s</span>':S.scenario=='hibernating'?'<span class="c-acc">Hibernating: capture paused, nothing recorded · h to wake up</span>':'<span class="c-mut">Ready</span>';
+ const m=S.msg&&Date.now()<S.msg.until?S.msg:null;const idle=down()?'<span class="c-err">Can\'t reach scribed, retrying every 5 s</span>':S.scenario=='hibernating'?'<span class="c-acc">Hibernating: capture paused, nothing recorded · h to wake up</span>':K.cap?`<span class="c-acc">● kperf capture ${K.cap.id}: ${K.cap.what} every 1 s · ${K.cap.left} s left · ${fmt(K.cap.rows)} rows</span>`:'<span class="c-mut">Ready</span>';
  return {cls:'status',html:`<span class="msg">${m?`<span class="c-${m.cls}">${m.text}</span>`:idle}</span><span class="conn">${down()?'disconnected':'connected'} · /var/run/scribe/api.sock</span>`}}
 function keylineHtml(){return VIEWS.map(([n,k,l])=>`<span class="${S.view==k?'on':''}" data-v="${k}"><b>${n}</b><em>${l}</em></span>`).join('')+[['m','Mode'],['h','Hiber'],['i','Intvl']].map(([k,l])=>`<span data-key="${k}"><b>${k}</b><em>${l}</em></span>`).join('')}
 function paintStatus(){const st=statusHtml();$('status').className=st.cls;$('status').innerHTML=st.html}
@@ -264,7 +332,8 @@ function render(){$('nav').innerHTML=navHtml();const v={keys,overview,hosts,aler
  const q=$('q');if(q){q.oninput=e=>{S.q=e.target.value;const pos=e.target.selectionStart;render();const n=$('q');n.focus();n.setSelectionRange(pos,pos)}}}
 function toast(t){say(t,'ok');render()}
 function elevate(text,fn){S.dialog={text,fn};render()}
-document.addEventListener('click',e=>{const t=e.target.closest('[data-v],[data-host],[data-f],[data-act],[data-key]');if(!t)return;
+document.addEventListener('click',e=>{const t=e.target.closest('[data-v],[data-host],[data-f],[data-act],[data-key],[data-ks]');if(!t)return;
+ if(t.dataset.ks!==undefined){K.sel=+t.dataset.ks;render();return}
  if(t.dataset.key){key(t.dataset.key);return}
  if(t.dataset.v){S.view=t.dataset.v;S.sel=null;render();return}
  if(t.dataset.host){S.view='hosts';S.sel=t.dataset.host;render();return}
@@ -283,13 +352,16 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-v],[data-h
  else if(a=='hibernate'){elevate('Pause capture for 1 hour. Nothing is recorded while paused.',()=>{S.scenario='hibernating';load('hibernating');$('scenario').value='hibernating';toast('Hibernating until 14:30')})}
  else if(a=='wakeup'){elevate('Resume capture now.',()=>{load('typical');$('scenario').value='typical';toast('Recording again')})}
  else if(a=='reset'){elevate('Reset the counters. Hosts and the baseline stay.',()=>{S.flows=0;d.hosts.forEach(h=>h.conn_count=0);toast('Counters reset · Reset, audited')})}
+ else if(a=='kmode'){const x=KSEC[K.sel-1],to=t.dataset.m;if(x.mode==to)return;elevate('Change the kperf section '+x.name+' from '+x.mode+' to '+to+'.',()=>{const f=x.mode;x.mode=to;say('kperf '+x.id+': '+f+' → '+to+' · SetModuleConfig, audited','ok');render()})}
+ else if(a=='kcap'){startSwitch('c');render()}
  else if(a=='export'){toast('Saved scribe-export.jsonl · written by the app as you, not by scribed')}});
 function key(k){const list=S.view=='hosts'?S.data.hosts:null;
  const v=VIEWS.find(x=>x[0]==k);if(v){S.view=v[1];S.sel=null}
  else if(k=='?'||k=='F1'){S.view='keys'}
  else if(SW[k]){if(down()){say('scribed is not reachable','err')}else startSwitch(k)}
  else if(k=='Enter'){if(S.dialog){const f=S.dialog.fn;S.dialog=null;f()}else if(Object.keys(S.pending).length)Object.keys(S.pending).forEach(applySwitch);else if(list&&!S.sel&&list[0])S.sel=list[0].name}
- else if(k=='Escape'){if(S.dialog)S.dialog=null;else if(Object.keys(S.pending).length){S.pending={};say('Switch cancelled','warn',3000)}else S.sel=null}
+ else if(k=='Escape'){if(S.dialog)S.dialog=null;else if(Object.keys(S.pending).length){S.pending={};say('Switch cancelled','warn',3000)}else{S.sel=null;if(S.view=='kperf')K.sel=0}}
+ else if((k=='j'||k=='ArrowDown'||k=='k'||k=='ArrowUp')&&S.view=='kperf'){K.sel=Math.max(0,Math.min(KSEC.length,K.sel+((k=='j'||k=='ArrowDown')?1:-1)))}
  else if((k=='j'||k=='ArrowDown'||k=='k'||k=='ArrowUp')&&list){const i=list.findIndex(h=>h.name==S.sel),d=(k=='j'||k=='ArrowDown')?1:-1;S.sel=list[Math.max(0,Math.min(list.length-1,i<0?0:i+d))].name}
  else if(k=='/'&&S.view=='hosts'){render();const q=$('q');if(q)q.focus();return true}
  else return false;
@@ -306,10 +378,11 @@ setInterval(()=>{S.tick++;if(down()||S.scenario!='typical'||S.dialog)return;S.fl
  const h=S.data.hosts[Math.floor(Math.random()*3)];h.conn_count+=1+Math.floor(Math.random()*3);h.hours[23]+=1;h.last_seen_ms=NOW+S.tick*1000;
  if(S.v.freeze=='frozen'||(document.activeElement&&document.activeElement.id=='q'))return;render()},1500);
 load('typical');
+setInterval(()=>{K.caps.forEach(c=>c.ago++);if(!K.cap)return;if(S.scenario=='hibernating'){say(kCapture('off'),'ok');render();return}const m=kTick();if(m)say(m,'ok',6000);if(S.view=='kperf'&&!S.dialog&&S.v.freeze!='frozen')render();else paintStatus()},1000);
 // ?shot[&view=V][&switch=K]: only the app window, for the readme screenshots (docs/images).
 const Q=new URLSearchParams(location.search);
 if(Q.has('shot')){document.querySelector('.top').remove();document.querySelector('.side').style.display='none';document.querySelector('.stage').style.margin='12px auto';
- if(Q.get('view'))S.view=Q.get('view');if(Q.get('switch'))[...Q.get('switch')].forEach(startSwitch);render()}
+ if(Q.get('view'))S.view=Q.get('view');if(Q.get('ksel'))K.sel=+Q.get('ksel');if(Q.get('switch'))[...Q.get('switch')].forEach(startSwitch);render()}
 </script>
 </body>
 </html>
