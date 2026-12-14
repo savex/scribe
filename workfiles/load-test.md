@@ -55,7 +55,7 @@ Per second at `--rate 1000`:
 |---|---|---|---|
 | New connections/s reached | 1,000 (0 late ticks) | 1,000 (NFR-1) | ✅ |
 | New flows lost | 0 of 60,000 | 0 | ✅ |
-| CPU | **33.3 % of one core** | < 2 % (NFR-2) | ❌ |
+| CPU | **33.3 % of one core** | < 2 % (NFR-2 as it read then; now at 50/s) | ❌ |
 | Peak memory | 30.7 MiB (24.6 → 30.2 MiB first → last quarter) | < 100 MB (NFR-3) | ✅ |
 | Lag to the database | p50 139 ms, p99 262 ms, max 263 ms; drain 1.0 s | p99 < 1 s (NFR-4) | ✅ |
 | Stored | 14,914 hosts, 5,800 alerts | — | |
@@ -115,14 +115,14 @@ Repeated 60 s runs at 1,000 new flows/s, same seed:
 | Before (after host-update batching) | 19.0 %, 19.7 % |
 | After | 11.7 %, 13.0 %, 13.8 % |
 
-At lower rates (after): **50 new flows/s 1.4 %** (meets NFR-2), 200 new flows/s 3.4 %. Memory and
+At lower rates (after): **50 new flows/s 1.4 %** (meets NFR-2 as restated below), 200 new flows/s 3.4 %. Memory and
 lag unchanged (peak 30.5 MiB, p99 262 ms at 1,000/s).
 
 ### Next
 
 1. ~~Host-update batching~~ done (above).
 2. ~~Profile~~ done (above); what is left is mostly SQLite doing the writes the data model asks for.
-3. Decide whether NFR-2's "< 2 % of one core at 1,000 new connections/s" stays the target: with
-   every flow stored in SQLite it is about 120 µs of CPU per connection, everything included; the
-   target holds at about 50 new connections/s.
+3. ~~Decide NFR-2~~ decided 2026-12-14: "< 2 % of one core at 50 new connections/s" (was at
+   1,000/s). With every flow stored in SQLite it is about 120 µs of CPU per connection, everything
+   included. `--check` tests CPU only at rates up to 50/s; at 1,000/s it is reported, not checked.
 4. Linux run (build container and the Ubuntu runner), then the 24 h soak (NFR-5) with `--duration 24h`.

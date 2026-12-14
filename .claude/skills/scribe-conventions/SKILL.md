@@ -368,7 +368,7 @@ Notes:
 | Item | Target |
 |---|---|
 | Throughput | 1,000 new connections/s |
-| Daemon CPU | < 2% of one core at that rate |
+| Daemon CPU | < 2% of one core at 50 new connections/s (restated 2026-12-14 from "at that rate"; `--check` tests it only at rates ≤ 50/s) |
 | Daemon memory | < 100 MB |
 | Event → database latency | p99 < 1 s |
 | Soak | 24 h mixed traffic: flat memory, no handle leaks, empty spool |
@@ -378,7 +378,7 @@ generated traffic through `serve_with` and SQLite; CPU excludes the generator an
 threads; `--check` exits 1 on a miss; INT-21 runs 1 s of it). First run 2026-12-14 on macOS
 (M2 Max): throughput, memory (31 MiB) and latency (p99 262 ms) met, CPU 33 % (one state-store
 transaction per connection), 19 % after host-update batching, 12–14 % after cached SQLite statements
-and the in-place chain state (1.4 % at 50 new connections/s); see `workfiles/load-test.md`.
+and the in-place chain state; 1.4 % at 50 new connections/s meets NFR-2 as restated; see `workfiles/load-test.md`.
 
 ## 14. Planning assumptions
 

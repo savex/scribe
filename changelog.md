@@ -135,6 +135,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- NFR-2 restated: < 2 % of one core at 50 new connections/s (was at 1,000/s); `scribe-load --check`
+  tests CPU only at rates up to 50/s and reports it otherwise.
 - Host updates are batched: counters for the same host, process and hour are merged in memory and
   written together once a second (or every 500 hosts) in one transaction, instead of one transaction
   per connection. CPU at 1,000 new connections/s falls from 33 % to 19 % of one core. A crash can

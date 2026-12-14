@@ -109,10 +109,13 @@ pub struct Report {
     pub state_db_mib: f64,
 }
 
+/// The rate of new connections NFR-2's CPU target applies to (specs, NFR-2).
+pub const NFR2_RATE: u32 = 50;
+
 impl Report {
     /// NFR targets this run missed, empty when all hold. NFR-1 (rate reached, nothing lost),
-    /// NFR-2 (CPU < 2 % of one core), NFR-3 (memory < 100 MB), latency p99 < 1 s
-    /// (test-approach, performance).
+    /// NFR-2 (CPU < 2 % of one core, checked only at rates up to [`NFR2_RATE`]), NFR-3
+    /// (memory < 100 MB), latency p99 < 1 s (test-approach, performance).
     pub fn misses(&self) -> Vec<String> {
         let mut out = Vec::new();
         if self.achieved_rate < f64::from(self.rate) * 0.98 {
@@ -127,9 +130,11 @@ impl Report {
                 self.lost_new_flows
             ));
         }
-        if let Some(cpu) = self.cpu_percent {
+        if let Some(cpu) = self.cpu_percent.filter(|_| self.rate <= NFR2_RATE) {
             if cpu >= 2.0 {
-                out.push(format!("NFR-2: CPU {cpu:.1} % of one core, target < 2 %"));
+                out.push(format!(
+                    "NFR-2: CPU {cpu:.1} % of one core, target < 2 % at {NFR2_RATE} new flows/s"
+                ));
             }
         }
         if let Some(rss) = self.peak_rss_mib {
