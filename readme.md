@@ -186,6 +186,22 @@ query = "redact_values"
 Every setting is explained in [docs/configuration.md](docs/configuration.md), with all defaults in
 [config/scribe.toml](config/scribe.toml).
 
+## Planned interfaces
+
+Today scribe is used from the command line. Two interfaces are being designed on top of the same
+local API; these are clickable mockups with made-up data, not working apps yet.
+
+**Desktop and tray app** (Tauri; [mockup](workfiles/ui_mockup/tauri.html)): a five-line summary
+at the top, one page per module, and switches such as mode that apply after a 3-second countdown
+in the status bar. Changes ask for an administrator's password.
+
+![Desktop app mockup: host list with the summary, a mode change counting down and the key line](docs/images/mockup-desktop.png)
+
+**Terminal UI** (`scribe tui`, proposed; [mockup](workfiles/ui_mockup/tui.html)): the same layout
+for servers over SSH, with a `top`-style summary and a HIEW-style key line.
+
+![Terminal UI mockup: host list with the summary, a mode change counting down and the key line](docs/images/mockup-tui.png)
+
 ## Documentation
 
 The [docs](docs/README.md) folder has guides in plain language:

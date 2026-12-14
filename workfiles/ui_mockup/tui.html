@@ -235,7 +235,10 @@ setInterval(()=>{S.t++;const hib=S.v.hibernate!='off';
    say('new alert '+D.alerts[0].id+': high_entropy · xn7q2vbk8z.example.com · /usr/bin/python3','er',6000)}}
  D.alerts.forEach(a=>a.ago++);
  const every=parseInt(S.v.interval);if(!S.frozen&&S.t%every==0)render()},1000);
-render();T.focus();
+// ?shot[&page=N][&switch=K]: no page text or focus, for the readme screenshots (docs/images).
+const Q=new URLSearchParams(location.search);
+if(Q.has('shot')){document.querySelector('h1').remove();document.querySelector('p.note').remove();document.querySelector('main').style.margin='8px auto';
+ if(Q.get('page'))S.page=+Q.get('page');if(Q.get('switch'))[...Q.get('switch')].forEach(startSwitch);render()}else{render();T.focus()}
 </script>
 </body>
 </html>

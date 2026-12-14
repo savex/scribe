@@ -69,7 +69,7 @@ tr.click{cursor:pointer}tr.click:hover td{background:var(--card)}tr.sel td{backg
 .dialog p{color:var(--sec);font-size:13px;margin:6px 0 12px}
 .topinfo{font:11px/1.55 var(--mono);background:var(--card);border:1px solid var(--border);border-radius:8px;padding:8px 12px;margin-bottom:14px;white-space:pre;overflow-x:auto}
 .topinfo b{font-weight:600}.topinfo .k{color:var(--sec);font-weight:600}.c-ok{color:var(--ok)}.c-warn{color:var(--warn)}.c-err{color:var(--err)}.c-acc{color:var(--accent)}.c-mut{color:var(--muted)}
-.meter{display:inline-block;width:70px;height:8px;border:1px solid var(--border);border-radius:2px;vertical-align:middle;position:relative;overflow:hidden}.meter i{position:absolute;left:0;top:0;bottom:0;background:var(--bar)}
+.meter{display:inline-block;width:50px;height:8px;border:1px solid var(--border);border-radius:2px;vertical-align:middle;position:relative;overflow:hidden}.meter i{position:absolute;left:0;top:0;bottom:0;background:var(--bar)}
 .status{display:flex;align-items:center;gap:10px;height:30px;padding:0 12px;border-top:1px solid var(--border);background:var(--side);font-size:12.5px}
 .status .msg{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.status .conn{color:var(--muted);font-family:var(--mono);font-size:11.5px}
 .status.pending{background:var(--warn-bg);color:var(--warn)}.status button{padding:1px 8px;font-size:12px}
@@ -183,10 +183,10 @@ function topInfo(){const d=S.data,hib=S.scenario=='hibernating',first=S.scenario
  const rate=hib?0:S.flowsPerS,nw=d.hosts.filter(h=>!h.on_list).length,pl=d.hosts.filter(h=>h.plaintext_seen).length,un=d.hosts.filter(h=>h.unresolved).length;
  const sink=d.sinks.map(s=>`${s.name} <span class="${s.health=='ok'?'c-ok':'c-warn'}">${s.health=='ok'?'ok':s.detail.replace(' events','')}</span>`).join(' · ');
  const q=hib?0:(S.tick%5==0?4:0);
- return `<div class="topinfo"><b>scribed 0.3.0</b> - ${t} up ${first?'0d 0:04':'1d 0:12'}, pid 812, ${hib?'<span class="c-acc">◐ hibernating until 14:30</span>':'<span class="c-ok">● recording</span>'}, mode <b class="${mc}">${S.mode}</b>, profile <b>${S.v.profile}</b>, refresh ${S.v.interval}${S.v.freeze=='frozen'?' <b class="c-warn">FROZEN</b>':''}
+ return `<div class="topinfo"><b>scribed 0.3.0</b> - ${t} up ${first?'0d 0:04':'1d 0:12'}, ${hib?'<span class="c-acc">◐ hibernating until 14:30</span>':'<span class="c-ok">● recording</span>'}, mode <b class="${mc}">${S.mode}</b>, profile <b>${S.v.profile}</b>, ${S.v.interval}${S.v.freeze=='frozen'?' <b class="c-warn">FROZEN</b>':''}
 <span class="k">Flows:  </span>${P(fmt(S.flows),7)} today, <b>${P(rate.toFixed(1),4)}</b> new/s, ${P((rate*.22).toFixed(1),4)} payload/s, ${P((rate*.17).toFixed(1),4)} dns/s, <span class="c-ok">0</span> dropped
 <span class="k">Hosts:  </span>${P(d.hosts.length,7)} total, <span class="${nw?'c-warn':'c-mut'}">${P(nw,4)}</span> new, <span class="${pl?'c-err':'c-mut'}">${P(pl,3)}</span> plaintext, ${P(un,3)} unresolved, <b class="${open?'c-err':'c-ok'}">${open}</b> alerts open, ${acked} acked
-<span class="k">Sensor: </span>linux-ebpf <span class="c-ok">99.2%</span> attributed   queue ${M(q/1024)} ${P(q,4)}/1024   cache ${M(.987)} 98.7%   <span class="k">Mods:</span> url encdns heartbeat <span class="c-mut">kperf×</span>
+<span class="k">Sensor: </span>linux-ebpf <span class="c-ok">99.2%</span> attributed  queue ${M(q/1024)} ${q}/1024  cache ${M(.987)} 98.7%  <span class="k">Mods:</span> 3 on <span class="c-mut">1 not built</span>
 <span class="k">Store:  </span>state sqlite <span class="c-ok">ok</span> · ${sink}  <span class="k">CPU</span> ${hib?'0.1':(1.4+(S.tick%5)/10).toFixed(1)}%  <span class="k">Mem</span> 31 MB</div>`}
 function banners(){let o='';if(S.scenario=='hibernating')o+=`<div class="banner" style="background:var(--accent-bg);color:var(--accent)"><span><b>Hibernating</b> until 14:30 — capture is paused, nothing is recorded.</span><button data-act="wakeup">Wake up</button></div>`;
  S.data.critical.forEach(c=>o+=`<div class="banner" style="background:var(--warn-bg);color:var(--warn)"><span><b>${c.kind}</b> — ${esc(c.detail)}</span><button data-v="settings">Details</button></div>`);return o}
@@ -260,7 +260,7 @@ function statusHtml(){const p=Object.entries(S.pending);
  return {cls:'status',html:`<span class="msg">${m?`<span class="c-${m.cls}">${m.text}</span>`:idle}</span><span class="conn">${down()?'disconnected':'connected'} · /var/run/scribe/api.sock</span>`}}
 function keylineHtml(){return VIEWS.map(([n,k,l])=>`<span class="${S.view==k?'on':''}" data-v="${k}"><b>${n}</b><em>${l}</em></span>`).join('')+[['m','Mode'],['h','Hiber'],['i','Intvl']].map(([k,l])=>`<span data-key="${k}"><b>${k}</b><em>${l}</em></span>`).join('')}
 function paintStatus(){const st=statusHtml();$('status').className=st.cls;$('status').innerHTML=st.html}
-function render(){$('nav').innerHTML=navHtml();const v={keys,overview,hosts,alerts,processes,url,encdns,heartbeat,kperf,settings}[S.view];$('main').innerHTML=(down()?downView():v())+dialogHtml();$('tray').innerHTML=trayHtml();$('notif').innerHTML=notifHtml();paintStatus();$('keyline').innerHTML=keylineHtml();
+function render(){$('nav').innerHTML=navHtml();const v={keys,overview,hosts,alerts,processes,url,encdns,heartbeat,kperf,settings}[S.view];$('main').innerHTML=(down()?downView():v())+dialogHtml();if($('tray')){$('tray').innerHTML=trayHtml();$('notif').innerHTML=notifHtml()}paintStatus();$('keyline').innerHTML=keylineHtml();
  const q=$('q');if(q){q.oninput=e=>{S.q=e.target.value;const pos=e.target.selectionStart;render();const n=$('q');n.focus();n.setSelectionRange(pos,pos)}}}
 function toast(t){say(t,'ok');render()}
 function elevate(text,fn){S.dialog={text,fn};render()}
@@ -306,6 +306,10 @@ setInterval(()=>{S.tick++;if(down()||S.scenario!='typical'||S.dialog)return;S.fl
  const h=S.data.hosts[Math.floor(Math.random()*3)];h.conn_count+=1+Math.floor(Math.random()*3);h.hours[23]+=1;h.last_seen_ms=NOW+S.tick*1000;
  if(S.v.freeze=='frozen'||(document.activeElement&&document.activeElement.id=='q'))return;render()},1500);
 load('typical');
+// ?shot[&view=V][&switch=K]: only the app window, for the readme screenshots (docs/images).
+const Q=new URLSearchParams(location.search);
+if(Q.has('shot')){document.querySelector('.top').remove();document.querySelector('.side').style.display='none';document.querySelector('.stage').style.margin='12px auto';
+ if(Q.get('view'))S.view=Q.get('view');if(Q.get('switch'))[...Q.get('switch')].forEach(startSwitch);render()}
 </script>
 </body>
 </html>

@@ -37,6 +37,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   profile, chart window, sort, filter, names or addresses and freeze, each applied after a 3-second
   countdown (Enter now, Esc cancels; admin switches then ask for the password); messages in a status
   bar instead of pop-ups.
+- readme: *Planned interfaces* section with screenshots of both UI mockups (`docs/images/`). The
+  mockups take `?shot` (with `page` / `view` and `switch`) to show only the window, for screenshots.
 - macOS installer: one universal `.pkg` for Apple silicon and Intel (macOS 11+), signed with a
   Developer ID and notarized in Release once the Apple secrets are set. It starts scribed, adds you to
   the `scribe` group, keeps the config on upgrades, and ships `uninstall.sh`. Sensors and Release
