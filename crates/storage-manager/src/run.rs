@@ -12,7 +12,7 @@ use crate::batch::{BatchStatus, BatchedState, HostBatch};
 use crate::cache::{CacheLimits, CacheStatus, CachedState};
 use crate::spool::{Spool, SpoolBudget, SpoolOptions};
 use crate::state::{BufferLimits, BufferedState, StateStatus};
-use crate::writer::{Command, SinkCounters, SinkStatus, Writer};
+use crate::writer::{batch_limit, Command, Inbox, SinkCounters, SinkStatus, Writer};
 use crate::{SinkConfig, StorageManager};
 
 /// How the running storage behaves.
@@ -20,7 +20,8 @@ use crate::{SinkConfig, StorageManager};
 pub struct RunOptions {
     /// Wall-clock time for retention cutoffs (timers use the runtime's monotonic clock).
     pub clock: Arc<dyn Clock>,
-    /// Messages each sink queue holds before `publish` drops (and counts) events for it.
+    /// `publish` calls each sink's inbox holds, while its writer is busy, before `publish` drops
+    /// (and counts) events for it.
     pub queue_capacity: usize,
     /// How often retention runs for sinks without native retention.
     pub retention_every: Duration,
@@ -57,6 +58,7 @@ struct SinkHandle {
     config: SinkConfig,
     sink: Arc<dyn scribe_storage_api::EventSink>,
     tx: mpsc::Sender<Command>,
+    inbox: Arc<Inbox>,
     counters: Arc<SinkCounters>,
     task: JoinHandle<()>,
 }
@@ -80,7 +82,11 @@ impl StorageManager {
             .sinks
             .into_iter()
             .map(|(config, sink)| {
-                let (tx, rx) = mpsc::channel(options.queue_capacity.max(1));
+                let (tx, rx) = mpsc::channel(4);
+                let inbox = Arc::new(Inbox::new(
+                    options.queue_capacity,
+                    batch_limit(&config, sink.as_ref()),
+                ));
                 let counters = Arc::new(SinkCounters::default());
                 let writer = Writer {
                     config: config.clone(),
@@ -97,12 +103,14 @@ impl StorageManager {
                     }),
                     retry_min: options.retry_min,
                     retry_max: options.retry_max,
+                    inbox: inbox.clone(),
                 };
                 let task = tokio::spawn(writer.run(rx));
                 SinkHandle {
                     config,
                     sink,
                     tx,
+                    inbox,
                     counters,
                     task,
                 }
@@ -200,13 +208,13 @@ impl Storage {
                 continue;
             }
             let n = selected.len() as u64;
-            match sink.tx.try_send(Command::Events(selected)) {
-                Ok(()) => {
+            match sink.inbox.push(selected) {
+                true => {
                     sink.counters
                         .queued
                         .fetch_add(n, std::sync::atomic::Ordering::Relaxed);
                 }
-                Err(_) => {
+                false => {
                     sink.counters
                         .dropped_queue_full
                         .fetch_add(n, std::sync::atomic::Ordering::Relaxed);

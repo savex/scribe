@@ -153,7 +153,7 @@ external gRPC storage plugins were discussed and **deliberately left out**.
 | Event payloads | JSON text (SQLite) / JSONB (Postgres) | Decided |
 | SQLite `max_batch` | 1000 | Decided |
 | Postgres `max_batch` | 5000 | Decided |
-| Sink write batching | Writer task per sink: `batch_max_events = 500` (capped by `max_batch`), `batch_max_wait = "1s"`; queue 1,024 messages, full queue drops and counts | Implemented (phase 2) |
+| Sink write batching | Writer task per sink: `batch_max_events = 500` (capped by `max_batch`), `batch_max_wait = "1s"`; per-sink inbox that wakes the writer once per batch window or for a full batch (2026-12-14), 1,024 `publish` calls while the writer is busy, then drops and counts | Implemented (phase 2) |
 | Host cache | LRU in front of the state store (`CachedState`): `storage.cache.max_hosts = 50000`, `max_memory = "32MiB"`; baselines cached per profile; `clear_cache` | Implemented (phase 2) |
 | State store outage | `BufferedState`: backend / config errors start buffering; writes kept in order within `storage.buffer` (`max_events = 50000`, `max_memory = "32MiB"`), oldest dropped and counted; replay with back-off 1 s → 60 s; `Data` errors are not buffered | Implemented (phase 2) |
 | Sinks away at start | `StorageManager::migrate`: the state store must migrate; a sink's `Backend` error only warns (events spool), other errors fail; the Postgres sink keeps a failed migration pending and runs it before its next write, query or retention (2026-11-29) | Implemented |
@@ -378,7 +378,7 @@ generated traffic through `serve_with` and SQLite; CPU excludes the generator an
 threads; `--check` exits 1 on a miss; INT-21 runs 1 s of it). First run 2026-12-14 on macOS
 (M2 Max): throughput, memory (31 MiB) and latency (p99 262 ms) met, CPU 33 % (one state-store
 transaction per connection), 19 % after host-update batching, 12–14 % after cached SQLite statements
-and the in-place chain state; 1.4 % at 50 new connections/s meets NFR-2 as restated; Linux build container (arm64 VM, 2026-12-14): 2.0–2.2 % at 50/s, 15.6–16.1 % at 1,000/s, memory 26 MiB, p99 267 ms, to be checked on real Linux hardware or the Ubuntu runner; see `workfiles/load-test.md`.
+and the in-place chain state; 1.4 % at 50 new connections/s meets NFR-2 as restated; Linux build container (arm64 VM, 2026-12-14): 1.4 % at 50/s and 14.1 % at 1,000/s after removing the sensor forwarding thread (`Sensor::start` takes `scribe_core::ObservationSender`) and waking sink writers per batch window (2.0–2.2 % before), memory 26 MiB, p99 267 ms; see `workfiles/load-test.md`.
 
 ## 14. Planning assumptions
 

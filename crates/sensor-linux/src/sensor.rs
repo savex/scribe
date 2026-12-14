@@ -6,7 +6,9 @@ use std::mem::MaybeUninit;
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc;
+
+use scribe_core::ObservationSender;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -191,7 +193,7 @@ fn lost(map: &dyn MapCore) -> u64 {
 }
 
 struct Loop {
-    out: Sender<Observation>,
+    out: ObservationSender,
     stop: Arc<AtomicBool>,
     clock: Arc<dyn Clock>,
     payload: bool,
@@ -294,7 +296,7 @@ impl Loop {
         let mut buf = vec![0u8; 65_536];
         let mut last_tick = self.clock.now();
         let mut lost_seen = 0u64;
-        let send = |obs: Vec<Observation>, out: &Sender<Observation>| {
+        let send = |obs: Vec<Observation>, out: &ObservationSender| {
             obs.into_iter().all(|o| out.send(o).is_ok())
         };
         let mut fds = [
@@ -384,7 +386,7 @@ impl Sensor for EbpfSensor {
         Some(*self.stats.lock().unwrap_or_else(|p| p.into_inner()))
     }
 
-    fn start(&mut self, out: Sender<Observation>) -> Result<(), SensorError> {
+    fn start(&mut self, out: ObservationSender) -> Result<(), SensorError> {
         if self.running.is_some() {
             return Ok(());
         }

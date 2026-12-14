@@ -111,13 +111,13 @@ fn privileges_keeper_restarts_capture_as_a_user() {
     let mut here: Box<dyn Sensor> = Box::new(scribe_sensor_linux::EbpfSensor::default());
     let (tx, _rx) = std::sync::mpsc::channel();
     assert!(
-        here.start(tx.clone()).is_err(),
+        here.start(tx.clone().into()).is_err(),
         "no capabilities on this thread"
     );
     if keeper.kept().contains(&"cap_bpf") {
         let mut sensor: Box<dyn Sensor> = Box::new(scribe_sensor_linux::EbpfSensor::default());
         let started = keeper.run(move || {
-            let r = sensor.start(tx).map_err(|e| e.to_string());
+            let r = sensor.start(tx.into()).map_err(|e| e.to_string());
             sensor.stop();
             r
         });

@@ -150,6 +150,32 @@ to 1.5× (50/s) slower than the M2 Max.
 Not done: a profile on Linux (no `perf` in the build image). The number that counts is from real
 Linux hardware or the Ubuntu runner, which needs an approved workflow run.
 
+### 2026-12-14 — fewer thread wake-ups (Linux and macOS)
+
+`perf` in the Ubuntu build container (`linux-tools` 6.8, 25 s at 50/s, `cpu-clock`, DWARF call
+graphs) put the kernel's wake-up paths at the top: `try_to_wake_up`, `futex_wake` and
+`eventfd_write` in the sensor forwarding thread, the tokio workers and the pipeline. Each
+observation crossed sensor thread → `scribe-sensor-forward` → async loop, and every published
+event woke each sink's writer task; in a VM each wake-up is a trip out to the host. SQLite, the
+policy and enrichment were each under 1 %. Two changes:
+
+1. **No forwarding thread.** `Sensor::start` takes an `ObservationSender` (`scribe-core`); scribed's
+   sends straight into the async loop's queue (unbounded, like the std channel it replaces). Tests
+   and the conformance suite pass a std `Sender` with `.into()`.
+2. **Writers woken per batch window.** `publish` adds to a per-sink inbox and wakes the writer only
+   to open a batch window or when a full batch waits: about once per `batch_max_wait` at low rates
+   instead of once per event. A writer that falls behind still makes `publish` drop and count
+   (1,024 calls waiting).
+
+| Run (60 s) | Linux container before | after | macOS before | after |
+|---|---|---|---|---|
+| 50/s | 2.0 – 2.2 % | **1.4 %, 1.4 %, 1.4 %** | 1.4 % | 1.5 %, 1.5 % |
+| 200/s | 4.8 % | 3.7 % | 3.4 % | — |
+| 1,000/s | 15.6 %, 16.1 % | 14.1 % | 11.7 – 13.8 % | 13.4 % |
+
+Nothing lost, lag p99 251 – 269 ms, `--check` at 50/s passes on Linux. macOS hardly changes:
+wake-ups are cheap there; the VM paid for them.
+
 ### Next
 
 1. ~~Host-update batching~~ done (above).
@@ -157,8 +183,7 @@ Linux hardware or the Ubuntu runner, which needs an approved workflow run.
 3. ~~Decide NFR-2~~ decided 2026-12-14: "< 2 % of one core at 50 new connections/s" (was at
    1,000/s). With every flow stored in SQLite it is about 120 µs of CPU per connection, everything
    included. `--check` tests CPU only at rates up to 50/s; at 1,000/s it is reported, not checked.
-4. ~~Linux run in the build container~~ done (above): NFR-2 at 2.0 – 2.2 %. Still to do: the Ubuntu
-   runner (one approved workflow run) or real Linux hardware. If NFR-2 still misses there, the
-   candidates are fewer thread hand-offs per observation (the sensor forwarding thread) and a longer
-   host-batch window at low rates (2 s instead of 1 s halves the state-store commits).
+4. ~~Linux run in the build container~~ done (above), and after fewer wake-ups NFR-2 holds there
+   (1.4 %). Still worth one run on real Linux hardware or the Ubuntu runner (x86_64). A longer
+   host-batch window at low rates (2 s) remains in reserve.
 5. The 24 h soak (NFR-5) with `--duration 24h`.

@@ -151,6 +151,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- Fewer thread wake-ups per connection: sensors send straight into scribed's loop (`Sensor::start`
+  takes a `scribe_core::ObservationSender`; no forwarding thread) and sink writers wake once per
+  batch window. CPU at 50 new connections/s in the Linux build container falls from 2.0–2.2 % to
+  1.4 %, so NFR-2 holds there too.
 - NFR-2 restated: < 2 % of one core at 50 new connections/s (was at 1,000/s); `scribe-load --check`
   tests CPU only at rates up to 50/s and reports it otherwise.
 - Host updates are batched: counters for the same host, process and hour are merged in memory and

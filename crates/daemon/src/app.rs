@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime};
 use anyhow::Context as _;
 use clap::Parser;
 use scribe_alerts::{Dispatcher, LogOutput, WebhookOutput};
-use scribe_core::{Clock, Observation, Sensor, SystemClock, VERSION};
+use scribe_core::{Clock, Observation, ObservationSender, Sensor, SystemClock, VERSION};
 use scribe_enrich::Enricher;
 use scribe_module_api::ConfigDoc;
 use scribe_policy::{Policy, ThreatSet};
@@ -214,8 +214,6 @@ pub struct ServeOptions {
     pub api_socket: Option<PathBuf>,
 }
 
-/// Observations waiting between the sensor thread and the pipeline.
-pub const OBSERVATION_QUEUE: usize = 4096;
 /// Entries in the DNS (IP → name) cache.
 pub const DNS_CACHE_ENTRIES: usize = 100_000;
 
@@ -675,20 +673,11 @@ pub async fn serve_full(
     )
     .with_max_hibernate(settings.config.daemon.max_hibernate.map(|d| d.get()));
 
-    // The sensor pushes into a std channel from its own threads; a forwarding thread hands
-    // observations to the async loop through a bounded queue.
-    let (sensor_tx, sensor_rx) = std::sync::mpsc::channel::<Observation>();
-    let (obs_tx, mut obs_rx) = tokio::sync::mpsc::channel::<Observation>(OBSERVATION_QUEUE);
-    std::thread::Builder::new()
-        .name("scribe-sensor-forward".into())
-        .spawn(move || {
-            for obs in sensor_rx {
-                if obs_tx.blocking_send(obs).is_err() {
-                    break;
-                }
-            }
-        })
-        .context("cannot start the sensor thread")?;
+    // The sensor's threads send straight into the async loop's queue: one wake-up per
+    // observation, no forwarding thread. Like the channel it replaces, the queue doesn't block
+    // the sensor; the loop keeps up (load test, NFR-1).
+    let (obs_tx, mut obs_rx) = tokio::sync::mpsc::unbounded_channel::<Observation>();
+    let sensor_tx = ObservationSender::new(move |obs| obs_tx.send(obs).err().map(|e| e.0));
     let restart_tx = sensor_tx.clone();
     sensor.set_payload(pipeline.modules().needs_payload());
     let mut capturing = match sensor.start(sensor_tx) {
@@ -1195,10 +1184,7 @@ impl Sensor for FallbackSensor {
         self.fallback.set_payload(needed);
     }
 
-    fn start(
-        &mut self,
-        out: std::sync::mpsc::Sender<Observation>,
-    ) -> Result<(), scribe_core::SensorError> {
+    fn start(&mut self, out: ObservationSender) -> Result<(), scribe_core::SensorError> {
         if !self.using_fallback {
             match self.primary.start(out.clone()) {
                 Ok(()) => return Ok(()),
@@ -1423,7 +1409,7 @@ impl Writer {
 fn start_sensor(
     sensor: &mut Box<dyn Sensor>,
     keeper: Option<&crate::privileges::Keeper>,
-    tx: std::sync::mpsc::Sender<Observation>,
+    tx: ObservationSender,
 ) -> Result<(), scribe_core::SensorError> {
     let Some(keeper) = keeper else {
         return sensor.start(tx);
@@ -1447,10 +1433,7 @@ impl Sensor for Stopped {
     fn has_process_info(&self) -> bool {
         false
     }
-    fn start(
-        &mut self,
-        _out: std::sync::mpsc::Sender<Observation>,
-    ) -> Result<(), scribe_core::SensorError> {
+    fn start(&mut self, _out: ObservationSender) -> Result<(), scribe_core::SensorError> {
         Ok(())
     }
     fn stop(&mut self) {}
@@ -1462,7 +1445,7 @@ fn follow_state(
     pipeline: &Pipeline,
     sensor: &mut Box<dyn Sensor>,
     keeper: Option<&crate::privileges::Keeper>,
-    tx: &std::sync::mpsc::Sender<Observation>,
+    tx: &ObservationSender,
     capturing: &mut bool,
 ) {
     match (was_hibernating, pipeline.is_hibernating()) {

@@ -1,5 +1,4 @@
 use std::net::SocketAddr;
-use std::sync::mpsc::Sender;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use scribe_core::{
@@ -56,7 +55,7 @@ impl Sensor for FakeSensor {
         self.has_process_info
     }
 
-    fn start(&mut self, out: Sender<Observation>) -> Result<(), SensorError> {
+    fn start(&mut self, out: scribe_core::ObservationSender) -> Result<(), SensorError> {
         self.running = true;
         self.starts += 1;
         for observation in &self.observations {

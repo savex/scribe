@@ -7,16 +7,77 @@ use std::time::Duration;
 
 use scribe_core::Clock;
 use scribe_storage_api::{EventSink, StoredEvent};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, Notify};
 use tokio::time::{sleep_until, Instant};
 
 use crate::spool::Spool;
 use crate::SinkConfig;
 
 pub(crate) enum Command {
-    Events(Vec<StoredEvent>),
     /// Write everything queued so far, then answer.
     Flush(oneshot::Sender<()>),
+}
+
+/// Events waiting for one sink's writer. `publish` adds to it without waking the writer, except
+/// to start a batch window or when a full batch is waiting, so at low rates the writer wakes
+/// about once per `batch_max_wait` instead of once per published event.
+pub(crate) struct Inbox {
+    staged: Mutex<Staged>,
+    wake: Notify,
+    /// `publish` calls the inbox holds before it drops (and counts) events.
+    capacity: usize,
+    /// Events that make a full batch.
+    limit: usize,
+}
+
+#[derive(Default)]
+struct Staged {
+    events: Vec<StoredEvent>,
+    calls: usize,
+    /// The writer has a batch window open (or has been asked to open one).
+    armed: bool,
+}
+
+impl Inbox {
+    pub(crate) fn new(capacity: usize, limit: usize) -> Self {
+        Self {
+            staged: Mutex::new(Staged::default()),
+            wake: Notify::new(),
+            capacity: capacity.max(1),
+            limit: limit.max(1),
+        }
+    }
+
+    /// Adds events; `false` when the inbox is full (the writer is behind) and nothing was added.
+    pub(crate) fn push(&self, events: Vec<StoredEvent>) -> bool {
+        let mut s = self.staged.lock().unwrap();
+        if s.calls >= self.capacity {
+            return false;
+        }
+        s.calls += 1;
+        s.events.extend(events);
+        let wake = !s.armed || s.events.len() >= self.limit;
+        s.armed = true;
+        drop(s);
+        if wake {
+            self.wake.notify_one();
+        }
+        true
+    }
+
+    /// Takes what is waiting; `close` also ends the batch window, so the next event opens one.
+    fn take(&self, close: bool) -> Vec<StoredEvent> {
+        let mut s = self.staged.lock().unwrap();
+        s.calls = 0;
+        if close {
+            s.armed = false;
+        }
+        std::mem::take(&mut s.events)
+    }
+
+    fn full(&self) -> bool {
+        self.staged.lock().unwrap().events.len() >= self.limit
+    }
 }
 
 /// Live counters for one sink (`scribe daemon status`).
@@ -111,17 +172,18 @@ pub(crate) struct Writer {
     pub(crate) spool: Option<Spool>,
     pub(crate) retry_min: Duration,
     pub(crate) retry_max: Duration,
+    pub(crate) inbox: Arc<Inbox>,
+}
+
+/// Largest batch: the sink's own limit or the configured size, whichever is smaller.
+pub(crate) fn batch_limit(config: &SinkConfig, sink: &dyn EventSink) -> usize {
+    let caps = sink.capabilities().max_batch.max(1);
+    (config.batch_max_events as usize).clamp(1, caps)
 }
 
 impl Writer {
-    /// Largest batch: the sink's own limit or the configured size, whichever is smaller.
-    fn batch_limit(&self) -> usize {
-        let caps = self.sink.capabilities().max_batch.max(1);
-        (self.config.batch_max_events as usize).clamp(1, caps)
-    }
-
     pub(crate) async fn run(mut self, mut rx: mpsc::Receiver<Command>) {
-        let limit = self.batch_limit();
+        let limit = batch_limit(&self.config, self.sink.as_ref());
         let wait = self.config.batch_max_wait;
         let retention = self
             .config
@@ -159,22 +221,22 @@ impl Writer {
                 }
             };
             tokio::select! {
-                cmd = rx.recv() => match cmd {
-                    Some(Command::Events(events)) => {
-                        if pending.is_empty() {
-                            deadline = Some(Instant::now() + wait);
-                        }
-                        pending.extend(events);
+                _ = self.inbox.wake.notified() => {
+                    if deadline.is_none() {
+                        deadline = Some(Instant::now() + wait);
+                    }
+                    if self.inbox.full() {
+                        pending.extend(self.inbox.take(false));
                         while pending.len() >= limit {
                             let rest = pending.split_off(limit);
                             let batch = std::mem::replace(&mut pending, rest);
                             self.deliver(batch, &mut retry_at, backoff).await;
                         }
-                        if pending.is_empty() {
-                            deadline = None;
-                        }
                     }
+                }
+                cmd = rx.recv() => match cmd {
                     Some(Command::Flush(done)) => {
+                        pending.extend(self.inbox.take(true));
                         self.write_all(&mut pending, limit, &mut retry_at, backoff).await;
                         if retry_at.is_some() {
                             self.retry(limit, &mut retry_at, &mut backoff).await;
@@ -183,6 +245,7 @@ impl Writer {
                         let _ = done.send(());
                     }
                     None => {
+                        pending.extend(self.inbox.take(true));
                         self.write_all(&mut pending, limit, &mut retry_at, backoff).await;
                         if retry_at.is_some() {
                             self.retry(limit, &mut retry_at, &mut backoff).await;
@@ -195,6 +258,7 @@ impl Writer {
                     }
                 },
                 _ = timer => {
+                    pending.extend(self.inbox.take(true));
                     self.write_all(&mut pending, limit, &mut retry_at, backoff).await;
                     deadline = None;
                 }

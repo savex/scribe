@@ -63,7 +63,7 @@ pub fn default_cases() -> Vec<Case> {
 pub fn run_sensor_suite(sensor: &mut dyn Sensor, opts: &SuiteOptions) -> Result<(), Vec<String>> {
     let (tx, rx) = mpsc::channel();
     sensor
-        .start(tx)
+        .start(tx.into())
         .map_err(|e| vec![format!("{}: start failed: {e}", sensor.name())])?;
 
     let mut failures = Vec::new();
@@ -123,7 +123,7 @@ fn stop_then_start_again(
         Err(err) => failures.push(format!("stop / start: could not send traffic: {err}")),
     }
     let (tx, rx) = mpsc::channel();
-    if let Err(e) = sensor.start(tx) {
+    if let Err(e) = sensor.start(tx.into()) {
         failures.push(format!("{}: start after stop failed: {e}", sensor.name()));
         return failures;
     }

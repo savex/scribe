@@ -10,7 +10,6 @@ use std::collections::VecDeque;
 use std::net::{Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -483,7 +482,7 @@ impl Sensor for LoadSensor {
         true
     }
 
-    fn start(&mut self, out: Sender<Observation>) -> Result<(), SensorError> {
+    fn start(&mut self, out: scribe_core::ObservationSender) -> Result<(), SensorError> {
         let (opts, pool, shared) = (self.opts.clone(), self.pool.clone(), self.shared.clone());
         self.thread = Some(std::thread::spawn(move || {
             generate(&opts, &pool, &shared, &out)
@@ -519,7 +518,7 @@ impl Rng {
 const TICK: Duration = Duration::from_millis(10);
 const PROCESSES: u32 = 40;
 
-fn generate(opts: &Options, pool: &Pool, shared: &Shared, out: &Sender<Observation>) {
+fn generate(opts: &Options, pool: &Pool, shared: &Shared, out: &scribe_core::ObservationSender) {
     let cpu0 = thread_cpu();
     let mut rng = Rng(opts.seed.max(1).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
     let mut sent = Sent::default();

@@ -1,7 +1,48 @@
-use std::sync::mpsc::Sender;
+use std::fmt;
+use std::sync::mpsc::{SendError, Sender};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::Observation;
+
+/// Where a sensor sends its observations. Cheap to clone and usable from any thread; `send`
+/// never blocks. The daemon hands sensors one that feeds its async loop directly (no forwarding
+/// thread, so one thread wake-up less per observation); tests and conformance suites pass a
+/// `std::sync::mpsc::Sender` with `.into()`.
+#[derive(Clone)]
+pub struct ObservationSender(Arc<dyn Fn(Observation) -> Option<Observation> + Send + Sync>);
+
+impl ObservationSender {
+    /// `deliver` hands the observation on and returns `None`, or gives it back when the receiver
+    /// is gone.
+    pub fn new(
+        deliver: impl Fn(Observation) -> Option<Observation> + Send + Sync + 'static,
+    ) -> Self {
+        Self(Arc::new(deliver))
+    }
+
+    /// Fails only when the receiving side has gone away; the sensor should stop sending then.
+    /// Same error as `std::sync::mpsc::Sender::send`, so sensors use it the same way.
+    #[allow(clippy::result_large_err)]
+    pub fn send(&self, obs: Observation) -> Result<(), SendError<Observation>> {
+        match (self.0)(obs) {
+            None => Ok(()),
+            Some(back) => Err(SendError(back)),
+        }
+    }
+}
+
+impl From<Sender<Observation>> for ObservationSender {
+    fn from(tx: Sender<Observation>) -> Self {
+        Self::new(move |obs| tx.send(obs).err().map(|e| e.0))
+    }
+}
+
+impl fmt::Debug for ObservationSender {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ObservationSender")
+    }
+}
 
 /// A platform capture backend. Implementations push observations (normalized events plus the
 /// first client bytes) into `out`. `start` may be called again after `stop`.
@@ -9,7 +50,7 @@ pub trait Sensor: Send {
     fn name(&self) -> &'static str;
     /// Whether events carry pid / process path.
     fn has_process_info(&self) -> bool;
-    fn start(&mut self, out: Sender<Observation>) -> Result<(), SensorError>;
+    fn start(&mut self, out: ObservationSender) -> Result<(), SensorError>;
     fn stop(&mut self);
     /// Whether an enabled module needs client bytes past the first request (set before `start`).
     /// Sensors that always send what they have can ignore it.

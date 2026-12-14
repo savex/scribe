@@ -179,7 +179,7 @@ A developer adds a storage backend by implementing `StorageFactory` plus `StateS
 | ID | Requirement | Target | Status |
 |---|---|---|---|
 | NFR-1 | Throughput | 1,000 new connections/s | Proposed; **met** on macOS (2026-12-14, `scribe-load`, [load-test.md](load-test.md)) |
-| NFR-2 | CPU overhead | < 2% of one core at 50 new connections/s (restated 2026-12-14; was "at NFR-1", about 120 µs per connection with every flow and counter stored) | Proposed; **met** on macOS: 1.4 % at 50/s; Linux build container (arm64 VM) 2.0–2.2 %, a narrow miss to check on real hardware; 12–14 % at 1,000/s, not a target (33 % before batching host updates and profiling; [load-test.md](load-test.md)) |
+| NFR-2 | CPU overhead | < 2% of one core at 50 new connections/s (restated 2026-12-14; was "at NFR-1", about 120 µs per connection with every flow and counter stored) | Proposed; **met** on macOS: 1.4 % at 50/s; Linux build container (arm64 VM) 1.4 % after fewer thread wake-ups (2.0–2.2 % before); 12–14 % at 1,000/s, not a target (33 % before batching host updates and profiling; [load-test.md](load-test.md)) |
 | NFR-3 | Memory | Daemon < 100 MB; the default cache (32 MiB) and buffer (32 MiB) budgets fit inside it | Proposed; **met**: peak 31 MiB at NFR-1 for 60 s on macOS (2026-12-14) |
 | NFR-4 | Latency | Flow to database p99 < 1 s; sensor reports each flow within 1 s | Proposed (1 s sensor deadline is decided); flow to database **met**: p99 262 ms at NFR-1 on macOS (2026-12-14) |
 | NFR-5 | Stability | 24 h soak with flat memory, no handle leaks, empty spool | Proposed |
@@ -791,7 +791,7 @@ for every state statement) and read access for `scribe_reader`.
 | Item | Value |
 |---|---|
 | Lifecycle | `StorageManager::from_config` builds the backends; `start(RunOptions)` returns a running `Storage` on the Tokio runtime; `shutdown` writes waiting host updates and what is queued, gives buffered state writes a last replay and flushes every sink |
-| Writer tasks | One per sink. `publish` never waits: events go to each subscribed sink's queue (1,024 messages); a full queue drops that sink's share and counts it (NFR-7). Batches are written at `batch_max_events` (capped by the sink's `max_batch`) or after `batch_max_wait` |
+| Writer tasks | One per sink. `publish` never waits: events go to each subscribed sink's inbox, which wakes the writer only to open a batch window or when a full batch waits (about once per `batch_max_wait` at low rates); while the writer is busy the inbox holds 1,024 `publish` calls, then drops that sink's share and counts it (NFR-7). Batches are written at `batch_max_events` (capped by the sink's `max_batch`) or after `batch_max_wait` |
 | Spool | `<spool dir>/<sink>/<seq>.jsonl`, one stored row per line, 4 MiB segments. A failed batch and every later one go to the spool, so order holds; replay oldest first with back-off 1 s doubling to 60 s; at-least-once. All spools share `max_size` and `min_free_disk`; at a limit the sink's oldest segments are dropped (counted), or the new batch if nothing older is left. Replayed at start after a restart |
 | Retention | Hourly `EventSink::delete_before(now − retention)` for sinks without native retention |
 | State outage buffer | Backend or config errors start buffering; that write and all later ones wait in order within `storage.buffer` (oldest dropped, counted); replay with back-off. Buffered `upsert_host` returns id 0; a following `link_ip(0, …)` is linked by name on replay. `Data` errors go back to the caller, or are dropped on replay |

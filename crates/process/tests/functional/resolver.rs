@@ -222,7 +222,7 @@ fn the_wrapper_fills_in_new_flows_and_keeps_what_the_sensor_knew() {
     assert!(sensor.has_process_info());
     assert_eq!(sensor.name(), "fake");
     let (tx, rx) = mpsc::channel();
-    sensor.start(tx).unwrap();
+    sensor.start(tx.into()).unwrap();
     let got: Vec<_> = rx.iter().take(5).collect();
     let pids: Vec<Option<u32>> = got.iter().map(|o| o.event.pid).collect();
     assert_eq!(pids, [Some(5), Some(77), Some(78), None, None]);

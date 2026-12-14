@@ -113,7 +113,7 @@ fn a_missing_threat_list_stops_scribed() {
 /// A native sensor that can't start hands over to the fallback.
 #[test]
 fn the_fallback_sensor_takes_over_when_the_native_one_fails() {
-    use scribe_core::{Observation, Sensor, SensorError};
+    use scribe_core::{Sensor, SensorError};
     use scribe_daemon::app::FallbackSensor;
     use scribe_test_support::FakeSensor;
 
@@ -125,7 +125,7 @@ fn the_fallback_sensor_takes_over_when_the_native_one_fails() {
         fn has_process_info(&self) -> bool {
             true
         }
-        fn start(&mut self, _out: std::sync::mpsc::Sender<Observation>) -> Result<(), SensorError> {
+        fn start(&mut self, _out: scribe_core::ObservationSender) -> Result<(), SensorError> {
             Err(SensorError::Unsupported("not here"))
         }
         fn stop(&mut self) {}
@@ -135,10 +135,10 @@ fn the_fallback_sensor_takes_over_when_the_native_one_fails() {
     let mut s = FallbackSensor::new(Box::new(Broken), Box::new(fallback));
     assert_eq!((s.name(), s.has_process_info()), ("native", true));
     let (tx, _rx) = std::sync::mpsc::channel();
-    s.start(tx.clone()).unwrap();
+    s.start(tx.clone().into()).unwrap();
     assert_eq!((s.name(), s.has_process_info()), ("fake", false));
     s.stop();
-    s.start(tx).unwrap(); // a restart goes straight to the fallback
+    s.start(tx.into()).unwrap(); // a restart goes straight to the fallback
     assert_eq!(s.name(), "fake");
 }
 

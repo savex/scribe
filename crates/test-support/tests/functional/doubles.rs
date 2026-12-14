@@ -17,7 +17,7 @@ fn fake_sensor_replays_events_in_order() {
     ];
     let mut sensor = FakeSensor::new(events);
     let (tx, rx) = mpsc::channel();
-    sensor.start(tx).unwrap();
+    sensor.start(tx.into()).unwrap();
 
     let got: Vec<_> = rx.try_iter().map(|o| o.event).collect();
     assert_eq!(got.len(), 2);
@@ -29,7 +29,7 @@ fn fake_sensor_replays_events_in_order() {
 
     // Starting again replays the same observations.
     let (tx, rx) = mpsc::channel();
-    sensor.start(tx).unwrap();
+    sensor.start(tx.into()).unwrap();
     assert_eq!(rx.try_iter().count(), 2);
     assert_eq!(sensor.starts(), 2);
 }

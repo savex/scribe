@@ -1,5 +1,5 @@
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
 use scribe_core::{AttributionStats, FlowKind, Observation, Protocol, Sensor, SensorError};
@@ -95,9 +95,9 @@ impl Sensor for Attributed {
         Some(self.stats())
     }
 
-    fn start(&mut self, out: Sender<Observation>) -> Result<(), SensorError> {
+    fn start(&mut self, out: scribe_core::ObservationSender) -> Result<(), SensorError> {
         let (tx, rx) = mpsc::channel::<Observation>();
-        self.inner.start(tx)?;
+        self.inner.start(tx.into())?;
         let resolver = self.resolver.clone();
         let counters = self.counters.clone();
         // Ends when the inner sensor drops its sender (stop) or scribed stops listening.

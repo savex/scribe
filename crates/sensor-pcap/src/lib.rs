@@ -11,7 +11,6 @@ pub mod flows;
 
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Sender;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -99,7 +98,7 @@ impl Sensor for PcapSensor {
         self.payload = needed;
     }
 
-    fn start(&mut self, out: Sender<Observation>) -> Result<(), SensorError> {
+    fn start(&mut self, out: scribe_core::ObservationSender) -> Result<(), SensorError> {
         if self.running.is_some() {
             return Ok(());
         }

@@ -309,7 +309,7 @@ fn exe_path() -> scribe_process::join::ExePath {
 
 fn work(
     rx: Receiver<Input>,
-    out: Sender<Observation>,
+    out: scribe_core::ObservationSender,
     clock: Arc<dyn Clock>,
     packets: bool,
     stop: Arc<AtomicBool>,
@@ -419,7 +419,7 @@ impl Sensor for EtwSensor {
         self.payload = needed;
     }
 
-    fn start(&mut self, out: Sender<Observation>) -> Result<(), SensorError> {
+    fn start(&mut self, out: scribe_core::ObservationSender) -> Result<(), SensorError> {
         if self.running.is_some() {
             return Ok(());
         }
@@ -452,7 +452,7 @@ impl Sensor for EtwSensor {
             let mut p = PcapSensor::new(self.interface.clone());
             p.set_payload(self.payload);
             let (ptx, prx) = mpsc::channel::<Observation>();
-            match p.start(ptx) {
+            match p.start(ptx.into()) {
                 Ok(()) => {
                     let fwd = tx.clone();
                     std::thread::Builder::new()
