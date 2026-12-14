@@ -11,6 +11,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Plan phase 16, user interfaces (draft spec `workfiles/ui-spec.md`): `scribe tui` and the Tauri
+  desktop and tray app on a shared view-model crate, elevation for control calls through polkit,
+  Authorization Services and UAC, small API additions, packaging and tests; 20.5–28 days, TUI first.
 - UI mockups: the kperf page shows the section list beside a summary of up to three counters per
   section; a section page has live values, the source of each metric and its mode (off / live /
   logged, switch o); c captures a section or the summary every second for 10 s, 60 s or 5 min.

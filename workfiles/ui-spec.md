@@ -1,0 +1,226 @@
+# User interfaces (`scribe tui` and the desktop app) — draft spec
+
+**Status:** Draft (2026-12-14), plan phase 16. Every value here is **Proposed** until the phase
+starts; the choices in section 10 need answers first. Supersedes the short notes in
+[specs.md](specs.md) 6.4 and the *UI (after M3)* paragraph of the plan.
+
+Mockups: [ui_mockup/tui.html](ui_mockup/tui.html) (terminal) and
+[ui_mockup/tauri.html](ui_mockup/tauri.html) (desktop and tray). Mock API data:
+[ui/tests/mocks/api-scenarios/](../ui/tests/mocks/api-scenarios/).
+
+## 1. Purpose and scope
+
+Two interfaces over the same local API, built in this order:
+
+1. **`scribe tui`**: a full-screen terminal UI inside the `scribe` binary, for servers over SSH and
+   for anyone at a terminal. No installer, no code signing, no web engine.
+2. **Desktop and tray app** (Tauri 2): a window, a tray / menu-bar popover, and the same pages,
+   for desktop users who don't live in a terminal.
+
+Both are clients only: they read and control through `scribed`'s local API (specs 6.3), never open
+the databases, never capture, and keep working against `MockApiServer`. The daemon and CLI never
+depend on them.
+
+Out of scope for phase 16: editing the config file from a UI (only the calls the API already has:
+mode, hibernate, baseline, acknowledge, reset, module calls), profile switching (no `SetProfile`
+call yet; the profile is shown read-only), auto-update (it would be outgoing traffic; updates come
+with the packages), languages other than English, mobile.
+
+## 2. Shared design
+
+### 2.1 Layout (both)
+
+As in the mockups (reworked 2026-12-14):
+
+- **Summary, 5 lines, `top` style**, above every page: version, clock, uptime, run state, mode,
+  profile, refresh; flows (total, new/s, payload/s, DNS/s, dropped, QUIC held); hosts (total, new,
+  plaintext, unresolved, alerts open / acked); sensor (name, attribution %, queue and cache meters,
+  batch); storage per sink, modules, scribed's CPU and memory. Critical metrics (specs 6.2.1) turn
+  their field red and are listed first in the status bar.
+- **Pages:** Keys, Hosts (with details), Alerts, Programs, then one page per enabled module (url,
+  encdns, heartbeat, kperf). The desktop adds Overview and Settings (read-only).
+- **Status bar:** switch countdowns, messages (one at a time, newest wins; several applied together
+  are joined), connection state.
+- **Key line** (HIEW style): page numbers and the main switches; clicking works on the desktop.
+
+### 2.2 Switches
+
+A switch applies after a **3-second countdown** in the status bar; pressing the key again moves to
+the next value and restarts the countdown, Enter applies now, Esc cancels, several can count down
+together.
+
+| Key | Switch | Values | Kind |
+|---|---|---|---|
+| `m` | mode | learn / caution / alert | control (`SetMode`) |
+| `h` | hibernate | off / 15m / 1h / 4h (capped by `daemon.max_hibernate`) | control (`Hibernate` / `Wakeup`) |
+| `i` | refresh interval | 1s / 2s / 5s / 10s | view |
+| `w` | chart window | 1h / 24h / 7d | view |
+| `s` | host sort | last seen / connections / sent / name | view |
+| `f` | host filter | all / new / plaintext / unresolved / alerted | view |
+| `n` | names | names / addresses | view |
+| `z` | freeze | live / frozen | view |
+| `o` | kperf section mode | off / demand / log | control (kperf, phase 15) |
+| `c` | kperf capture | off / 10s / 60s / 5m | control (kperf, phase 15) |
+
+Other keys: `1`–`9`, `0` pages; `?` / F1 keys; `j k ↑ ↓` move; Enter open; Esc back; `a`
+acknowledge; `b` add to baseline; `/` search hosts; `q` quit (TUI). The `p` (profile) switch of the
+mockups waits for a `SetProfile` call. View switches are remembered per user (TUI:
+`~/.config/scribe/tui.toml`; desktop: the app's settings store), never in scribed.
+
+### 2.3 Shared crate `scribe-ui-core`
+
+One Rust crate holds everything that isn't drawing, so the two interfaces behave the same and are
+tested once:
+
+- **Connection:** the existing `scribe-api` client (server check, limits), reconnect with back-off
+  (1, 2, 5 s; "Can't reach scribed" state), `api_version` check (`version-mismatch` scenario).
+- **Data:** polls `GetStatus` at the refresh interval, follows `WatchAlerts` (reconnects after a
+  daemon restart), pages hosts (`ListHosts`, 200 per page, only the visible window plus one page),
+  `ListHostHours` for charts, module calls for module pages. Redraws are coalesced to the refresh
+  interval, so an alert burst (100/s) costs one redraw per interval.
+- **View models:** one plain struct per page and for the summary, status bar and key line
+  (`serde::Serialize`), built from API messages; formatting of numbers, bytes, ages, meters and
+  sparklines lives here.
+- **Switch state machine:** countdowns, cycling, Enter / Esc, messages; driven by `scribe_core::Clock`
+  so tests control time.
+- **Actions:** acknowledge, baseline add / remove, mode, hibernate, reset, export (written by the
+  client as the user, as the CLI does), module controls; each returns a message for the status bar
+  and is refused up front with the reason when the caller isn't allowed (2.4).
+
+### 2.4 Read-only by default, elevation for control
+
+The user running a UI is normally in the `scribe` group (read calls). Control calls need
+`scribe-admin`, and specs 12.1.1 asks the desktop app for elevation instead of permanent
+membership. Proposal (decision 2 in section 10): **the daemon asks the OS**, so no client can claim
+to be elevated:
+
+| System | How a control call is allowed for a `scribe` member |
+|---|---|
+| Linux | scribed calls polkit `CheckAuthorization` (D-Bus, `zbus`) for action `io.github.savex.scribe.control` about the calling process (pid + start time from `peer_cred`) with user interaction allowed; the user's polkit agent shows the password dialog (desktop) or `pkttyagent` asks in the terminal (TUI). Policy file from the packages: `auth_admin_keep` (5 min). |
+| macOS | The client obtains the Authorization Services right `io.github.savex.scribe.control` (rule `authenticate-admin`, 5 min, added by the `.pkg`) and sends its external form with the call; scribed, as root, checks it (`AuthorizationCreateFromExternalForm` + `AuthorizationCopyRights` without interaction). Over SSH there is no GUI session: the TUI says to use `sudo` or join `scribe-admin`. |
+| Windows | The desktop app runs the matching `scribe.exe` command elevated (`ShellExecuteExW` `runas`: the UAC prompt) and shows its result; the pipe ACL already admits Administrators. The TUI says to start an elevated terminal. |
+
+Members of `scribe-admin` and root never see a prompt. Every elevated call is audited as now, with
+`elevated = polkit | authorization | uac` in the audit record. This is a daemon change (access
+policy, audit field, polkit and Authorization Services code) and gets its own review in the phase 14
+security review's style.
+
+### 2.5 API additions (additive, `API_VERSION` stays 1)
+
+| Call | Why | Notes |
+|---|---|---|
+| `ListProcesses(offset, limit, sort)` | Programs page without loading every host | From the per-process counters (`process_hosts`); `hosts`, `conns`, `bytes_out`, `new_hosts`, `last_seen_ms` |
+| `ListHosts` gains `sort`, `filter` (new / plaintext / unresolved / alerted) and `process` | Server-side sort and filter for 10,000 hosts | Defaults keep today's order |
+| `GetConfig` (read only) | Settings page | The loaded config as TOML with secret values and references replaced by `<set>`; `scribe` group |
+| `WatchStatus(interval)` | Not added | Polling `GetStatus` at 1–10 s is enough; reconsider if profiling shows a cost |
+| Elevation proof | 2.4 | macOS external form in request metadata; nothing on the wire for Linux and Windows |
+
+The mock API scenarios and `MockApiServer` gain the same calls; the `ui_mocks` smoke test keeps the
+JSON in step with `proto/`.
+
+## 3. `scribe tui`
+
+| Item | Value |
+|---|---|
+| Where | `crates/cli` module `tui`, feature `tui` (on by default); `scribe tui [--socket] [--page N]` |
+| Libraries | `ratatui` + `crossterm` (Linux, macOS, Windows terminals); MSRV checked when added (both are below 1.89 today) |
+| Size | 100 × 30 is the design size; narrower than 80 columns drops the sparkline and flags columns; under 24 rows the summary shrinks to 2 lines |
+| Colour | 16-colour palette that reads on dark and light terminals; `NO_COLOR` honoured; `--ascii` for terminals without block characters |
+| Mouse | Optional (click tabs, rows and key-line blocks); off with `--no-mouse` |
+| Terminal state | Raw mode and the alternate screen are restored on exit, on panic (hook) and on SIGTERM / Ctrl-C |
+| Cost | Target under 1 % of one core at 2 s refresh with 10,000 hosts; memory under 30 MB |
+
+## 4. Desktop and tray app
+
+| Item | Value |
+|---|---|
+| Where | `ui/` (already holds the test plan and mocks): `ui/src-tauri/` (Rust, uses `scribe-ui-core`), `ui/src/` (front end) |
+| Framework | Tauri 2; front end in TypeScript with **Svelte 5** + Vite (decision 1); Vitest + Testing Library and Playwright as `ui/tests/README.md` already plans |
+| IPC | Tauri commands return the view models of 2.3 as JSON; the front end only draws and sends keys / clicks. Events push status-bar messages and alert-stream updates |
+| Security | Tauri capabilities allow only the app's own commands plus the dialog (save file for export) and notification plugins; no shell, fs, http or updater plugins; strict CSP (`default-src 'self'`, no remote content, no inline script); the web view never sees the socket |
+| Window | Navigation with a Modules section, summary, page, status bar, key line (mockup); light / dark from the system; minimum 900 × 600; keyboard for everything |
+| Tray | Popover: run state, mode, today's connections, open alerts, latest alert, *Open scribe*, *Pause 1 h* (elevation); icon shows state (recording / hibernating / degraded / not reachable) |
+| Notifications | Stay with `scribe notify` (decision 5). The app does not notify; it registers `scribe://alert/<id>` so a notification click opens the alert |
+| Start | Optional start at login (off by default), into the tray |
+| Web engine | WebKitGTK 4.1 (Linux, a package dependency), WKWebView (macOS), WebView2 (Windows 10 / 11, preinstalled; the installer checks and points to Microsoft's installer if missing, never downloads it itself) |
+| Cost | Target idle under 1 % CPU and under 200 MB memory (web view included) |
+
+## 5. Pages
+
+| Page | TUI | Desktop | Data |
+|---|---|---|---|
+| Keys | yes | yes | static + switch table |
+| Overview | summary only | KPIs, connections per hour, busiest hosts, latest alerts, daemon card | `GetStatus`, `ListHosts`, `ListHostHours`, `ListAlerts` |
+| Hosts | list, details (programs, chart, url requests) | list, side drawer | `ListHosts`, `ListHostHours`, `Url.List` |
+| Alerts | list, notes, `a`, `b` | same | `ListAlerts`, `WatchAlerts` |
+| Programs | list, Enter → hosts of the program | same | `ListProcesses`, `ListHosts(process)` |
+| url, encdns, heartbeat | module pages | same | module services, `GetModule` |
+| kperf | sections beside the summary, live view, captures (kperf-spec 12) | same | phase 15 `Kperf.*` calls |
+| Settings | — | read-only config, mode, hibernate, reset, export, about | `GetConfig`, controls |
+| States | daemon down, version mismatch, hibernating banner, first launch, module failed | same | mock scenarios |
+
+## 6. Packaging
+
+| Item | Value |
+|---|---|
+| TUI | Ships inside `scribe` in every existing package and archive; nothing new |
+| Linux | Separate package `scribe-desktop` (`.deb`, `.rpm` through nfpm; depends on `scribe` and WebKitGTK 4.1), desktop file, icons, polkit policy (the policy itself ships with `scribe`, so the TUI can use it too) |
+| macOS | `Scribe.app` in the existing `.pkg` as an optional choice, signed with the Developer ID and notarized with the rest; the Authorization Services right is added by the `.pkg` |
+| Windows | A feature in the existing MSI (off by default in silent installs); Authenticode signing needs a code-signing certificate the owner doesn't have yet (decision 3); unsigned, SmartScreen warns |
+| Release | Release workflow builds the app on each system (Tauri bundler not used for installers; the existing nfpm / WiX / pkgbuild scripts take the binary) |
+
+## 7. Tests
+
+| Tag / tool | What |
+|---|---|
+| functional (`scribe-ui-core`) | View models from every mock scenario; formatting; switch state machine with `FakeClock` (countdown, cycle, Enter, Esc, several at once); reconnect and version-mismatch states; burst coalescing |
+| functional (TUI) | `ratatui` `TestBackend`: each page and state rendered to text and compared with expected screens in `testdata/ui/tui/` (generated by a `gen-fixtures`-style binary, checked up to date); key handling; narrow and short terminals; `NO_COLOR` |
+| integration (`scribe-tests`) | `scribe-ui-core` against `MockApiServer` over the real transport for each scenario; control calls change the mock's state; `ListProcesses` / `GetConfig` against a real `scribed` |
+| integration, privileged (Sensor tests, Linux) | polkit: allowed with a test rule (`polkit` local authority, `ResultAny=yes` for a test user), refused without; audit field set |
+| manual (macOS) | Authorization Services prompt and the external-form check; checklist in `workfiles/status.md` (hosted runners have no GUI session to answer the prompt) |
+| Vitest | Components (host table, counters, switch countdown, alert list) with view-model fixtures; empty / loading / error states |
+| Playwright | Front end in Chromium with Tauri IPC mocked from view-model JSON generated by `scribe-ui-core` from the mock scenarios (`ui/tests/mocks/view-models/`, checked up to date); flows of `ui/tests/README.md`; screenshots light / dark, narrow, long names |
+| smoke (`tauri-driver`) | Linux and Windows: the built app against `MockApiServer` opens, shows hosts, applies a view switch; macOS by hand |
+| UI tests workflow | Already exists (manual); gains the Rust view-model generation step |
+
+The Rust tests follow the repository rules (one tag each, isolation, fast run under 120 s); the
+JavaScript tests run only in the UI tests workflow.
+
+## 8. Steps and effort
+
+| Step | Work | Days |
+|---|---|---|
+| 1 | `scribe-ui-core`: connection, polling and streams, view models, switch state machine, actions; API additions (2.5) with mocks and conformance | 3–4 |
+| 2 | `scribe tui`: pages, keys, status bar, key line, details, search, small terminals, `TestBackend` screens | 3–4 |
+| 3 | Elevation (2.4): polkit (Linux), Authorization Services (macOS), UAC (Windows), access policy, audit field, policy files in the packages, tests | 3–4 |
+| 4 | Desktop skeleton: Tauri 2, capabilities, CSP, IPC over the view models, Svelte layout, summary, status bar, key line, switches | 2–3 |
+| 5 | Desktop pages and states, tray popover, `scribe://` links, start at login | 4–5 |
+| 6 | kperf pages in both (needs phase 15's calls) | 1.5–2 |
+| 7 | Vitest, Playwright with generated view models, `tauri-driver` smoke, UI tests workflow | 2–3 |
+| 8 | Packaging (6), Release workflow, user docs and screenshots | 2–3 |
+| | **Total** (≈ 4,500 Rust + 3,500 TypeScript / Svelte prod, ≈ 2,500 test) | **20.5–28** |
+
+Steps 1–3 can start any time after phase 14 (they need nothing from phase 15) and give a usable
+TUI on their own; step 6 waits for phase 15.
+
+## 9. Risks
+
+| Risk | Mitigation |
+|---|---|
+| polkit agents missing on minimal servers | `pkttyagent` in the TUI; otherwise `scribe-admin` membership, as today |
+| Authorization Services `AuthorizationExecuteWithPrivileges`-style APIs deprecated | Only the external-form check is used, which Apple's privileged-helper samples still use; fall back to `scribe-admin` if it goes |
+| WebKitGTK differences on older distributions | Support the distributions the `.deb` / `.rpm` target; visual tests in Chromium plus the Linux smoke test on WebKitGTK |
+| Unsigned Windows app | Ship the MSI feature off by default until a certificate exists (decision 3) |
+| Two UIs drift apart | All logic in `scribe-ui-core`; both draw the same view models; one set of mock scenarios |
+
+## 10. Choices to make before the phase starts
+
+| # | Question | Options | Recommendation |
+|---|---|---|---|
+| 1 | Front-end framework | Svelte 5; React; plain TypeScript | **Svelte 5**: small output, little runtime, Testing Library support; React if contributors are more likely to know it |
+| 2 | Elevation | Daemon asks the OS (2.4); the UI runs the CLI elevated everywhere (`pkexec`, `osascript … with administrator privileges`, `runas`); `scribe-admin` membership only | **Daemon asks the OS** on Linux and macOS, `runas` on Windows: no client can fake it, and prompts look native |
+| 3 | Windows code signing | Buy an Authenticode certificate (owner); Azure Trusted Signing; ship unsigned | Owner's call; until then the MSI feature is off by default |
+| 4 | Where the desktop app ships | Separate `scribe-desktop` package / optional `.pkg` choice / MSI feature; or always installed | **Separate / optional**: servers never get a web engine |
+| 5 | Notifications | Keep `scribe notify`; the app takes over when running | **Keep `scribe notify`**, the app only opens alerts from notification clicks |
+| 6 | TUI by default | Feature on by default in `scribe`; opt-in | **On by default** (adds about 1 MB to `scribe`) |
+| 7 | Order | TUI first; desktop first; together | **TUI first** (steps 1–3), it ships with the next release without new installers |

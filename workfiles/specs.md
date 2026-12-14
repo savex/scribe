@@ -270,7 +270,7 @@ Access (Proposed, extends NFR-9): the daemon checks the caller's identity from t
 
 ### 6.4 Desktop UI
 
-Tauri app talking only to the local API; **Planned** (not in the 14 phases). Test folders and mock API data exist.
+Two interfaces over the local API, plan phase 16, draft spec [ui-spec.md](ui-spec.md) (2026-12-14): `scribe tui` (ratatui, inside `scribe`) and a Tauri 2 desktop and tray app, both drawing the view models of a shared crate `scribe-ui-core`. Read-only by default; control calls are allowed after the daemon asks the OS (polkit, Authorization Services) or, on Windows, through an elevated `scribe.exe`. **Planned.** Test folders, mock API data and clickable mockups (`workfiles/ui_mockup/`) exist.
 
 ### 6.5 macOS Network Extension
 

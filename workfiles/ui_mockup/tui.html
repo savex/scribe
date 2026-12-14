@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>scribe TUI mockup</title>
 <!--
-  Mockup of a proposed `scribe tui` (terminal UI, not in the plan yet). First saved 2026-12-01,
+  Mockup of the planned `scribe tui` (terminal UI, plan phase 16, workfiles/ui-spec.md). First saved 2026-12-01,
   reworked 2026-12-14: top-style 5-line header, one page per module, hotkeys on their own page,
   a HIEW-style key line, switches that apply after a 3 s countdown, messages in a status bar.
   kperf page (2026-12-14, kperf-spec section 12): section list beside a summary, live / logged /
@@ -41,7 +41,7 @@ p.note{font-size:13px;color:var(--secondary);margin:0 0 12px;line-height:1.5}
 <body>
 <main>
 <h1>scribe tui — mockup</h1>
-<p class="note">A proposed full-screen terminal UI for scribe (<code>scribe tui</code>), built with ratatui on the existing local API. Not in the plan yet; the data is made up and updates on a timer. Click the terminal, then use the keys: <b>1</b> opens the key list. Switches (m, i, h, p, w, s, f, n, z) apply after a 3-second countdown in the status bar: press the key again for the next value, Enter to apply now, Esc to cancel.</p>
+<p class="note">A proposed full-screen terminal UI for scribe (<code>scribe tui</code>), built with ratatui on the existing local API. Planned in phase 16 (<code>workfiles/ui-spec.md</code>); the data is made up and updates on a timer. Click the terminal, then use the keys: <b>1</b> opens the key list. Switches (m, i, h, p, w, s, f, n, z) apply after a 3-second countdown in the status bar: press the key again for the next value, Enter to apply now, Esc to cancel.</p>
 <div class="frame">
 <div class="title">ssh admin@server1 — scribe tui</div>
 <div id="tui" tabindex="0">Loading…</div>
