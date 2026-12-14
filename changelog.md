@@ -11,6 +11,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Phase 16 choices decided: Svelte 5 front end, elevation checked by scribed (polkit, Authorization
+  Services; UAC on Windows), the desktop app as a separate or optional install (Windows feature off
+  until signed), notifications stay with `scribe notify`, `scribe tui` on by default and built first.
 - Plan phase 16, user interfaces (draft spec `workfiles/ui-spec.md`): `scribe tui` and the Tauri
   desktop and tray app on a shared view-model crate, elevation for control calls through polkit,
   Authorization Services and UAC, small API additions, packaging and tests; 20.5–28 days, TUI first.

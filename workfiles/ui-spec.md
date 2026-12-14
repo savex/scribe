@@ -1,7 +1,7 @@
 # User interfaces (`scribe tui` and the desktop app) — draft spec
 
 **Status:** Draft (2026-12-14), plan phase 16. Every value here is **Proposed** until the phase
-starts; the choices in section 10 need answers first. Supersedes the short notes in
+starts; the choices in section 10 were decided on 2026-12-14 (the recommendations were accepted). Supersedes the short notes in
 [specs.md](specs.md) 6.4 and the *UI (after M3)* paragraph of the plan.
 
 Mockups: [ui_mockup/tui.html](ui_mockup/tui.html) (terminal) and
@@ -213,14 +213,14 @@ TUI on their own; step 6 waits for phase 15.
 | Unsigned Windows app | Ship the MSI feature off by default until a certificate exists (decision 3) |
 | Two UIs drift apart | All logic in `scribe-ui-core`; both draw the same view models; one set of mock scenarios |
 
-## 10. Choices to make before the phase starts
+## 10. Choices (decided 2026-12-14)
 
-| # | Question | Options | Recommendation |
+| # | Question | Options | Decision (2026-12-14) |
 |---|---|---|---|
-| 1 | Front-end framework | Svelte 5; React; plain TypeScript | **Svelte 5**: small output, little runtime, Testing Library support; React if contributors are more likely to know it |
-| 2 | Elevation | Daemon asks the OS (2.4); the UI runs the CLI elevated everywhere (`pkexec`, `osascript … with administrator privileges`, `runas`); `scribe-admin` membership only | **Daemon asks the OS** on Linux and macOS, `runas` on Windows: no client can fake it, and prompts look native |
-| 3 | Windows code signing | Buy an Authenticode certificate (owner); Azure Trusted Signing; ship unsigned | Owner's call; until then the MSI feature is off by default |
-| 4 | Where the desktop app ships | Separate `scribe-desktop` package / optional `.pkg` choice / MSI feature; or always installed | **Separate / optional**: servers never get a web engine |
-| 5 | Notifications | Keep `scribe notify`; the app takes over when running | **Keep `scribe notify`**, the app only opens alerts from notification clicks |
-| 6 | TUI by default | Feature on by default in `scribe`; opt-in | **On by default** (adds about 1 MB to `scribe`) |
-| 7 | Order | TUI first; desktop first; together | **TUI first** (steps 1–3), it ships with the next release without new installers |
+| 1 | Front-end framework | Svelte 5; React; plain TypeScript | **Decided: Svelte 5**: small output, little runtime, Testing Library support; React if contributors are more likely to know it |
+| 2 | Elevation | Daemon asks the OS (2.4); the UI runs the CLI elevated everywhere (`pkexec`, `osascript … with administrator privileges`, `runas`); `scribe-admin` membership only | **Decided: daemon asks the OS** on Linux and macOS, `runas` on Windows: no client can fake it, and prompts look native |
+| 3 | Windows code signing | Buy an Authenticode certificate (owner); Azure Trusted Signing; ship unsigned | **Decided:** the MSI feature stays off by default until the app is signed; which certificate or service stays the owner's call (like the other keys) |
+| 4 | Where the desktop app ships | Separate `scribe-desktop` package / optional `.pkg` choice / MSI feature; or always installed | **Decided: separate / optional**: servers never get a web engine |
+| 5 | Notifications | Keep `scribe notify`; the app takes over when running | **Decided: keep `scribe notify`**, the app only opens alerts from notification clicks |
+| 6 | TUI by default | Feature on by default in `scribe`; opt-in | **Decided: on by default** (adds about 1 MB to `scribe`) |
+| 7 | Order | TUI first; desktop first; together | **Decided: TUI first** (steps 1–3), it ships with the next release without new installers |
