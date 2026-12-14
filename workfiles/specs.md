@@ -301,7 +301,7 @@ outputs; the CLI and UI read and control everything through the local API.
 | Module API | `crates/module-api` (`scribe-module-api`) | `Module`, `FlowHook`, `Source`, `Manifest`, `ModuleContext`, notes, records, metric samples | core | Implemented |
 | URL module | `crates/module-url` (`scribe-module-url`, feature `url`, default on) | Plaintext HTTP request parsing, URL privacy, request counters, `scribe url` commands | module-api | Partly (module, config, hook, conformance, request parser and URL privacy; `scribe url` in phase 10) |
 | Encrypted DNS detector | `crates/module-encdns` (`scribe-module-encdns`, feature `encdns`) | Notes flows to DNS-over-TLS / QUIC / HTTPS resolvers (port 853 with ALPN `dot` / `doq`, or a name on the resolver list), records process + resolver (`encdns.use`), signal `encdns.resolver` for processes not allowed, `scribe encdns list` / `Encdns.List` | module-api, enrich | Implemented (phase 14, 2026-12-14) |
-| Kernel metrics module | `crates/module-kperf` (`scribe-module-kperf`, feature `kperf`) | Connection quality per host (handshake time, DNS time, retransmits, RTT), system network counters, Linux run-queue latency ([kperf-spec.md](kperf-spec.md)) | module-api, sensors' `ProbeHost` | Planned (phase 15, draft spec 2026-12-01) |
+| Kernel metrics module | `crates/module-kperf` (`scribe-module-kperf`, feature `kperf`) | Connection quality per host (handshake time, DNS time, retransmits, RTT), system network counters, Linux run-queue latency; sections for CPU, scheduler, system calls, file systems, disk, memory and tracepoints with live view, timed captures and a summary ([kperf-spec.md](kperf-spec.md)) | module-api, sensors' `ProbeHost` | Planned (phase 15, draft spec 2026-12-01) |
 | Linux sensor | `crates/sensor-linux` | eBPF programs in C loaded with `libbpf-rs` (plan option 7B): `tcp_connect` / `udp_sendmsg` records with the process, joined with packets from a socket filter | core | Implemented (privilege split left) |
 | Windows sensor | `crates/sensor-windows` | ETW Kernel-Network and DNS-Client events (plan option 8A), Npcap for payloads; joined through `scribe_process::join` | core, process, sensor-pcap | In progress (event layouts, DNS answers, ETW-only flows, the session and `EtwSensor`) |
 | pcap sensor | `crates/sensor-pcap` | Capture on every OS (macOS today, the fallback on Linux and Windows), no process info of its own; libpcap / Npcap loaded at run time | core | Implemented (phase 6) |
@@ -423,7 +423,10 @@ retransmits, RTT; top 20 hosts per interval), and run-queue latency on Linux thr
 probes in `ProbeHost` plus Linux perf events (software, tracepoint and, with a PMU, hardware counters).
 `scribe metrics list | show`; samples go to sinks taking `metric` events. Health checks from the
 metrics (retransmit ratio, interface errors, slow DNS, CPU pressure, run-queue latency) in
-`scribe daemon health`. 11.5–16.5 days.
+`scribe daemon health`. Sections from the perf-tools map (CPU, scheduler, system calls, file systems,
+disk, network, memory, tracepoints), each `off`, `demand` (live view and timed captures only) or
+`log` (every interval), and a summary page with up to three counters per section (kperf-spec
+section 12, accepted 2026-12-14). 20.5–29 days.
 
 #### 7.4.9 What phase 0b changed from the first draft
 

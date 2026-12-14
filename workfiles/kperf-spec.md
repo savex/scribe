@@ -1,7 +1,9 @@
 # Kernel metrics module (`kperf`) — draft spec
 
 **Status:** Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
-the open questions were answered on 2026-12-14 (section 11).
+the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
+map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
+over sections 1–3 where they differ.
 Supersedes the short example in [specs.md](specs.md) 7.4.8.
 
 ## 1. Purpose
@@ -15,7 +17,9 @@ It is a `Source` module ([specs.md](specs.md) 7.4): it emits `MetricSample`s (`k
 labels, value) that go to every sink taking `metric` events. It never alerts by itself (section 8).
 
 Out of scope: per-packet tracing, bandwidth accounting per flow (byte counts already come with
-flow closes), disk and memory metrics, anything needing a kernel driver or a private Apple API.
+flow closes), sampling profilers, tracing arbitrary kernel functions, anything needing a kernel
+driver or a private Apple API. Disk, memory, file-system, system-call and CPU sections were added on
+2026-12-14 (section 12), off or on demand by default.
 
 ## 2. What each system offers
 
@@ -161,6 +165,8 @@ runq = false            # tier 3, Linux with the eBPF sensor only; needs restart
 runq_scope = "scribed"  # "scribed" | "all"
 # perf, perf_hardware, perf_cgroups: section 2.4
 ```
+
+`counters`, `runq` and `perf` are replaced by the per-section settings of 12.3 (accepted 2026-12-14).
 
 The config check refuses `runq = true` on macOS / Windows and when the eBPF sensor isn't in use,
 naming the reason (same style as the existing "module not built" errors).
@@ -385,3 +391,132 @@ Consequences for scribed:
 - **Checks:** the Sensor tests on the Ubuntu runner record its level and whether the keeper opens
   counters (expected: opens on a patched kernel); a Debian 13 run in the build container (level 3)
   shows the refusal path. Both results go into the conventions.
+
+## 12. Sections, on-demand views, timed captures, summary (accepted 2026-12-14)
+
+Source: the Thomas-Krenn wiki article *Linux performance counters with perf and perf-tools* (perf
+commands, `perf stat` default counters, event kinds, Brendan Gregg's perf-tools) and its perf-tools
+map, which places each tool on a layer of the system. Accepted on 2026-12-14; where it differs from
+sections 1–3, this section wins. Values stay **Proposed** until the phase starts, like the rest.
+
+**Scope change (accepted).** Taking the map's layers as sections makes kperf a general system
+monitor next to the connection tracker. The non-network sections are off or on demand by default
+and never touch flows, policy or alerts.
+
+### 12.1 Sections (from the map)
+
+Every metric belongs to one section. Tools named are the perf-tools on that layer of the map;
+scribe takes their *counts*, not their per-event logs. "BPF" means a fixed probe in `kperf.bpf.c`
+loaded by `ProbeHost` (section 4); "perf" means counting through `perf_event_open` (section 2.4).
+
+| Section | Map layer and tools | Metrics | Linux source | macOS | Windows |
+|---|---|---|---|---|---|
+| `cpu` | CPU (PMU, the article's *RAW CPU counters*) | `ipc`, `cache_miss_ratio`, `branch_miss_ratio`, `stalled_frontend_ratio`, `stalled_backend_ratio`, `cpu_util` (`perf stat`'s default set) | perf hardware events (PMU), `/proc/stat` | `cpu_util` (`host_processor_info`) | `cpu_util` (PDH `% Processor Time`) |
+| `sched` | Scheduler: `execsnoop`, `killsnoop` | `ctx_switches`, `cpu_migrations`, `runq_latency_us` (tier 3), `cpu_pressure`, `load`, `execs` and `forks` per second, `signals` per second `{signal}`, top programs by execs | perf software events, BPF `runqlat`, tracepoint counts `sched:sched_process_exec` / `sched_process_fork` / `signal:signal_generate`, PSI | `load` | `load` (processor queue) |
+| `syscalls` | System call interface: `syscount` | `syscalls` per second, top 10 syscalls `{syscall}`, error ratio, top 5 programs `{process}` | BPF on `raw_syscalls:sys_enter` / `sys_exit` (per-CPU hash, counts only) | — | — |
+| `fs` | VFS and file systems: `opensnoop`, `cachestat` | `opens` and `open_errors` per second, top programs by opens, `page_cache_hit_ratio`, dirty / writeback MB | BPF on `syscalls:sys_enter_openat` / `sys_exit_openat`; `/proc/vmstat` and `/proc/meminfo` for the cache (not `cachestat`'s kprobes, which depend on kernel function names) | — | — |
+| `disk` | Block device and disks: `iosnoop`, `iolatency`, `bitesize` | `iops` and `mb` read / write `{disk}`, `io_latency_ms` p50 / p99 + log2 histogram, `io_size_kb` histogram, `util` % | `/proc/diskstats` (every user); BPF `block:block_rq_issue` / `block_rq_complete` for latency and size histograms | `iops`, `mb` (IOKit `IOBlockStorageDriver` statistics) | `iops`, `mb`, `io_latency_ms` avg (PDH `PhysicalDisk`) |
+| `net` | Sockets, TCP / UDP, IP, Ethernet: `tcpretrans` | tiers 1 and 2 as specified (sections 2.1, 2.2), `skb_drops` `{reason}` | as specified | as specified | as specified |
+| `mem` | Virtual memory | `page_faults` minor / major, `swap_in` / `swap_out`, `mem_pressure`, `mem_available_mb` | `/proc/vmstat`, `/proc/meminfo`, PSI `memory` | `host_statistics64` (`vm_stat`) | PDH `Memory` |
+| `tracepoints` | *Various*: `tpoint`; kernel functions: `funccount` | counts per second of tracepoints from an allowlist `{tracepoint}` | perf tracepoint counting (needs root once at start for the ids, section 2.4) | — | — |
+
+Not taken from the article: `perf record` / `perf top` **sampling** with symbol resolution
+(profiling), `perf probe` / `kprobe` / `functrace` / `funcgraph` / `funcslower` (**arbitrary** kernel
+functions: a module would choose what the privileged part attaches, against section 4's fixed-probe
+rule), and per-event logs from the snoop tools (who opened which file, command lines, signal
+targets). Counting from a fixed tracepoint allowlist (`tracepoints` section) is the safe subset of
+`tpoint` / `funccount`.
+
+**Privacy:** stored labels are only what scribe already stores (program path) plus syscall,
+signal, disk and tracepoint names. File paths and command lines are never stored; at most the live
+view (12.2) shows the last 20 opens or execs, kept in memory only.
+
+### 12.2 Three ways to read a section
+
+| Mode | What it does | Stored | Cost |
+|---|---|---|---|
+| **Live** (on demand) | `scribe kperf live [section …] [--every 1s]`, a `top`-style view refreshed every step (default 1 s, 250 ms–10 s); the TUI / desktop kperf pages use the same API stream (`Kperf.Live`) | nothing | the section's counters and probes are opened when the first viewer starts and closed 10 s after the last one leaves |
+| **Logged** (interval strategy) | samples every `interval` with the aggregation of section 2.2 (rates, `count` / `p50` / `p90` / `max`, `top_hosts` and other top-N caps) | metric samples, as now | always open |
+| **Capture** (real time for N seconds) | `scribe kperf capture <section|metric> … --every 1s --for 60s [--pid P]`: stores every step for that window, then stops by itself; `--stop` ends it early; hibernation ends it | metric samples labelled `capture = <id>`, same names as logged ones | opened for the window |
+
+Capture rules: step 250 ms–60 s, `--for` up to `capture_max` (default 10 min, at most 1 h), one
+capture at a time; before it starts, the CLI prints the expected rows (series × steps) and asks when
+it is over 100,000 (`--yes` skips). Top-N caps and the privacy rule apply as in logged mode.
+`scribe kperf captures` lists them (id, sections, start, step, rows); `scribe metrics show
+--capture <id>` reads one back (section 5.3's query with a label filter). A capture's rows follow the
+sink's retention like any metric.
+
+### 12.3 Config
+
+Each section is `off`, `demand` (live and capture only) or `log` (also logged every `interval`).
+This replaces `counters`, `runq` and `perf` of section 3.1 (kperf has no released config yet, so
+there is nothing to migrate):
+
+```toml
+[modules.kperf]
+interval = "60s"
+capture_max = "10m"
+summary = "log"            # the summary counters (12.4), logged even when their sections are "demand"
+
+[modules.kperf.sections]
+net = "log"                # tiers 1 and 2 (hosts, top_hosts, by_process stay as in 3.1)
+sched = "demand"
+cpu = "demand"             # perf_hardware = "auto" as in 2.4
+mem = "demand"
+disk = "demand"
+fs = "off"
+syscalls = "off"
+tracepoints = "off"
+
+[modules.kperf.tracepoints]
+allow = ["skb:kfree_skb", "tcp:tcp_retransmit_skb", "sched:sched_switch"]
+```
+
+Sections a system can't serve (`syscalls` on macOS, say) are refused by the config check with the
+reason, as `runq` is now. The allowlist is checked against the kernel's tracepoint list at start;
+unknown names are a health warning, not a stop.
+
+### 12.4 Summary
+
+A first page (TUI page `Kperf`, desktop view `kperf`, `scribe kperf summary`) with up to three
+counters from each section, and the section list next to it to open one:
+
+| Section | Summary counters |
+|---|---|
+| `cpu` | CPU %, IPC, cache-miss % (IPC and cache-miss with a PMU only) |
+| `sched` | run-queue p99, context switches/s, execs/s |
+| `syscalls` | syscalls/s, top syscall, error % |
+| `fs` | opens/s, open errors/s, page-cache hit % |
+| `disk` | IOPS, MB/s, I/O latency p99 |
+| `net` | retransmit %, connect RTT p50, DNS p90 |
+| `mem` | available MB, major faults/s, memory pressure |
+| `tracepoints` | the three busiest allowlisted tracepoints |
+
+A section that is `off` shows as `off`; one with no source on this system as `—`. With
+`summary = "log"` the summary counters (~24 series) are logged at `interval`: about 35,000 rows
+a day at `60s` (~2 MB on SQLite), and the health checks of section 8 can use them. Opening a summary
+counter's section that is only `demand` starts its live view.
+
+### 12.5 Rows, cost and effort
+
+- Rows: logged sections add to section 7.1, roughly `cpu` 6, `sched` ~35 (with the runq histogram),
+  `syscalls` 17, `fs` 10, `disk` ~30 per disk, `mem` 6, `tracepoints` one per allowlisted name. A
+  1 s capture of `net` + `sched` for 60 s is ~25,000 rows at the caps.
+- CPU: `/proc` and perf counting are cheap. `syscalls` and `fs` probes run on **every** syscall /
+  open (tens of ns each); `disk` on every I/O. That is why they default to `off` / `demand`; the
+  load tool (`scribe-load`) gets a `--kperf` option to measure each section against NFR-2.
+- Tests: parsers for `/proc/diskstats`, `/proc/vmstat`, `/proc/meminfo`, `/proc/stat` from text
+  fixtures; macOS / Windows from byte fixtures; mode switching (live opens and closes, capture stops
+  on time and on hibernation); privacy (no path or command line reaches a sink); probes on the kernel
+  matrix.
+
+| Step | Work | Days |
+|---|---|---|
+| 7 | Section model, `off` / `demand` / `log`, live stream (`Kperf.Live`), open / close on demand, config check | 2–2.5 |
+| 8 | Captures: step timer, labels, row estimate, `captures` list, query by capture | 1.5–2 |
+| 9 | `cpu` (stalled cycles, CPU %), `mem`, `disk` from OS tables on all three systems | 2–3 |
+| 10 | BPF probes: `syscount`, `opens`, `block_rq` histograms; tracepoint counts for execs, forks, signals; allowlist | 2.5–3.5 |
+| 11 | Summary in CLI, TUI and desktop pages; mockups updated | 1–1.5 |
+| | **Added** | **9–12.5** |
+
+Phase 15 grows from 11.5–16.5 to 20.5–29 days.

@@ -11,6 +11,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- kperf spec: sections taken from the perf-tools map (CPU, scheduler, system calls, file systems, disk,
+  network, memory, tracepoints), each off, on demand or logged; a live view, timed captures stored
+  at up to 250 ms steps, and a summary page with up to three counters per section (section 12).
+  Phase 15 is now 20.5–29 days.
 - `scribe-load` (in `scribe-tests`): runs the real scribed pipeline with generated traffic at a set
   rate of new connections and reports CPU, memory, database lag and lost flows against NFR-1 – NFR-4
   (`--check` fails on a miss). First results in `workfiles/load-test.md`: 1,000 new connections/s
