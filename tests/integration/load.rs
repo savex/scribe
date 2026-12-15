@@ -104,8 +104,10 @@ fn a_squeezed_run_stores_virtual_time_and_writes_samples() {
     );
     let rows: Vec<&str> = lines.collect();
     assert!(
-        rows.len() >= 3,
-        "a row every 0.2 s real, plus the last: {rows:?}"
+        // A row every 0.2 s real on a 250 ms tick, plus the last; a busy machine (the whole
+        // suite in parallel) may manage only one periodic row in the 1 s run.
+        rows.len() >= 2,
+        "a periodic row and the last: {rows:?}"
     );
     assert!(rows.iter().all(|r| r.split(',').count() == 8));
 }

@@ -60,7 +60,24 @@ you to the `scribe` group. Open a new terminal afterwards so the membership appl
 sudo scripts/install/macos.sh install
 ```
 
-Either way, scribed runs as root under launchd and uses packet capture.
+Either way, scribed starts under launchd, opens packet capture and continues as the hidden user
+`_scribe`; a small helper stays root only to open the capture device and look up which program owns
+a connection. Data goes to `/Library/Application Support/scribe/data`.
+
+**Upgrading from a release where scribed ran as root:** your config is kept, so scribed keeps
+running as root until you move the data and set the user (the installer prints this too):
+
+```bash
+sudo launchctl bootout system/io.github.savex.scribed
+cd "/Library/Application Support/scribe"
+sudo mkdir data
+sudo find . -mindepth 1 -maxdepth 1 ! -name scribe.toml ! -name data -exec mv {} data/ \;
+sudo chown -R _scribe:scribe data /var/log/scribe
+```
+
+Then add `data_dir = "/Library/Application Support/scribe/data"` at the top of `scribe.toml` and
+`user = "_scribe"` under `[daemon]`, and install again. `--as-root` (install script) keeps root for
+a new config.
 
 ## Windows
 

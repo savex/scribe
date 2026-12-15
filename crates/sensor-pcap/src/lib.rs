@@ -4,6 +4,7 @@
 //! [`decode`] turns frames into TCP / UDP packets, [`flows`] turns packets into observations, and
 //! [`file`] reads pcap files so captures and fixtures replay through the same code.
 
+pub mod bpf;
 pub mod decode;
 pub mod ffi;
 pub mod file;
@@ -61,11 +62,36 @@ struct Running {
     thread: JoinHandle<()>,
 }
 
+/// Opens the capture in another process and hands the BPF descriptor over (macOS privilege
+/// split: `scribed`'s root helper). Gets the configured interface.
+#[cfg(unix)]
+pub type Opener =
+    Arc<dyn Fn(Option<&str>) -> Result<bpf::HandOver, SensorError> + Send + Sync + 'static>;
+
+/// What the capture thread reads from.
+enum Capture {
+    Pcap(ffi::Handle),
+    #[cfg(unix)]
+    Bpf(bpf::BpfReader),
+}
+
+impl Capture {
+    fn read(&mut self) -> Next<'_> {
+        match self {
+            Capture::Pcap(h) => h.read(),
+            #[cfg(unix)]
+            Capture::Bpf(r) => r.read(),
+        }
+    }
+}
+
 pub struct PcapSensor {
     /// Capture device; `None` or empty = automatic ([`choose_device`]).
     pub interface: Option<String>,
     payload: bool,
     clock: Arc<dyn Clock>,
+    #[cfg(unix)]
+    opener: Option<Opener>,
     running: Option<Running>,
 }
 
@@ -75,8 +101,44 @@ impl PcapSensor {
             interface,
             payload: true,
             clock: Arc::new(SystemClock),
+            #[cfg(unix)]
+            opener: None,
             running: None,
         }
+    }
+
+    /// Take the capture from `opener` instead of opening it here (every start, restarts after
+    /// hibernation included).
+    #[cfg(unix)]
+    pub fn with_opener(mut self, opener: Opener) -> Self {
+        self.opener = Some(opener);
+        self
+    }
+
+    /// Open the device here: (capture, device, local addresses, link type).
+    fn open_here(&self) -> Result<(Capture, String, Vec<IpAddr>, i32), SensorError> {
+        let lib = Lib::load().map_err(|e| SensorError::Io(std::io::Error::other(e)))?;
+        let devices = lib
+            .devices()
+            .map_err(|e| SensorError::Io(std::io::Error::other(e)))?;
+        let (device, local) = choose_device(&devices, self.interface.as_deref())
+            .map_err(|e| SensorError::Io(std::io::Error::other(e)))?;
+        let handle = lib.open(&device).map_err(|e| match e {
+            OpenError::Permission(m) => SensorError::Permission(format!("{device}: {m}")),
+            OpenError::Other(m) => SensorError::Io(std::io::Error::other(format!("{device}: {m}"))),
+        })?;
+        let linktype = handle.linktype();
+        Ok((Capture::Pcap(handle), device, local, linktype))
+    }
+
+    fn open(&self) -> Result<(Capture, String, Vec<IpAddr>, i32), SensorError> {
+        #[cfg(unix)]
+        if let Some(opener) = &self.opener {
+            let h = opener(self.interface.as_deref())?;
+            let reader = bpf::BpfReader::new(h.fd, h.buffer_len);
+            return Ok((Capture::Bpf(reader), h.device, h.local, h.linktype));
+        }
+        self.open_here()
     }
 
     pub fn with_clock(mut self, clock: Arc<dyn Clock>) -> Self {
@@ -102,17 +164,7 @@ impl Sensor for PcapSensor {
         if self.running.is_some() {
             return Ok(());
         }
-        let lib = Lib::load().map_err(|e| SensorError::Io(std::io::Error::other(e)))?;
-        let devices = lib
-            .devices()
-            .map_err(|e| SensorError::Io(std::io::Error::other(e)))?;
-        let (device, local) = choose_device(&devices, self.interface.as_deref())
-            .map_err(|e| SensorError::Io(std::io::Error::other(e)))?;
-        let mut handle = lib.open(&device).map_err(|e| match e {
-            OpenError::Permission(m) => SensorError::Permission(format!("{device}: {m}")),
-            OpenError::Other(m) => SensorError::Io(std::io::Error::other(format!("{device}: {m}"))),
-        })?;
-        let linktype = handle.linktype();
+        let (mut handle, device, local, linktype) = self.open()?;
         if !decode::supported(linktype) {
             return Err(SensorError::Io(std::io::Error::other(format!(
                 "{device}: link type {linktype} is not supported"

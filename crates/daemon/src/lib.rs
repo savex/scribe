@@ -4,6 +4,8 @@ pub mod api;
 pub mod app;
 pub mod chain;
 pub mod config;
+#[cfg(unix)]
+pub mod helper;
 pub mod logging;
 pub mod modules;
 pub mod pipeline;

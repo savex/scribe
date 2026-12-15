@@ -11,6 +11,11 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- macOS privilege split: scribed started as root with `[daemon] user` keeps a small root helper
+  (`scribed --privileged-helper`) that only reads the socket table and opens the capture device,
+  passing it back; every packet is read and parsed as that user, after hibernation too. The
+  installer and `.pkg` create the hidden user `_scribe` and, for a new config, set it with a
+  `data` folder; an existing config keeps root and gets a note (docs/install.md has the move).
 - Time-squeezed soak: `scripts/soak.sh start --squeeze N` runs scribed on a clock N times faster
   with N times the traffic (`scribe-load --time-scale`; 24 h at 50/s in 1 h), samples from inside
   scribe-load (`--samples`: memory, live heap from a counting allocator, open files, data, spool),
@@ -279,6 +284,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
 
 ### Fixed
+- The time-squeezed soak's integration test no longer fails on a busy machine (it asked for 3 sample
+  rows from a 1 s run; 2 are what it checks).
 - `scribe-load` kept every 250 ms memory and lag sample, so a 24 h soak counted its own growing
   lists (6 MiB at 14 h, 12 MiB after 18 h) as memory growth. Lags now go into a fixed 1 ms histogram
   and memory samples are thinned to at most 4,096, both allocated at the start.

@@ -41,6 +41,12 @@ if [[ $(uname -s) == Linux ]]; then
   [[ $owner == scribe ]] || fail "scribed runs as '$owner', not scribe"
 else
   sudo dseditgroup -o edit -a "$me" -t user scribe
+  # The privilege split: scribed as _scribe, its helper (capture, socket table) as root.
+  procs=$(ps -axo user=,command= | grep '[/]scribed' || true)
+  echo "$procs"
+  grep -Eq '^_scribe +[^ ]*/scribed( |$)' <<<"$procs" || fail "scribed does not run as _scribe"
+  grep -Eq '^root +[^ ]*/scribed --privileged-helper' <<<"$procs" || fail "no privileged helper running as root"
+  ! grep -Ev -- '--privileged-helper' <<<"$procs" | grep -Eq '^root +[^ ]*/scribed( |$)' || fail "a scribed other than the helper runs as root"
 fi
 group=$(stat -c %G "$run" 2>/dev/null || stat -f %Sg "$run")
 [[ $group == scribe ]] || fail "$run belongs to group '$group', not scribe"
@@ -63,6 +69,7 @@ if [[ $(uname -s) == Linux ]]; then
   ! getent group scribe >/dev/null || fail "group scribe left"
 else
   [[ ! -e /Library/LaunchDaemons/io.github.savex.scribed.plist ]] || fail "LaunchDaemon left"
+  ! id -u _scribe >/dev/null 2>&1 || fail "user _scribe left"
   ! dseditgroup -o read scribe >/dev/null 2>&1 || fail "group scribe left"
 fi
 echo "install check passed"

@@ -3,6 +3,8 @@
 
 mod app;
 mod chain;
+#[cfg(unix)]
+mod helper;
 mod logging;
 mod module_host;
 mod modules;

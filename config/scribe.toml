@@ -149,7 +149,8 @@ process_lookup = true
 # `hibernated` alert when it starts. "" = unlimited (warned at every start).
 max_hibernate = "4h"
 # Unix: continue as this user after opening storage and the sensor ("" = stay as started).
-# data_dir must belong to it. On Windows the installer sets the service account.
+# data_dir must belong to it. Installers set "scribe" (Linux) or "_scribe" (macOS, where a root
+# helper keeps capture and the socket table). On Windows the installer sets the service account.
 # user = "scribe"
 # This computer's name in records that leave it: the `machine` column of every event sink and the
 # `machine` field of webhooks. "" = the host name. Needs restart.

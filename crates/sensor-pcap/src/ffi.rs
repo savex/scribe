@@ -92,6 +92,11 @@ struct Api {
     datalink: unsafe extern "C" fn(*mut Pcap) -> c_int,
     geterr: unsafe extern "C" fn(*mut Pcap) -> *mut c_char,
     close: unsafe extern "C" fn(*mut Pcap),
+    /// Used only by the macOS privilege split.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    open_dead: Option<unsafe extern "C" fn(c_int, c_int) -> *mut Pcap>,
+    /// Not in Npcap.
+    selectable_fd: Option<unsafe extern "C" fn(*mut Pcap) -> c_int>,
 }
 
 /// A loaded libpcap.
@@ -184,6 +189,14 @@ impl Lib {
                 datalink: sym!("pcap_datalink"),
                 geterr: sym!("pcap_geterr"),
                 close: sym!("pcap_close"),
+                open_dead: lib
+                    .get(b"pcap_open_dead\0")
+                    .ok()
+                    .map(|f: libloading::Symbol<'_, _>| *f),
+                selectable_fd: lib
+                    .get(b"pcap_get_selectable_fd\0")
+                    .ok()
+                    .map(|f: libloading::Symbol<'_, _>| *f),
                 _lib: lib,
             };
             Ok(Lib(Arc::new(api)))
@@ -224,6 +237,44 @@ impl Lib {
             (self.0.freealldevs)(list);
         }
         Ok(out)
+    }
+
+    /// Compile `expr` for `linktype` (on a dead handle: nothing is opened) and set it on the BPF
+    /// descriptor `fd` (macOS privilege split: the helper opens the device itself, read-only).
+    #[cfg(target_os = "macos")]
+    pub fn set_filter_on(&self, fd: c_int, linktype: i32, expr: &str) -> Result<(), String> {
+        /// `_IOW('B', 103, struct bpf_program)` on 64-bit macOS.
+        const BIOCSETF: std::ffi::c_ulong = 0x8010_4267;
+        let open_dead = self
+            .0
+            .open_dead
+            .ok_or("this libpcap has no pcap_open_dead")?;
+        let expr = CString::new(expr).map_err(|_| "bad filter".to_owned())?;
+        // SAFETY: a dead handle we close on every path; prog is freed after use; BIOCSETF takes a
+        // struct bpf_program, which BpfProgram mirrors.
+        unsafe {
+            let p = open_dead(linktype, 65_535);
+            if p.is_null() {
+                return Err("pcap_open_dead failed".into());
+            }
+            let mut prog = BpfProgram {
+                bf_len: 0,
+                bf_insns: std::ptr::null_mut(),
+            };
+            let result = if (self.0.compile)(p, &mut prog, expr.as_ptr(), 1, 0xffff_ffff) != 0 {
+                Err(cstr((self.0.geterr)(p)))
+            } else {
+                let rc = libc::ioctl(fd, BIOCSETF, &mut prog);
+                (self.0.freecode)(&mut prog);
+                if rc == 0 {
+                    Ok(())
+                } else {
+                    Err(std::io::Error::last_os_error().to_string())
+                }
+            };
+            (self.0.close)(p);
+            result
+        }
     }
 
     /// Open `device` for capture of TCP and UDP: non-blocking reads, no promiscuous mode.
@@ -326,6 +377,14 @@ impl Handle {
     pub fn linktype(&self) -> i32 {
         // SAFETY: valid open handle.
         unsafe { (self.lib.0.datalink)(self.p) }
+    }
+
+    /// The descriptor libpcap reads from (the BPF device on macOS), where it has one.
+    pub fn selectable_fd(&self) -> Option<c_int> {
+        let f = self.lib.0.selectable_fd?;
+        // SAFETY: valid open handle.
+        let fd = unsafe { f(self.p) };
+        (fd >= 0).then_some(fd)
     }
 
     fn error(&self) -> String {

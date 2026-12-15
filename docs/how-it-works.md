@@ -6,8 +6,8 @@ It only looks at who connects where; it never reads or decrypts what is sent.
 
 ## The parts
 
-- **scribed** is the background service. It runs as root (or a service account on Windows) because
-  watching connections needs system rights.
+- **scribed** is the background service. It starts with system rights, because watching
+  connections needs them, and gives up what it can (see *Rights are dropped* below).
 - **scribe** is the command you type (`scribe status`, `scribe hosts`, `scribe alerts`). It asks
   scribed over a local connection that only this computer can use.
 - **scribe notify** runs in your desktop session and turns alerts into notifications.
@@ -91,7 +91,8 @@ batches), and none were lost at either rate.
 - **Pauses end.** `scribe daemon hibernate` always wakes up on its own, and the pause raises an alert.
 - **Rights are dropped** where the system allows: on Linux the service runs in a systemd sandbox
   as the user `scribe` with only the capture rights; on Windows it runs as its own service account,
-  not SYSTEM. On macOS it still runs as root, because packet capture needs it.
+  not SYSTEM; on macOS it runs as the user `_scribe`, with a small root helper that only opens the
+  capture device and reads which program owns a connection.
 - **Files are private.** scribed creates its database, spool and logs readable only by itself and
   its group.
 

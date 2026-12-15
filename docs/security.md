@@ -28,7 +28,7 @@ be scribed is refused.
 |---|---|
 | Linux | As set up by the package or install script, scribed runs on as the user `scribe` once the capture starts, and keeps only the capture rights. The systemd unit adds a sandbox: read-only system, private `/tmp`, a list of allowed system calls (`systemd-analyze security scribed` rates it). |
 | Windows | scribed runs as its own service account `NT SERVICE\scribed`, not SYSTEM, with only the rights to read the system's network events and write its own folders. |
-| macOS | scribed runs as root for now, because packet capture needs it. |
+| macOS | As set up by the installer or install script, scribed runs on as the hidden user `_scribe`. A small helper stays root for the two things that need it: opening the capture device and reading which program owns each connection. It reads no traffic itself: every packet is read by the unprivileged scribed. |
 
 ## Untrusted network data
 

@@ -3,14 +3,19 @@
 # Installer runs this as root; $3 is the target volume.
 #   - groups `scribe` (may read the API) and `scribe-admin` (may also control scribed); the
 #     person at the console joins `scribe`
-#   - /Library/Application Support/scribe (config and data, 0750), logs in /var/log/scribe and
-#     /Library/Logs/scribe; the config from /usr/local/share/scribe/scribe.toml only if there is
-#     none yet (upgrades keep it)
+#   - the hidden user `_scribe` that scribed continues as after start-up (`[daemon] user`; its
+#     root helper keeps capture and the socket table)
+#   - /Library/Application Support/scribe (config, root's), its `data` folder and /var/log/scribe
+#     (_scribe's), /Library/Logs/scribe; the config from /usr/local/share/scribe/scribe.toml only
+#     if there is none yet (upgrades keep it: one without `user = "_scribe"` keeps running as
+#     root, see scripts/install/macos.sh for the move)
 #   - the LaunchDaemon loaded and running (the LaunchAgent for `scribe notify` is loaded by each
 #     user: launchctl bootstrap gui/$(id -u) /Library/LaunchAgents/io.github.savex.scribe-notify.plist)
 set -euo pipefail
 SUPPORT="/Library/Application Support/scribe"
 SHARE=/usr/local/share/scribe
+ACCOUNT=_scribe
+DATA="$SUPPORT/data"
 LABEL=io.github.savex.scribed
 
 [[ ${3:-/} == / ]] || { echo "scribe: installed on $3; start it from that system"; exit 0; }
@@ -38,10 +43,42 @@ if [[ -n $user && $user != root && $user != _mbsetupuser && $user != loginwindow
   fi
 fi
 
-# Not writable by others: scribed refuses to start otherwise.
-install -d -m 0750 -o root -g wheel "$SUPPORT" /var/log/scribe /Library/Logs/scribe
+if ! id -u "$ACCOUNT" >/dev/null 2>&1; then
+  used=$(dscl . -list /Users UniqueID | awk '{ print $2 }')
+  uid=""
+  for id in $(seq 399 -1 200); do
+    grep -qx "$id" <<<"$used" || { uid=$id; break; }
+  done
+  [[ -n $uid ]] || { echo "scribe: no free user id between 200 and 399" >&2; exit 1; }
+  gid=$(dscl . -read /Groups/scribe PrimaryGroupID | awk '{ print $2 }')
+  dscl . -create "/Users/$ACCOUNT"
+  dscl . -create "/Users/$ACCOUNT" UniqueID "$uid"
+  dscl . -create "/Users/$ACCOUNT" PrimaryGroupID "$gid"
+  dscl . -create "/Users/$ACCOUNT" UserShell /usr/bin/false
+  dscl . -create "/Users/$ACCOUNT" NFSHomeDirectory /var/empty
+  dscl . -create "/Users/$ACCOUNT" RealName "scribe daemon"
+  dscl . -create "/Users/$ACCOUNT" IsHidden 1
+  dscl . -create "/Users/$ACCOUNT" Password '*'
+  echo "scribe: created the user $ACCOUNT (uid $uid)"
+fi
+
+# Not writable by others: scribed refuses to start otherwise. The config is root's (scribed reads
+# it as root at every start), readable by _scribe for reloads.
+install -d -m 0750 -o root -g scribe "$SUPPORT"
+install -d -m 0750 -o root -g wheel /Library/Logs/scribe
 if [[ ! -e $SUPPORT/scribe.toml ]]; then
-  install -m 0640 -o root -g wheel "$SHARE/scribe.toml" "$SUPPORT/scribe.toml"
+  install -m 0640 -o root -g scribe "$SHARE/scribe.toml" "$SUPPORT/scribe.toml"
+  sed -i '' -e "s|^# user = \"scribe\"$|user = \"$ACCOUNT\"|" \
+    -e "s|^# data_dir = \"/var/lib/scribe\"$|data_dir = \"$DATA\"|" "$SUPPORT/scribe.toml"
+fi
+chown root:scribe "$SUPPORT/scribe.toml"
+chmod 0640 "$SUPPORT/scribe.toml"
+if grep -Eq '^[[:space:]]*user[[:space:]]*=[[:space:]]*"'"$ACCOUNT"'"' "$SUPPORT/scribe.toml"; then
+  install -d -m 0750 -o "$ACCOUNT" -g scribe /var/log/scribe "$DATA"
+  chown -R "$ACCOUNT:scribe" /var/log/scribe "$DATA"
+else
+  install -d -m 0750 -o root -g wheel /var/log/scribe
+  echo "scribe: the existing config keeps scribed running as root (see /usr/local/share/scribe/uninstall.sh's notes, or the install guide, to change that)"
 fi
 # /var/run is emptied at boot: scribed creates /var/run/scribe with the scribe group itself.
 if [[ -d /var/run/scribe ]]; then chgrp scribe /var/run/scribe; fi

@@ -62,6 +62,10 @@ pub struct Args {
     /// With --set-secret: store a new random key and print it, instead of reading standard input
     #[arg(long, requires = "set_secret")]
     pub generate: bool,
+
+    /// Internal: the root helper of the macOS privilege split, started by scribed itself
+    #[arg(long, hide = true, conflicts_with_all = ["check_config", "service", "set_secret"])]
+    pub privileged_helper: bool,
 }
 
 /// Files scribed creates (database, spool, logs, audit chain) get no access for others: mode
@@ -83,6 +87,12 @@ fn restrict_umask() {}
 pub fn main() -> ExitCode {
     restrict_umask();
     let args = Args::parse();
+    if args.privileged_helper {
+        #[cfg(unix)]
+        return crate::helper::run();
+        #[cfg(not(unix))]
+        return ExitCode::from(EXIT_CONFIG);
+    }
     if let Some(reference) = &args.set_secret {
         let value = if args.generate {
             None
@@ -213,7 +223,7 @@ pub fn run_until(
 /// Opens storage, starts the platform sensor and runs the capture pipeline until `shutdown`
 /// completes.
 pub async fn serve(settings: Settings, shutdown: impl Future<Output = ()>) -> anyhow::Result<()> {
-    let sensor = platform_sensor(&settings);
+    let sensor = platform_sensor(&settings, privileged_helper(&settings)?);
     let options = ServeOptions {
         commands: None,
         api_socket: Some(settings.api_socket.clone()),
@@ -1132,12 +1142,44 @@ async fn shutdown_signal() {
 
 /// The sensor for this system, with the pcap sensor as the fallback when the native one can't
 /// start (specs 8.4). macOS uses pcap until the Network Extension arrives (phase 9).
-fn platform_sensor(settings: &Settings) -> Box<dyn Sensor> {
+/// The macOS privilege split: scribed started as root with `[daemon] user` keeps a root helper
+/// for capture and the socket table, so it can drop to that user and still restart capture
+/// (after hibernation) and attribute other users' flows. `None` elsewhere.
+#[cfg(unix)]
+type Helper = Option<Arc<crate::helper::HelperClient>>;
+#[cfg(not(unix))]
+type Helper = Option<std::convert::Infallible>;
+
+fn privileged_helper(settings: &Settings) -> anyhow::Result<Helper> {
+    #[cfg(target_os = "macos")]
+    {
+        // SAFETY: geteuid has no preconditions.
+        let root = unsafe { libc::geteuid() } == 0;
+        if root && !settings.config.daemon.user.trim().is_empty() {
+            let helper = crate::helper::spawn().context("cannot start the privileged helper")?;
+            info!("privileged helper started: capture and the socket table stay root, scribed will not");
+            return Ok(Some(helper));
+        }
+    }
+    let _ = settings;
+    Ok(None)
+}
+
+fn platform_sensor(settings: &Settings, helper: Helper) -> Box<dyn Sensor> {
     let iface = settings.config.sensor.interface.trim();
-    let pcap: Box<dyn Sensor> = Box::new(scribe_sensor_pcap::PcapSensor::new(
-        (!iface.is_empty()).then(|| iface.to_owned()),
-    ));
-    let pcap = with_process_lookup(settings, pcap);
+    #[allow(unused_mut)]
+    let mut pcap =
+        scribe_sensor_pcap::PcapSensor::new((!iface.is_empty()).then(|| iface.to_owned()));
+    #[cfg(unix)]
+    if let Some(h) = &helper {
+        pcap = pcap.with_opener(h.opener());
+    }
+    let pcap: Box<dyn Sensor> = Box::new(pcap);
+    let pcap = match helper {
+        #[cfg(unix)]
+        Some(h) if settings.config.sensor.process_lookup => attributed(pcap, h.table()),
+        _ => with_process_lookup(settings, pcap),
+    };
     #[cfg(target_os = "linux")]
     return Box::new(FallbackSensor::new(
         Box::new(scribe_sensor_linux::EbpfSensor::default()),
@@ -1161,15 +1203,20 @@ pub fn with_process_lookup(settings: &Settings, sensor: Box<dyn Sensor>) -> Box<
         return sensor;
     }
     match scribe_process::os_table() {
-        Some(table) => {
-            let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-            Box::new(scribe_process::Attributed::new(
-                sensor,
-                scribe_process::Resolver::new(table, clock),
-            ))
-        }
+        Some(table) => attributed(sensor, table),
         None => sensor,
     }
+}
+
+fn attributed(
+    sensor: Box<dyn Sensor>,
+    table: Box<dyn scribe_process::SocketTable>,
+) -> Box<dyn Sensor> {
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    Box::new(scribe_process::Attributed::new(
+        sensor,
+        scribe_process::Resolver::new(table, clock),
+    ))
 }
 
 /// A native sensor with a fallback: `start` tries the native one and, if it can't run, the

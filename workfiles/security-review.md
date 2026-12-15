@@ -27,7 +27,7 @@ Not applicable: option 9B (pcap + `libproc`) was chosen; the requirements stay f
 | Requirement | Result | Where |
 |---|---|---|
 | Linux: capture rights on one thread, the rest dropped; no ptrace for paths | Met (phase 7) | `daemon/src/privileges.rs` |
-| Parsers run after privileges are dropped | Met on Linux and Windows. **Open on macOS:** scribed runs as root there (pcap needs `/dev/bpf*`, `libproc` reads other users' sockets). A split (open the BPF devices as root, keep them across hibernation, drop to a user) is follow-up work; documented in `docs/security.md` | — |
+| Parsers run after privileges are dropped | Met on Linux and Windows; **on macOS since 2026-12-15**: scribed continues as `_scribe` (installers) and a root helper (`scribed --privileged-helper`, `crates/daemon/src/helper.rs`) answers only three requests over a socket pair: the socket table (`libproc`), a process path, and a BPF device opened by libpcap, passed back with `SCM_RIGHTS`. Every packet is read and parsed by the unprivileged scribed (`scribe_sensor_pcap::bpf`); requests ≤ 4 KiB, interface ≤ 256 bytes, empty environment. The config stays root's (its folder too), so `_scribe` can't change what root reads at the next start; data moves to `<support>/data`. An existing config without `user` keeps root (the installers print the move) | — |
 | systemd unit: `NoNewPrivileges`, `ProtectSystem=strict` + `ReadWritePaths`, `PrivateTmp`, `CapabilityBoundingSet`, `RestrictAddressFamilies`, `MemoryDenyWriteExecute` | Met | `packaging/linux/scribed.service` |
 | `SystemCallFilter=@system-service` | **Deviation.** The unit uses a deny list (`~@clock @cpu-emulation @module @mount @obsolete @raw-io @reboot @swap`), because `@system-service` leaves out `bpf()` and `perf_event_open()`, which the eBPF sensor needs. `CAP_DAC_READ_SEARCH` / `CAP_SYS_PTRACE` stay in the bounding set for socket-table attribution while root (pcap fallback); they are dropped with root | same |
 | Windows: service SID, not SYSTEM | Met (phase 8A step 3) | `scripts/install/windows/install-service.ps1`, MSI |
@@ -61,7 +61,7 @@ Not applicable: option 9B (pcap + `libproc`) was chosen; the requirements stay f
 
 ## Still open after this review
 
-1. macOS privilege split (parsers as root today).
+1. ~~macOS privilege split~~ done 2026-12-15 (root helper; see *Parsers run after privileges are dropped*). Checked by the macOS install and pkg checks (processes and their users), not yet run in CI.
 2. `storage.encrypt` (phase 13).
 3. UI security (phase 16).
 4. ~~Fuzzing~~ done: Fuzz run `49421848556` (2026-12-14, commit `9d13a15`): 30 min per target, no crashes; TLS ClientHello 256 M inputs, HTTP request 196 M, DNS message 145 M, QUIC Initial 138 M (735 M in all). Before each release, as the plan says.

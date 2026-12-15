@@ -2442,6 +2442,7 @@ dependencies = [
 name = "scribe-sensor-conformance"
 version = "0.3.0-alpha.2"
 dependencies = [
+ "libc",
  "scribe-core",
  "scribe-sensor-linux",
  "scribe-sensor-pcap",
@@ -2470,6 +2471,7 @@ dependencies = [
 name = "scribe-sensor-pcap"
 version = "0.3.0-alpha.2"
 dependencies = [
+ "libc",
  "libloading",
  "proptest",
  "scribe-core",

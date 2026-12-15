@@ -27,6 +27,41 @@ fn pcap_sensor_conforms() {
     }
 }
 
+/// The macOS privilege split: the device opened read-only by the root side and read through the
+/// handed-over descriptor (in one process here; scribed passes it from its helper).
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs root (/dev/bpf*)"]
+fn pcap_sensor_conforms_through_a_handed_over_device() {
+    use std::os::fd::AsRawFd;
+    use std::sync::Arc;
+
+    let opener: scribe_sensor_pcap::Opener = Arc::new(|interface| {
+        let h = scribe_sensor_pcap::bpf::open_for_handover(interface)?;
+        // SAFETY: reading the flags of a descriptor we hold.
+        let flags = unsafe { libc::fcntl(h.fd.as_raw_fd(), libc::F_GETFL) };
+        assert_eq!(
+            flags & libc::O_ACCMODE,
+            libc::O_RDONLY,
+            "a writable BPF descriptor can send packets"
+        );
+        Ok(h)
+    });
+    let mut sensor =
+        scribe_sensor_pcap::PcapSensor::new(Some(loopback_interface().into())).with_opener(opener);
+    let opts = SuiteOptions {
+        expect_process_info: false,
+        names_flows: false,
+        ..Default::default()
+    };
+    if let Err(failures) = run_sensor_suite(&mut sensor, &opts) {
+        panic!(
+            "pcap sensor through a handed-over device failed:\n{}",
+            failures.join("\n")
+        );
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "needs root, or CAP_BPF, CAP_PERFMON and CAP_NET_RAW; kernel 5.8+ (6.0+ on arm64)"]

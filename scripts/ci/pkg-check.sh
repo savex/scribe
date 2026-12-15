@@ -67,7 +67,12 @@ launchctl print system/io.github.savex.scribed >/dev/null || fail "the LaunchDae
 [[ -S /var/run/scribe/api.sock ]] || fail "scribed is not running (no API socket)"
 [[ -f /Library/LaunchAgents/io.github.savex.scribe-notify.plist ]] || fail "the notify LaunchAgent is missing"
 mode=$(sudo stat -f '%Lp %Su:%Sg' "$config")
-[[ $mode == "640 root:wheel" ]] || fail "$config is $mode, not 640 root:wheel"
+[[ $mode == "640 root:scribe" ]] || fail "$config is $mode, not 640 root:scribe"
+# The privilege split: scribed as _scribe, its helper (capture, socket table) as root.
+procs=$(ps -axo user=,command= | grep '[/]scribed' || true)
+echo "$procs"
+grep -Eq '^_scribe +[^ ]*/scribed( |$)' <<<"$procs" || fail "scribed does not run as _scribe"
+grep -Eq '^root +[^ ]*/scribed --privileged-helper' <<<"$procs" || fail "no privileged helper running as root"
 
 # The runner has no one at the console: join the group as the install would for that person.
 sudo dseditgroup -o edit -a "$me" -t user scribe
@@ -89,4 +94,5 @@ for f in /usr/local/bin/scribed /usr/local/bin/scribe /usr/local/share/scribe \
 done
 ! pkgutil --pkg-info io.github.savex.scribe >/dev/null 2>&1 || fail "the receipt is left"
 ! dseditgroup -o read scribe >/dev/null 2>&1 || fail "group scribe left"
+! id -u _scribe >/dev/null 2>&1 || fail "user _scribe left"
 echo "pkg check passed"

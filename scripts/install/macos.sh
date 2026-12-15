@@ -2,23 +2,26 @@
 # Installs or removes scribed as a launchd daemon by hand. The .pkg (plan phase 13) does the same
 # install and ships this script as /usr/local/share/scribe/uninstall.sh. Run with sudo.
 #
-#   scripts/install/macos.sh install [--from <dir>] [--no-join] [--dry-run]
+#   scripts/install/macos.sh install [--from <dir>] [--as-root] [--no-join] [--dry-run]
 #   scripts/install/macos.sh uninstall [--purge] [--dry-run]
 #
 # install    scribed and scribe to /usr/local/bin, the config to
-#            /Library/Application Support/scribe/scribe.toml (kept if it is there; data lives in the
-#            same folder), logs in /var/log/scribe and /Library/Logs/scribe, the groups `scribe` (may
-#            read the API) and `scribe-admin` (may also control scribed), the LaunchDaemon, loaded
+#            /Library/Application Support/scribe/scribe.toml (kept if it is there), data in its
+#            `data` folder, logs in /var/log/scribe and /Library/Logs/scribe, the groups `scribe`
+#            (may read the API) and `scribe-admin` (may also control scribed), the hidden system
+#            user `_scribe` that scribed continues as after start-up (`[daemon] user`; a root helper
+#            keeps opening /dev/bpf and reading the socket table for it), the LaunchDaemon, loaded
 #            and running. Run it again to upgrade. The `scribe notify` LaunchAgent goes to
-#            /Library/LaunchAgents/ (each user loads it). scribed runs as root: pcap needs /dev/bpf
-#            each time capture starts again after hibernation.
+#            /Library/LaunchAgents/ (each user loads it).
 # uninstall  stops and removes the daemon, the agent and the binaries (and what the .pkg added:
 #            /usr/local/share/scribe and its receipt); keeps the config, data, logs and groups
-#            unless --purge.
+#            unless --purge (which removes the user `_scribe` too).
 # --from     the folder with scribed and scribe: an extracted release archive (the default when
 #            this script sits in one), else this repository's release build
 #            (target/<this Mac's arch>-apple-darwin/release, target/universal-apple-darwin/release,
 #            target/release), which must be of this checkout (rebuild it otherwise).
+# --as-root  a new config leaves scribed running as root (data in the config's folder, as
+#            earlier releases did); an existing config is never changed: see the note it prints.
 # --no-join  don't add the person who ran sudo to the scribe group (added by default).
 # --dry-run  prints the commands instead of running them.
 #
@@ -36,6 +39,8 @@ DAEMON=/Library/LaunchDaemons/$LABEL.plist
 AGENT=/Library/LaunchAgents/io.github.savex.scribe-notify.plist
 SHARE=/usr/local/share/scribe
 PKG_ID=io.github.savex.scribe
+ACCOUNT=_scribe
+DATA="$SUPPORT/data"
 
 DRY=""
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
@@ -44,7 +49,7 @@ run() {
   if [[ -n $DRY ]]; then printf '    %s\n' "$*"; else "$@"; fi
 }
 
-usage() { sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 find_bins() {
   local from=$1 arch dir
@@ -122,11 +127,40 @@ make_group() {
   fi
 }
 
+# A free id for a hidden system user (200–399, as Apple's own daemons use).
+free_uid() {
+  local used id
+  used=$(dscl . -list /Users UniqueID | awk '{ print $2 }')
+  for id in $(seq 399 -1 200); do
+    grep -qx "$id" <<<"$used" || { echo "$id"; return; }
+  done
+  die "no free user id between 200 and 399"
+}
+
+# The hidden user scribed continues as: no login, no home, primary group scribe.
+make_user() {
+  id -u "$ACCOUNT" >/dev/null 2>&1 && return 0
+  local uid gid
+  uid=$(free_uid)
+  gid=$(dscl . -read /Groups/scribe PrimaryGroupID 2>/dev/null | awk '{ print $2 }')
+  [[ -n $gid || -n $DRY ]] || die "the scribe group has no id"
+  run dscl . -create "/Users/$ACCOUNT"
+  run dscl . -create "/Users/$ACCOUNT" UniqueID "$uid"
+  run dscl . -create "/Users/$ACCOUNT" PrimaryGroupID "${gid:-<scribe>}"
+  run dscl . -create "/Users/$ACCOUNT" UserShell /usr/bin/false
+  run dscl . -create "/Users/$ACCOUNT" NFSHomeDirectory /var/empty
+  run dscl . -create "/Users/$ACCOUNT" RealName "scribe daemon"
+  run dscl . -create "/Users/$ACCOUNT" IsHidden 1
+  run dscl . -create "/Users/$ACCOUNT" Password '*'
+  echo "    created the user $ACCOUNT (uid $uid)"
+}
+
 install_scribed() {
-  local from="" join=1
+  local from="" join=1 as_root=
   while [[ $# -gt 0 ]]; do
     case $1 in
       --from) from=${2:?--from needs a folder}; shift 2 ;;
+      --as-root) as_root=1; shift ;;
       --no-join) join=""; shift ;;
       --dry-run) DRY=1; shift ;;
       *) usage 2 ;;
@@ -149,6 +183,7 @@ install_scribed() {
   make_group scribe "scribe API (read)"
   make_group scribe-admin "scribe API (control)"
   [[ -z $join ]] || join_group
+  [[ -n $as_root ]] || { say "user $ACCOUNT"; make_user; }
 
   if loaded; then
     say "stopping the running scribed"
@@ -160,15 +195,39 @@ install_scribed() {
   run install -d -m 0755 -o root -g wheel "$BIN"
   run install -m 0755 -o root -g wheel "$bins/scribed" "$bins/scribe" "$BIN/"
 
-  say "config and data in $SUPPORT"
-  # Not writable by others (scribed refuses to start otherwise); clients only need the socket.
-  run install -d -m 0750 -o root -g wheel "$SUPPORT"
+  say "config in $SUPPORT"
+  # Root's: scribed reads it as root at every start, so the user it continues as must not be able
+  # to change it. Readable by that user (group scribe) for reloads.
+  run install -d -m 0750 -o root -g scribe "$SUPPORT"
+  local owner=root
   if [[ -e $SUPPORT/scribe.toml ]]; then
     echo "    config kept (it exists)"
+    if grep -Eq '^[[:space:]]*user[[:space:]]*=[[:space:]]*"'"$ACCOUNT"'"' "$SUPPORT/scribe.toml"; then
+      owner=$ACCOUNT
+    elif [[ -z $as_root ]]; then
+      echo "    note: scribed keeps running as root with this config; to leave root, stop it, move the"
+      echo "    data into $DATA (sudo chown -R $ACCOUNT:scribe it) and set, then reinstall:"
+      echo "        data_dir = \"$DATA\"   (top level)"
+      echo "        user = \"$ACCOUNT\"   (under [daemon])"
+    fi
   else
-    run install -m 0640 -o root -g wheel "$config" "$SUPPORT/scribe.toml"
+    run install -m 0640 -o root -g scribe "$config" "$SUPPORT/scribe.toml"
+    if [[ -z $as_root ]]; then
+      owner=$ACCOUNT
+      run sed -i '' -e "s|^# user = \"scribe\"$|user = \"$ACCOUNT\"|" \
+        -e "s|^# data_dir = \"/var/lib/scribe\"$|data_dir = \"$DATA\"|" "$SUPPORT/scribe.toml"
+    fi
   fi
-  run install -d -m 0750 -o root -g wheel "$LOGS" "$STDERR_LOGS"
+  run chown root:scribe "$SUPPORT/scribe.toml"
+  run chmod 0640 "$SUPPORT/scribe.toml"
+  run install -d -m 0750 -o "$owner" -g scribe "$LOGS"
+  if [[ $owner != root ]]; then
+    say "data $DATA, logs $LOGS (the user $ACCOUNT's)"
+    run install -d -m 0750 -o "$ACCOUNT" -g scribe "$DATA"
+    # Written while scribed ran as root: they belong to the user it now continues as.
+    run chown -R "$ACCOUNT:scribe" "$DATA" "$LOGS"
+  fi
+  run install -d -m 0750 -o root -g wheel "$STDERR_LOGS"
   # /var/run is emptied at boot: scribed creates /var/run/scribe with the scribe group itself.
   if [[ -d /var/run/scribe ]]; then
     run chgrp scribe /var/run/scribe
@@ -214,12 +273,13 @@ uninstall_scribed() {
   if [[ -n $DRY || -d $SHARE ]]; then run rm -rf "$SHARE"; fi
   if [[ -n $DRY ]] || pkgutil --pkg-info "$PKG_ID" >/dev/null 2>&1; then run pkgutil --forget "$PKG_ID"; fi
   if [[ -n $purge ]]; then
-    say "removing config, data, logs and the groups"
+    say "removing config, data, logs, the user and the groups"
     run rm -rf "$SUPPORT" "$LOGS" "$STDERR_LOGS" /var/run/scribe
+    if [[ -n $DRY ]] || id -u "$ACCOUNT" >/dev/null 2>&1; then run dscl . -delete "/Users/$ACCOUNT"; fi
     if [[ -n $DRY ]] || dseditgroup -o read scribe-admin >/dev/null 2>&1; then run dseditgroup -o delete scribe-admin; fi
     if [[ -n $DRY ]] || dseditgroup -o read scribe >/dev/null 2>&1; then run dseditgroup -o delete scribe; fi
   else
-    echo "    kept: $SUPPORT, $LOGS, $STDERR_LOGS and the groups (--purge removes them)"
+    echo "    kept: $SUPPORT, $LOGS, $STDERR_LOGS, the user $ACCOUNT and the groups (--purge removes them)"
   fi
   echo "    users who loaded the notify agent: launchctl bootout gui/\$(id -u)/io.github.savex.scribe-notify"
   say "scribed removed"
