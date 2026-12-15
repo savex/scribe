@@ -286,6 +286,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
 
 ### Fixed
+- The `scribe notify` restart test no longer fails on Windows when the old pipe instance is still
+  held for a moment (Tests run 49612476980); it retries the restart for up to 5 s.
 - The time-squeezed soak's integration test no longer fails on a busy machine (it asked for 3 sample
   rows from a 1 s run; 2 are what it checks).
 - `scribe-load` kept every 250 ms memory and lag sample, so a 24 h soak counted its own growing

@@ -184,6 +184,21 @@ async fn notify_agent_skips_low_scores_but_never_hibernation() {
     server.stop().await;
 }
 
+/// Start the mock scribed again on `socket`. On Windows the old pipe instance lives until the
+/// agent has closed its end, and creating the first instance of a pipe fails until then.
+async fn start_again(state: Scenario, socket: &Path) -> MockApiServer {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        match MockApiServer::start(state.clone(), socket) {
+            Ok(server) => return server,
+            Err(e) if e.contains("in use") && std::time::Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            Err(e) => panic!("{e}"),
+        }
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn notify_agent_waits_for_scribed_and_catches_up_after_a_restart() {
     let dir = tempfile::tempdir().unwrap();
@@ -202,7 +217,7 @@ async fn notify_agent_waits_for_scribed_and_catches_up_after_a_restart() {
 
     // Raised while the agent was away; alert 1 must not show again.
     state.alerts.push(alert(2, "plaintext", 60));
-    let server = MockApiServer::start(state, &socket).unwrap();
+    let server = start_again(state, &socket).await;
     let caught_up = agent.next().await;
     assert!(
         caught_up.body.starts_with("h2.example.com"),
