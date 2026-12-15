@@ -78,4 +78,14 @@ break it.
 | **WiX** | Builds the Windows `.msi` installer. |
 | **GitHub attestations** | Proof of which workflow built each released file. |
 
-A desktop app (Tauri) is planned in [`ui/`](../ui); it will use the same local API.
+## Planned
+
+| Piece | Used for |
+|---|---|
+| **ratatui** with **crossterm** | `scribe tui`, a terminal interface inside the `scribe` command, for servers over SSH. |
+| **Tauri 2** with **Svelte 5** | A desktop and tray app in [`ui/`](../ui). |
+| **polkit**, **Authorization Services**, **UAC** | Asking the system for an administrator when an interface changes something. |
+| **perf events** and fixed eBPF probes | The kernel metrics module (`kperf`) on Linux. |
+
+Both interfaces share one Rust crate and use the same local API as the `scribe` command
+([plan](../workfiles/ui-spec.md)).

@@ -151,6 +151,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- Readme and docs brought up to date: live capture works (the preview banner said it didn't), the
+  encrypted DNS module, hardening results (load, fuzzing, security review), the kperf and interface
+  plans, a fuller code layout and the load-test command; `docs/how-it-works.md` gains *What it costs*,
+  `docs/tech-stack.md` a *Planned* table.
 - First Fuzz workflow run (`49421848556`): the four packet parsers 30 minutes each, 735 million
   inputs, no crashes; recorded in the plan, status, test approach and security review.
 - Fewer thread wake-ups per connection: sensors send straight into scribed's loop (`Sensor::start`

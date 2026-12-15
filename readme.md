@@ -11,8 +11,9 @@
 It tells you which hosts are contacted, by which program, how often, and whether the traffic is encrypted.
 It learns what is normal for your machine and warns you when something new or unusual appears.
 
-> **Status: preview.** The building blocks are ready and tested, but scribe does not capture live traffic yet.
-> See [Project status](#project-status).
+> **Status: preview.** scribe captures live traffic on Linux, macOS and Windows and runs as a service.
+> Packages come with the first release. Hardening is being finished; kernel metrics and the terminal and
+> desktop interfaces are planned next. See [Project status](#project-status).
 
 ## Why use it
 
@@ -73,8 +74,10 @@ scribe then records the public name it can see and marks the connection as `ech`
 
 Modules are built-in features that you can switch on or off.
 **URL tracking** (on by default) records the address of each plain HTTP request.
+**Encrypted DNS detection** (off by default) shows which programs look up names over DNS over
+HTTPS, TLS or QUIC instead of the system's resolver.
 **Heartbeats** (off by default) let a central database notice a computer that stops reporting.
-More modules can be added later, for example kernel performance metrics.
+**Kernel metrics** (`kperf`, planned) will add connection quality per host and system counters.
 
 ### 4. The policy decides if it is normal
 
@@ -188,11 +191,13 @@ Every setting is explained in [docs/configuration.md](docs/configuration.md), wi
 
 ## Planned interfaces
 
-Today scribe is used from the command line. Two interfaces are being designed on top of the same
-local API (plan phase 16, [ui-spec.md](workfiles/ui-spec.md)); these are clickable mockups with made-up data,
-not working apps yet.
+Today scribe is used from the command line. Two interfaces are planned on top of the same
+local API (plan phase 16, [ui-spec.md](workfiles/ui-spec.md)), the terminal UI first. Both draw from one
+shared Rust crate, so they behave the same. They are read-only for members of the `scribe` group;
+a change asks the system for an administrator (polkit on Linux, Authorization Services on macOS,
+UAC on Windows). Below are clickable mockups with made-up data, not working apps yet.
 
-**Desktop and tray app** (Tauri; [mockup](workfiles/ui_mockup/tauri.html)): a five-line summary
+**Desktop and tray app** (Tauri 2 with Svelte 5; [mockup](workfiles/ui_mockup/tauri.html)): a five-line summary
 at the top, one page per module, and switches such as mode that apply after a 3-second countdown
 in the status bar. Changes ask for an administrator's password.
 
@@ -202,6 +207,11 @@ in the status bar. Changes ask for an administrator's password.
 for servers over SSH, with a `top`-style summary and a HIEW-style key line.
 
 ![Terminal UI mockup: host list with the summary, a mode change counting down and the key line](docs/images/mockup-tui.png)
+
+Both have a **kperf** page for the planned kernel metrics module (plan phase 15,
+[kperf-spec.md](workfiles/kperf-spec.md)): sections such as CPU, scheduler, system calls, disk,
+network and memory, a summary with a few counters from each, a live view, and timed captures from
+a quarter of a second to an hour.
 
 ## Documentation
 
@@ -229,8 +239,13 @@ The [docs](docs/README.md) folder has guides in plain language:
 | Native sensors for Linux (eBPF) and Windows (ETW); macOS keeps packet capture with the socket table | Done |
 | PostgreSQL: a central history and a shared state store | Done |
 | Installers: `.deb`, `.rpm`, MSI, macOS `.pkg`; signed releases | Done (first published with the next release) |
+| Encrypted DNS detection module | Done |
+| Hardening: load tests, fuzzing, security review | Mostly done: under 2 % of one core at 50 new connections/s on macOS and Linux, about 13–14 % at 1,000/s, about 31 MiB of memory at most; 735 million fuzz inputs without a crash; review against the security design done. A 24-hour soak test is running |
+| Kernel metrics module (`kperf`) | Planned (phase 15) |
+| Terminal UI and desktop app | Planned (phase 16, terminal UI first) |
 
-Details: [workfiles/status.md](workfiles/status.md) and [workfiles/plan.md](workfiles/plan.md).
+Details: [workfiles/status.md](workfiles/status.md), [workfiles/plan.md](workfiles/plan.md),
+[load tests](workfiles/load-test.md) and the [security review](workfiles/security-review.md).
 Changes: [changelog.md](changelog.md).
 
 ## For developers
@@ -260,6 +275,7 @@ cargo build                                           # SQLite storage only
 cargo build --features postgres                       # add PostgreSQL
 cargo nextest run --workspace --all-features          # all fast tests (or: cargo test)
 cargo run -p scribe-test-support --bin gen-fixtures   # regenerate test captures and fuzz seeds
+cargo run --release -p scribe-tests --bin scribe-load -- --rate 50 --check   # load test (NFR-1 – NFR-4)
 ```
 
 For a local run, keep data in a folder you own and log to the terminal:
@@ -282,7 +298,11 @@ Exit codes: `0` success, `1` failure, `2` usage or configuration error.
 crates/
   core/                 shared types: flow events, modes, sensor interface, clock
   enrich/               host names from TLS, HTTP, DNS and QUIC; security detection
+  policy/               modes, scoring, threat lists, alert dedupe
+  alerts/               alert outputs: log, webhook, rate limits
+  net/                  outgoing HTTPS for webhooks and threat lists
   secrets/              secret references and key generation
+  process/              program of each connection from the system's socket table
   sensor-linux/         eBPF sensor (Linux)
   sensor-windows/       ETW sensor (Windows)
   sensor-pcap/          libpcap / Npcap fallback
@@ -293,6 +313,7 @@ crates/
   module-api/           interface for modules
   module-url/           URL tracking module (feature `url`, on by default)
   module-heartbeat/     heartbeats for a central sink (feature `heartbeat`, enabled in config)
+  module-encdns/        encrypted DNS detection (feature `encdns`, enabled in config)
   *-conformance/        test suites every storage backend, sensor and module must pass
   test-support/         test helpers, packet builders, fixture generator
   daemon/               the scribed service
@@ -304,7 +325,7 @@ ui/                     optional desktop app (planned)
 config/                 default configuration
 testdata/               sample captures, scenarios, database snapshots
 fuzz/                   fuzz targets and seeds
-tests/                  smoke, integration and scenario tests
+tests/                  smoke, integration, scenario and end-to-end tests; the load tool scribe-load
 workfiles/              specification, plan, diagrams, test approach, status
 ```
 

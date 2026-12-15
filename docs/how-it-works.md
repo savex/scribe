@@ -63,7 +63,23 @@ flowchart LR
    knows whether they may only read or also change things.
 
 **Modules** add features without touching the core. The URL module records the addresses of
-unencrypted web requests, with private parts removed.
+unencrypted web requests, with private parts removed. The encrypted DNS module shows programs that
+look up names over DNS over HTTPS, TLS or QUIC. The heartbeat module lets a central database notice a
+computer that went quiet. A kernel metrics module (`kperf`: connection quality per host, system
+counters) is planned.
+
+## What it costs
+
+Measured with the load tool (`scribe-load`, generated traffic, every connection stored in SQLite;
+[details](../workfiles/load-test.md)):
+
+| Load | CPU, share of one core | Memory |
+|---|---|---|
+| 50 new connections a second (a busy desktop) | about 1.5 % on macOS and Linux | under 20 MiB |
+| 1,000 new connections a second | about 13–14 % | about 31 MiB at most |
+
+A connection reaches the database within about a quarter of a second (the storage writes in
+batches), and none were lost at either rate.
 
 ## What keeps it safe
 
@@ -74,7 +90,10 @@ unencrypted web requests, with private parts removed.
   of records that shows if someone edits or deletes them (`scribe audit verify`).
 - **Pauses end.** `scribe daemon hibernate` always wakes up on its own, and the pause raises an alert.
 - **Rights are dropped** where the system allows: on Linux the service runs in a systemd sandbox
-  with only the rights it needs.
+  as the user `scribe` with only the capture rights; on Windows it runs as its own service account,
+  not SYSTEM. On macOS it still runs as root, because packet capture needs it.
+- **Files are private.** scribed creates its database, spool and logs readable only by itself and
+  its group.
 
 More detail, with the internal design, is in [`workfiles/diagram.md`](../workfiles/diagram.md) and
 [`workfiles/specs.md`](../workfiles/specs.md).
