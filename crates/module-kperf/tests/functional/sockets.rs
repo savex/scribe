@@ -111,10 +111,13 @@ mod naming {
             addr("198.51.100.7:443"),
             key("api.example.com"),
         );
-        let r = s.read(&[
-            open("192.0.2.2:50000", "198.51.100.7:443", 1, 20_000, 0),
-            open("192.0.2.2:50001", "203.0.113.9:443", 2, 80_500, 0),
-        ]);
+        let r = s.read(
+            &[
+                open("192.0.2.2:50000", "198.51.100.7:443", 1, 20_000, 0),
+                open("192.0.2.2:50001", "203.0.113.9:443", 2, 80_500, 0),
+            ],
+            true,
+        );
         assert_eq!(
             r,
             vec![
@@ -136,15 +139,18 @@ mod naming {
     #[test]
     fn loopback_accepted_and_listening_sockets_are_left_out() {
         let mut s = Sockets::default();
-        let r = s.read(&[
-            listening("0.0.0.0:8080"),
-            listening("[2001:db8::2]:9000"),
-            open("127.0.0.1:50000", "127.0.0.1:8080", 1, 50, 0),
-            open("192.0.2.2:8080", "198.51.100.20:61000", 2, 900, 0), // accepted on 0.0.0.0:8080
-            open("[2001:db8::2]:9000", "[2001:db8::20]:61000", 3, 900, 0), // accepted
-            open("[::1]:50000", "[::1]:9", 4, 50, 0),
-            open("192.0.2.2:50002", "198.51.100.7:443", 5, 9_000, 0),
-        ]);
+        let r = s.read(
+            &[
+                listening("0.0.0.0:8080"),
+                listening("[2001:db8::2]:9000"),
+                open("127.0.0.1:50000", "127.0.0.1:8080", 1, 50, 0),
+                open("192.0.2.2:8080", "198.51.100.20:61000", 2, 900, 0), // accepted on 0.0.0.0:8080
+                open("[2001:db8::2]:9000", "[2001:db8::20]:61000", 3, 900, 0), // accepted
+                open("[::1]:50000", "[::1]:9", 4, 50, 0),
+                open("192.0.2.2:50002", "198.51.100.7:443", 5, 9_000, 0),
+            ],
+            true,
+        );
         assert_eq!(r.len(), 1, "{r:?}");
         assert_eq!(r[0].key.0, "198.51.100.7");
     }
@@ -152,28 +158,46 @@ mod naming {
     #[test]
     fn retransmits_are_counted_since_the_last_tick() {
         let mut s = Sockets::default();
-        s.read(&[open("192.0.2.2:50000", "198.51.100.7:443", 1, 10, 5)]);
-        let r = s.read(&[
-            open("192.0.2.2:50000", "198.51.100.7:443", 1, 10, 8), // +3
-            open("192.0.2.2:50001", "198.51.100.7:443", 2, 10, 2), // new since: all 2
-        ]);
+        s.read(
+            &[open("192.0.2.2:50000", "198.51.100.7:443", 1, 10, 5)],
+            true,
+        );
+        let r = s.read(
+            &[
+                open("192.0.2.2:50000", "198.51.100.7:443", 1, 10, 8), // +3
+                open("192.0.2.2:50001", "198.51.100.7:443", 2, 10, 2), // new since: all 2
+            ],
+            true,
+        );
         let retrans: Vec<_> = r.iter().map(|x| x.retrans).collect();
         assert_eq!(retrans, vec![Some(3.0), Some(2.0)]);
         // No growth: no value (connections without retransmits give none).
-        let r = s.read(&[open("192.0.2.2:50001", "198.51.100.7:443", 2, 10, 2)]);
+        let r = s.read(
+            &[open("192.0.2.2:50001", "198.51.100.7:443", 2, 10, 2)],
+            true,
+        );
         assert_eq!(r[0].retrans, None);
         assert_eq!(r[0].srtt_ms, Some(0.01));
         // The same cookie with a lower total is a new socket.
-        let r = s.read(&[open("192.0.2.2:50000", "198.51.100.7:443", 1, 10, 1)]);
+        let r = s.read(
+            &[open("192.0.2.2:50000", "198.51.100.7:443", 1, 10, 1)],
+            true,
+        );
         assert_eq!(r[0].retrans, Some(1.0));
     }
 
     #[test]
     fn clearing_makes_the_next_reading_a_baseline_again() {
         let mut s = Sockets::default();
-        s.read(&[open("192.0.2.2:50000", "198.51.100.7:443", 1, 10, 5)]);
+        s.read(
+            &[open("192.0.2.2:50000", "198.51.100.7:443", 1, 10, 5)],
+            true,
+        );
         s.clear();
-        let r = s.read(&[open("192.0.2.2:50000", "198.51.100.7:443", 1, 10, 9)]);
+        let r = s.read(
+            &[open("192.0.2.2:50000", "198.51.100.7:443", 1, 10, 9)],
+            true,
+        );
         assert_eq!(r[0].retrans, None);
     }
 
@@ -182,11 +206,17 @@ mod naming {
         let mut s = Sockets::default();
         let (src, dst) = (addr("192.0.2.2:50000"), addr("198.51.100.7:443"));
         s.flow(src, dst, key("api.example.com"));
-        s.read(&[]); // noted this tick: kept though no socket yet
-        let r = s.read(&[open("192.0.2.2:50000", "198.51.100.7:443", 1, 10, 0)]);
+        s.read(&[], true); // noted this tick: kept though no socket yet
+        let r = s.read(
+            &[open("192.0.2.2:50000", "198.51.100.7:443", 1, 10, 0)],
+            true,
+        );
         assert_eq!(r[0].key.0, "api.example.com");
-        s.read(&[]); // socket gone
-        let r = s.read(&[open("192.0.2.2:50000", "198.51.100.7:443", 2, 10, 0)]);
+        s.read(&[], true); // socket gone
+        let r = s.read(
+            &[open("192.0.2.2:50000", "198.51.100.7:443", 2, 10, 0)],
+            true,
+        );
         assert_eq!(
             r[0].key.0, "198.51.100.7",
             "a later socket isn't the old flow"

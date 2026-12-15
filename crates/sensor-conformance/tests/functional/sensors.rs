@@ -77,6 +77,90 @@ fn ebpf_sensor_conforms() {
     }
 }
 
+/// kperf's probes (kperf spec 4) load, attach and read through mmap on this kernel; dropping one
+/// detaches it, so it loads again.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs root, or CAP_BPF and CAP_PERFMON; kernel 5.8+ (6.0+ on arm64)"]
+fn kperf_probes_load_and_read() {
+    use std::sync::Arc;
+
+    use scribe_module_api::probe::{RUNQLAT, TCP_RETRANSMIT};
+    use scribe_module_api::{ProbeHost, ProbeOptions, ProbeReading};
+    use scribe_sensor_linux::probes::LinuxProbeHost;
+
+    let host = LinuxProbeHost::new(Arc::new(|job| job()));
+    for round in 0..2 {
+        let mut runq = host
+            .open(RUNQLAT, &ProbeOptions::default())
+            .unwrap_or_else(|e| panic!("runqlat (round {round}): {e}"));
+        // Wakeups to measure: threads that sleep and wake.
+        let sleepers: Vec<_> = (0..4)
+            .map(|_| {
+                std::thread::spawn(|| {
+                    for _ in 0..50 {
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                    }
+                })
+            })
+            .collect();
+        for t in sleepers {
+            t.join().unwrap();
+        }
+        let ProbeReading::Histogram(h) = runq.read().expect("read runqlat") else {
+            panic!("runqlat gave no histogram");
+        };
+        assert!(h.iter().sum::<u64>() > 0, "no run-queue latencies: {h:?}");
+        drop(runq);
+
+        let mut retrans = host
+            .open(TCP_RETRANSMIT, &ProbeOptions::default())
+            .unwrap_or_else(|e| panic!("tcp_retransmit (round {round}): {e}"));
+        let ProbeReading::Retransmits { lost, .. } = retrans.read().expect("read tcp_retransmit")
+        else {
+            panic!("tcp_retransmit gave no events");
+        };
+        assert_eq!(lost, 0);
+        if round == 0 {
+            // A connect nobody answers (documentation address): the SYN is sent again after the
+            // initial RTO of 1 s. Without a route there's nothing to retry.
+            let peer: std::net::SocketAddr = "192.0.2.1:9".parse().unwrap();
+            let refused = std::net::TcpStream::connect_timeout(
+                &peer,
+                std::time::Duration::from_millis(2_500),
+            );
+            match refused {
+                Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
+                    let ProbeReading::Retransmits { events, .. } =
+                        retrans.read().expect("read tcp_retransmit")
+                    else {
+                        panic!("tcp_retransmit gave no events");
+                    };
+                    assert!(
+                        events.iter().any(|r| r.remote == peer),
+                        "no SYN retry to {peer} among {events:?}"
+                    );
+                }
+                other => eprintln!("no SYN retry checked: connect to {peer} gave {other:?}"),
+            }
+        }
+    }
+    // Only scribed's threads: another process's tgid sees none of this one's wakeups.
+    let mut scoped = host
+        .open(
+            RUNQLAT,
+            &ProbeOptions {
+                tgid: Some(u32::MAX),
+            },
+        )
+        .expect("runqlat for one process");
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let ProbeReading::Histogram(h) = scoped.read().expect("read") else {
+        panic!("runqlat gave no histogram");
+    };
+    assert_eq!(h.iter().sum::<u64>(), 0, "{h:?}");
+}
+
 #[cfg(windows)]
 #[test]
 #[ignore = "needs Administrator rights (an ETW session)"]

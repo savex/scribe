@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 use scribe_core::{Clock, Notes, Observation};
 use scribe_module_api::{
     ConfigDoc, DnsTiming, Emitter, FlowContext, Module, ModuleContext, ModuleError, ModuleHealth,
-    Reload, Retransmit, Signal,
+    Privilege, ProbeHost, Reload, Retransmit, Signal,
 };
 use serde_json::Value;
 
@@ -59,6 +59,7 @@ pub struct ModuleHost {
     budget: Duration,
     clock: Option<Arc<dyn Clock>>,
     data_dir: Option<PathBuf>,
+    probes: Option<Arc<dyn ProbeHost>>,
 }
 
 impl ModuleHost {
@@ -85,6 +86,7 @@ impl ModuleHost {
             budget: HOOK_BUDGET,
             clock: None,
             data_dir: None,
+            probes: None,
         })
     }
 
@@ -96,6 +98,12 @@ impl ModuleHost {
     /// The directory modules keep their files in (`data_dir`).
     pub fn with_data_dir(mut self, dir: PathBuf) -> Self {
         self.data_dir = Some(dir);
+        self
+    }
+
+    /// The kernel probe host, given to modules that declare `Privilege::Bpf`.
+    pub fn with_probes(mut self, probes: Arc<dyn ProbeHost>) -> Self {
+        self.probes = Some(probes);
         self
     }
 
@@ -127,6 +135,13 @@ impl ModuleHost {
                 emitter: emitter(id),
                 state: state.remove(id).unwrap_or_default(),
                 data_dir: self.data_dir.clone(),
+                probes: self.probes.clone().filter(|_| {
+                    slot.module
+                        .manifest()
+                        .needs
+                        .privileges
+                        .contains(&Privilege::Bpf)
+                }),
             };
             let started = guarded(|| slot.module.start(ctx)).unwrap_or_else(|why| {
                 Err(ModuleError::Start(format!(

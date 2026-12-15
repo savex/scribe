@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 scribe-core.workspace = true
+scribe-module-api.workspace = true
 scribe-process.workspace = true
 scribe-sensor-pcap.workspace = true
 thiserror.workspace = true

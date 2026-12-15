@@ -8,7 +8,8 @@ use std::time::{Duration, SystemTime};
 use scribe_core::{HumanDuration, MetricSample, ModuleRecord};
 use scribe_module_api::{
     ConfigDoc, FlowContext, FlowHook, HookOutput, Manifest, Module, ModuleContext, ModuleError,
-    ModuleHealth, RecordKind, Reload, SectionError, Signal, Source,
+    ModuleHealth, Probe, ProbeError, ProbeHost, ProbeOptions, ProbeReading, RecordKind, Reload,
+    SectionError, Signal, Source,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -66,6 +67,7 @@ pub fn module_context(clock: &FakeClock) -> (ModuleContext, Arc<RecordingEmitter
         emitter: emitter.clone(),
         state: Default::default(),
         data_dir: None,
+        probes: None,
     };
     (ctx, emitter)
 }
@@ -463,5 +465,109 @@ impl Module for MisbehavingModule {
 
     fn flow_hook(&self) -> Option<&dyn FlowHook> {
         Some(&self.hook)
+    }
+}
+
+/// A kernel probe host (`ProbeHost`) that hands out scripted readings and records what was
+/// opened. Clones share their state.
+#[derive(Clone, Default)]
+pub struct FakeProbeHost {
+    state: Arc<Mutex<ProbeState>>,
+}
+
+#[derive(Default)]
+struct ProbeState {
+    opened: Vec<(String, ProbeOptions)>,
+    open_now: usize,
+    queued: std::collections::HashMap<String, std::collections::VecDeque<ProbeReading>>,
+    refused: std::collections::HashMap<String, ProbeError>,
+}
+
+impl FakeProbeHost {
+    /// The next read of probe `name` gives `reading`; with none queued a probe gives the last
+    /// histogram again (runqlat) or no retransmits.
+    pub fn queue(&self, name: &str, reading: ProbeReading) {
+        let mut s = self.state.lock().unwrap();
+        s.queued
+            .entry(name.to_owned())
+            .or_default()
+            .push_back(reading);
+    }
+
+    /// Opening `name` fails with `error` from now on.
+    pub fn refuse(&self, name: &str, error: ProbeError) {
+        self.state
+            .lock()
+            .unwrap()
+            .refused
+            .insert(name.to_owned(), error);
+    }
+
+    /// Every successful open so far, in order.
+    pub fn opened(&self) -> Vec<(String, ProbeOptions)> {
+        self.state.lock().unwrap().opened.clone()
+    }
+
+    /// Probes opened and not dropped yet.
+    pub fn open_now(&self) -> usize {
+        self.state.lock().unwrap().open_now
+    }
+}
+
+impl ProbeHost for FakeProbeHost {
+    fn open(&self, name: &str, options: &ProbeOptions) -> Result<Box<dyn Probe>, ProbeError> {
+        let mut s = self.state.lock().unwrap();
+        if let Some(e) = s.refused.get(name) {
+            return Err(e.clone());
+        }
+        s.opened.push((name.to_owned(), options.clone()));
+        s.open_now += 1;
+        Ok(Box::new(FakeProbe {
+            name: name.to_owned(),
+            last: None,
+            state: self.state.clone(),
+        }))
+    }
+}
+
+struct FakeProbe {
+    name: String,
+    last: Option<Vec<u64>>,
+    state: Arc<Mutex<ProbeState>>,
+}
+
+impl Probe for FakeProbe {
+    fn read(&mut self) -> Result<ProbeReading, ProbeError> {
+        let next = self
+            .state
+            .lock()
+            .unwrap()
+            .queued
+            .get_mut(&self.name)
+            .and_then(std::collections::VecDeque::pop_front);
+        Ok(match next {
+            Some(r) => {
+                if let ProbeReading::Histogram(h) = &r {
+                    self.last = Some(h.clone());
+                }
+                r
+            }
+            None if self.name == scribe_module_api::probe::RUNQLAT => ProbeReading::Histogram(
+                self.last
+                    .clone()
+                    .unwrap_or_else(|| vec![0; scribe_module_api::probe::HISTOGRAM_BUCKETS]),
+            ),
+            None => ProbeReading::Retransmits {
+                events: Vec::new(),
+                lost: 0,
+            },
+        })
+    }
+}
+
+impl Drop for FakeProbe {
+    fn drop(&mut self) {
+        let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        s.open_now = s.open_now.saturating_sub(1);
     }
 }

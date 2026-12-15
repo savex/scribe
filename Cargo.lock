@@ -2459,6 +2459,7 @@ version = "0.3.0-alpha.2"
 dependencies = [
  "libc",
  "scribe-core",
+ "scribe-module-api",
  "scribe-sensor-linux",
  "scribe-sensor-pcap",
  "scribe-sensor-windows",
@@ -2473,6 +2474,7 @@ dependencies = [
  "libbpf-rs",
  "libc",
  "scribe-core",
+ "scribe-module-api",
  "scribe-process",
  "scribe-sensor-pcap",
  "scribe-test-support",

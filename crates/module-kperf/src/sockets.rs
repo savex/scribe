@@ -8,8 +8,11 @@
 //!   connection that closed between two ticks are missed (the eBPF probe of step 4 counts them).
 //!   Accepted connections (local port of a listening socket) and loopback are left out: scribe
 //!   tracks outgoing connections.
-//! - **Retransmit events** (Windows Kernel-Network, through `FlowHook::on_retransmit`): each
-//!   retransmitted segment, data or SYN, counted per connection over the interval. No RTT.
+//! - **Retransmit events** (Windows Kernel-Network through `FlowHook::on_retransmit`, Linux's
+//!   `tcp_retransmit` probe): each retransmitted segment, data or SYN, counted per connection over
+//!   the interval. No RTT. On Linux, while the probe is open, its events replace the
+//!   `tcpi_total_retrans` growth (they also count connections that closed between ticks), and
+//!   events of accepted connections are left out as above.
 //!
 //! `kperf.retrans` has one value per connection that retransmitted in the interval (connections
 //! without retransmits give none, on every system), so its `count` is the number of such
@@ -117,9 +120,10 @@ impl Sockets {
         }
     }
 
-    /// This interval's retransmit events, one reading per connection; starts the next interval.
-    fn drain_events(&mut self) -> Vec<Reading> {
-        let events: Vec<(Conn, u32)> = self.events.drain().collect();
+    /// This interval's retransmit events, one reading per connection (but those `skip` names);
+    /// starts the next interval.
+    fn drain_events(&mut self, skip: impl Fn(&Conn) -> bool) -> Vec<Reading> {
+        let events: Vec<(Conn, u32)> = self.events.drain().filter(|(c, _)| !skip(c)).collect();
         self.dropped = 0;
         events
             .into_iter()
@@ -134,7 +138,7 @@ impl Sockets {
     /// One tick on a system with retransmit events and no socket list: the interval's events.
     /// Names not used for `keep_ticks` ticks are forgotten.
     pub fn tick_events(&mut self, keep_ticks: u64) -> Vec<Reading> {
-        let out = self.drain_events();
+        let out = self.drain_events(|_| false);
         let tick = self.tick;
         self.flows
             .retain(|_, (_, used)| used.saturating_add(keep_ticks) >= tick);
@@ -142,27 +146,29 @@ impl Sockets {
         out
     }
 
-    /// One tick's readings from a socket dump (and any retransmit events).
-    pub fn read(&mut self, sockets: &[TcpSocket]) -> Vec<Reading> {
+    /// One tick's readings from a socket dump and any retransmit events. With `counters`, the
+    /// sockets' `tcpi_total_retrans` gives the retransmits; without (a probe gives events), only
+    /// the events do.
+    pub fn read(&mut self, sockets: &[TcpSocket], counters: bool) -> Vec<Reading> {
         let listening: HashSet<(IpAddr, u16)> = sockets
             .iter()
             .filter(|s| s.state == TCP_LISTEN)
             .map(|s| (s.src.ip(), s.src.port()))
             .collect();
-        let accepted = |s: &TcpSocket| {
-            let any = if s.src.is_ipv4() {
+        let accepted = |local: &SocketAddr| {
+            let any = if local.is_ipv4() {
                 IpAddr::from([0, 0, 0, 0])
             } else {
                 IpAddr::from([0u16; 8])
             };
-            listening.contains(&(s.src.ip(), s.src.port()))
-                || listening.contains(&(any, s.src.port()))
+            listening.contains(&(local.ip(), local.port()))
+                || listening.contains(&(any, local.port()))
         };
-        let mut out = self.drain_events();
+        let mut out = self.drain_events(|(local, _)| accepted(local));
         let mut open = HashSet::new();
         let mut retrans = HashMap::new();
         for s in sockets {
-            if s.state != TCP_ESTABLISHED || local_only(s.dst.ip()) || accepted(s) {
+            if s.state != TCP_ESTABLISHED || local_only(s.dst.ip()) || accepted(&s.src) {
                 continue;
             }
             open.insert((s.src, s.dst));
@@ -177,7 +183,9 @@ impl Sockets {
             out.push(Reading {
                 key,
                 srtt_ms: s.rtt_us.map(|us| f64::from(us) / 1_000.0),
-                retrans: delta.filter(|&d| self.primed && d > 0).map(f64::from),
+                retrans: delta
+                    .filter(|&d| counters && self.primed && d > 0)
+                    .map(f64::from),
             });
         }
         // Keep names of open sockets and of flows noted this tick (their socket may be gone

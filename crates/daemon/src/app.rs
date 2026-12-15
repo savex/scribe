@@ -654,6 +654,20 @@ pub async fn serve_full(
     )
     .map_err(anyhow::Error::msg)?
     .with_data_dir(settings.data_dir.clone());
+    // Set once scribed drops root (`[daemon] user`): probes loaded later (after hibernation) are
+    // loaded on the thread that kept the capture capabilities.
+    let keeper_slot: Arc<std::sync::OnceLock<crate::privileges::Keeper>> = Arc::default();
+    #[cfg(target_os = "linux")]
+    {
+        let slot = keeper_slot.clone();
+        let runner: scribe_sensor_linux::probes::Runner = Arc::new(move |job| match slot.get() {
+            Some(keeper) => keeper.run(job),
+            None => job(),
+        });
+        host = host.with_probes(Arc::new(scribe_sensor_linux::probes::LinuxProbeHost::new(
+            runner,
+        )));
+    }
     let mut state = BTreeMap::new();
     for id in host.ids() {
         match storage.state().module_state(id).await {
@@ -823,11 +837,13 @@ pub async fn serve_full(
     let mut next_prune = clock.now();
 
     let user = settings.config.daemon.user.trim();
-    let mut keeper = None;
     if !user.is_empty() {
-        keeper = crate::privileges::drop_to(user, &settings.data_dir)
+        let dropped = crate::privileges::drop_to(user, &settings.data_dir)
             .map_err(|e| anyhow::anyhow!("cannot run as {user}: {e}"))?;
-        match &keeper {
+        if let Some(k) = dropped {
+            let _ = keeper_slot.set(k);
+        }
+        match keeper_slot.get() {
             Some(k) => info!(
                 user,
                 "running as {user}; capture restarts keep {}",
@@ -977,7 +993,7 @@ pub async fn serve_full(
                         continue;
                     }
                 };
-                follow_state(was, &pipeline, &mut sensor, keeper.as_ref(), &restart_tx, &mut capturing);
+                follow_state(was, &pipeline, &mut sensor, keeper_slot.get(), &restart_tx, &mut capturing);
                 let _ = reply.send(pipeline.status());
             }
             _ = hangup(&mut hup) => {
@@ -1007,7 +1023,7 @@ pub async fn serve_full(
                 let writes = pipeline.tick();
                 writer.apply(&storage, pipeline.profile(), writes).await;
                 writer.outputs.tick();
-                follow_state(was, &pipeline, &mut sensor, keeper.as_ref(), &restart_tx, &mut capturing);
+                follow_state(was, &pipeline, &mut sensor, keeper_slot.get(), &restart_tx, &mut capturing);
                 pipeline.modules_mut().tick();
                 drain.run(queue.take(), &storage).await;
                 rates.sample(clock.now(), pipeline.counters().flows, events_queued(&storage));

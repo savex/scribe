@@ -26,11 +26,17 @@
 //! Windows the sensor's retransmit events (`FlowHook::on_retransmit`) give `kperf.retrans`
 //! ([`sockets`]).
 //!
-//! Nothing here needs privileges, and nothing is kept across restarts: after a start or a wake-up
-//! the first reading is only the baseline for the next interval.
+//! On Linux with the eBPF sensor, kernel probes loaded by scribed's probe host ([`probes`]) add
+//! run-queue latency (`kperf.runq_latency_us`, with `sched = "log"`) and give `kperf.retrans`
+//! from every retransmitted segment instead of the sockets' counters. The module reads them
+//! without privileges; it declares `Privilege::Bpf` for the host to load them.
+//!
+//! Nothing is kept across restarts: after a start or a wake-up the first reading is only the
+//! baseline for the next interval.
 
 pub mod linux;
 pub mod macos;
+pub mod probes;
 pub mod quality;
 pub mod snapshot;
 pub mod sockdiag;
@@ -45,7 +51,7 @@ use std::time::{Duration, SystemTime};
 use scribe_core::{FlowKind, HumanDuration, MetricSample, Protocol};
 use scribe_module_api::{
     ConfigDoc, DnsTiming, FlowContext, FlowHook, HookOutput, Manifest, Module, ModuleContext,
-    ModuleError, ModuleHealth, Reload, Retransmit, SectionError, Source,
+    ModuleError, ModuleHealth, Privilege, ProbeOptions, Reload, Retransmit, SectionError, Source,
 };
 use serde::Deserialize;
 
@@ -129,6 +135,25 @@ impl Sections {
     }
 }
 
+/// Whose run-queue latency `runqlat` measures (spec 2.3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RunqScope {
+    /// scribed's own threads: cheap enough to leave on.
+    Scribed,
+    /// Every task.
+    All,
+}
+
+impl RunqScope {
+    fn as_str(self) -> &'static str {
+        match self {
+            RunqScope::Scribed => "scribed",
+            RunqScope::All => "all",
+        }
+    }
+}
+
 /// Sections this version can log.
 const LOGGABLE: [&str; 2] = ["net", "sched"];
 
@@ -140,6 +165,7 @@ struct Section {
     hosts: bool,
     top_hosts: usize,
     by_process: bool,
+    runq_scope: RunqScope,
     sections: Sections,
 }
 
@@ -151,6 +177,7 @@ impl Default for Section {
             hosts: true,
             top_hosts: 20,
             by_process: false,
+            runq_scope: RunqScope::Scribed,
             sections: Sections::default(),
         }
     }
@@ -171,7 +198,10 @@ pub struct KperfModule {
     hosts: bool,
     top_hosts: usize,
     by_process: bool,
+    runq_scope: RunqScope,
     sections: Sections,
+    /// Kernel probes (Linux with eBPF), behind a lock for the same reason as `reader`.
+    probes: Mutex<probes::Probes>,
     /// Behind a lock only because `Module` is `Sync`; only the module host's thread reads.
     reader: Mutex<Reader>,
     /// This interval's timings, filled by the flow hook on the pipeline's thread.
@@ -235,7 +265,9 @@ impl KperfModule {
             hosts: section.hosts && section.sections.net == Mode::Log,
             top_hosts: section.top_hosts,
             by_process: section.by_process,
+            runq_scope: section.runq_scope,
             sections: section.sections,
+            probes: Mutex::new(probes::Probes::default()),
             reader: Mutex::new(reader),
             quality: Mutex::new(quality::Quality::default()),
             socket_reader: Mutex::new(socket_reader),
@@ -259,6 +291,52 @@ impl KperfModule {
         snap
     }
 
+    fn probes(&mut self) -> &mut probes::Probes {
+        self.probes.get_mut().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// The probes the configuration wants: `runqlat` for `sched = "log"`, `tcp_retransmit` for
+    /// per-host values.
+    fn wanted_probes(&self) -> (Option<ProbeOptions>, bool) {
+        let runq = (self.sections.sched == Mode::Log).then(|| ProbeOptions {
+            tgid: (self.runq_scope == RunqScope::Scribed).then(std::process::id),
+        });
+        (runq, self.hosts)
+    }
+
+    /// Opens and closes probes to match the configuration (while running).
+    fn sync_probes(&mut self) {
+        if self.paused {
+            return;
+        }
+        let Some(host) = self.ctx.as_ref().map(|c| c.probes.clone()) else {
+            return;
+        };
+        let (runq, retrans) = self.wanted_probes();
+        self.probes().sync(host.as_deref(), runq, retrans);
+    }
+
+    /// Hands the `tcp_retransmit` probe's events to the per-connection counts; whether the probe
+    /// is open.
+    fn take_probe_retransmits(&mut self) -> bool {
+        let Some(events) = self.probes().retransmits() else {
+            return false;
+        };
+        let mut sockets = self.sockets();
+        for r in events {
+            sockets.retransmit(r.local, r.remote);
+        }
+        true
+    }
+
+    /// Adds probe warnings to a healthy state.
+    fn probe_health(&mut self) {
+        let warnings = self.probes().warnings();
+        if !warnings.is_empty() && self.health == ModuleHealth::Healthy {
+            self.health = ModuleHealth::Degraded(warnings.join("; "));
+        }
+    }
+
     fn quality(&self) -> std::sync::MutexGuard<'_, quality::Quality> {
         self.quality.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -270,6 +348,7 @@ impl KperfModule {
     /// Reads the open sockets into this interval's per-host values (only the retransmit baselines
     /// with `baseline`); a failure is a health warning.
     fn read_sockets(&mut self, baseline: bool) -> Option<String> {
+        let counters = !self.take_probe_retransmits();
         let reader = self
             .socket_reader
             .get_mut()
@@ -286,7 +365,7 @@ impl KperfModule {
         };
         match result {
             Ok(list) => {
-                let readings = self.sockets().read(&list);
+                let readings = self.sockets().read(&list, counters);
                 if !baseline {
                     self.quality().sockets(readings);
                 }
@@ -309,6 +388,7 @@ impl KperfModule {
     fn baseline(&mut self, now: SystemTime) {
         let snap = self.read();
         self.prev = Some((now, snap));
+        self.sync_probes();
         if self.hosts {
             if let Some(warning) = self.read_sockets(true) {
                 if self.health == ModuleHealth::Healthy {
@@ -316,6 +396,7 @@ impl KperfModule {
                 }
             }
         }
+        self.probe_health();
     }
 }
 
@@ -379,7 +460,15 @@ impl Module for KperfModule {
             self.sockets().clear();
         }
         self.by_process = section.by_process;
+        self.runq_scope = section.runq_scope;
         self.sections = section.sections;
+        let (runq, retrans) = self.wanted_probes();
+        self.manifest.needs.privileges = if runq.is_some() || retrans {
+            vec![Privilege::Bpf]
+        } else {
+            Vec::new()
+        };
+        self.sync_probes();
         Ok(Reload::Live)
     }
 
@@ -394,6 +483,7 @@ impl Module for KperfModule {
     fn pause(&mut self) {
         self.paused = true;
         self.prev = None;
+        self.probes().close();
         self.quality().clear();
         self.sockets().clear();
     }
@@ -408,6 +498,7 @@ impl Module for KperfModule {
     fn stop(&mut self) {
         self.ctx = None;
         self.prev = None;
+        self.probes().close();
         self.quality().clear();
         self.sockets().clear();
     }
@@ -438,6 +529,10 @@ impl Module for KperfModule {
             toml::Value::Integer(i64::try_from(self.top_hosts).unwrap_or(i64::MAX)),
         );
         table.insert("by_process".into(), toml::Value::Boolean(self.by_process));
+        table.insert(
+            "runq_scope".into(),
+            toml::Value::String(self.runq_scope.as_str().into()),
+        );
         table.insert("sections".into(), toml::Value::Table(sections));
         Some(table)
     }
@@ -513,6 +608,12 @@ impl Source for KperfModule {
         }
         let wanted = self.sections.wanted();
         let cur = self.read();
+        self.probes().begin_tick();
+        let runq = if wanted.sched {
+            self.probes().runq_samples()
+        } else {
+            Vec::new()
+        };
         if self.hosts {
             if let Some(warning) = self.read_sockets(false) {
                 if self.health == ModuleHealth::Healthy {
@@ -520,6 +621,7 @@ impl Source for KperfModule {
                 }
             }
         }
+        self.probe_health();
         let hosts = if self.hosts {
             let top = self.top_hosts;
             self.quality().drain(top)
@@ -534,7 +636,7 @@ impl Source for KperfModule {
                 }
                 None => Vec::new(),
             };
-            for s in counters.into_iter().chain(hosts) {
+            for s in counters.into_iter().chain(runq).chain(hosts) {
                 ctx.emitter.metric(MetricSample {
                     ts: now,
                     module: ID.into(),

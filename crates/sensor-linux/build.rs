@@ -1,5 +1,6 @@
-//! Compiles `src/bpf/scribe.bpf.c` with `clang -target bpf` and generates its `libbpf-rs`
-//! skeleton (`$OUT_DIR/scribe.skel.rs`), on Linux only: other systems build the decoding half
+//! Compiles `src/bpf/scribe.bpf.c` (the sensor) and `src/bpf/kperf.bpf.c` (kperf's fixed probes)
+//! with `clang -target bpf` and generates their `libbpf-rs` skeletons (`$OUT_DIR/scribe.skel.rs`,
+//! `$OUT_DIR/kperf.skel.rs`), on Linux only: other systems build the decoding half
 //! alone. Needs `clang` and the kernel headers (`linux-libc-dev`, installed with `libc6-dev`).
 
 fn main() {
@@ -32,22 +33,26 @@ mod linux {
         if let Ok(clang) = std::env::var("SCRIBE_CLANG") {
             println!("cargo:warning=using {clang} for the eBPF programs");
         }
-        let mut builder = libbpf_cargo::SkeletonBuilder::new();
-        builder.source("src/bpf/scribe.bpf.c").clang_args(args);
-        // The skeleton in OUT_DIR is never read by people: skip libbpf-cargo's rustfmt pass (a
-        // missing binary is skipped), so toolchains without rustfmt (the MSRV job) build too.
-        builder.rustfmt("/nonexistent/scribe-skip-rustfmt");
-        if let Ok(clang) = std::env::var("SCRIBE_CLANG") {
-            builder.clang(clang);
+        for name in ["scribe", "kperf"] {
+            let mut builder = libbpf_cargo::SkeletonBuilder::new();
+            builder
+                .source(format!("src/bpf/{name}.bpf.c"))
+                .clang_args(args.clone());
+            // The skeleton in OUT_DIR is never read by people: skip libbpf-cargo's rustfmt pass
+            // (a missing binary is skipped), so toolchains without rustfmt (the MSRV job) build.
+            builder.rustfmt("/nonexistent/scribe-skip-rustfmt");
+            if let Ok(clang) = std::env::var("SCRIBE_CLANG") {
+                builder.clang(clang);
+            }
+            builder
+                .build_and_generate(out.join(format!("{name}.skel.rs")))
+                .unwrap_or_else(|e| {
+                    panic!(
+                        "building the eBPF programs ({name}.bpf.c) failed (clang and the kernel \
+                         headers are needed: apt-get install clang libelf-dev zlib1g-dev): {e:#}"
+                    )
+                });
         }
-        builder
-            .build_and_generate(out.join("scribe.skel.rs"))
-            .unwrap_or_else(|e| {
-                panic!(
-                    "building the eBPF programs failed (clang and the kernel headers are \
-                     needed: apt-get install clang libelf-dev zlib1g-dev): {e:#}"
-                )
-            });
         println!("cargo:rerun-if-env-changed=SCRIBE_CLANG");
     }
 }

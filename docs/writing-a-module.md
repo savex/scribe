@@ -54,7 +54,10 @@ A module never touches storage, the network or the sensor directly. It only uses
    time only through `ModuleContext::clock`, never the system clock. `FlowContext::handshake` has
    the TCP handshake time when a packet sensor saw it, `FlowHook::on_dns` (optional) gets timed
    DNS answers and `FlowHook::on_retransmit` (optional) each TCP segment the OS reports sent again
-   (Windows), as `kperf` uses them.
+   (Windows), as `kperf` uses them. A module never loads kernel code: declare
+   `Privilege::Bpf` in the manifest and `ModuleContext::probes` (Linux) opens one of the fixed
+   probes by name (`scribe_module_api::probe`); reading it needs no privileges, and dropping it
+   detaches it.
 5. **Pass the conformance suite.** In `tests/functional/conformance.rs`, describe a valid config, a
    reload, bad configs with the line of the error, sample traffic and a time budget, and call
    `scribe_module_conformance::run_module_suite`. The suite also feeds random bytes to the hook.

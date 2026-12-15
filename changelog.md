@@ -11,6 +11,18 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Kernel probes for modules (plan phase 15, step 4): `ProbeHost` in the module API
+  (`scribe_module_api::probe`, `ModuleContext::probes`), given only to modules that declare
+  `Privilege::Bpf`. On Linux, scribed loads fixed probes from `kperf.bpf.c` (`runqlat`,
+  `tcp_retransmit`) in its privileged part, one thread per probe, and the module reads them through
+  `mmap` without privileges; a dropped probe is detached, so hibernation stops them.
+- `kperf.runq_latency_us` (Linux, `[modules.kperf.sections] sched = "log"`): run-queue latency per
+  interval as cumulative `{le}` buckets from 2 µs to 131 ms and `{stat = p50 | p99}`;
+  `runq_scope = "scribed"` (default, scribed's threads) or `"all"`.
+- `kperf.retrans` on Linux counts every retransmitted segment from the `tcp_retransmit` probe when
+  it loads, including SYN retries and connections that closed between ticks; `sock_diag` stays the
+  fallback.
+- `FakeProbeHost` in `scribe-test-support`; privileged test `sensors::kperf_probes_load_and_read`.
 - `kperf` per-host smoothed RTT and retransmits on Linux (plan phase 15, step 3):
   `kperf.srtt_ms {host, stat}` and `kperf.retrans {host, stat}` from the open TCP sockets
   (`sock_diag` with `tcp_info`, no privileges), read every interval and named after the flow each

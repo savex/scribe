@@ -26,7 +26,8 @@ pub use clock::{FakeClock, ScaledClock};
 #[cfg(feature = "mock-api")]
 pub use mock_api::{MockApiServer, Scenario};
 pub use modules::{
-    module_context, Fault, MisbehavingModule, NoopModule, RecordingEmitter, TagModule, TicksModule,
+    module_context, FakeProbeHost, Fault, MisbehavingModule, NoopModule, RecordingEmitter,
+    TagModule, TicksModule,
 };
 pub use sensor::{flow, FakeSensor, FlowBuilder};
 pub use storage::{FaultySink, MemorySink, MemoryStore};

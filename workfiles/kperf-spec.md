@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** steps 1, 2, 3a and 3 done 2026-12-15 (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) implemented 2026-12-15, without the macOS root helper (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -179,7 +179,7 @@ naming the reason (same style as the existing "module not built" errors).
 
 - **Fixed probes, no module bytecode.** The probe programs live in `crates/sensor-linux/src/bpf/kperf.bpf.c`
   next to `scribe.bpf.c`, built the same way (clang, CO-RE, libbpf-rs skeleton). A module asks for
-  probes **by name** (`runqlat`, `tcp_retransmit`, `tcp_state`); it can't load its own BPF. This
+  probes **by name** (`runqlat`, `tcp_retransmit`; `tcp_state` dropped in step 4, section 13); it can't load its own BPF. This
   keeps the security review (phase 14) of the C code complete.
 - The privileges keeper thread (`privileges::Keeper`, already holding `CAP_BPF` / `CAP_PERFMON`)
   loads and attaches them, then hands the **map file descriptors** to the unprivileged daemon side.
@@ -591,6 +591,55 @@ and after tell "no retransmit was forced" from "no event for it".
   skips on such kernels, except where `SCRIBE_REQUIRE_SOCK_DIAG` is set (the Tests workflow on
   Linux), so CI proves the real dump: passed on `ubuntu-latest` in Tests run `49648722506`
   (2026-12-15).
+
+**Step 4 (2026-12-15):** `ProbeHost`, `kperf.bpf.c`, run-queue latency, retransmit events.
+
+- **Unprivileged reads use `mmap`, not `bpf()`.** Before kernel 6.5 every `bpf()` command needs a
+  capability while `kernel.unprivileged_bpf_disabled` is set (the default on most distributions),
+  so map fds alone wouldn't let the module look up elements. `runqlat` writes per-CPU log2
+  histograms into a `BPF_F_MMAPABLE` array (`runq_hist`, one 216-byte value per CPU, ≤ 512 CPUs);
+  `tcp_retransmit` writes 40-byte records into a 1 MiB ring buffer read through its mmap
+  interface (consumer page writable, producer page and data area mapped twice, read-only) and
+  counts what didn't fit in a mmapable `retrans_lost`. Layouts in `src/bpf/kperf.h`, mirrored by
+  `sensor-linux/src/probes.rs`.
+- **Module API (additive):** `scribe_module_api::probe` with `ProbeHost::open(name, &ProbeOptions
+  { tgid })` → `Box<dyn Probe>`, `Probe::read()` → `ProbeReading::Histogram` (cumulative, 27
+  slots) or `Retransmits { events, lost }`, `ProbeError` (`Unknown`, `Unavailable`, `Read`).
+  `ModuleContext::probes: Option<Arc<dyn ProbeHost>>`, given by the module host only to modules
+  whose manifest declares `Privilege::Bpf` (kperf declares it while `sched = "log"` or `hosts`).
+- **One thread per probe.** `LinuxProbeHost::open` runs a job on the privileged side, the keeper
+  once scribed has dropped root (`[daemon] user`), else directly; the job starts a thread (which
+  inherits the capabilities) that loads only the asked-for programs and maps (autoload /
+  autocreate), attaches, hands duplicated map fds back and holds the links until the probe is
+  dropped. Dropping detaches: hibernation (`pause`) closes the probes, waking opens them again.
+  The daemon keeps the keeper in a shared slot set when it drops root, so later opens go through it.
+- **`tcp_state` dropped:** the eBPF sensor always has packets on this path, so handshake times
+  already come from the flow tracker (step 2).
+- **Where it's offered:** on every Linux build, not only while the eBPF sensor runs (the sensor
+  choice is made after modules start). Where eBPF can't load, `runqlat` is a health warning and
+  `tcp_retransmit` silently leaves retransmits to `sock_diag`; macOS and Windows have no host and
+  no warning.
+- **`kperf.runq_latency_us`** (section `sched` = `log`; `runq_scope = "scribed"` default, `"all"`,
+  live: a change reloads the probe): per interval, cumulative `{le}` for `le` = 2, 4 … 131,072 µs
+  (17 series, counts of wakeup-to-run times below `le`) and `{stat = p50 | p99}` (the upper bound of
+  the bucket the quantile falls in); nothing for an interval without wakeups. The probe uses
+  `tp_btf/sched_wakeup`, `sched_wakeup_new` and `sched_switch` (a preempted task waits from the
+  switch); `targ_tgid` in read-only data selects scribed's process.
+- **`kperf.retrans` on Linux with the probe:** its events (data and SYN retries, also on
+  connections that closed between ticks) replace the `tcpi_total_retrans` growth while it is open;
+  events of accepted connections and loopback are left out as before. Lost events are a warning
+  for that interval.
+- **Checked:** decoding and the ring-buffer consumer on every system
+  (`sensor-linux/tests/functional/probes.rs`); kperf against a fake host
+  (`module-kperf/tests/functional/probes.rs`, `FakeProbeHost` in test-support); the module host
+  gives the probe host only to `Bpf` modules. Privileged `sensors::kperf_probes_load_and_read`
+  (sensor conformance, kernel matrix and the Ubuntu job of Sensor tests): both probes load, read
+  and load again after a drop, a SYN retry to `192.0.2.1:9` arrives as an event, a foreign tgid
+  sees no wakeups. Passed as root with every capability on Linux 6.18 arm64 (Apple container).
+  Not yet run: the kernel matrix (5.8 – 6.18 x86_64), reading after the keeper hand-off as
+  `[daemon] user`.
+- **Not done in step 4:** the macOS root helper serving `tcpstat` (step 1's decision) moves to its
+  own step.
 
 **Step 3, Windows (2026-12-15):** `kperf.retrans` per host from Kernel-Network events.
 

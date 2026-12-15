@@ -234,3 +234,66 @@ fn instantiate_follows_the_enabled_list() {
     assert_eq!(ids(&["tag", "missing"]), ["tag"]);
     assert!(ids(&[]).is_empty());
 }
+
+/// Notes whether its context came with a probe host.
+struct ProbeAsker {
+    manifest: scribe_module_api::Manifest,
+    got: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl ProbeAsker {
+    fn new(id: &'static str, bpf: bool) -> (Self, Arc<std::sync::atomic::AtomicBool>) {
+        let mut manifest = scribe_module_api::Manifest::new(id, 1, "asks for probes");
+        if bpf {
+            manifest
+                .needs
+                .privileges
+                .push(scribe_module_api::Privilege::Bpf);
+        }
+        let got = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        (
+            Self {
+                manifest,
+                got: got.clone(),
+            },
+            got,
+        )
+    }
+}
+
+impl Module for ProbeAsker {
+    fn manifest(&self) -> &scribe_module_api::Manifest {
+        &self.manifest
+    }
+    fn configure(
+        &mut self,
+        _doc: &ConfigDoc<'_>,
+    ) -> Result<scribe_module_api::Reload, scribe_module_api::ModuleError> {
+        Ok(scribe_module_api::Reload::Live)
+    }
+    fn start(
+        &mut self,
+        ctx: scribe_module_api::ModuleContext,
+    ) -> Result<(), scribe_module_api::ModuleError> {
+        self.got
+            .store(ctx.probes.is_some(), std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+    fn pause(&mut self) {}
+    fn resume(&mut self) {}
+    fn stop(&mut self) {}
+    fn health(&self) -> ModuleHealth {
+        ModuleHealth::Healthy
+    }
+}
+
+#[test]
+fn only_modules_that_declare_bpf_get_the_probe_host() {
+    let (asker, asked) = ProbeAsker::new("asker", true);
+    let (other, other_got) = ProbeAsker::new("other", false);
+    let mut host = host(vec![Box::new(asker), Box::new(other)], "")
+        .with_probes(Arc::new(scribe_test_support::FakeProbeHost::default()));
+    start(&mut host, &FakeClock::default(), &OutputQueue::new(10));
+    assert!(asked.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!other_got.load(std::sync::atomic::Ordering::SeqCst));
+}

@@ -8,6 +8,7 @@
 
 mod config;
 mod manifest;
+pub mod probe;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -19,6 +20,7 @@ use serde_json::Value;
 
 pub use config::{ConfigDoc, SectionError};
 pub use manifest::{Access, Call, Manifest, ManifestError, Needs, Privilege, RecordKind};
+pub use probe::{Probe, ProbeError, ProbeHost, ProbeOptions, ProbeReading};
 pub use scribe_core::{MetricSample, ModuleRecord, Notes};
 
 /// Boxed future for the object-safe traits here.
@@ -83,6 +85,9 @@ pub struct ModuleContext {
     /// The daemon's `data_dir`, for files a module keeps (keys, caches); `None` in tests that
     /// give the module no directory.
     pub data_dir: Option<PathBuf>,
+    /// Kernel probes ([`probe`]), for modules that declare [`Privilege::Bpf`] on systems that
+    /// have them; `None` otherwise.
+    pub probes: Option<Arc<dyn ProbeHost>>,
 }
 
 impl ModuleContext {

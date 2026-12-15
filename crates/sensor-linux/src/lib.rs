@@ -16,6 +16,7 @@
 
 use std::time::Duration;
 
+pub mod probes;
 pub mod record;
 
 /// Longest wait for a connection record.
