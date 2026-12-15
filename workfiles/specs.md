@@ -488,6 +488,7 @@ The default mode is `learn`. Hosts added to the baseline in learn mode stay list
   - Ties between signals keep this order: `raw_ip`, `unusual_port`, `high_entropy`, `new_tld`, `new_process`, `threat_list`, then module signals.
   - The TLDs of baseline hosts count as seen; every judged flow adds its TLD and process to what has been seen, in every mode.
   - The dedupe window counts from the **last alert**, not the last flow. A repeat inside the window that brings new notes (the URL of a later request) adds them to the earlier alert.
+  - In memory the engine keeps only keys still inside their window and acknowledged keys: ended windows are dropped every half window (at least 60 s apart), which changes no decision (a repeat after the window raises a new alert anyway). Found by the soak (NFR-5).
   - Module signals score `[policy.scores] "<module>.<reason>"` (0–100, the module must be enabled); a signal with no score counts 0.
   - Threat lists: a domain also covers its subdomains; `ips` takes addresses and CIDR networks; lines that can't be read are skipped and counted. A list file that can't be read (or has more than `max_entries`) stops `scribed`; `url` lists are downloaded in the background (phase 11).
 - **Check against the scenarios:** an ordinary new host scores 25 (`new_process`) and stays quiet; the raw-IP case scores 60 + 30 + 25 and alerts as `raw_ip`; the random-looking domain scores 50 + 20 + 25 and alerts as `high_entropy`. This matches `caution-ordinary-new-host`, `caution-raw-ip`, `caution-high-entropy-domain` and `learn-auto-switch`.

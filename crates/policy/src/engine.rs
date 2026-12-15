@@ -9,7 +9,9 @@
 //!
 //! A flow without a name is keyed by its destination IP. Alerts are deduplicated per host +
 //! process: one per `dedupe_window`, none once acknowledged. A repeat inside the window that
-//! brings new notes (the URL of a later request) adds them to the earlier alert.
+//! brings new notes (the URL of a later request) adds them to the earlier alert. Unacknowledged
+//! keys whose window has ended are dropped every half window, so memory follows the alerts of the
+//! last window and a half rather than every host + process ever alerted.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -117,7 +119,12 @@ pub struct Policy {
     processes: HashSet<String>,
     threats: ThreatSet,
     raised: HashMap<String, Raised>,
+    /// When [`Policy::prune_raised`] next drops ended windows.
+    next_prune: SystemTime,
 }
+
+/// Shortest time between two passes over the raised keys, so a tiny window doesn't scan per flow.
+const MIN_PRUNE_INTERVAL: Duration = Duration::from_secs(60);
 
 /// The dedupe key of an alert: host + process.
 pub fn alert_key(alert: &Alert) -> String {
@@ -182,6 +189,7 @@ impl Policy {
             processes: HashSet::new(),
             threats: ThreatSet::default(),
             raised: HashMap::new(),
+            next_prune: SystemTime::UNIX_EPOCH,
         };
         policy.start_learn_timer();
         policy
@@ -312,9 +320,29 @@ impl Policy {
         raised.acknowledged = true;
     }
 
+    /// How many host + process keys the dedupe state holds (raised in their window, or acknowledged).
+    pub fn raised_keys(&self) -> usize {
+        self.raised.len()
+    }
+
+    /// Drop unacknowledged keys whose dedupe window has ended: a repeat of one raises a new alert
+    /// anyway, so forgetting it changes no decision. Runs at most every half window (at least 60 s).
+    fn prune_raised(&mut self, now: SystemTime) {
+        if now < self.next_prune {
+            return;
+        }
+        let window = self.config.dedupe_window;
+        self.raised.retain(|_, r| {
+            r.acknowledged || now.duration_since(r.alert.ts).unwrap_or(Duration::ZERO) < window
+        });
+        self.raised.shrink_to(self.raised.len() * 2);
+        self.next_prune = now + (window / 2).max(MIN_PRUNE_INTERVAL);
+    }
+
     /// Judge one observation. `module_signals` are the reasons the flow hooks returned.
     pub fn decide(&mut self, event: &FlowEvent, module_signals: &[String]) -> Decision {
         let now = self.clock.now();
+        self.prune_raised(now);
         let mut decision = Decision::default();
         if self.learn_until.is_some_and(|until| now >= until) {
             self.mode = self.config.then;

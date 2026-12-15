@@ -410,3 +410,42 @@ fn restored_states_keep_acknowledgements_and_the_dedupe_window() {
     );
     assert!(reason(&mut p, acked()).is_none(), "acknowledged for good");
 }
+
+#[test]
+fn ended_dedupe_windows_are_forgotten_without_changing_decisions() {
+    let (mut p, clock) = policy(Mode::Alert, &[]);
+    let host = |i: u32| format!("n{i}.example.net");
+    let event = |i: u32| tls("192.0.2.20:443", &host(i)).process(100, "/usr/bin/app");
+    for i in 0..1_000 {
+        assert!(reason(&mut p, event(i)).is_some(), "first alert for {i}");
+    }
+    let acked = p.decide(&event(0).build(), &[]);
+    assert!(acked.alert.is_none(), "inside the window");
+    let first = tls("192.0.2.20:443", &host(0)).process(100, "/usr/bin/app");
+    let alert = scribe_policy::alert_from_key(
+        &format!("{}|/usr/bin/app", host(0)),
+        scribe_core::Clock::now(&clock),
+    );
+    p.acknowledge(&alert);
+    assert_eq!(p.raised_keys(), 1_000);
+
+    clock.advance(Duration::from_secs(300));
+    for i in 1_000..1_010 {
+        assert!(reason(&mut p, event(i)).is_some());
+    }
+    assert!(
+        reason(&mut p, event(1)).is_none(),
+        "a pass inside the window keeps the key"
+    );
+    assert_eq!(p.raised_keys(), 1_010);
+
+    clock.advance(Duration::from_secs(301));
+    assert!(reason(&mut p, event(1)).is_some(), "its window ended");
+    assert_eq!(
+        p.raised_keys(),
+        1 + 10 + 1,
+        "acknowledged, the 10 still in their window, and the new alert"
+    );
+    assert!(reason(&mut p, first).is_none(), "acknowledged for good");
+    assert!(reason(&mut p, event(1_005)).is_none(), "still deduplicated");
+}

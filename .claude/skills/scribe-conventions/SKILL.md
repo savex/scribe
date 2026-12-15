@@ -43,6 +43,7 @@ Related documents: [plan](../../../workfiles/plan.md), [diagrams](../../../workf
 | Time-limited learn mode | `policy.learn_for` (default `""` = no limit), then switch to `policy.then` (default `caution`) | Draft default |
 | Alert dedupe key | host + process path | Decided (`AlertState.key`) |
 | Alert dedupe window | `policy.dedupe_window = "10m"` | Draft default |
+| Dedupe state in memory | Only keys inside their window plus acknowledged ones; ended windows pruned in `Policy::decide` every half window (≥ 60 s), `Policy::raised_keys()` reports the count | Decided (2026-12-15, soak finding) |
 | Hosts with no hostname | Tracked by IP, flagged "unresolved", never dropped | Decided (scenarios) |
 
 **"Non-ordinary" signals for caution mode** (draft defaults, `[policy.scores]`):

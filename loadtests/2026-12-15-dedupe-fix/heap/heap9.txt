@@ -1,0 +1,72 @@
+Process:         scribe-load [60960]
+Path:            /private/tmp/*/scribe-load
+Load Address:    0x102188000
+Identifier:      scribe-load
+Version:         0
+Code Type:       ARM64
+Platform:        macOS
+Parent Process:  zsh [60956]
+Target Type:     live task
+
+Date/Time:       2026-12-14 22:28:55.398 -0600
+Launch Time:     2026-12-14 22:19:53.261 -0600
+OS Version:      macOS 27.2.1 (26B131)
+Report Version:  7
+Analysis Tool:   /usr/bin/heap
+
+Physical footprint:         45.5M
+Physical footprint (peak):  50.2M
+Idle exit:                  untracked
+----
+
+Process 60960: 2 zones
+
+All zones: 196381 nodes malloced - Sizes: 10832KB[1] 1728KB[1] 144KB[1] 96KB[6] 80KB[1] 64KB[2] 48KB[4] 32KB[1] 24KB[4] 20KB[1] 16KB[1] 7KB[1] 6KB[5] 5KB[926] 4KB[10] 3.5KB[1] 2.5KB[1001] 2KB[22] 1.75KB[3] 1.5KB[5] 1.25KB[5] 1KB[9] 896[8] 768[4] 640[23387] 512[24] 448[55] 384[123] 320[18] 256[49] 224[39] 192[26] 160[83] 128[2198] 112[108] 96[82] 80[158] 64[6404] 48[23990] 32[25476] 16[112138] 
+
+Found:  162 ObjC classes  43 Swift classes  66 CFTypes
+Type names for non-objects could be derived from allocation backtraces if the process used MallocStackLogging
+
+-----------------------------------------------------------------------
+All zones: 196381 nodes (41228256 bytes)
+
+   COUNT      BYTES       AVG   CLASS_NAME                                        TYPE    BINARY
+   =====      =====       ===   ==========                                        ====    ======
+  195487   41163472     210.6   non-object                                                
+     200      27200     136.0   xpc_dictionary_t (Storage)                        C       libxpc.dylib
+     202       6464      32.0   Metaclass.data (metaclass_rw_v2_t)                C       libobjc.A.dylib
+      93       5952      64.0   pthread_mutex_t                                   C       libpthread.dylib
+       1       4096    4096.0   @autoreleasepool content                          C       libobjc.A.dylib
+     202       3232      16.0   Class.data (class_rw_v2_t)                        C       libobjc.A.dylib
+      17       1760     103.5   Class.data.methods (method_array_t)               C       libobjc.A.dylib
+      21       1680      80.0   Class.data.readonly (class_ro_t)                  C       libobjc.A.dylib
+      26       1536      59.1   CFData                                            ObjC    CoreFoundation
+       2       1408     704.0   CFDictionary (Key Storage)                        C       CoreFoundation
+       2       1408     704.0   CFDictionary (Value Storage)                      C       CoreFoundation
+      17       1360      80.0   dispatch_semaphore_t                              ObjC    libdispatch.dylib
+      23       1104      48.0   Class.data.extended (class_rw_ext_t)              C       libobjc.A.dylib
+       3       1024     341.3   ColorSyncProfile                                  CFType  ColorSync
+       5        912     182.4   xpc_string_t (Storage)                            C       libxpc.dylib
+      21        896      42.7   Class.methodCache._buckets (bucket_t)             C       libobjc.A.dylib
+      15        736      49.1   Swift._ContiguousArrayStorage<Swift.UInt8>        Swift   libswiftCore.dylib
+       3        608     202.7   NSMutableDictionary (Storage)                     C       CoreFoundation
+       4        448     112.0   CGColorSpace                                      CFType  CoreGraphics
+       4        416     104.0   CGColor                                           CFType  CoreGraphics
+       2        320     160.0   Swift._ContiguousArrayStorage<Swift.String>       Swift   libswiftCore.dylib
+       3        256      85.3   Swift.StringStorage                               Swift   libswiftCore.dylib
+       5        240      48.0   xpc_string_t                                      ObjC    libxpc.dylib
+       2        192      96.0   Swift._ContiguousArrayStorage<Swift.Array<Swift.UInt8>>  Swift   libswiftCore.dylib
+       2        192      96.0   xpc_dictionary_t                                  ObjC    libxpc.dylib
+       1        192     192.0   _NSThreadData                                     ObjC    Foundation
+       2        176      88.0   CFString                                          ObjC    CoreFoundation
+       1        160     160.0   _NSSwiftProcessInfo                               Swift   Foundation
+       4        128      32.0   NSMutableDictionary                               ObjC    CoreFoundation
+       2        128      64.0   CFDictionary                                      ObjC    CoreFoundation
+       2        128      64.0   NSURL                                             ObjC    CoreFoundation
+       1        128     128.0   dispatch_queue_t (serial)                         ObjC    libdispatch.dylib
+       1         80      80.0   _ProcessInfo                                      Swift   Foundation
+       1         64      64.0   _NSMainThread                                     ObjC    Foundation
+       1         64      64.0   xpc_pipe_t                                        ObjC    libxpc.dylib
+       1         48      48.0   xpc_array_t                                       ObjC    libxpc.dylib
+       1         32      32.0   NSFileManager                                     ObjC    Foundation
+       1         16      16.0   _NSFileManagerBridge                              Swift   Foundation
+

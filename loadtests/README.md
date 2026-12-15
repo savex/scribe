@@ -34,8 +34,26 @@ through `scripts/soak.sh`; `samples.csv` here is a copy and is refreshed until t
   `raised` map (`crates/policy/src/engine.rs`, dedupe key host + process) is never pruned and grows
   with every new alert key (32,283 at 3.4 h; the load sends 20 % of TLS to new hosts). The four
   largest memory steps fall exactly where the key count passes a hash-map resize point
-  (3,584, 7,168, 14,336, 28,672); the host count matches none of them. Correlation, not a heap profile.
+  (3,584, 7,168, 14,336, 28,672); the host count matches none of them. Correlation at first; the heap profile in `2026-12-15-dedupe-fix` confirms it.
 - `memory.html`: memory over time with the resize points, and memory against alert keys
   (Chart.js from a CDN). `series.json`: samples joined with hosts, alert keys and flows.
 - `analyse.py <folder> [samples.csv]` recomputes it; the folder needs `db/state.db` and
   `db/events.db` copied from the soak's data folder (`python3 -I analyse.py …`).
+
+## 2026-12-15-dedupe-fix
+
+The soak's memory finding, checked and fixed. `run.sh` runs one build at 1,000/s for 35 min
+(`--duration` in the file) and samples RSS every 30 s into `rss.csv`; `old/` is the soak's build,
+`new/` prunes the policy's ended dedupe windows every half window. Both stored 2.1 M flows,
+455,859 hosts and 95,513 alerts with nothing lost.
+
+| Minute | 3 | 9 | 15 | 21 | 27 | 33 |
+|---|---|---|---|---|---|---|
+| old, MiB | 43.4 | 56.1 | 63.4 | 75.4 | 86.6 | 92.2 |
+| new, MiB | 43.9 | 56.6 | 62.4 | 65.1 | 68.1 | 63.5 |
+
+Old peaked at 96.3 MiB (NFR-3 missed); new at 68.2 MiB, level once pruning starts (the first keys
+leave about 15 min in). `heap/` holds `heap -s` and `vmmap -summary` of a first fix build (pruning
+once per window) at 3 and 9 min of a 10 min run, before any key had left: the growth is one hash table doubling
+(5.4 → 10.8 MB, the dedupe map passing 28,672 keys) and 640-byte blocks (10,840 → 23,387, most
+likely each alert's notes map).

@@ -193,4 +193,7 @@ wake-ups are cheap there; the VM paid for them.
    At 3.4 h open files stay at 23 and the spool empty, but memory rose 18.9 → 53.5 MiB (+35 % second
    to last quarter): the policy's `raised` dedupe map is never pruned and grows with every new alert
    key; its resize points match the memory steps. Raw files and the analysis are in
-   [loadtests/](../loadtests/README.md).
+   [loadtests/](../loadtests/README.md). Fixed: ended windows are now dropped (every half
+   window), so the map holds at most the last 1.5 windows of alert keys. At 1,000/s for 35 min the
+   old build reached 92 MiB and still rose, the fixed one levelled at 62–68 MiB
+   (`loadtests/2026-12-15-dedupe-fix`). The soak needs a rerun with the fix.
