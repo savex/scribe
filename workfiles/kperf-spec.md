@@ -589,7 +589,8 @@ and after tell "no retransmit was forced" from "no event for it".
   Linux build container) answer `ENOENT`: a health warning naming the option; the rest of kperf
   runs. The real dump is checked by `this_kernel_lists_an_open_connection_with_tcp_info`, which
   skips on such kernels, except where `SCRIBE_REQUIRE_SOCK_DIAG` is set (the Tests workflow on
-  Linux), so CI proves the real dump.
+  Linux), so CI proves the real dump: passed on `ubuntu-latest` in Tests run `49648722506`
+  (2026-12-15).
 
 **Step 2 (2026-12-15):** handshake and DNS timing, tier 2 aggregation.
 
