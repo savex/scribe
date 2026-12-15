@@ -11,6 +11,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Sensor tests (Windows): step *Kernel-Network retransmit events* (`scripts/ci/etw-retransmit-check.ps1`,
+  kperf step 3a) records which Kernel-Network ETW events report TCP retransmits, and with which
+  fields, while it forces SYN retries and data retransmits; exploratory, for the per-host retransmits
+  of kperf step 3.
 - `kperf` connection quality (plan phase 15, step 2): handshake time per remote host
   (`kperf.connect_rtt_ms`) and DNS answer time per resolver (`kperf.dns_ms`) as count, p50, p90 and
   max per interval, for the `top_hosts` busiest (default 20) and `(other)`; options `hosts`,

@@ -541,6 +541,14 @@ Phase 15 grows from 11.5–16.5 to 20.5–29 days.
   `kperf.connect_rtt_ms.p50` can't be declared. To decide in step 2: a `stat` label
   (`kperf.connect_rtt_ms {host, stat = p50}`) or the name `kperf.connect_rtt_ms_p50`.
 
+**Step 3a (2026-12-15, waiting for its run):** `scripts/ci/etw-retransmit-check.ps1`, step
+*Kernel-Network retransmit events* of the Sensor tests (Windows). It follows question 5 with two
+choices: the listener is on the runner's own IPv4 address (no second address added), and the
+system retransmit counters (`Win32_PerfRawData_Tcpip_TCPv4` / `v6`) before and after tell "no
+retransmit was forced" from "no event for it". The local firewall may not filter traffic to the
+computer's own address; if the counter doesn't move, (b) needs another way to drop packets. The
+script also prints the other ids it sees (SYN retries may come as their own event).
+
 **Step 2 (2026-12-15):** handshake and DNS timing, tier 2 aggregation.
 
 - **Names:** one metric per measure with a `stat` label (`count`, `p50`, `p90`, `max`):

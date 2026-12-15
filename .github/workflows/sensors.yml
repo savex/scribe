@@ -68,6 +68,13 @@ jobs:
             sudo "${{ steps.build.outputs.bin }}" --ignored sensors::
           fi
 
+      - name: Kernel-Network retransmit events (Windows, kperf step 3a)
+        # Exploratory: prints which ETW event ids report TCP retransmits and their fields
+        # (kperf-spec.md section 11, question 5); fails only if the session can't be set up.
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/ci/etw-retransmit-check.ps1
+
       - name: Service as NT SERVICE\scribed (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
