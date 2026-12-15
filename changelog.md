@@ -162,6 +162,7 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- Plan: phase 14 at ~75 % (soak done with the time-squeezed run; left: macOS privilege split, more fuzz runs and a real-time soak before release), 45–62.5 days remaining.
 - Load-test reports moved from `loadtests/` to `workfiles/loadtests/`.
 - Readme and docs brought up to date: live capture works (the preview banner said it didn't), the
   encrypted DNS module, hardening results (load, fuzzing, security review), the kperf and interface
