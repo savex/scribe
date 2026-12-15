@@ -541,7 +541,7 @@ Phase 15 grows from 11.5–16.5 to 20.5–29 days.
   `kperf.connect_rtt_ms.p50` can't be declared. To decide in step 2: a `stat` label
   (`kperf.connect_rtt_ms {host, stat = p50}`) or the name `kperf.connect_rtt_ms_p50`.
 
-**Step 3a (2026-12-15), first run (Sensor tests run `49639305895`, `windows-latest`, build 26100):**
+**Step 3a (2026-12-15), Sensor tests runs `49639305895` and `49641443634` (`windows-latest`, build 26100):**
 `scripts/ci/etw-retransmit-check.ps1`, step *Kernel-Network retransmit events* (Windows). It
 follows question 5 with two changes: the listener is on the runner's own IPv4 address (no second
 address added), and the system retransmit counters (`Win32_PerfRawData_Tcpip_TCPv4` / `v6`) before
@@ -555,9 +555,16 @@ and after tell "no retransmit was forced" from "no event for it".
 - **Data retransmits: not forced.** The firewall rule didn't drop traffic to the computer's own
   address (the transfer finished and no other retransmits were counted), so ids 14 / 30 are neither
   confirmed nor ruled out. Data retransmits need a peer that isn't the computer itself.
-  Second run: an HTTP request on open connections to `example.com:80` while its packets are
-  dropped for 3 s, by a firewall rule, a /32 route to an unused next hop, and a /32 route onto the
-  loopback interface, each with its own counter change.
+- **Data retransmits: id 14** *Data retransmitted* (second run, Sensor tests `49641443634`): an
+  HTTP request on an open connection to `example.com:80` while a /32 route to an unused next hop
+  on the runner's subnet (10.1.15.254) dropped its packets for 3 s gave 8 events for that
+  connection, with `PID`, `daddr`, `saddr`, `dport`, `sport` (`size` 0, `seqnum` / `connid` 0), and
+  the system counter rose by 9. A firewall rule added after connecting ended the connection rather
+  than dropping its packets (no response, no retransmit); a /32 route onto the loopback interface
+  changed nothing. **IPv6 (30) not seen** (the runner has no IPv6); the provider pairs its IPv4 /
+  IPv6 events 16 apart (10 / 26, 12 / 28, 16 / 32), so step 3 takes 30 and checks it where IPv6
+  exists. Decided for step 3 on Windows: `kperf.retrans {host}` from ids 14 / 30 (data) and 16 / 32
+  (SYN retries), keyed by remote address and port; no segment size.
 - Other ids seen: 10 / 11 (data sent / received), 12 (connection attempted, with `mss`, window and
   option fields), 13 (disconnect), 15 (connection accepted).
 
