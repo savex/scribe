@@ -277,6 +277,7 @@ cargo nextest run --workspace --all-features          # all fast tests (or: carg
 cargo run -p scribe-test-support --bin gen-fixtures   # regenerate test captures and fuzz seeds
 cargo run --release -p scribe-tests --bin scribe-load -- --rate 50 --check   # load test (NFR-1 – NFR-4)
 scripts/soak.sh start                                 # 24 h soak (NFR-5); scripts/soak.sh status to check it
+scripts/soak.sh start --squeeze 24                    # the same 24 h squeezed into 1 h (faster clock, 24x traffic)
 ```
 
 For a local run, keep data in a folder you own and log to the terminal:

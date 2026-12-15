@@ -40,8 +40,13 @@ Per second at `--rate 1000`:
 - **Memory:** peak resident size (`ru_maxrss`) of the whole process, so it includes the generator's
   prepared packets (1.4 MiB) and the test harness; resident size sampled every 250 ms (Linux
   `/proc/self/statm`, macOS `proc_pidinfo`), median of the first and the last quarter.
+- **Live heap:** `scribe-load` installs a counting global allocator (`CountingAlloc`: two relaxed
+  atomics per allocation) and reports the bytes allocated and not freed: peak and quarter medians.
+  It counts Rust allocations only; the bundled SQLite allocates through the system allocator
+  directly, so live heap stays well under resident size (9 MiB against 29 MiB at 1,000/s).
 - **Lag to the database:** every 250 ms, the age of the newest flow row in `events.db` (read-only
-  connection, new rows only). Upper bound of event-to-database latency for that moment.
+  connection, new rows only). Upper bound of event-to-database latency for that moment. In a
+  squeezed run stored times are virtual; the lag is divided back to real time.
 - **Lost flows:** new-flow rows in `events.db` against new flows sent. Closes are not stored as rows
   by design (they only add bytes to the host counters).
 
@@ -193,9 +198,54 @@ wake-ups are cheap there; the VM paid for them.
    At 3.4 h open files stay at 23 and the spool empty, but memory rose 18.9 → 53.5 MiB (+35 % second
    to last quarter): the policy's `raised` dedupe map is never pruned and grows with every new alert
    key; its resize points match the memory steps. Raw files and the analysis are in
-   [loadtests/](../loadtests/README.md). Fixed: ended windows are now dropped (every half
+   [loadtests/](loadtests/README.md). Fixed: ended windows are now dropped (every half
    window), so the map holds at most the last 1.5 windows of alert keys. At 1,000/s for 35 min the
    old build reached 92 MiB and still rose, the fixed one levelled at 62–68 MiB
-   (`loadtests/2026-12-15-dedupe-fix`). At 14 h the rise had slowed to about 1.5–2 MiB/h, partly
+   (`workfiles/loadtests/2026-12-15-dedupe-fix`). At 14 h the rise had slowed to about 1.5–2 MiB/h, partly
    `scribe-load`'s own sample lists (6 MiB, doubling at 18 h); they are now fixed-size (lags in a
    1 ms histogram, at most 4,096 memory samples). The soak needs a rerun with both fixes.
+6. Time-squeezed soak (below): a 24 h soak in about an hour, checked against the real soak's
+   profile hour by hour.
+
+## Time-squeezed soak
+
+`scripts/soak.sh start --squeeze N` (`scribe-load --time-scale N`) runs scribed on a
+`ScaledClock` (`scribe-test-support`), N times faster than real time from the start, and generates
+the traffic N times as often: `--rate 50 --duration 24h --squeeze 24` is 1,200 new flows/s for one
+real hour. Every hour of virtual time then holds the same traffic as a real hour at 50/s.
+
+- **What runs on the squeezed clock:** everything that reads `scribe_core::Clock`: event times,
+  the dedupe window and its pruning, DNS TTLs, learn time, alert throttling, threat-list refresh,
+  retention age. The daemon takes the clock from `ServeOptions::clock` (default the system clock).
+- **What stays real:** timers that pace work (`tokio::time`): the batch window, how often retention
+  runs, retry backoff, the 1 s ticker. They bound throughput, not the 24 h shape.
+- **Samples:** `scribe-load --samples FILE` writes a row every 5 virtual minutes from inside the
+  process: real time, virtual hours, resident memory, live heap, open files (`/dev/fd`,
+  `/proc/self/fd`), data size, spool files. `soak.sh` no longer samples from outside (`ps`,
+  `lsof`), so a squeezed run is sampled as finely as a real one; open files count descriptors only,
+  so the number is lower than `lsof`'s (19 against 23).
+- **Verdict:** `soak.sh status` checks resident memory and live heap (median of the second against
+  the last quarter, within 10 %), open files and spool, as before.
+- **Profile:** `scripts/soak-profile.py make` turns a soak's databases and samples into per-hour
+  traffic and memory (`workfiles/loadtests/2026-12-15-soak-50/profile.json`, 14 h of the first real soak:
+  180,000 new flows, about 39,000 new hosts and 14,754 → 323 new alert keys per hour).
+  `soak.sh compare --profile FILE` checks a run's cumulative hosts, alert keys and flows per
+  virtual hour within 15 %; `--memory` also compares resident memory (calibration).
+- **First runs (2026-12-15, macOS, `workfiles/loadtests/2026-12-15-squeezed`):**
+
+  | Run | Real | Traffic vs profile | Memory, 2nd → last quarter | Live heap, 2nd → last quarter | NFR-5 |
+  |---|---|---|---|---|---|
+  | Fixed build, `--squeeze 24` (24 h) | 60 min at 1,200/s, 15 % CPU, nothing lost | within 1 % every hour | 30.9 → 30.9 MiB, peak 33.7 | 8.9 → 8.7 MiB | holds |
+  | Old policy (before `f21209a`), `--squeeze 14` | 60 min at 700/s | within 1 % every hour | 63.1 → 89.1 MiB (+41 %) | 38.3 → 43.9 MiB (+15 %) | fails, as the real soak |
+
+  Calibration: the squeezed old-policy run reproduces the real soak's traffic hour by hour and its
+  memory within 15 % for 8 hours; after that its resident memory runs higher (+18 % at hour 8,
+  +24 % at hour 12) while live heap rises only about 0.5 MiB per hour. The extra is outside the
+  Rust heap (most likely SQLite and allocator churn at 14× the write rate; not confirmed), so
+  squeezed runs overstate resident memory: a pass is meaningful, a resident-memory failure needs
+  the live-heap trend or a real-time run to confirm. `soak.sh compare --memory` keeps the 15 %
+  tolerance and so reports this calibration as not matching after hour 7.
+- **Limits:** CPU and latency are those of the squeezed rate (NFR-2 needs a real-time run); work
+  that depends on real time rather than event count (retention runs, SQLite checkpoints) is not
+  compressed; total disk and allocator churn are the same as in a real soak. Before a release
+  one real-time 24 h soak still runs.

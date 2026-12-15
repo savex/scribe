@@ -118,6 +118,7 @@ impl Daemon {
         let options = ServeOptions {
             commands: Some(rx),
             api_socket: Some(socket.clone()),
+            ..ServeOptions::default()
         };
         let task = tokio::spawn(serve_full(
             settings_with(dir.path(), mode, extra),
@@ -817,6 +818,7 @@ async fn a_second_daemon_on_the_same_socket_runs_without_the_api() {
         ServeOptions {
             commands: None,
             api_socket: Some(first.socket.clone()),
+            ..ServeOptions::default()
         },
         async {
             let _ = stopped.await;

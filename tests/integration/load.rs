@@ -60,3 +60,52 @@ fn the_run_measurements_keep_a_fixed_size() {
     }
     assert_eq!(short.len(), 40, "short runs keep every sample");
 }
+
+#[test]
+fn a_squeezed_run_stores_virtual_time_and_writes_samples() {
+    let dir = tempfile::tempdir().unwrap();
+    let samples = dir.path().join("samples.csv");
+    let data = dir.path().join("data");
+    let report = run(&Options {
+        rate: 20,
+        duration: Duration::from_secs(10),
+        hosts: 50,
+        time_scale: 10,
+        samples: Some(samples.clone()),
+        sample_every: Duration::from_secs(2),
+        data_dir: Some(data.clone()),
+        ..Options::default()
+    })
+    .unwrap();
+    assert_eq!(report.time_scale, 10);
+    assert_eq!(report.rate, 200, "the real rate is the virtual one × 10");
+    assert_eq!(report.sent.new_flows, 200);
+    assert_eq!(report.lost_new_flows, 0, "{}", report.text());
+
+    let db = rusqlite::Connection::open(data.join("events.db")).unwrap();
+    let (first, last): (i64, i64) = db
+        .query_row(
+            "SELECT min(ts), max(ts) FROM events WHERE kind = 'flow'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let span = Duration::from_millis((last - first) as u64);
+    assert!(
+        span > Duration::from_secs(8),
+        "1 s of real traffic spans about 10 s of stored time: {span:?}"
+    );
+
+    let text = std::fs::read_to_string(&samples).unwrap();
+    let mut lines = text.lines();
+    assert_eq!(
+        lines.next(),
+        Some("time_utc,virtual_h,rss_kib,heap_kib,heap_peak_kib,open_files,data_kib,spool_files")
+    );
+    let rows: Vec<&str> = lines.collect();
+    assert!(
+        rows.len() >= 3,
+        "a row every 0.2 s real, plus the last: {rows:?}"
+    );
+    assert!(rows.iter().all(|r| r.split(',').count() == 8));
+}

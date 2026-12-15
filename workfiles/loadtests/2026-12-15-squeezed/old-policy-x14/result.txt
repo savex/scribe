@@ -1,0 +1,10 @@
+time          ×14: 14.0 h of 50 new flows/s in 60 min
+rate          700 new flows/s for 3600 s (reached 700/s, 12 late ticks)
+sent          2520000 new flows: 1814415 TLS (363488 to new hosts), 378582 QUIC, 201120 HTTP, 75372 raw IP, 50511 DoT; 504000 DNS answers, 907338 closes
+stored        2520000 new flows, 547425 hosts, 248052 alerts; lost 0
+cpu           8.7 % of one core
+memory        peak 94.5 MiB, first quarter 42.6 MiB, last quarter 89.1 MiB (generator pool 1.4 MiB)
+heap          peak 44.7 MiB, first quarter 23.0 MiB, last quarter 43.9 MiB
+lag to db     p50 137 ms, p99 268 ms, max 333 ms; drain 760 ms
+disk          events.db 1095.0 MiB, state.db 179.7 MiB
+exit 0

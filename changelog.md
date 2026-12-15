@@ -11,7 +11,14 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
-- `loadtests/`: raw load-test reports and profiles (2026-12-14), the soak's scripts and samples, and
+- Time-squeezed soak: `scripts/soak.sh start --squeeze N` runs scribed on a clock N times faster
+  with N times the traffic (`scribe-load --time-scale`; 24 h at 50/s in 1 h), samples from inside
+  scribe-load (`--samples`: memory, live heap from a counting allocator, open files, data, spool),
+  and `soak.sh compare` checks it hour by hour against a profile of the real soak
+  (`scripts/soak-profile.py`, `workfiles/loadtests/2026-12-15-soak-50/profile.json`). The daemon
+  takes its clock from `ServeOptions::clock`; `ScaledClock` is in `scribe-test-support`. First run:
+  the fixed build holds NFR-5 (live heap 8.9 → 8.7 MiB), the old policy fails it as the real soak did.
+- `workfiles/loadtests/`: raw load-test reports and profiles (2026-12-14), the soak's scripts and samples, and
   the mid-run memory analysis (charts, `analyse.py`) pointing at the unpruned policy dedupe map.
 - `scripts/soak.sh`: `start` runs the 24 h soak (NFR-5) detached with a sampler every 5 minutes;
   `status` shows progress, memory, open files, spool and the NFR-5 verdict so far.
@@ -155,6 +162,7 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- Load-test reports moved from `loadtests/` to `workfiles/loadtests/`.
 - Readme and docs brought up to date: live capture works (the preview banner said it didn't), the
   encrypted DNS module, hardening results (load, fuzzing, security review), the kperf and interface
   plans, a fuller code layout and the load-test command; `docs/how-it-works.md` gains *What it costs*,

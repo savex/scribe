@@ -217,17 +217,32 @@ pub async fn serve(settings: Settings, shutdown: impl Future<Output = ()>) -> an
     let options = ServeOptions {
         commands: None,
         api_socket: Some(settings.api_socket.clone()),
+        ..ServeOptions::default()
     };
     serve_full(settings, sensor, options, shutdown).await
 }
 
 /// What [`serve_full`] runs besides capture.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct ServeOptions {
     /// Commands from the caller (tests); the local API sends its own.
     pub commands: Option<tokio::sync::mpsc::Receiver<Command>>,
     /// Serve the local API here. [`serve`] uses `[api] socket`; tests pass a temp path or none.
     pub api_socket: Option<PathBuf>,
+    /// Wall-clock time for the pipeline, policy, storage and alerts; `None` = the system clock.
+    /// The time-squeezed soak passes a faster one (`scribe-load --time-scale`). Timers that pace
+    /// work (batch window, retention runs, retries) stay on real time.
+    pub clock: Option<Arc<dyn Clock>>,
+}
+
+impl std::fmt::Debug for ServeOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ServeOptions")
+            .field("commands", &self.commands.is_some())
+            .field("api_socket", &self.api_socket)
+            .field("clock", &self.clock.as_ref().map(|_| "custom"))
+            .finish()
+    }
 }
 
 /// Entries in the DNS (IP → name) cache.
@@ -454,7 +469,7 @@ pub async fn serve_controlled(
 ) -> anyhow::Result<()> {
     let options = ServeOptions {
         commands,
-        api_socket: None,
+        ..ServeOptions::default()
     };
     serve_full(settings, sensor, options, shutdown).await
 }
@@ -555,6 +570,7 @@ pub async fn serve_full(
     let ServeOptions {
         mut commands,
         api_socket,
+        clock,
     } = options;
     info!(version = VERSION, "scribed starting");
     for line in settings.summary() {
@@ -598,7 +614,7 @@ pub async fn serve_full(
         }
     }
 
-    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let clock: Arc<dyn Clock> = clock.unwrap_or_else(|| Arc::new(SystemClock));
     let started_at = clock.now();
     let limits = &settings.limits;
     let storage = Arc::new(manager.start(RunOptions {

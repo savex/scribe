@@ -112,3 +112,24 @@ fn recording_alert_sink_keeps_alerts() {
     assert_eq!(sink.alerts()[0].reason, "raw_ip");
     assert_eq!(sink.suppressed_counts(), vec![4]);
 }
+
+#[test]
+fn a_scaled_clock_runs_faster_and_never_steps_back() {
+    use scribe_test_support::ScaledClock;
+    let start = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    let clock = ScaledClock::starting_at(start, 60);
+    let a = clock.now();
+    std::thread::sleep(Duration::from_millis(50));
+    let b = clock.now();
+    let passed = b.duration_since(a).unwrap();
+    assert!(
+        passed >= Duration::from_secs(3),
+        "50 ms real is at least 3 s virtual: {passed:?}"
+    );
+    assert!(a >= start);
+    assert_eq!(
+        clock.real(Duration::from_secs(600)),
+        Duration::from_secs(10)
+    );
+    assert_eq!(ScaledClock::starting_at(start, 0).factor(), 1);
+}

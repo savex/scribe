@@ -1,0 +1,132 @@
+{
+ "source": "soak 2026-12-15, 50/s, caution, build 4054775 (before f21209a), snapshot at 14.2 h",
+ "hours": [
+  {
+   "hour": 0,
+   "flows": 180000,
+   "alerts": 17760,
+   "hosts": 40954,
+   "alert_keys": 14754,
+   "rss_mib": 28.6,
+   "heap_mib": null
+  },
+  {
+   "hour": 1,
+   "flows": 179999,
+   "alerts": 17733,
+   "hosts": 39018,
+   "alert_keys": 9312,
+   "rss_mib": 39.6,
+   "heap_mib": null
+  },
+  {
+   "hour": 2,
+   "flows": 179999,
+   "alerts": 17822,
+   "hosts": 38619,
+   "alert_keys": 6177,
+   "rss_mib": 45.7,
+   "heap_mib": null
+  },
+  {
+   "hour": 3,
+   "flows": 179999,
+   "alerts": 17440,
+   "hosts": 38888,
+   "alert_keys": 4273,
+   "rss_mib": 53.6,
+   "heap_mib": null
+  },
+  {
+   "hour": 4,
+   "flows": 179999,
+   "alerts": 17638,
+   "hosts": 38758,
+   "alert_keys": 3102,
+   "rss_mib": 57.2,
+   "heap_mib": null
+  },
+  {
+   "hour": 5,
+   "flows": 179999,
+   "alerts": 17979,
+   "hosts": 38950,
+   "alert_keys": 2338,
+   "rss_mib": 60.7,
+   "heap_mib": null
+  },
+  {
+   "hour": 6,
+   "flows": 179999,
+   "alerts": 17642,
+   "hosts": 38967,
+   "alert_keys": 1766,
+   "rss_mib": 62.6,
+   "heap_mib": null
+  },
+  {
+   "hour": 7,
+   "flows": 180000,
+   "alerts": 17703,
+   "hosts": 38685,
+   "alert_keys": 1269,
+   "rss_mib": 64.0,
+   "heap_mib": null
+  },
+  {
+   "hour": 8,
+   "flows": 179999,
+   "alerts": 17739,
+   "hosts": 38752,
+   "alert_keys": 1028,
+   "rss_mib": 65.1,
+   "heap_mib": null
+  },
+  {
+   "hour": 9,
+   "flows": 180000,
+   "alerts": 17563,
+   "hosts": 38948,
+   "alert_keys": 810,
+   "rss_mib": 66.4,
+   "heap_mib": null
+  },
+  {
+   "hour": 10,
+   "flows": 179999,
+   "alerts": 17725,
+   "hosts": 38809,
+   "alert_keys": 631,
+   "rss_mib": 68.9,
+   "heap_mib": null
+  },
+  {
+   "hour": 11,
+   "flows": 180000,
+   "alerts": 17727,
+   "hosts": 38976,
+   "alert_keys": 547,
+   "rss_mib": 70.8,
+   "heap_mib": null
+  },
+  {
+   "hour": 12,
+   "flows": 179999,
+   "alerts": 17707,
+   "hosts": 38923,
+   "alert_keys": 411,
+   "rss_mib": 72.4,
+   "heap_mib": null
+  },
+  {
+   "hour": 13,
+   "flows": 180000,
+   "alerts": 17766,
+   "hosts": 38630,
+   "alert_keys": 323,
+   "rss_mib": 74.6,
+   "heap_mib": null
+  }
+ ],
+ "note": "per hour from the first stored event; memory = mean of the samples in that hour"
+}

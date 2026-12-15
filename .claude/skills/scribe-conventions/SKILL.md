@@ -372,7 +372,7 @@ Notes:
 | Daemon CPU | < 2% of one core at 50 new connections/s (restated 2026-12-14 from "at that rate"; `--check` tests it only at rates ≤ 50/s) |
 | Daemon memory | < 100 MB |
 | Event → database latency | p99 < 1 s |
-| Soak | 24 h mixed traffic: flat memory, no handle leaks, empty spool |
+| Soak | 24 h mixed traffic: flat memory, no handle leaks, empty spool. Day to day as a time-squeezed run (`scripts/soak.sh start --squeeze 24`: `ScaledClock` through `ServeOptions::clock`, 1,200/s for 1 h, samples from inside `scribe-load` incl. live heap), checked against `workfiles/loadtests/2026-12-15-soak-50/profile.json` with `soak.sh compare`; one real-time 24 h soak before a release |
 
 Measured with `scribe-load` (`tests/load/main.rs`, engine `tests/support/load.rs`; release build;
 generated traffic through `serve_with` and SQLite; CPU excludes the generator and measuring

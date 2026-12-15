@@ -22,6 +22,7 @@ use scribe_core::{
 use scribe_daemon::config::{context, parse, resolve, HostFacts, Settings, Source};
 use scribe_test_support::packets::dns::{self, Answer};
 use scribe_test_support::packets::{http, quic, tls};
+use scribe_test_support::ScaledClock;
 use serde::Serialize;
 
 /// What to run.
@@ -41,6 +42,13 @@ pub struct Options {
     pub data_dir: Option<PathBuf>,
     /// Seed of the traffic generator, so runs are repeatable.
     pub seed: u64,
+    /// Time squeezing: scribed's clock runs this many times faster and the traffic comes this
+    /// many times as often, so `duration` of traffic at `rate` (both virtual) takes
+    /// `duration / time_scale` of real time at `rate × time_scale`. 1 = real time.
+    pub time_scale: u32,
+    /// Write a sample row here every `sample_every` of virtual time (`soak.sh` reads it).
+    pub samples: Option<PathBuf>,
+    pub sample_every: Duration,
 }
 
 impl Default for Options {
@@ -53,6 +61,9 @@ impl Default for Options {
             mode: "caution".into(),
             data_dir: None,
             seed: 1,
+            time_scale: 1,
+            samples: None,
+            sample_every: Duration::from_secs(300),
         }
     }
 }
@@ -76,8 +87,12 @@ pub struct Sent {
 /// The result of a run.
 #[derive(Debug, Clone, Serialize)]
 pub struct Report {
+    /// New flows per second actually generated (the virtual rate × `time_scale`).
     pub rate: u32,
+    /// Real seconds of traffic.
     pub duration_s: f64,
+    /// How much faster scribed's clock ran (1 = real time).
+    pub time_scale: u32,
     pub sent: Sent,
     /// New flows reached per second (sent new flows / duration).
     pub achieved_rate: f64,
@@ -98,6 +113,11 @@ pub struct Report {
     /// most 4,096 spread over the run), MiB.
     pub rss_first_quarter_mib: Option<f64>,
     pub rss_last_quarter_mib: Option<f64>,
+    /// Live heap (bytes allocated and not freed), when `scribe-load` counts allocations
+    /// ([`CountingAlloc`]): peak, and medians of the first and last quarter, MiB.
+    pub heap_peak_mib: Option<f64>,
+    pub heap_first_quarter_mib: Option<f64>,
+    pub heap_last_quarter_mib: Option<f64>,
     pub generator_pool_mib: f64,
     /// Age of the newest stored flow, sampled every 250 ms during the run, ms (1 ms buckets).
     pub lag_p50_ms: Option<u64>,
@@ -159,12 +179,31 @@ impl Report {
         };
         let ms = |v: Option<u64>| v.map_or("—".into(), |v| format!("{v} ms"));
         let s = &self.sent;
+        let heap = match self.heap_peak_mib {
+            Some(_) => format!(
+                "heap          peak {}, first quarter {}, last quarter {}\n",
+                opt(self.heap_peak_mib, "MiB"),
+                opt(self.heap_first_quarter_mib, "MiB"),
+                opt(self.heap_last_quarter_mib, "MiB"),
+            ),
+            None => String::new(),
+        };
+        let squeeze = match self.time_scale {
+            1 => String::new(),
+            n => format!(
+                "time          ×{n}: {} of {} new flows/s in {}\n",
+                span(self.duration_s * f64::from(n)),
+                self.rate / n,
+                span(self.duration_s),
+            ),
+        };
         format!(
-            "rate          {} new flows/s for {:.0} s (reached {:.0}/s, {} late ticks)\n\
+            "{squeeze}rate          {} new flows/s for {:.0} s (reached {:.0}/s, {} late ticks)\n\
              sent          {} new flows: {} TLS ({} to new hosts), {} QUIC, {} HTTP, {} raw IP, {} DoT; {} DNS answers, {} closes\n\
              stored        {} new flows, {} hosts, {} alerts; lost {}\n\
              cpu           {} of one core\n\
              memory        peak {}, first quarter {}, last quarter {} (generator pool {:.1} MiB)\n\
+             {heap}\
              lag to db     p50 {}, p99 {}, max {}; drain {} ms\n\
              disk          events.db {:.1} MiB, state.db {:.1} MiB\n",
             self.rate,
@@ -213,26 +252,49 @@ pub fn run(opts: &Options) -> anyhow::Result<Report> {
         }
     };
     let settings = settings(dir, &opts.mode)?;
+    let spool_dir = settings.limits.spool_dir.clone();
+    let scale = opts.time_scale.max(1);
+    let clock = Arc::new(ScaledClock::new(scale));
+    // What the generator does in real time.
+    let real = Options {
+        rate: opts.rate.saturating_mul(scale),
+        duration: opts.duration / scale,
+        ..opts.clone()
+    };
     let shared = Arc::new(Shared::default());
     let pool = Pool::new(opts.hosts);
     let pool_mib = pool.bytes() as f64 / 1_048_576.0;
     let sensor = LoadSensor {
-        opts: opts.clone(),
+        opts: real.clone(),
         pool: Arc::new(pool),
         shared: shared.clone(),
+        clock: clock.clone(),
         thread: None,
+    };
+    let mut sampler = match &opts.samples {
+        Some(path) => Some(SampleWriter::create(
+            path,
+            clock.real(opts.sample_every).max(Duration::from_secs(1)),
+            scale,
+        )?),
+        None => None,
     };
 
     let self_cpu0 = thread_cpu();
     let cpu0 = process_cpu();
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let daemon_clock: Arc<dyn scribe_core::Clock> = clock.clone();
     let daemon = std::thread::spawn(move || -> anyhow::Result<()> {
         let rt = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()?;
-        rt.block_on(scribe_daemon::app::serve_with(
+        rt.block_on(scribe_daemon::app::serve_full(
             settings,
             Box::new(sensor),
+            scribe_daemon::app::ServeOptions {
+                clock: Some(daemon_clock),
+                ..Default::default()
+            },
             async {
                 let _ = stop_rx.await;
             },
@@ -243,15 +305,24 @@ pub fn run(opts: &Options) -> anyhow::Result<Report> {
     let started = Instant::now();
     // Both are allocated in full here, so measuring adds nothing to the memory it measures.
     let mut lags = LagHistogram::new();
-    let mut rss = RssSamples::new(opts.duration + DRAIN_LIMIT, SAMPLE_TICK);
+    let mut rss = RssSamples::new(real.duration + DRAIN_LIMIT, SAMPLE_TICK);
+    let mut heap = RssSamples::new(real.duration + DRAIN_LIMIT, SAMPLE_TICK);
     let mut db: Option<rusqlite::Connection> = None;
     let mut traffic_end: Option<Instant> = None;
     let mut stored = 0;
     let mut last_id = 0;
     loop {
         std::thread::sleep(SAMPLE_TICK);
-        if let Some(r) = current_rss() {
+        let rss_now = current_rss();
+        if let Some(r) = rss_now {
             rss.push(started.elapsed(), r);
+        }
+        let heap_now = CountingAlloc::live();
+        if let Some(h) = heap_now {
+            heap.push(started.elapsed(), h);
+        }
+        if let Some(w) = &mut sampler {
+            w.maybe_write(started.elapsed(), rss_now, dir, &spool_dir)?;
         }
         if db.is_none() && events_db.exists() {
             db = rusqlite::Connection::open_with_flags(
@@ -266,7 +337,12 @@ pub fn run(opts: &Options) -> anyhow::Result<Report> {
                 stored += new_flows;
                 if traffic_end.is_none() {
                     if let Some(ts) = newest {
-                        lags.record(now_ms().saturating_sub(ts));
+                        // Stored times are virtual; the lag is reported in real time.
+                        lags.record(
+                            ms_since_epoch(scribe_core::Clock::now(clock.as_ref()))
+                                .saturating_sub(ts)
+                                / u64::from(scale),
+                        );
                     }
                 }
             }
@@ -285,6 +361,10 @@ pub fn run(opts: &Options) -> anyhow::Result<Report> {
         }
     }
     let drain = traffic_end.map_or(Duration::ZERO, |e| e.elapsed());
+    // The last row while scribed still runs, so it compares with the others.
+    if let Some(w) = &mut sampler {
+        w.write(started.elapsed(), current_rss(), dir, &spool_dir)?;
+    }
     let _ = stop_tx.send(());
     daemon
         .join()
@@ -294,7 +374,7 @@ pub fn run(opts: &Options) -> anyhow::Result<Report> {
 
     let sent = *shared.sent.lock().unwrap();
     let gen_cpu = *shared.cpu.lock().unwrap();
-    let duration = shared.elapsed.lock().unwrap().unwrap_or(opts.duration);
+    let duration = shared.elapsed.lock().unwrap().unwrap_or(real.duration);
     let conn = rusqlite::Connection::open_with_flags(
         &events_db,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -328,14 +408,24 @@ pub fn run(opts: &Options) -> anyhow::Result<Report> {
         };
         rss.median(from, to).map(|b| b as f64 / 1_048_576.0)
     };
+    let heap_quarter = |first: bool| {
+        let (from, to) = if first {
+            (Duration::ZERO, total / 4)
+        } else {
+            (total * 3 / 4, total)
+        };
+        heap.median(from, to).map(|b| b as f64 / 1_048_576.0)
+    };
+
     let mib = |p: PathBuf| {
         let wal = p.with_extension("db-wal");
         let size = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len());
         (size(&p) + size(&wal)) as f64 / 1_048_576.0
     };
     Ok(Report {
-        rate: opts.rate,
+        rate: real.rate,
         duration_s: duration.as_secs_f64(),
+        time_scale: scale,
         sent,
         achieved_rate: sent.new_flows as f64 / duration.as_secs_f64(),
         stored_new_flows: stored_new,
@@ -346,6 +436,9 @@ pub fn run(opts: &Options) -> anyhow::Result<Report> {
         peak_rss_mib: peak_rss().map(|b| b as f64 / 1_048_576.0),
         rss_first_quarter_mib: quarter(true),
         rss_last_quarter_mib: quarter(false),
+        heap_peak_mib: CountingAlloc::peak().map(|b| b as f64 / 1_048_576.0),
+        heap_first_quarter_mib: heap_quarter(true),
+        heap_last_quarter_mib: heap_quarter(false),
         generator_pool_mib: pool_mib,
         lag_p50_ms: lags.percentile(0.5),
         lag_p99_ms: lags.percentile(0.99),
@@ -499,10 +592,200 @@ impl RssSamples {
     }
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
+/// `1.5 h`, `20 min` or `45 s`.
+fn span(secs: f64) -> String {
+    if secs >= 3600.0 {
+        format!("{:.1} h", secs / 3600.0)
+    } else if secs >= 60.0 {
+        format!("{:.0} min", secs / 60.0)
+    } else {
+        format!("{secs:.0} s")
+    }
+}
+
+fn ms_since_epoch(t: SystemTime) -> u64 {
+    t.duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// Counts live heap bytes for the load report and the soak samples. `scribe-load` installs it
+/// as its global allocator; without it (tests) [`CountingAlloc::live`] is `None`. Two relaxed
+/// atomic updates per allocation; nothing else changes.
+pub struct CountingAlloc;
+
+static HEAP_LIVE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static HEAP_PEAK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static HEAP_COUNTING: AtomicBool = AtomicBool::new(false);
+
+impl CountingAlloc {
+    pub fn live() -> Option<u64> {
+        HEAP_COUNTING
+            .load(Ordering::Relaxed)
+            .then(|| HEAP_LIVE.load(Ordering::Relaxed) as u64)
+    }
+
+    pub fn peak() -> Option<u64> {
+        HEAP_COUNTING
+            .load(Ordering::Relaxed)
+            .then(|| HEAP_PEAK.load(Ordering::Relaxed) as u64)
+    }
+
+    fn added(size: usize) {
+        let live = HEAP_LIVE.fetch_add(size, Ordering::Relaxed) + size;
+        HEAP_PEAK.fetch_max(live, Ordering::Relaxed);
+    }
+}
+
+// SAFETY: every call goes straight to the system allocator with the same arguments; the
+// counters only observe sizes.
+unsafe impl std::alloc::GlobalAlloc for CountingAlloc {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        // SAFETY: forwarded as received.
+        let p = unsafe { std::alloc::System.alloc(layout) };
+        if !p.is_null() {
+            HEAP_COUNTING.store(true, Ordering::Relaxed);
+            Self::added(layout.size());
+        }
+        p
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
+        // SAFETY: forwarded as received.
+        let p = unsafe { std::alloc::System.alloc_zeroed(layout) };
+        if !p.is_null() {
+            HEAP_COUNTING.store(true, Ordering::Relaxed);
+            Self::added(layout.size());
+        }
+        p
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
+        // SAFETY: forwarded as received.
+        unsafe { std::alloc::System.dealloc(ptr, layout) };
+        HEAP_LIVE.fetch_sub(layout.size(), Ordering::Relaxed);
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, new_size: usize) -> *mut u8 {
+        // SAFETY: forwarded as received.
+        let p = unsafe { std::alloc::System.realloc(ptr, layout, new_size) };
+        if !p.is_null() {
+            HEAP_LIVE.fetch_sub(layout.size(), Ordering::Relaxed);
+            Self::added(new_size);
+        }
+        p
+    }
+}
+
+/// Writes one CSV row per sampling interval: real time, virtual hours, resident memory, live
+/// heap, open files, data size and spool files (`scripts/soak.sh status` reads them).
+struct SampleWriter {
+    file: std::io::BufWriter<std::fs::File>,
+    every: Duration,
+    next: Duration,
+    scale: u32,
+}
+
+impl SampleWriter {
+    const HEADER: &'static str =
+        "time_utc,virtual_h,rss_kib,heap_kib,heap_peak_kib,open_files,data_kib,spool_files";
+
+    fn create(path: &Path, every: Duration, scale: u32) -> anyhow::Result<Self> {
+        use std::io::Write as _;
+        let mut file = std::io::BufWriter::new(
+            std::fs::File::create(path)
+                .with_context(|| format!("cannot create {}", path.display()))?,
+        );
+        writeln!(file, "{}", Self::HEADER)?;
+        file.flush()?;
+        Ok(Self {
+            file,
+            every,
+            next: Duration::ZERO,
+            scale,
+        })
+    }
+
+    fn maybe_write(
+        &mut self,
+        at: Duration,
+        rss: Option<u64>,
+        data: &Path,
+        spool: &Path,
+    ) -> anyhow::Result<()> {
+        if at < self.next {
+            return Ok(());
+        }
+        self.next = at + self.every;
+        self.write(at, rss, data, spool)
+    }
+
+    fn write(
+        &mut self,
+        at: Duration,
+        rss: Option<u64>,
+        data: &Path,
+        spool: &Path,
+    ) -> anyhow::Result<()> {
+        use std::io::Write as _;
+        let kib = |b: Option<u64>| b.map_or(String::new(), |b| (b / 1024).to_string());
+        let now = scribe_daemon::pipeline::humantime_rfc3339(SystemTime::now());
+        writeln!(
+            self.file,
+            "{now},{:.4},{},{},{},{},{},{}",
+            (at * self.scale).as_secs_f64() / 3600.0,
+            kib(rss),
+            kib(CountingAlloc::live()),
+            kib(CountingAlloc::peak()),
+            open_files().map_or(String::new(), |n| n.to_string()),
+            dir_size(data) / 1024,
+            count_files(spool),
+        )?;
+        self.file.flush()?;
+        Ok(())
+    }
+}
+
+/// Open file descriptors of this process, where the system lists them.
+fn open_files() -> Option<u64> {
+    let dir = if cfg!(target_os = "linux") {
+        "/proc/self/fd"
+    } else if cfg!(target_os = "macos") {
+        "/dev/fd"
+    } else {
+        return None;
+    };
+    // The listing holds its own descriptor open while it reads.
+    std::fs::read_dir(dir)
+        .ok()
+        .map(|d| (d.count() as u64).saturating_sub(1))
+}
+
+fn dir_size(dir: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => dir_size(&e.path()),
+            Ok(_) => e.metadata().map_or(0, |m| m.len()),
+            Err(_) => 0,
+        })
+        .sum()
+}
+
+fn count_files(dir: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => count_files(&e.path()),
+            Ok(_) => 1,
+            Err(_) => 0,
+        })
+        .sum()
 }
 
 #[derive(Default)]
@@ -575,6 +858,8 @@ pub struct LoadSensor {
     opts: Options,
     pool: Arc<Pool>,
     shared: Arc<Shared>,
+    /// Event times come from scribed's (possibly squeezed) clock.
+    clock: Arc<ScaledClock>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -589,8 +874,9 @@ impl Sensor for LoadSensor {
 
     fn start(&mut self, out: scribe_core::ObservationSender) -> Result<(), SensorError> {
         let (opts, pool, shared) = (self.opts.clone(), self.pool.clone(), self.shared.clone());
+        let clock = self.clock.clone();
         self.thread = Some(std::thread::spawn(move || {
-            generate(&opts, &pool, &shared, &out)
+            generate(&opts, &pool, &shared, clock.as_ref(), &out)
         }));
         Ok(())
     }
@@ -623,7 +909,13 @@ impl Rng {
 const TICK: Duration = Duration::from_millis(10);
 const PROCESSES: u32 = 40;
 
-fn generate(opts: &Options, pool: &Pool, shared: &Shared, out: &scribe_core::ObservationSender) {
+fn generate(
+    opts: &Options,
+    pool: &Pool,
+    shared: &Shared,
+    clock: &dyn scribe_core::Clock,
+    out: &scribe_core::ObservationSender,
+) {
     let cpu0 = thread_cpu();
     let mut rng = Rng(opts.seed.max(1).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
     let mut sent = Sent::default();
@@ -648,7 +940,7 @@ fn generate(opts: &Options, pool: &Pool, shared: &Shared, out: &scribe_core::Obs
         }
         conn_due += per_tick;
         dns_due += per_tick * 0.2;
-        let ts = SystemTime::now();
+        let ts = clock.now();
         while dns_due >= 1.0 {
             dns_due -= 1.0;
             let i = pick(&mut rng, pool.names.len());

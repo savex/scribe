@@ -1,0 +1,6 @@
+memory    first 17.7 MiB, lowest 17.7, highest 33.7, latest 30.2
+heap      first 5.2 MiB, highest 10.5, latest 0.5 (Rust allocations; SQLite's own are not counted)
+files     first 17, highest 19, latest 15
+data      2155 MiB; spool files now 0, most 0
+NFR-5     on track
+--- report

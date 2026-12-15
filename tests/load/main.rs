@@ -6,7 +6,11 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Parser;
-use scribe_tests::load::{run, Options};
+use scribe_tests::load::{run, CountingAlloc, Options};
+
+// Live-heap counting for the report and the soak samples (two relaxed atomics per allocation).
+#[global_allocator]
+static ALLOC: CountingAlloc = CountingAlloc;
 
 /// Load run of the scribed pipeline with generated traffic (documentation addresses only).
 #[derive(Parser)]
@@ -38,6 +42,16 @@ struct Args {
     /// Exit 1 when an NFR target is missed
     #[arg(long)]
     check: bool,
+    /// Squeeze time: scribed's clock runs N times faster and traffic comes N times as often, so
+    /// --rate and --duration (virtual) take duration / N of real time at rate × N
+    #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=3600))]
+    time_scale: u32,
+    /// Write a CSV row (memory, live heap, open files, data, spool) here every --sample-every
+    #[arg(long)]
+    samples: Option<std::path::PathBuf>,
+    /// Virtual time between sample rows
+    #[arg(long, default_value = "5m", value_parser = duration)]
+    sample_every: Duration,
 }
 
 fn duration(s: &str) -> Result<Duration, String> {
@@ -59,6 +73,9 @@ fn main() -> ExitCode {
         mode: a.mode,
         data_dir: a.data_dir,
         seed: a.seed,
+        time_scale: a.time_scale,
+        samples: a.samples,
+        sample_every: a.sample_every,
     };
     let report = match run(&opts) {
         Ok(r) => r,

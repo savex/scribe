@@ -1,6 +1,6 @@
 //! Shared test helpers. Never a dependency of production crates, only `[dev-dependencies]`.
 //!
-//! - [`clock`] — `FakeClock`
+//! - [`clock`] — `FakeClock`, `ScaledClock`
 //! - [`sensor`] — `FakeSensor` and the `flow()` event builder
 //! - [`storage`] — `MemoryStore`, `MemorySink`, `FaultySink`
 //! - [`alerts`] — `RecordingAlertSink`
@@ -22,7 +22,7 @@ pub mod sensor;
 pub mod storage;
 
 pub use alerts::RecordingAlertSink;
-pub use clock::FakeClock;
+pub use clock::{FakeClock, ScaledClock};
 #[cfg(feature = "mock-api")]
 pub use mock_api::{MockApiServer, Scenario};
 pub use modules::{

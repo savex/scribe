@@ -1,7 +1,7 @@
 # Load test reports
 
 Raw outputs from `scribe-load` runs, profiles and soak data. The method, targets and the summary
-of results are in [workfiles/load-test.md](../workfiles/load-test.md); this folder keeps the files
+of results are in [workfiles/load-test.md](../load-test.md); this folder keeps the files
 behind them. Databases and the `scribe-load` binary are not kept (hundreds of MiB; `*.db` is ignored).
 
 ## 2026-12-14-load-runs
@@ -73,3 +73,22 @@ leave about 15 min in). `heap/` holds `heap -s` and `vmmap -summary` of a first 
 once per window) at 3 and 9 min of a 10 min run, before any key had left: the growth is one hash table doubling
 (5.4 → 10.8 MB, the dedupe map passing 28,672 keys) and 640-byte blocks (10,840 → 23,387, most
 likely each alert's notes map).
+
+## 2026-12-15-soak-50/profile.json
+
+The real soak's first 14 whole hours per hour (new flows, alerts, new hosts, new alert keys, mean
+resident memory), made with `scripts/soak-profile.py make` from the 14.2 h snapshot. Squeezed
+soaks are checked against it with `scripts/soak.sh compare --profile …`.
+
+## 2026-12-15-squeezed
+
+The first time-squeezed soaks (`workfiles/load-test.md`, *Time-squeezed soak*): `result.txt`
+(scribe-load's report), `samples.csv` (written by scribe-load every 5 virtual minutes) and the
+comparison with the profile.
+
+- `fixed-x24/`: the fixed build, 24 h at 50/s in 60 min (1,200/s). Traffic within 1 % of the
+  profile every hour; resident memory 30.9 → 30.9 MiB and live heap 8.9 → 8.7 MiB (second against
+  last quarter); NFR-5 holds.
+- `old-policy-x14/`: the policy before `f21209a`, 14 h in 60 min (700/s), as calibration. Traffic
+  within 1 %; memory within 15 % of the real soak for 8 hours, then higher (+24 % at hour 12);
+  live heap 38.3 → 43.9 MiB. Fails NFR-5, like the real soak.
