@@ -196,4 +196,6 @@ wake-ups are cheap there; the VM paid for them.
    [loadtests/](../loadtests/README.md). Fixed: ended windows are now dropped (every half
    window), so the map holds at most the last 1.5 windows of alert keys. At 1,000/s for 35 min the
    old build reached 92 MiB and still rose, the fixed one levelled at 62–68 MiB
-   (`loadtests/2026-12-15-dedupe-fix`). The soak needs a rerun with the fix.
+   (`loadtests/2026-12-15-dedupe-fix`). At 14 h the rise had slowed to about 1.5–2 MiB/h, partly
+   `scribe-load`'s own sample lists (6 MiB, doubling at 18 h); they are now fixed-size (lags in a
+   1 ms histogram, at most 4,096 memory samples). The soak needs a rerun with both fixes.

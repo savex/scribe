@@ -40,6 +40,22 @@ through `scripts/soak.sh`; `samples.csv` here is a copy and is refreshed until t
 - `analyse.py <folder> [samples.csv]` recomputes it; the folder needs `db/state.db` and
   `db/events.db` copied from the soak's data folder (`python3 -I analyse.py …`).
 
+`analysis-14h/` is the same analysis at 14.2 h (`samples-at-1426Z.csv`, 171 samples), plus two heap
+snapshots of the running soak 30 min apart (`heap/`, 14:28 and 14:58 UTC):
+
+- Open files still 23, spool still empty. Memory 75.6 MiB; last quarter 20 % above the second
+  (NFR-5 still failing, but the rise slowed: +22.7 MiB in the first 2 h, about +3 MiB per 2 h after 6 h).
+- New alert keys fell from 23,392 in the first 2 h to 706 in the last span, so the dedupe map's growth
+  slows by itself; at 14 h it still holds about 34 MiB of the 57 MiB live heap (38,925 blocks of
+  640 B plus the 10.8 MB table).
+- Live heap grew 0.2 MiB in 30 min (119 more 640 B blocks, the new keys). The rest of the creep is
+  not live data: free space in the small-allocation zone grew (fragmentation 14.8 → 16.0 MB).
+- One 6 MiB block is `scribe-load`'s own list of RSS samples (24 B every 250 ms; 262,144 entries =
+  6,144 KiB); it doubles to 12 MiB at about 18.2 h, a measurement artifact counted as memory growth.
+  Fixed after this run: `scribe-load` now allocates its samples in full at the start.
+- After the snapshots the sampled RSS fell from 77 to 66 MiB (the system compressed pages while
+  `heap` paused the process), so the samples after 14:28 are not comparable with earlier ones.
+
 ## 2026-12-15-dedupe-fix
 
 The soak's memory finding, checked and fixed. `run.sh` runs one build at 1,000/s for 35 min

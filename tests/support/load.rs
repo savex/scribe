@@ -94,11 +94,12 @@ pub struct Report {
     /// Highest resident memory of the process, MiB. Includes the generator's prepared packets
     /// (`generator_pool_mib`).
     pub peak_rss_mib: Option<f64>,
-    /// Resident memory in the first and the last quarter of the run (median of the samples), MiB.
+    /// Resident memory in the first and the last quarter of the run (median of the samples, at
+    /// most 4,096 spread over the run), MiB.
     pub rss_first_quarter_mib: Option<f64>,
     pub rss_last_quarter_mib: Option<f64>,
     pub generator_pool_mib: f64,
-    /// Age of the newest stored flow, sampled every 250 ms during the run, ms.
+    /// Age of the newest stored flow, sampled every 250 ms during the run, ms (1 ms buckets).
     pub lag_p50_ms: Option<u64>,
     pub lag_p99_ms: Option<u64>,
     pub lag_max_ms: Option<u64>,
@@ -240,16 +241,17 @@ pub fn run(opts: &Options) -> anyhow::Result<Report> {
 
     let events_db = dir.join("events.db");
     let started = Instant::now();
-    let mut lags = Vec::new();
-    let mut rss = Vec::new();
+    // Both are allocated in full here, so measuring adds nothing to the memory it measures.
+    let mut lags = LagHistogram::new();
+    let mut rss = RssSamples::new(opts.duration + DRAIN_LIMIT, SAMPLE_TICK);
     let mut db: Option<rusqlite::Connection> = None;
     let mut traffic_end: Option<Instant> = None;
     let mut stored = 0;
     let mut last_id = 0;
     loop {
-        std::thread::sleep(Duration::from_millis(250));
+        std::thread::sleep(SAMPLE_TICK);
         if let Some(r) = current_rss() {
-            rss.push((started.elapsed(), r));
+            rss.push(started.elapsed(), r);
         }
         if db.is_none() && events_db.exists() {
             db = rusqlite::Connection::open_with_flags(
@@ -264,7 +266,7 @@ pub fn run(opts: &Options) -> anyhow::Result<Report> {
                 stored += new_flows;
                 if traffic_end.is_none() {
                     if let Some(ts) = newest {
-                        lags.push(now_ms().saturating_sub(ts));
+                        lags.record(now_ms().saturating_sub(ts));
                     }
                 }
             }
@@ -274,7 +276,7 @@ pub fn run(opts: &Options) -> anyhow::Result<Report> {
             traffic_end = Some(Instant::now());
         }
         if let Some(end) = traffic_end {
-            if stored >= sent.new_flows || end.elapsed() > Duration::from_secs(30) {
+            if stored >= sent.new_flows || end.elapsed() > DRAIN_LIMIT {
                 break;
             }
         }
@@ -317,24 +319,14 @@ pub fn run(opts: &Options) -> anyhow::Result<Report> {
         }
         _ => None,
     };
-    lags.sort_unstable();
-    let pct =
-        |p: f64| (!lags.is_empty()).then(|| lags[((lags.len() - 1) as f64 * p).round() as usize]);
+    let total = started.elapsed();
     let quarter = |first: bool| {
-        let total = started.elapsed();
-        let mut v: Vec<u64> = rss
-            .iter()
-            .filter(|(t, _)| {
-                if first {
-                    *t <= total / 4
-                } else {
-                    *t >= total * 3 / 4
-                }
-            })
-            .map(|(_, r)| *r)
-            .collect();
-        v.sort_unstable();
-        (!v.is_empty()).then(|| v[v.len() / 2] as f64 / 1_048_576.0)
+        let (from, to) = if first {
+            (Duration::ZERO, total / 4)
+        } else {
+            (total * 3 / 4, total)
+        };
+        rss.median(from, to).map(|b| b as f64 / 1_048_576.0)
     };
     let mib = |p: PathBuf| {
         let wal = p.with_extension("db-wal");
@@ -355,9 +347,9 @@ pub fn run(opts: &Options) -> anyhow::Result<Report> {
         rss_first_quarter_mib: quarter(true),
         rss_last_quarter_mib: quarter(false),
         generator_pool_mib: pool_mib,
-        lag_p50_ms: pct(0.5),
-        lag_p99_ms: pct(0.99),
-        lag_max_ms: lags.last().copied(),
+        lag_p50_ms: lags.percentile(0.5),
+        lag_p99_ms: lags.percentile(0.99),
+        lag_max_ms: lags.max(),
         drain_ms: drain.as_millis() as u64,
         events_db_mib: mib(dir.join("events.db")),
         state_db_mib: mib(dir.join("state.db")),
@@ -392,6 +384,119 @@ fn flow_rows(conn: &rusqlite::Connection, after: i64) -> rusqlite::Result<(i64, 
             ))
         },
     )
+}
+
+/// How often the measuring thread samples memory and the newest stored flow.
+const SAMPLE_TICK: Duration = Duration::from_millis(250);
+
+/// How long the run waits after the traffic for every flow to be stored.
+const DRAIN_LIMIT: Duration = Duration::from_secs(30);
+
+/// Ages of the newest stored flow in 1 ms buckets up to 65.5 s (longer ones count in the last
+/// bucket; the maximum stays exact). Fixed size (256 KiB), so a 24 h soak doesn't grow it.
+pub struct LagHistogram {
+    buckets: Vec<u32>,
+    count: u64,
+    max: Option<u64>,
+}
+
+impl LagHistogram {
+    const BUCKETS: usize = 65_536;
+
+    pub fn new() -> Self {
+        Self {
+            buckets: vec![0; Self::BUCKETS],
+            count: 0,
+            max: None,
+        }
+    }
+
+    pub fn record(&mut self, ms: u64) {
+        let i = (ms as usize).min(Self::BUCKETS - 1);
+        self.buckets[i] = self.buckets[i].saturating_add(1);
+        self.count += 1;
+        self.max = Some(self.max.map_or(ms, |m| m.max(ms)));
+    }
+
+    /// The nearest-rank value at `p` (0–1), as the sorted list of all samples would give it.
+    pub fn percentile(&self, p: f64) -> Option<u64> {
+        if self.count == 0 {
+            return None;
+        }
+        let rank = ((self.count - 1) as f64 * p).round() as u64;
+        let mut seen = 0;
+        for (ms, &n) in self.buckets.iter().enumerate() {
+            seen += u64::from(n);
+            if seen > rank {
+                return Some(if ms == Self::BUCKETS - 1 {
+                    self.max.unwrap_or(ms as u64)
+                } else {
+                    ms as u64
+                });
+            }
+        }
+        self.max
+    }
+
+    pub fn max(&self) -> Option<u64> {
+        self.max
+    }
+}
+
+impl Default for LagHistogram {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Resident-memory samples, at most [`RssSamples::LIMIT`]: every tick for short runs, every
+/// n-th tick for long ones. Allocated in full up front, so it never grows during a run.
+pub struct RssSamples {
+    every: u64,
+    ticks: u64,
+    samples: Vec<(Duration, u64)>,
+}
+
+impl RssSamples {
+    pub const LIMIT: usize = 4_096;
+
+    /// For a run of up to `length` sampled every `tick`.
+    pub fn new(length: Duration, tick: Duration) -> Self {
+        let ticks = (length.as_millis() / tick.as_millis().max(1)) as u64 + 1;
+        Self {
+            every: ticks.div_ceil(Self::LIMIT as u64).max(1),
+            ticks: 0,
+            samples: Vec::with_capacity(Self::LIMIT),
+        }
+    }
+
+    pub fn push(&mut self, at: Duration, bytes: u64) {
+        let keep = self.ticks.is_multiple_of(self.every) && self.samples.len() < Self::LIMIT;
+        self.ticks += 1;
+        if keep {
+            self.samples.push((at, bytes));
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.samples.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.samples.is_empty()
+    }
+
+    /// Median of the samples taken from `from` to `to`, both included.
+    pub fn median(&self, from: Duration, to: Duration) -> Option<u64> {
+        let mut v: Vec<u64> = self
+            .samples
+            .iter()
+            .filter(|(t, _)| (from..=to).contains(t))
+            .map(|(_, b)| *b)
+            .collect();
+        v.sort_unstable();
+        (!v.is_empty()).then(|| v[v.len() / 2])
+    }
 }
 
 fn now_ms() -> u64 {

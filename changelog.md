@@ -270,6 +270,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
 
 ### Fixed
+- `scribe-load` kept every 250 ms memory and lag sample, so a 24 h soak counted its own growing
+  lists (6 MiB at 14 h, 12 MiB after 18 h) as memory growth. Lags now go into a fixed 1 ms histogram
+  and memory samples are thinned to at most 4,096, both allocated at the start.
 - Memory grew without limit under steady new-host traffic: the policy kept every alert's dedupe
   key forever. Keys whose window has ended are now dropped (acknowledged ones stay); found by the soak.
 - macOS `.pkg` build: runs under macOS's own bash 3.2 (empty arrays with `set -u`), as on GitHub's runners.
