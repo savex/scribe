@@ -64,4 +64,4 @@ Not applicable: option 9B (pcap + `libproc`) was chosen; the requirements stay f
 1. macOS privilege split (parsers as root today).
 2. `storage.encrypt` (phase 13).
 3. UI security (phase 16).
-4. Fuzzing: the manual Fuzz workflow has never run (needs an approved run; no nightly toolchain locally).
+4. ~~Fuzzing~~ done: Fuzz run `49421848556` (2026-12-14, commit `9d13a15`): 30 min per target, no crashes; TLS ClientHello 256 M inputs, HTTP request 196 M, DNS message 145 M, QUIC Initial 138 M (735 M in all). Before each release, as the plan says.

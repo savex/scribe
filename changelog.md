@@ -151,6 +151,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- First Fuzz workflow run (`49421848556`): the four packet parsers 30 minutes each, 735 million
+  inputs, no crashes; recorded in the plan, status, test approach and security review.
 - Fewer thread wake-ups per connection: sensors send straight into scribed's loop (`Sensor::start`
   takes a `scribe_core::ObservationSender`; no forwarding thread) and sink writers wake once per
   batch window. CPU at 50 new connections/s in the Linux build container falls from 2.0–2.2 % to

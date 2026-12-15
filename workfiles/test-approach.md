@@ -240,7 +240,7 @@ instead. Only the Tests workflow, running natively on each OS, builds SQLite the
   source files count; `tests/` folders and the config test table don't. After phase 1: 91.7% of product code;
   `enrich` (38%) and `storage-postgres` (3%) are below target until phases 3 and 12.
 - Every scenario in section 6 and every sensor conformance case passes on every supported OS.
-- No open crash or data-loss bugs; fuzzing has run with no crashes for 7 Fuzz workflow runs in a row.
+- No open crash or data-loss bugs; fuzzing has run with no crashes for 7 Fuzz workflow runs in a row (1 so far: run `49421848556`, 2026-12-14).
 - Performance and soak targets in section 9 are met.
 
 ## 13. Test layout in the repo
@@ -264,7 +264,7 @@ crates/
   storage-conformance/   storage contract suite (with module data)
   sensor-conformance/    sensor contract suite + traffic generator
   module-conformance/    module contract suite (+ tests proving it catches faults)
-fuzz/                    cargo-fuzz targets (tls_client_hello, http_request) and generated corpus
+fuzz/                    cargo-fuzz targets (tls_client_hello, dns_message, quic_initial, http_request) and generated corpus
 testdata/
   pcap/                  14 generated traffic fixtures with expected flows
   events/                raw eBPF / ETW / Network Extension records with expected observations (draft)
