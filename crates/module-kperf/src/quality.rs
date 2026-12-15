@@ -1,7 +1,9 @@
-//! Tier 2 (spec 2.2): connection quality per remote host, from timings the sensor measured.
+//! Tier 2 (spec 2.2): connection quality per remote host, from timings the sensor measured and,
+//! where the system lists open sockets ([`crate::sockets`]), their smoothed RTT and retransmits.
 //!
-//! Each interval collects handshake times per host (and program, with `by_process`) and DNS answer
-//! times per resolver, then reports for each key the `count`, `p50`, `p90` and `max` as samples of
+//! Each interval collects handshake times per host (and program, with `by_process`), DNS answer
+//! times per resolver, and per host each open connection's smoothed RTT (`kperf.srtt_ms`) and
+//! retransmitted segments in the interval (`kperf.retrans`), then reports for each key the `count`, `p50`, `p90` and `max` as samples of
 //! one metric with a `stat` label (`kperf.connect_rtt_ms {host, stat}`, `kperf.dns_ms {resolver,
 //! stat}`). Only the `top` keys with the most timings get their own label; the rest are reported
 //! together as `(other)`. Hosts are named as scribe names them everywhere else: the host name in
@@ -14,7 +16,9 @@ use crate::snapshot::Sample;
 
 pub const CONNECT_RTT: &str = "kperf.connect_rtt_ms";
 pub const DNS: &str = "kperf.dns_ms";
-pub const METRICS: [&str; 2] = [CONNECT_RTT, DNS];
+pub const SRTT: &str = "kperf.srtt_ms";
+pub const RETRANS: &str = "kperf.retrans";
+pub const METRICS: [&str; 4] = [CONNECT_RTT, DNS, SRTT, RETRANS];
 
 /// The label that collects every key past the cap.
 pub const OTHER: &str = "(other)";
@@ -64,7 +68,7 @@ impl Values {
 }
 
 /// A connection key: host, and the program when `by_process` is on.
-type HostKey = (String, Option<String>);
+pub use crate::sockets::HostKey;
 
 #[derive(Debug, Default)]
 struct Table<K> {
@@ -73,12 +77,12 @@ struct Table<K> {
 }
 
 impl<K: std::hash::Hash + Eq + Ord + Clone> Table<K> {
-    fn add(&mut self, key: K, ms: f64) {
+    fn add(&mut self, key: K, value: f64) {
         if self.keys.len() >= MAX_KEYS && !self.keys.contains_key(&key) {
-            self.other.add(ms);
+            self.other.add(value);
             return;
         }
-        self.keys.entry(key).or_default().add(ms);
+        self.keys.entry(key).or_default().add(value);
     }
 
     /// The `top` keys by count (ties by key), then `(other)` if anything is left.
@@ -103,6 +107,8 @@ impl<K: std::hash::Hash + Eq + Ord + Clone> Table<K> {
 pub struct Quality {
     connects: Table<HostKey>,
     dns: Table<String>,
+    srtt: Table<HostKey>,
+    retrans: Table<HostKey>,
 }
 
 fn ms(d: Duration) -> f64 {
@@ -118,24 +124,44 @@ impl Quality {
         self.dns.add(resolver, ms(rtt));
     }
 
+    /// One tick's open connections ([`crate::sockets`]): smoothed RTT and retransmits.
+    pub fn sockets(&mut self, readings: Vec<crate::sockets::Reading>) {
+        for r in readings {
+            if let Some(srtt) = r.srtt_ms {
+                self.srtt.add(r.key.clone(), srtt);
+            }
+            if let Some(retrans) = r.retrans {
+                self.retrans.add(r.key, retrans);
+            }
+        }
+    }
+
     pub fn clear(&mut self) {
         self.connects.clear();
         self.dns.clear();
+        self.srtt.clear();
+        self.retrans.clear();
     }
 
     /// The interval's samples, `top` keys per metric; starts the next interval.
     pub fn drain(&mut self, top: usize) -> Vec<Sample> {
         let mut out = Vec::new();
-        let (hosts, other) = self.connects.drain(top);
-        for ((host, process), values) in hosts {
-            let mut labels = vec![("host", host)];
-            if let Some(p) = process {
-                labels.push(("process", p));
+        for (name, table) in [
+            (CONNECT_RTT, &mut self.connects),
+            (SRTT, &mut self.srtt),
+            (RETRANS, &mut self.retrans),
+        ] {
+            let (hosts, other) = table.drain(top);
+            for ((host, process), values) in hosts {
+                let mut labels = vec![("host", host)];
+                if let Some(p) = process {
+                    labels.push(("process", p));
+                }
+                push_stats(&mut out, name, labels, values);
             }
-            push_stats(&mut out, CONNECT_RTT, labels, values);
-        }
-        if let Some(values) = other {
-            push_stats(&mut out, CONNECT_RTT, vec![("host", OTHER.into())], values);
+            if let Some(values) = other {
+                push_stats(&mut out, name, vec![("host", OTHER.into())], values);
+            }
         }
         let (resolvers, other) = self.dns.drain(top);
         for (resolver, values) in resolvers {

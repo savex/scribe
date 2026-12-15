@@ -11,6 +11,11 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- `kperf` per-host smoothed RTT and retransmits on Linux (plan phase 15, step 3):
+  `kperf.srtt_ms {host, stat}` and `kperf.retrans {host, stat}` from the open TCP sockets
+  (`sock_diag` with `tcp_info`, no privileges), read every interval and named after the flow each
+  socket belongs to (else its IP); accepted connections and loopback are left out. A kernel without
+  `CONFIG_INET_DIAG` gives a health warning.
 - Remote Windows host: `scripts/remote/windows-host.ps1` prepares a Windows PC for SSH key login
   (OpenSSH Server, key, firewall, optional toolchain) and `scripts/remote/windows.sh` syncs this
   checkout to it and runs `scripts\build\windows.ps1` there; procedure in

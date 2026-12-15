@@ -6,3 +6,4 @@ mod macos;
 mod module;
 mod quality;
 mod rates;
+mod sockets;

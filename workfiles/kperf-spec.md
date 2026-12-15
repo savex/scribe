@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** steps 1 and 2 done 2026-12-15 (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** steps 1, 2 and 3a done, step 3 done on Linux 2026-12-15 (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -567,6 +567,29 @@ and after tell "no retransmit was forced" from "no event for it".
   (SYN retries), keyed by remote address and port; no segment size.
 - Other ids seen: 10 / 11 (data sent / received), 12 (connection attempted, with `mss`, window and
   option fields), 13 (disconnect), 15 (connection accepted).
+
+**Step 3, Linux (2026-12-15):** `kperf.srtt_ms` and `kperf.retrans` per host from `sock_diag`.
+
+- **Source:** each tick (and at start / wake-up, as a baseline) one `NETLINK_SOCK_DIAG` dump per
+  family of established and listening TCP sockets with `INET_DIAG_INFO` (`crates/module-kperf/src/
+  sockdiag.rs`; no privileges, every socket of the network namespace, at most 65,536). Only the
+  daemon's own network namespace is seen.
+- **Values:** `srtt_ms` is each open connection's `tcpi_rtt` at the tick; `retrans` is each open
+  connection's growth of `tcpi_total_retrans` since the last tick (all of it for a socket opened
+  since, by socket cookie). Both get `count` (open connections), `p50`, `p90`, `max` over the
+  connections, under the same `top_hosts` cap as `connect_rtt_ms`. The first dump after a start or
+  wake-up is a baseline (no `retrans`). Retransmits of a connection that closed between two ticks
+  are missed; the `tcp_retransmit` probe of step 4 counts them.
+- **Naming:** the flow hook remembers each TCP flow's (local, remote) addresses with its host key
+  (and program with `by_process`; at most 65,536, oldest out), kept while the socket is open; a
+  socket whose flow wasn't seen (opened before scribed) goes under its destination IP. Accepted
+  connections (local address and port of a listening socket, or its port on the wildcard address)
+  and loopback are left out: scribe tracks outgoing connections.
+- **Kernels without `CONFIG_INET_DIAG`** (found: Apple's `container` VM kernel 6.18 used by the
+  Linux build container) answer `ENOENT`: a health warning naming the option; the rest of kperf
+  runs. The real dump is checked by `this_kernel_lists_an_open_connection_with_tcp_info`, which
+  skips on such kernels; it hasn't run on a kernel with `inet_diag` yet (Tests workflow on
+  Ubuntu, or the Sensor tests kernel matrix).
 
 **Step 2 (2026-12-15):** handshake and DNS timing, tier 2 aggregation.
 

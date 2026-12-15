@@ -21,6 +21,9 @@
 //! (spec 2.2, [`quality`]): handshake times (`kperf.connect_rtt_ms`) and DNS answer times per
 //! resolver (`kperf.dns_ms`), which the packet sensors measure; the module gets them through its
 //! flow hook and reports `count`, `p50`, `p90` and `max` per interval for the `top_hosts` busiest.
+//! On Linux each tick also reads the open TCP sockets (`sock_diag`, [`sockdiag`]) for each
+//! connection's smoothed RTT (`kperf.srtt_ms`) and retransmits (`kperf.retrans`) per host
+//! ([`sockets`]).
 //!
 //! Nothing here needs privileges, and nothing is kept across restarts: after a start or a wake-up
 //! the first reading is only the baseline for the next interval.
@@ -29,6 +32,8 @@ pub mod linux;
 pub mod macos;
 pub mod quality;
 pub mod snapshot;
+pub mod sockdiag;
+pub mod sockets;
 #[cfg(windows)]
 pub mod windows;
 
@@ -36,7 +41,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
-use scribe_core::{FlowKind, HumanDuration, MetricSample};
+use scribe_core::{FlowKind, HumanDuration, MetricSample, Protocol};
 use scribe_module_api::{
     ConfigDoc, DnsTiming, FlowContext, FlowHook, HookOutput, Manifest, Module, ModuleContext,
     ModuleError, ModuleHealth, Reload, SectionError, Source,
@@ -153,6 +158,10 @@ impl Default for Section {
 /// Reads the system's counters; tests give their own.
 pub type Reader = Box<dyn FnMut() -> Snapshot + Send>;
 
+/// Lists the open TCP sockets with `tcp_info`; `None` where the system can't.
+pub type SocketReader =
+    Box<dyn FnMut() -> Option<std::io::Result<Vec<sockdiag::TcpSocket>>> + Send>;
+
 pub struct KperfModule {
     manifest: Manifest,
     interval: Duration,
@@ -166,6 +175,10 @@ pub struct KperfModule {
     reader: Mutex<Reader>,
     /// This interval's timings, filled by the flow hook on the pipeline's thread.
     quality: Mutex<quality::Quality>,
+    /// Behind a lock for the same reason as `reader`.
+    socket_reader: Mutex<SocketReader>,
+    /// Flow names for open sockets, filled by the flow hook, read on each tick.
+    sockets: Mutex<sockets::Sockets>,
     ctx: Option<ModuleContext>,
     paused: bool,
     /// The last reading and when it was taken.
@@ -175,8 +188,17 @@ pub struct KperfModule {
 
 impl Default for KperfModule {
     fn default() -> Self {
-        Self::with_reader(os_reader())
+        Self::with_readers(os_reader(), os_socket_reader())
     }
+}
+
+/// This system's socket reader: `sock_diag` on Linux, none elsewhere (macOS and Windows per-host
+/// RTT come later, spec 11 questions 2 and 4).
+pub fn os_socket_reader() -> SocketReader {
+    #[cfg(target_os = "linux")]
+    return Box::new(|| Some(sockdiag::dump()));
+    #[allow(unreachable_code)]
+    Box::new(|| None)
 }
 
 /// This system's reader; one that reads nothing where there is none.
@@ -195,7 +217,12 @@ pub fn os_reader() -> Reader {
 }
 
 impl KperfModule {
+    /// With `reader` for the counters and no socket reader.
     pub fn with_reader(reader: Reader) -> Self {
+        Self::with_readers(reader, Box::new(|| None))
+    }
+
+    pub fn with_readers(reader: Reader, socket_reader: SocketReader) -> Self {
         let mut manifest = Manifest::new(ID, 1, "system network counters and load");
         manifest.metrics.extend(METRICS);
         manifest.metrics.extend(quality::METRICS);
@@ -210,6 +237,8 @@ impl KperfModule {
             sections: section.sections,
             reader: Mutex::new(reader),
             quality: Mutex::new(quality::Quality::default()),
+            socket_reader: Mutex::new(socket_reader),
+            sockets: Mutex::new(sockets::Sockets::default()),
             ctx: None,
             paused: false,
             prev: None,
@@ -233,10 +262,49 @@ impl KperfModule {
         self.quality.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    fn sockets(&self) -> std::sync::MutexGuard<'_, sockets::Sockets> {
+        self.sockets.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Reads the open sockets into this interval's per-host values (only the retransmit baselines
+    /// with `baseline`); a failure is a health warning.
+    fn read_sockets(&mut self, baseline: bool) -> Option<String> {
+        let result = (self
+            .socket_reader
+            .get_mut()
+            .unwrap_or_else(|p| p.into_inner()))()?;
+        match result {
+            Ok(list) => {
+                let readings = self.sockets().read(&list);
+                if !baseline {
+                    self.quality().sockets(readings);
+                }
+                None
+            }
+            Err(e) => {
+                self.sockets().clear();
+                Some(if e.kind() == std::io::ErrorKind::NotFound {
+                    "open sockets could not be read: this kernel has no sock_diag for TCP \
+                     (CONFIG_INET_DIAG / tcp_diag); no per-host srtt or retransmits"
+                        .to_owned()
+                } else {
+                    format!("open sockets could not be read: {e}")
+                })
+            }
+        }
+    }
+
     /// Take a reading as the baseline for the next interval.
     fn baseline(&mut self, now: SystemTime) {
         let snap = self.read();
         self.prev = Some((now, snap));
+        if self.hosts {
+            if let Some(warning) = self.read_sockets(true) {
+                if self.health == ModuleHealth::Healthy {
+                    self.health = ModuleHealth::Degraded(warning);
+                }
+            }
+        }
     }
 }
 
@@ -294,6 +362,10 @@ impl Module for KperfModule {
         self.top_hosts = section.top_hosts;
         if section.by_process != self.by_process || !self.hosts {
             self.quality().clear(); // keys of the other shape
+            self.sockets().forget_names();
+        }
+        if !self.hosts {
+            self.sockets().clear();
         }
         self.by_process = section.by_process;
         self.sections = section.sections;
@@ -312,6 +384,7 @@ impl Module for KperfModule {
         self.paused = true;
         self.prev = None;
         self.quality().clear();
+        self.sockets().clear();
     }
 
     fn resume(&mut self) {
@@ -325,6 +398,7 @@ impl Module for KperfModule {
         self.ctx = None;
         self.prev = None;
         self.quality().clear();
+        self.sockets().clear();
     }
 
     fn health(&self) -> ModuleHealth {
@@ -366,23 +440,39 @@ impl Module for KperfModule {
     }
 }
 
+impl KperfModule {
+    /// The key a flow is reported under: host name in lower case, else the destination IP; the
+    /// program with `by_process`.
+    fn host(&self, e: &scribe_core::FlowEvent) -> sockets::HostKey {
+        let host = match &e.hostname {
+            Some(name) => name.to_ascii_lowercase(),
+            None => e.dst_ip.to_string(),
+        };
+        let process = if self.by_process {
+            e.process_path.clone()
+        } else {
+            None
+        };
+        (host, process)
+    }
+}
+
 impl FlowHook for KperfModule {
     fn on_flow(&self, flow: &FlowContext<'_>) -> HookOutput {
         if !self.hosts || self.paused || flow.event.kind != FlowKind::NewFlow {
             return HookOutput::default();
         }
         if let Some(handshake) = flow.handshake {
-            let e = flow.event;
-            let host = match &e.hostname {
-                Some(name) => name.to_ascii_lowercase(),
-                None => e.dst_ip.to_string(),
-            };
-            let process = if self.by_process {
-                e.process_path.clone()
-            } else {
-                None
-            };
+            let (host, process) = self.host(flow.event);
             self.quality().connect(host, process, handshake);
+        }
+        if flow.event.proto == Protocol::Tcp {
+            let e = flow.event;
+            self.sockets().flow(
+                e.src,
+                std::net::SocketAddr::new(e.dst_ip, e.dst_port),
+                self.host(e),
+            );
         }
         HookOutput::default()
     }
@@ -405,6 +495,13 @@ impl Source for KperfModule {
         }
         let wanted = self.sections.wanted();
         let cur = self.read();
+        if self.hosts {
+            if let Some(warning) = self.read_sockets(false) {
+                if self.health == ModuleHealth::Healthy {
+                    self.health = ModuleHealth::Degraded(warning);
+                }
+            }
+        }
         let hosts = if self.hosts {
             let top = self.top_hosts;
             self.quality().drain(top)
