@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** step 1 done 2026-12-15 (`crates/module-kperf`; what was found is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** steps 1 and 2 done 2026-12-15 (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -61,7 +61,8 @@ names it** (SNI / DNS / IP, same key as `scribe hosts`), so they line up with ev
 | `kperf.srtt_ms {host}` | Smoothed RTT of open connections: Linux `sock_diag` `tcp_info.tcpi_rtt` (no privileges needed for the caller's own namespace). macOS (`xtcpcb_n` `t_srtt`) and Windows (`GetPerTcpConnectionEStats` needs Administrators) are **later** (questions 2 and 4) | Linux |
 
 Aggregation: per interval and host, the module emits `count`, `p50`, `p90` and `max` as separate
-series (`kperf.connect_rtt_ms.p50 {host}` …), not every sample. **Cardinality cap:** only the
+series of one metric with a `stat` label (`kperf.connect_rtt_ms {host, stat = "p50"}` …, decided
+in step 2, section 13), not every sample. **Cardinality cap:** only the
 `top_hosts` (default 20) hosts with the most connections in the interval get their own label;
 the rest go under `host = "(other)"`. With the default 60 s interval: 20 hosts × ~4 metrics × 4
 statistics ≈ 320 series → about 460,000 samples a day at most; most intervals see far fewer hosts.
@@ -539,4 +540,28 @@ Phase 15 grows from 11.5–16.5 to 20.5–29 days.
 - **Metric names:** the manifest allows one dot (`kperf.<identifier>`), so 2.2's
   `kperf.connect_rtt_ms.p50` can't be declared. To decide in step 2: a `stat` label
   (`kperf.connect_rtt_ms {host, stat = p50}`) or the name `kperf.connect_rtt_ms_p50`.
+
+**Step 2 (2026-12-15):** handshake and DNS timing, tier 2 aggregation.
+
+- **Names:** one metric per measure with a `stat` label (`count`, `p50`, `p90`, `max`):
+  `kperf.connect_rtt_ms {host, stat}` (plus `process` with `by_process`) and
+  `kperf.dns_ms {resolver, stat}`. Percentiles by nearest rank. A query for one host returns all
+  four statistics, and the manifest keeps its one-dot rule.
+- **Where the times come from:** the pcap flow tracker (also behind the Linux socket filter, which
+  keeps incoming SYN-ACKs) sets `Observation::handshake` on a TCP `NewFlow`: from the client's
+  first SYN to the first SYN-ACK (a retried SYN counts from the first; a repeated SYN-ACK is
+  ignored; no SYN-ACK, no time). `Observation::dns_rtt` on a `DnsResponse`: from the query with the
+  same client, resolver and DNS id (QR bit checked), first sending if retried, each query timed
+  once, at most 5 s old and 4,096 waiting (`DNS_TTL`, `DNS_PENDING`; with the table full, expired
+  queries are dropped first, else the new one isn't timed). ETW without Npcap: neither.
+- **Hooks:** `FlowContext` gains `handshake` (and `FlowContext::of(&Observation)`); `FlowHook`
+  gains `on_dns(&DnsTiming { resolver, rtt })`, a no-op by default, called by the pipeline for
+  timed answers (which stay out of `on_flow`); a panic there switches the module off like one in
+  `on_flow`. Additive: `API_VERSION` and the schema are unchanged.
+- **Hosts** are keyed as the policy keys them (host name in lower case, else the destination IP).
+  Per interval at most 10,000 keys (more go straight to `(other)`) and 4,096 kept timings per key
+  for the percentiles; `count` and `max` see every timing.
+- **Config:** `hosts` (default true), `top_hosts` (1–200, default 20; per metric, so DNS resolvers
+  too) and `by_process` (default false) stay from 3.1, all live; tier 2 is reported only while
+  `sections.net = "log"`. Hibernation and a change of `by_process` drop the interval so far.
 

@@ -145,3 +145,162 @@ fn this_systems_counters_can_be_read() {
         assert!(s.load.is_some(), "{s:?}");
     }
 }
+
+mod hosts {
+    use super::*;
+    use scribe_module_api::{DnsTiming, FlowContext};
+    use scribe_test_support::flow;
+
+    fn connect(m: &KperfModule, dst: &str, sni: Option<&str>, handshake_ms: u64) {
+        let mut b = flow(dst).tls();
+        if let Some(name) = sni {
+            b = b.host(&name.to_ascii_uppercase()); // lower-cased as scribe names hosts
+        }
+        let mut obs = b.observe();
+        obs.handshake = Some(Duration::from_millis(handshake_ms));
+        m.flow_hook().unwrap().on_flow(&FlowContext::of(&obs));
+    }
+
+    fn run(config: &str, feed: impl Fn(&KperfModule)) -> Vec<scribe_core::MetricSample> {
+        let mut m = KperfModule::with_reader(Box::new(|| reading(1_000, 0.5)));
+        configure(&mut m, config);
+        let clock = FakeClock::at_unix(1_800_000_000);
+        let (ctx, emitter) = module_context(&clock);
+        m.start(ctx).unwrap();
+        feed(&m);
+        clock.advance(Duration::from_secs(60));
+        m.tick(scribe_core::Clock::now(&clock));
+        emitter
+            .metrics()
+            .into_iter()
+            .filter(|s| s.name == "kperf.connect_rtt_ms" || s.name == "kperf.dns_ms")
+            .collect()
+    }
+
+    fn value(
+        s: &[scribe_core::MetricSample],
+        name: &str,
+        key: (&str, &str),
+        stat: &str,
+    ) -> Option<f64> {
+        s.iter()
+            .find(|x| {
+                x.name == name
+                    && x.labels.get(key.0).map(String::as_str) == Some(key.1)
+                    && x.labels.get("stat").map(String::as_str) == Some(stat)
+            })
+            .map(|x| x.value)
+    }
+
+    #[test]
+    fn handshakes_and_dns_answers_are_reported_per_host_and_resolver() {
+        let s = run("", |m| {
+            connect(m, "192.0.2.10:443", Some("api.example.com"), 30);
+            connect(m, "192.0.2.10:443", Some("api.example.com"), 50);
+            connect(m, "198.51.100.7:8443", None, 90);
+            m.flow_hook().unwrap().on_dns(&DnsTiming {
+                resolver: "192.0.2.53".parse().unwrap(),
+                rtt: Duration::from_millis(12),
+            });
+        });
+        assert_eq!(
+            value(
+                &s,
+                "kperf.connect_rtt_ms",
+                ("host", "api.example.com"),
+                "count"
+            ),
+            Some(2.0)
+        );
+        assert_eq!(
+            value(
+                &s,
+                "kperf.connect_rtt_ms",
+                ("host", "api.example.com"),
+                "max"
+            ),
+            Some(50.0)
+        );
+        assert_eq!(
+            value(&s, "kperf.connect_rtt_ms", ("host", "198.51.100.7"), "p50"),
+            Some(90.0)
+        );
+        assert_eq!(
+            value(&s, "kperf.dns_ms", ("resolver", "192.0.2.53"), "p90"),
+            Some(12.0)
+        );
+        assert!(s.iter().all(|x| !x.labels.contains_key("process")));
+    }
+
+    #[test]
+    fn hosts_off_or_net_not_logged_reports_no_hosts() {
+        let feed = |m: &KperfModule| connect(m, "192.0.2.10:443", Some("api.example.com"), 30);
+        assert!(run("[modules.kperf]\nhosts = false\n", feed).is_empty());
+        assert!(run("[modules.kperf.sections]\nnet = \"demand\"\n", feed).is_empty());
+    }
+
+    #[test]
+    fn flows_without_a_handshake_time_are_not_counted() {
+        let s = run("", |m| {
+            let obs = flow("192.0.2.10:443").observe();
+            m.flow_hook().unwrap().on_flow(&FlowContext::of(&obs));
+        });
+        assert!(s.is_empty());
+    }
+
+    #[test]
+    fn program_labels_and_the_cap_follow_the_config() {
+        let s = run("[modules.kperf]\ntop_hosts = 1\nby_process = true\n", |m| {
+            for (dst, n) in [("192.0.2.1:443", 2), ("192.0.2.2:443", 1)] {
+                for _ in 0..n {
+                    let mut obs = flow(dst).observe();
+                    obs.event.process_path = Some("/usr/bin/curl".into());
+                    obs.handshake = Some(Duration::from_millis(10));
+                    m.flow_hook().unwrap().on_flow(&FlowContext::of(&obs));
+                }
+            }
+        });
+        let hosts: Vec<(&str, Option<&str>)> = s
+            .iter()
+            .filter(|x| x.labels["stat"] == "count")
+            .map(|x| {
+                (
+                    x.labels["host"].as_str(),
+                    x.labels.get("process").map(String::as_str),
+                )
+            })
+            .collect();
+        assert_eq!(
+            hosts,
+            [("192.0.2.1", Some("/usr/bin/curl")), ("(other)", None)]
+        );
+    }
+
+    #[test]
+    fn hibernation_drops_the_interval_so_far() {
+        let mut m = KperfModule::with_reader(Box::new(|| reading(1_000, 0.5)));
+        configure(&mut m, "");
+        let clock = FakeClock::at_unix(1_800_000_000);
+        let (ctx, emitter) = module_context(&clock);
+        m.start(ctx).unwrap();
+        connect(&m, "192.0.2.10:443", Some("api.example.com"), 30);
+        m.pause();
+        m.resume();
+        clock.advance(Duration::from_secs(60));
+        m.tick(scribe_core::Clock::now(&clock));
+        assert!(!emitter
+            .metrics()
+            .iter()
+            .any(|s| s.name == "kperf.connect_rtt_ms"));
+    }
+
+    #[test]
+    fn bad_top_hosts_is_refused() {
+        let mut m = KperfModule::with_reader(Box::new(Snapshot::default));
+        for bad in ["0", "201"] {
+            let text = format!("[modules.kperf]\ntop_hosts = {bad}\n");
+            let err = m.configure(&ConfigDoc::new(&text)).unwrap_err().to_string();
+            assert!(err.contains("top_hosts must be between 1 and 200"), "{err}");
+        }
+    }
+}

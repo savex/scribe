@@ -249,10 +249,7 @@ pub fn run_module_suite(case: &ModuleCase) -> Result<(), Vec<String>> {
 }
 
 fn context(obs: &Observation) -> FlowContext<'_> {
-    FlowContext {
-        event: &obs.event,
-        head: obs.head.as_deref(),
-    }
+    FlowContext::of(obs)
 }
 
 thread_local! {

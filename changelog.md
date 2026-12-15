@@ -11,6 +11,11 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- `kperf` connection quality (plan phase 15, step 2): handshake time per remote host
+  (`kperf.connect_rtt_ms`) and DNS answer time per resolver (`kperf.dns_ms`) as count, p50, p90 and
+  max per interval, for the `top_hosts` busiest (default 20) and `(other)`; options `hosts`,
+  `top_hosts`, `by_process`. The packet sensors now time SYN to SYN-ACK and DNS queries to their
+  answers; flow hooks get the handshake time and a new `on_dns` call for timed answers.
 - Kernel metrics module `kperf`, first step (plan phase 15; `--features kperf`, not built by
   default): system TCP / UDP counters and per-interface bytes, errors and drops as rates per second,
   and the load, logged every `interval` as `kperf.*` metric samples on Linux, macOS and Windows;

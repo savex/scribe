@@ -58,6 +58,20 @@ fn pcap_decoder_matches_expected_flows() {
             })
             .collect();
         assert_eq!(reported, expected, "fixture {}", f.name);
+        // Every fixture has whole handshakes and answers to queries it sent: all are timed.
+        for o in &obs {
+            match (o.event.kind, o.event.proto) {
+                (FlowKind::NewFlow, Protocol::Tcp) => {
+                    assert!(o.handshake.is_some(), "fixture {}", f.name)
+                }
+                (FlowKind::DnsResponse, _) => assert!(o.dns_rtt.is_some(), "fixture {}", f.name),
+                _ => assert!(
+                    o.handshake.is_none() && o.dns_rtt.is_none(),
+                    "fixture {}",
+                    f.name
+                ),
+            }
+        }
         for o in obs.iter().filter(|o| o.event.kind == FlowKind::NewFlow) {
             assert!(
                 o.event.pid.is_none() && o.event.process_path.is_none(),
@@ -259,4 +273,142 @@ fn connections_without_a_syn_are_not_tracked_and_the_table_is_bounded() {
         "the oldest flow made room"
     );
     assert_eq!(out[0].event.src.port(), 50300);
+}
+
+/// A DNS message: id, flags (QR set for an answer), no questions or answers.
+fn dns(id: u16, answer: bool) -> Vec<u8> {
+    let mut m = id.to_be_bytes().to_vec();
+    m.extend_from_slice(&[if answer { 0x81 } else { 0x01 }, 0x00]);
+    m.extend_from_slice(&[0; 8]);
+    m
+}
+
+#[test]
+fn a_retried_syn_counts_from_the_first_and_a_repeated_syn_ack_is_ignored() {
+    let at = |ms: u64| UNIX_EPOCH + Duration::from_millis(ms);
+    let mut t = FlowTracker::new(TrackerOptions::default());
+    let mut flow = TcpFlow::new(addr("10.0.0.2:50200"), addr("192.0.2.40:443"));
+    let hs = flow.handshake(); // SYN, SYN-ACK, ACK
+    for (frame, ms) in [
+        (&hs[0], 0),
+        (&hs[0], 20),
+        (&hs[1], 37),
+        (&hs[1], 60),
+        (&hs[2], 61),
+    ] {
+        assert!(t
+            .push(&decode(LINKTYPE_ETHERNET, frame, at(ms)).unwrap())
+            .is_empty());
+    }
+    let data = flow.client_data(b"\x00\x01hello");
+    let out = t.push(&decode(LINKTYPE_ETHERNET, &data, at(70)).unwrap());
+    assert_eq!(kinds(&out), [FlowKind::NewFlow]);
+    assert_eq!(out[0].handshake, Some(Duration::from_millis(37)));
+}
+
+#[test]
+fn handshake_time_is_measured_and_missing_without_a_syn_ack() {
+    let at = |ms: u64| UNIX_EPOCH + Duration::from_millis(ms);
+    let mut t = FlowTracker::new(TrackerOptions::default());
+    let mut flow = TcpFlow::new(addr("10.0.0.2:50201"), addr("192.0.2.41:443"));
+    let hs = flow.handshake();
+    t.push(&decode(LINKTYPE_ETHERNET, &hs[0], at(100)).unwrap());
+    t.push(&decode(LINKTYPE_ETHERNET, &hs[1], at(142)).unwrap());
+    t.push(&decode(LINKTYPE_ETHERNET, &hs[2], at(143)).unwrap());
+    let out = t.push(&decode(LINKTYPE_ETHERNET, &flow.client_data(b"\x00\x01x"), at(150)).unwrap());
+    assert_eq!(out[0].handshake, Some(Duration::from_millis(42)));
+
+    // Nobody answers: the flow is reported after the wait, without a time.
+    let mut lost = TcpFlow::new(addr("10.0.0.2:50202"), addr("192.0.2.42:443"));
+    t.push(&decode(LINKTYPE_ETHERNET, &lost.handshake()[0], at(200)).unwrap());
+    let later = t.tick(at(1_300));
+    assert_eq!(kinds(&later), [FlowKind::NewFlow]);
+    assert_eq!(later[0].handshake, None);
+}
+
+#[test]
+fn dns_answers_carry_the_time_since_their_query() {
+    let (client, resolver) = (addr("10.0.0.2:53001"), addr("192.0.2.53:53"));
+    let at = |ms: u64| UNIX_EPOCH + Duration::from_millis(ms);
+    let mut t = FlowTracker::new(TrackerOptions::default());
+    let push = |t: &mut FlowTracker, frame: Vec<u8>, ms| {
+        t.push(&decode(LINKTYPE_ETHERNET, &frame, at(ms)).unwrap())
+    };
+    push(
+        &mut t,
+        udp_frame(client, resolver, &dns(0x1234, false), true),
+        0,
+    );
+    push(
+        &mut t,
+        udp_frame(client, resolver, &dns(0x1234, false), true),
+        1_000,
+    ); // retry
+    push(
+        &mut t,
+        udp_frame(client, resolver, &dns(0x0777, false), true),
+        10,
+    );
+    assert_eq!(t.pending_queries(), 2);
+
+    let other_id = push(
+        &mut t,
+        udp_frame(resolver, client, &dns(0x9999, true), false),
+        20,
+    );
+    assert_eq!(other_id[0].dns_rtt, None, "no query with that id");
+    let answer = push(
+        &mut t,
+        udp_frame(resolver, client, &dns(0x1234, true), false),
+        1_023,
+    );
+    assert_eq!(answer[0].event.kind, FlowKind::DnsResponse);
+    assert_eq!(
+        answer[0].dns_rtt,
+        Some(Duration::from_millis(1_023)),
+        "from the first sending"
+    );
+    let again = push(
+        &mut t,
+        udp_frame(resolver, client, &dns(0x1234, true), false),
+        1_030,
+    );
+    assert_eq!(again[0].dns_rtt, None, "each query is timed once");
+
+    let late = push(
+        &mut t,
+        udp_frame(resolver, client, &dns(0x0777, true), false),
+        6_000,
+    );
+    assert_eq!(late[0].dns_rtt, None, "older than the 5 s limit");
+    assert_eq!(t.pending_queries(), 0);
+}
+
+#[test]
+fn the_query_table_is_bounded() {
+    use scribe_sensor_pcap::flows::DNS_PENDING;
+    let resolver = addr("192.0.2.53:53");
+    let mut t = FlowTracker::new(TrackerOptions::default());
+    for i in 0..=DNS_PENDING {
+        let client = SocketAddr::new("10.0.0.2".parse().unwrap(), 20_000 + (i % 40_000) as u16);
+        let frame = udp_frame(client, resolver, &dns(i as u16, false), true);
+        t.push(&decode(LINKTYPE_ETHERNET, &frame, UNIX_EPOCH).unwrap());
+    }
+    assert_eq!(
+        t.pending_queries(),
+        DNS_PENDING,
+        "the one past the limit isn't timed"
+    );
+    // Once the old ones are past the limit, there is room again.
+    let client = addr("10.0.0.3:5000");
+    let frame = udp_frame(client, resolver, &dns(1, false), true);
+    t.push(
+        &decode(
+            LINKTYPE_ETHERNET,
+            &frame,
+            UNIX_EPOCH + Duration::from_secs(6),
+        )
+        .unwrap(),
+    );
+    assert_eq!(t.pending_queries(), 1);
 }

@@ -17,22 +17,29 @@
 //! | macOS | `sysctl` `net.inet.tcp.stats`, `net.inet.udp.stats`, `NET_RT_IFLIST2`; `getloadavg` |
 //! | Windows | IP Helper `GetTcpStatisticsEx2`, `GetUdpStatisticsEx2`, `GetIfTable2`; PDH processor queue |
 //!
+//! With `hosts` on (default), the `net` section also reports connection quality per remote host
+//! (spec 2.2, [`quality`]): handshake times (`kperf.connect_rtt_ms`) and DNS answer times per
+//! resolver (`kperf.dns_ms`), which the packet sensors measure; the module gets them through its
+//! flow hook and reports `count`, `p50`, `p90` and `max` per interval for the `top_hosts` busiest.
+//!
 //! Nothing here needs privileges, and nothing is kept across restarts: after a start or a wake-up
 //! the first reading is only the baseline for the next interval.
 
 pub mod linux;
 pub mod macos;
+pub mod quality;
 pub mod snapshot;
 #[cfg(windows)]
 pub mod windows;
 
 use std::collections::BTreeMap;
+use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
-use scribe_core::{HumanDuration, MetricSample};
+use scribe_core::{FlowKind, HumanDuration, MetricSample};
 use scribe_module_api::{
-    ConfigDoc, Manifest, Module, ModuleContext, ModuleError, ModuleHealth, Reload, SectionError,
-    Source,
+    ConfigDoc, DnsTiming, FlowContext, FlowHook, HookOutput, Manifest, Module, ModuleContext,
+    ModuleError, ModuleHealth, Reload, SectionError, Source,
 };
 use serde::Deserialize;
 
@@ -42,6 +49,7 @@ pub const ID: &str = "kperf";
 pub const MIN_INTERVAL: Duration = Duration::from_secs(10);
 pub const MAX_INTERVAL: Duration = Duration::from_secs(3600);
 pub const MAX_INTERFACES: usize = 64;
+pub const MAX_TOP_HOSTS: usize = 200;
 
 /// How a section is collected (spec 12.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -123,6 +131,9 @@ const LOGGABLE: [&str; 2] = ["net", "sched"];
 struct Section {
     interval: HumanDuration,
     max_interfaces: usize,
+    hosts: bool,
+    top_hosts: usize,
+    by_process: bool,
     sections: Sections,
 }
 
@@ -131,6 +142,9 @@ impl Default for Section {
         Self {
             interval: HumanDuration::from_secs(60),
             max_interfaces: 16,
+            hosts: true,
+            top_hosts: 20,
+            by_process: false,
             sections: Sections::default(),
         }
     }
@@ -143,9 +157,15 @@ pub struct KperfModule {
     manifest: Manifest,
     interval: Duration,
     max_interfaces: usize,
+    /// Tier 2 is collected (`hosts` on and `net` logged).
+    hosts: bool,
+    top_hosts: usize,
+    by_process: bool,
     sections: Sections,
     /// Behind a lock only because `Module` is `Sync`; only the module host's thread reads.
-    reader: std::sync::Mutex<Reader>,
+    reader: Mutex<Reader>,
+    /// This interval's timings, filled by the flow hook on the pipeline's thread.
+    quality: Mutex<quality::Quality>,
     ctx: Option<ModuleContext>,
     paused: bool,
     /// The last reading and when it was taken.
@@ -178,13 +198,18 @@ impl KperfModule {
     pub fn with_reader(reader: Reader) -> Self {
         let mut manifest = Manifest::new(ID, 1, "system network counters and load");
         manifest.metrics.extend(METRICS);
+        manifest.metrics.extend(quality::METRICS);
         let section = Section::default();
         Self {
             manifest,
             interval: section.interval.into(),
             max_interfaces: section.max_interfaces,
+            hosts: section.hosts && section.sections.net == Mode::Log,
+            top_hosts: section.top_hosts,
+            by_process: section.by_process,
             sections: section.sections,
-            reader: std::sync::Mutex::new(reader),
+            reader: Mutex::new(reader),
+            quality: Mutex::new(quality::Quality::default()),
             ctx: None,
             paused: false,
             prev: None,
@@ -202,6 +227,10 @@ impl KperfModule {
             ModuleHealth::Healthy
         };
         snap
+    }
+
+    fn quality(&self) -> std::sync::MutexGuard<'_, quality::Quality> {
+        self.quality.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Take a reading as the baseline for the next interval.
@@ -237,6 +266,13 @@ impl Module for KperfModule {
             )
             .into());
         }
+        if !(1..=MAX_TOP_HOSTS).contains(&section.top_hosts) {
+            return Err(SectionError::new(
+                format!("[modules.kperf] top_hosts must be between 1 and {MAX_TOP_HOSTS}"),
+                doc.span_of(&["modules", ID, "top_hosts"]),
+            )
+            .into());
+        }
         if let Some((name, _)) = section
             .sections
             .all()
@@ -254,6 +290,12 @@ impl Module for KperfModule {
         }
         self.interval = interval;
         self.max_interfaces = section.max_interfaces;
+        self.hosts = section.hosts && section.sections.net == Mode::Log;
+        self.top_hosts = section.top_hosts;
+        if section.by_process != self.by_process || !self.hosts {
+            self.quality().clear(); // keys of the other shape
+        }
+        self.by_process = section.by_process;
         self.sections = section.sections;
         Ok(Reload::Live)
     }
@@ -269,6 +311,7 @@ impl Module for KperfModule {
     fn pause(&mut self) {
         self.paused = true;
         self.prev = None;
+        self.quality().clear();
     }
 
     fn resume(&mut self) {
@@ -281,6 +324,7 @@ impl Module for KperfModule {
     fn stop(&mut self) {
         self.ctx = None;
         self.prev = None;
+        self.quality().clear();
     }
 
     fn health(&self) -> ModuleHealth {
@@ -303,12 +347,50 @@ impl Module for KperfModule {
             .into_iter()
             .map(|(name, mode)| (name.to_owned(), toml::Value::String(mode.as_str().into())))
             .collect();
+        table.insert("hosts".into(), toml::Value::Boolean(self.hosts));
+        table.insert(
+            "top_hosts".into(),
+            toml::Value::Integer(i64::try_from(self.top_hosts).unwrap_or(i64::MAX)),
+        );
+        table.insert("by_process".into(), toml::Value::Boolean(self.by_process));
         table.insert("sections".into(), toml::Value::Table(sections));
         Some(table)
     }
 
     fn source(&mut self) -> Option<&mut dyn Source> {
         Some(self)
+    }
+
+    fn flow_hook(&self) -> Option<&dyn FlowHook> {
+        Some(self)
+    }
+}
+
+impl FlowHook for KperfModule {
+    fn on_flow(&self, flow: &FlowContext<'_>) -> HookOutput {
+        if !self.hosts || self.paused || flow.event.kind != FlowKind::NewFlow {
+            return HookOutput::default();
+        }
+        if let Some(handshake) = flow.handshake {
+            let e = flow.event;
+            let host = match &e.hostname {
+                Some(name) => name.to_ascii_lowercase(),
+                None => e.dst_ip.to_string(),
+            };
+            let process = if self.by_process {
+                e.process_path.clone()
+            } else {
+                None
+            };
+            self.quality().connect(host, process, handshake);
+        }
+        HookOutput::default()
+    }
+
+    fn on_dns(&self, dns: &DnsTiming) {
+        if self.hosts && !self.paused {
+            self.quality().dns(dns.resolver.to_string(), dns.rtt);
+        }
     }
 }
 
@@ -323,9 +405,21 @@ impl Source for KperfModule {
         }
         let wanted = self.sections.wanted();
         let cur = self.read();
-        if let (Some((then, prev)), Some(ctx)) = (&self.prev, &self.ctx) {
-            let elapsed = now.duration_since(*then).unwrap_or_default();
-            for s in samples(prev, &cur, elapsed, wanted) {
+        let hosts = if self.hosts {
+            let top = self.top_hosts;
+            self.quality().drain(top)
+        } else {
+            Vec::new()
+        };
+        if let Some(ctx) = &self.ctx {
+            let counters = match &self.prev {
+                Some((then, prev)) => {
+                    let elapsed = now.duration_since(*then).unwrap_or_default();
+                    samples(prev, &cur, elapsed, wanted)
+                }
+                None => Vec::new(),
+            };
+            for s in counters.into_iter().chain(hosts) {
                 ctx.emitter.metric(MetricSample {
                     ts: now,
                     module: ID.into(),

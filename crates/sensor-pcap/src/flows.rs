@@ -13,6 +13,11 @@
 //! UDP: the first datagram between two addresses starts a flow from its sender (with known local
 //! addresses: only senders on this machine). A datagram from port 53 is a DNS response.
 //!
+//! Timing (kperf spec 5): a TCP `NewFlow` carries the time from the client's first SYN to the
+//! server's SYN-ACK when both were seen. A `DnsResponse` carries the time since its query (same
+//! addresses and DNS id), for queries at most [`DNS_TTL`] old; at most [`DNS_PENDING`] queries are
+//! remembered.
+//!
 //! Time comes from the packets, so replays and live capture behave the same.
 
 use std::collections::{BTreeMap, HashMap};
@@ -54,6 +59,21 @@ impl Default for TrackerOptions {
 /// How many datagrams after the first may still be QUIC Initials worth passing on.
 const QUIC_FOLLOW_UP: u32 = 4;
 
+/// Unanswered DNS queries remembered for timing, and for how long.
+pub const DNS_PENDING: usize = 4_096;
+pub const DNS_TTL: Duration = Duration::from_secs(5);
+
+/// A DNS query: client, resolver, DNS id.
+type Query = (SocketAddr, SocketAddr, u16);
+
+/// The DNS id of a message with the QR bit as given, if it is long enough to be one.
+fn dns_id(payload: &[u8], response: bool) -> Option<u16> {
+    if payload.len() < 12 || (payload[2] & 0x80 != 0) != response {
+        return None;
+    }
+    Some(u16::from_be_bytes([payload[0], payload[1]]))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Kind {
     Tcp,
@@ -71,6 +91,8 @@ struct Tcp {
     reported: bool,
     http: bool,
     request: Vec<u8>,
+    /// SYN to SYN-ACK, once the server's SYN-ACK was seen.
+    handshake: Option<Duration>,
 }
 
 #[derive(Debug)]
@@ -88,6 +110,7 @@ struct Flow {
 pub struct FlowTracker {
     opts: TrackerOptions,
     flows: HashMap<Key, Flow>,
+    queries: HashMap<Query, SystemTime>,
 }
 
 fn event(
@@ -197,6 +220,7 @@ impl FlowTracker {
         Self {
             opts,
             flows: HashMap::new(),
+            queries: HashMap::new(),
         }
     }
 
@@ -258,6 +282,7 @@ impl FlowTracker {
                             reported: false,
                             http: false,
                             request: Vec::new(),
+                            handshake: None,
                         }),
                     },
                 );
@@ -275,6 +300,11 @@ impl FlowTracker {
         let payload = self.opts.payload;
         if let Some(flow) = self.flows.get_mut(&key) {
             flow.last = p.ts;
+            if !from_client && flags & (TCP_SYN | TCP_ACK) == TCP_SYN | TCP_ACK {
+                if let Some(tcp) = flow.tcp.as_mut().filter(|t| t.handshake.is_none()) {
+                    tcp.handshake = Some(p.ts.duration_since(flow.first).unwrap_or_default());
+                }
+            }
             if from_client && !p.payload.is_empty() {
                 flow.unreported += p.payload.len() as u64;
                 let tcp = flow.tcp.as_mut().expect("TCP flow");
@@ -316,6 +346,7 @@ impl FlowTracker {
         e.bytes_out = std::mem::take(&mut flow.unreported);
         let mut obs = Observation::new(e);
         if let Some(tcp) = flow.tcp.as_mut() {
+            obs.handshake = tcp.handshake;
             tcp.reported = true;
             tcp.http = looks_like_request(&tcp.head);
             if !tcp.head.is_empty() {
@@ -332,8 +363,20 @@ impl FlowTracker {
         let reverse = (p.dst, p.src, Kind::Udp);
         if p.src.port() == 53 {
             let e = event(p.ts, Kind::Udp, p.src, p.dst, FlowKind::DnsResponse);
-            out.push(Observation::new(e).with_head(p.payload));
+            let mut obs = Observation::new(e).with_head(p.payload);
+            if let Some(sent) =
+                dns_id(p.payload, true).and_then(|id| self.queries.remove(&(p.dst, p.src, id)))
+            {
+                let rtt = p.ts.duration_since(sent).unwrap_or_default();
+                obs.dns_rtt = (rtt <= DNS_TTL).then_some(rtt);
+            }
+            out.push(obs);
             return;
+        }
+        if p.dst.port() == 53 && self.is_local(p.src.ip()) {
+            if let Some(id) = dns_id(p.payload, false) {
+                self.remember_query((p.src, p.dst, id), p.ts);
+            }
         }
         if let Some(flow) = self.flows.get_mut(&forward) {
             flow.last = p.ts;
@@ -371,6 +414,25 @@ impl FlowTracker {
         }
         out.push(obs);
         self.flows.insert(forward, flow);
+    }
+
+    /// Remember when a query was sent; with the table full, queries past [`DNS_TTL`] are dropped
+    /// first, and a new one is not timed if none was.
+    fn remember_query(&mut self, query: Query, ts: SystemTime) {
+        if self.queries.len() >= DNS_PENDING && !self.queries.contains_key(&query) {
+            self.queries
+                .retain(|_, sent| ts.duration_since(*sent).unwrap_or_default() <= DNS_TTL);
+            if self.queries.len() >= DNS_PENDING {
+                return;
+            }
+        }
+        // A repeated query (a retry with the same id) is timed from its first sending.
+        self.queries.entry(query).or_insert(ts);
+    }
+
+    /// DNS queries waiting for their answer.
+    pub fn pending_queries(&self) -> usize {
+        self.queries.len()
     }
 
     /// Close a flow: its `NewFlow` if it never had one, then `Close` with the bytes left.

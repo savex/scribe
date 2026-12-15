@@ -128,14 +128,19 @@ query = "redact_values"
 # allow_processes = []    # programs that may use encrypted DNS without the signal: a full path,
 #                         # or a file name that matches in any folder, e.g. "firefox"
 
-# Kernel metrics (plan phase 15, first step): system TCP / UDP counters and per-interface bytes,
-# errors and drops as rates per second, plus the load, logged every `interval` as `kperf.*` metric
+# Kernel metrics (plan phase 15, first steps): system TCP / UDP counters and per-interface bytes,
+# errors and drops as rates per second, connection and DNS times per host, plus the load, logged every `interval` as `kperf.*` metric
 # samples (they go to every sink taking metrics). Not built by default: `--features kperf`. On
 # macOS 27 the TCP counters are visible to root only, so a scribed running as `_scribe` logs
 # interfaces, UDP and load until the root helper serves them. Every setting applies on reload.
 # [modules.kperf]
 # interval = "60s"        # 10s to 1h
 # max_interfaces = 16     # 1 to 64; interfaces that are up, not loopback and have seen traffic
+# hosts = true            # with net = "log": handshake time per remote host (kperf.connect_rtt_ms)
+#                         # and DNS answer time per resolver (kperf.dns_ms), as count, p50, p90 and
+#                         # max per interval; measured from packets, so not with ETW without Npcap
+# top_hosts = 20          # 1 to 200; hosts (and resolvers) past this are reported as "(other)"
+# by_process = false      # also label host times with the program
 # [modules.kperf.sections]  # "off", "demand" (live views, later) or "log"
 # net = "log"             # TCP, UDP and interface counters
 # sched = "demand"        # load (and CPU pressure on Linux)

@@ -65,7 +65,10 @@ fn rejects_an_unknown_module() {
         .unwrap();
     assert_exit(&out, 2);
     let stderr = text(&out.stderr);
-    assert!(stderr.contains("module \"nosuchmodule\" is not built"), "{stderr}");
+    assert!(
+        stderr.contains("module \"nosuchmodule\" is not built"),
+        "{stderr}"
+    );
     assert!(stderr.contains("line 3"), "{stderr}");
 }
 

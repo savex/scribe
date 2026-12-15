@@ -14,10 +14,7 @@ fn notes_records_and_counts_a_plaintext_request() {
     let obs = flow("192.0.2.20:80")
         .http_get("http://plain.example.com/download?id=42")
         .observe();
-    let out = m.flow_hook().unwrap().on_flow(&FlowContext {
-        event: &obs.event,
-        head: obs.head.as_deref(),
-    });
+    let out = m.flow_hook().unwrap().on_flow(&FlowContext::of(&obs));
     let expected = "http://plain.example.com/download?id=<redacted>";
     assert_eq!(out.note.unwrap().as_str(), Some(expected));
     let records = emitter.records();
@@ -38,20 +35,14 @@ fn tls_flows_get_no_url() {
         .host("api.example.com")
         .tls()
         .observe();
-    let out = m.flow_hook().unwrap().on_flow(&FlowContext {
-        event: &obs.event,
-        head: obs.head.as_deref(),
-    });
+    let out = m.flow_hook().unwrap().on_flow(&FlowContext::of(&obs));
     assert!(out.note.is_none());
     assert!(emitter.records().is_empty());
 }
 
 fn url_of(m: &UrlModule, target: &str) -> String {
     let obs = flow("192.0.2.20:80").http_get(target).observe();
-    let out = m.flow_hook().unwrap().on_flow(&FlowContext {
-        event: &obs.event,
-        head: obs.head.as_deref(),
-    });
+    let out = m.flow_hook().unwrap().on_flow(&FlowContext::of(&obs));
     out.note.unwrap().as_str().unwrap().to_owned()
 }
 

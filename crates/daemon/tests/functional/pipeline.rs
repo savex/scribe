@@ -499,3 +499,113 @@ fn audits(w: &scribe_daemon::pipeline::Writes) -> Vec<String> {
         })
         .collect()
 }
+
+/// A module whose flow hook records timed DNS answers (or panics on them).
+struct DnsRecorder {
+    manifest: scribe_module_api::Manifest,
+    seen: Arc<std::sync::Mutex<Vec<scribe_module_api::DnsTiming>>>,
+    panics: bool,
+}
+
+impl DnsRecorder {
+    fn new(id: &'static str, panics: bool) -> Self {
+        Self {
+            manifest: scribe_module_api::Manifest::new(id, 1, "records DNS timings"),
+            seen: Arc::default(),
+            panics,
+        }
+    }
+}
+
+impl Module for DnsRecorder {
+    fn manifest(&self) -> &scribe_module_api::Manifest {
+        &self.manifest
+    }
+    fn configure(
+        &mut self,
+        _: &ConfigDoc<'_>,
+    ) -> Result<scribe_module_api::Reload, scribe_module_api::ModuleError> {
+        Ok(scribe_module_api::Reload::Live)
+    }
+    fn start(
+        &mut self,
+        _: scribe_module_api::ModuleContext,
+    ) -> Result<(), scribe_module_api::ModuleError> {
+        Ok(())
+    }
+    fn pause(&mut self) {}
+    fn resume(&mut self) {}
+    fn stop(&mut self) {}
+    fn health(&self) -> scribe_module_api::ModuleHealth {
+        scribe_module_api::ModuleHealth::Healthy
+    }
+    fn flow_hook(&self) -> Option<&dyn scribe_module_api::FlowHook> {
+        Some(self)
+    }
+}
+
+impl scribe_module_api::FlowHook for DnsRecorder {
+    fn on_flow(&self, _: &scribe_module_api::FlowContext<'_>) -> scribe_module_api::HookOutput {
+        scribe_module_api::HookOutput::default()
+    }
+    fn on_dns(&self, dns: &scribe_module_api::DnsTiming) {
+        assert!(!self.panics, "on_dns fails");
+        self.seen.lock().unwrap().push(*dns);
+    }
+}
+
+#[test]
+fn timed_dns_answers_reach_flow_hooks_and_a_failing_one_is_switched_off() {
+    let clock = FakeClock::default();
+    let dyn_clock: Arc<dyn scribe_core::Clock> = Arc::new(clock.clone());
+    let good = DnsRecorder::new("good", false);
+    let seen = good.seen.clone();
+    let modules: Vec<Box<dyn Module>> =
+        vec![Box::new(DnsRecorder::new("bad", true)), Box::new(good)];
+    let mut host = ModuleHost::new(
+        modules,
+        &ConfigDoc::new("[modules]\nenabled = [\"good\", \"bad\"]\n"),
+    )
+    .unwrap();
+    for (_, started) in host.start(
+        dyn_clock.clone(),
+        |_| Arc::new(RecordingEmitter::default()),
+        BTreeMap::new(),
+    ) {
+        started.unwrap();
+    }
+    let policy = Policy::new(PolicyConfig::default(), dyn_clock.clone());
+    let enricher = Enricher::new(dyn_clock.clone(), 1_000);
+    let mut p = Pipeline::new(dyn_clock, "default", enricher, host, policy);
+
+    let answer = response(7, "cdn.example.com", TYPE_A, &[], 300);
+    let answer_from = |resolver: &str, rtt: Option<u64>| {
+        let mut dns = flow("10.0.0.2:53").udp().payload(&answer).observe();
+        dns.event.kind = FlowKind::DnsResponse;
+        dns.event.src = resolver.parse().unwrap(); // a DnsResponse goes resolver → client
+        dns.dns_rtt = rtt.map(Duration::from_millis);
+        dns
+    };
+    p.process(answer_from("192.0.2.53:53", Some(14)));
+    p.process(answer_from("192.0.2.54:53", None)); // not timed: no call
+    p.process(answer_from("198.51.100.53:53", Some(9)));
+    let seen = seen.lock().unwrap();
+    assert_eq!(
+        seen.iter()
+            .map(|d| (d.resolver.to_string(), d.rtt.as_millis()))
+            .collect::<Vec<_>>(),
+        [
+            ("192.0.2.53".to_string(), 14),
+            ("198.51.100.53".to_string(), 9)
+        ]
+    );
+    assert_eq!(p.counters().dns_responses, 3);
+    let status = p.modules().status();
+    let state = |id: &str| status.iter().find(|s| s.id == id).unwrap().state.clone();
+    assert!(
+        matches!(state("bad"), scribe_daemon::modules::RunState::Failed(why) if why.contains("DNS hook panicked")),
+        "{:?}",
+        state("bad")
+    );
+    assert_eq!(state("good"), scribe_daemon::modules::RunState::Running);
+}

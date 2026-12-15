@@ -98,6 +98,29 @@ pub struct FlowContext<'a> {
     /// The first client bytes of the flow or of this payload chunk (`FlowKind::Payload`),
     /// when the sensor saw them and some enabled module needs payload.
     pub head: Option<&'a [u8]>,
+    /// TCP `NewFlow`: SYN to SYN-ACK, when the sensor saw both (see [`Observation::handshake`]).
+    ///
+    /// [`Observation::handshake`]: scribe_core::Observation::handshake
+    pub handshake: Option<Duration>,
+}
+
+impl<'a> FlowContext<'a> {
+    /// The hook's view of one observation.
+    pub fn of(obs: &'a scribe_core::Observation) -> Self {
+        Self {
+            event: &obs.event,
+            head: obs.head.as_deref(),
+            handshake: obs.handshake,
+        }
+    }
+}
+
+/// A plain DNS answer the sensor timed against its query (spec kperf 5.2). Answers are never
+/// flows: they reach [`FlowHook::on_dns`] only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DnsTiming {
+    pub resolver: std::net::IpAddr,
+    pub rtt: Duration,
 }
 
 /// A policy input from a module. `reason` is namespaced with the module id
@@ -133,6 +156,9 @@ impl HookOutput {
 /// any input; a panic disables the module.
 pub trait FlowHook: Send + Sync {
     fn on_flow(&self, flow: &FlowContext<'_>) -> HookOutput;
+
+    /// A timed DNS answer; most hooks ignore them.
+    fn on_dns(&self, _dns: &DnsTiming) {}
 }
 
 /// Produces data on its own schedule (timers, kernel feeds).

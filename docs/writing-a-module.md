@@ -51,7 +51,9 @@ A module never touches storage, the network or the sensor directly. It only uses
    - `flow_hook` if it looks at connections, `source` if it works on a timer.
 4. **Keep the hook fast and safe.** It runs for every connection, within a time budget, and gets
    untrusted bytes (`FlowContext::head`). It must never panic: a panic turns the module off. Read
-   time only through `ModuleContext::clock`, never the system clock.
+   time only through `ModuleContext::clock`, never the system clock. `FlowContext::handshake` has
+   the TCP handshake time when a packet sensor saw it, and `FlowHook::on_dns` (optional) gets timed
+   DNS answers, as `kperf` uses them.
 5. **Pass the conformance suite.** In `tests/functional/conformance.rs`, describe a valid config, a
    reload, bad configs with the line of the error, sample traffic and a time budget, and call
    `scribe_module_conformance::run_module_suite`. The suite also feeds random bytes to the hook.

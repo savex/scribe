@@ -18,10 +18,7 @@ fn started(config: &str) -> (EncdnsModule, Arc<RecordingEmitter>) {
 }
 
 fn run(m: &EncdnsModule, obs: &Observation) -> scribe_module_api::HookOutput {
-    m.flow_hook().unwrap().on_flow(&FlowContext {
-        event: &obs.event,
-        head: obs.head.as_deref(),
-    })
+    m.flow_hook().unwrap().on_flow(&FlowContext::of(obs))
 }
 
 fn dot_by(process: &str) -> Observation {

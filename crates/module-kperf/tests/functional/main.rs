@@ -4,4 +4,5 @@ mod conformance;
 mod linux;
 mod macos;
 mod module;
+mod quality;
 mod rates;

@@ -10,8 +10,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use scribe_core::{Clock, Notes, Observation};
 use scribe_module_api::{
-    ConfigDoc, Emitter, FlowContext, Module, ModuleContext, ModuleError, ModuleHealth, Reload,
-    Signal,
+    ConfigDoc, DnsTiming, Emitter, FlowContext, Module, ModuleContext, ModuleError, ModuleHealth,
+    Reload, Signal,
 };
 use serde_json::Value;
 
@@ -147,14 +147,28 @@ impl ModuleHost {
         results
     }
 
+    /// Pass a timed DNS answer to every active flow hook.
+    pub fn on_dns(&self, dns: &DnsTiming) {
+        for slot in self.slots.iter().filter(|s| s.active()) {
+            let Some(hook) = slot.module.flow_hook() else {
+                continue;
+            };
+            if let Err(why) = guarded(|| hook.on_dns(dns)) {
+                slot.failed.store(true, Ordering::Relaxed);
+                *slot.failure.lock().unwrap() = Some(format!("DNS hook panicked: {why}"));
+                tracing::error!(
+                    module = slot.module.manifest().id,
+                    "DNS hook panicked ({why}); module switched off"
+                );
+            }
+        }
+    }
+
     /// Run every active flow hook on one observation. Notes are keyed by module id.
     pub fn on_flow(&self, obs: &Observation) -> (Notes, Vec<Signal>) {
         let mut notes = Notes::new();
         let mut signals = Vec::new();
-        let flow = FlowContext {
-            event: &obs.event,
-            head: obs.head.as_deref(),
-        };
+        let flow = FlowContext::of(obs);
         for slot in self.slots.iter().filter(|s| s.active()) {
             let Some(hook) = slot.module.flow_hook() else {
                 continue;

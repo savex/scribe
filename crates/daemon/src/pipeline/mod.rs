@@ -17,6 +17,7 @@ use std::time::{Duration, SystemTime};
 use scribe_core::{Alert, Clock, FlowKind, Notes, Observation, Protocol, Security};
 use scribe_enrich::quic::Progress;
 use scribe_enrich::{Enricher, InitialReassembler};
+use scribe_module_api::DnsTiming;
 use scribe_policy::{alert_key, Policy};
 use scribe_storage_api::{
     AlertRecord, AlertState, AuditRecord, BaselineEntry, EntrySource, HostDelta, StateStore,
@@ -479,6 +480,13 @@ impl Pipeline {
             FlowKind::DnsResponse => {
                 if let Some(msg) = &obs.head {
                     self.enricher.observe_dns_response(msg);
+                }
+                if let Some(rtt) = obs.dns_rtt {
+                    // A `DnsResponse` goes from the resolver (`src`) to the client.
+                    self.modules.on_dns(&DnsTiming {
+                        resolver: obs.event.src.ip(),
+                        rtt,
+                    });
                 }
                 self.counters.dns_responses += 1;
                 return Writes::default();

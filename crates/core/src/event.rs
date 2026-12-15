@@ -1,5 +1,5 @@
 use std::net::{IpAddr, SocketAddr};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use crate::Notes;
 
@@ -70,11 +70,21 @@ pub struct Observation {
     pub event: FlowEvent,
     /// At most [`HEAD_MAX`] bytes; `None` when the sensor saw no payload.
     pub head: Option<Vec<u8>>,
+    /// TCP `NewFlow`: from the client's SYN to the server's SYN-ACK, when the sensor saw both
+    /// packets (packet sensors; not ETW without Npcap).
+    pub handshake: Option<Duration>,
+    /// `DnsResponse`: from the matching query (same addresses and DNS id) to this answer.
+    pub dns_rtt: Option<Duration>,
 }
 
 impl Observation {
     pub fn new(event: FlowEvent) -> Self {
-        Self { event, head: None }
+        Self {
+            event,
+            head: None,
+            handshake: None,
+            dns_rtt: None,
+        }
     }
 
     /// Attach `bytes`, cut to [`HEAD_MAX`].
