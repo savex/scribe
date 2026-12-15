@@ -541,13 +541,22 @@ Phase 15 grows from 11.5–16.5 to 20.5–29 days.
   `kperf.connect_rtt_ms.p50` can't be declared. To decide in step 2: a `stat` label
   (`kperf.connect_rtt_ms {host, stat = p50}`) or the name `kperf.connect_rtt_ms_p50`.
 
-**Step 3a (2026-12-15, waiting for its run):** `scripts/ci/etw-retransmit-check.ps1`, step
-*Kernel-Network retransmit events* of the Sensor tests (Windows). It follows question 5 with two
-choices: the listener is on the runner's own IPv4 address (no second address added), and the
-system retransmit counters (`Win32_PerfRawData_Tcpip_TCPv4` / `v6`) before and after tell "no
-retransmit was forced" from "no event for it". The local firewall may not filter traffic to the
-computer's own address; if the counter doesn't move, (b) needs another way to drop packets. The
-script also prints the other ids it sees (SYN retries may come as their own event).
+**Step 3a (2026-12-15), first run (Sensor tests run `49639305895`, `windows-latest`, build 26100):**
+`scripts/ci/etw-retransmit-check.ps1`, step *Kernel-Network retransmit events* (Windows). It
+follows question 5 with two changes: the listener is on the runner's own IPv4 address (no second
+address added), and the system retransmit counters (`Win32_PerfRawData_Tcpip_TCPv4` / `v6`) before
+and after tell "no retransmit was forced" from "no event for it".
+
+- **SYN retries: id 16** *Reconnect attempted* (task `KERNEL_NETWORK_TASK_TCPIP`), one per retried
+  SYN (3 for `192.0.2.1:9` in 8 s), with `PID`, `size` (0), `daddr`, `saddr`, `dport`, `sport`,
+  `seqnum`, `connid` (both 0). The system counter `SegmentsRetransmitted` rose by exactly those 3,
+  so Windows counts SYN retries as retransmitted segments. IPv6 (probably 32) not seen: the runner
+  has no IPv6 route (`2001:db8::1` failed at once).
+- **Data retransmits: not forced.** The firewall rule didn't drop traffic to the computer's own
+  address (the transfer finished and no other retransmits were counted), so ids 14 / 30 are neither
+  confirmed nor ruled out. Data retransmits need a peer that isn't the computer itself.
+- Other ids seen: 10 / 11 (data sent / received), 12 (connection attempted, with `mss`, window and
+  option fields), 13 (disconnect), 15 (connection accepted).
 
 **Step 2 (2026-12-15):** handshake and DNS timing, tier 2 aggregation.
 

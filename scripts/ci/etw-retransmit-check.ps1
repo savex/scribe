@@ -119,7 +119,9 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path $xml)) { Fail "tracerpt could not de
 $doc = New-Object System.Xml.XmlDocument
 $doc.Load($xml)
 
-$ours = @('192.0.2.1', '2001:db8::1', $local)
+# Ours: to the unreachable targets, or from or to the listener port (the runner's own address is
+# in every event, so it doesn't tell). tracerpt pads numbers with spaces.
+$ours = @('192.0.2.1', '2001:db8::1')
 $byId = @{}
 foreach ($ev in $doc.DocumentElement.ChildNodes) {
     if ($ev.LocalName -ne 'Event') { continue }
@@ -133,7 +135,7 @@ foreach ($ev in $doc.DocumentElement.ChildNodes) {
     $render = $ev.ChildNodes | Where-Object LocalName -eq 'RenderingInfo'
     $task = if ($render) { (($render.ChildNodes | Where-Object LocalName -eq 'Task').InnerText) } else { '' }
     $opcode = if ($render) { (($render.ChildNodes | Where-Object LocalName -eq 'Opcode').InnerText) } else { '' }
-    $mine = @($fields.Values | Where-Object { $ours -contains $_ }).Count -gt 0
+    $mine = ($ours -contains "$($fields['daddr'])".Trim()) -or "$($fields['dport'])".Trim() -eq "$port" -or "$($fields['sport'])".Trim() -eq "$port"
     if (-not $byId.ContainsKey($id)) {
         $byId[$id] = [pscustomobject]@{ Id = $id; Count = 0; Mine = 0; Name = "$task $opcode".Trim(); Samples = [System.Collections.Generic.List[object]]::new() }
     }
