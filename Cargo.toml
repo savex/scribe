@@ -28,6 +28,7 @@ scribe-module-conformance = { path = "crates/module-conformance" }
 scribe-module-url = { path = "crates/module-url" }
 scribe-module-heartbeat = { path = "crates/module-heartbeat" }
 scribe-module-encdns = { path = "crates/module-encdns" }
+scribe-module-kperf = { path = "crates/module-kperf" }
 scribe-daemon = { path = "crates/daemon" }
 scribe-cli = { path = "crates/cli" }
 scribe-secrets = { path = "crates/secrets" }

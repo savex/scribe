@@ -11,6 +11,11 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Kernel metrics module `kperf`, first step (plan phase 15; `--features kperf`, not built by
+  default): system TCP / UDP counters and per-interface bytes, errors and drops as rates per second,
+  and the load, logged every `interval` as `kperf.*` metric samples on Linux, macOS and Windows;
+  sections `net` and `sched` with `off` / `demand` / `log`. On macOS 27 the TCP counters are
+  visible to root only and are left out until the root helper serves them.
 - macOS privilege split: scribed started as root with `[daemon] user` keeps a small root helper
   (`scribed --privileged-helper`) that only reads the socket table and opens the capture device,
   passing it back; every packet is read and parsed as that user, after hibernation too. The

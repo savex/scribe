@@ -2268,6 +2268,7 @@ dependencies = [
  "scribe-module-api",
  "scribe-module-encdns",
  "scribe-module-heartbeat",
+ "scribe-module-kperf",
  "scribe-module-url",
  "scribe-net",
  "scribe-policy",
@@ -2362,6 +2363,20 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "scribe-module-kperf"
+version = "0.3.0-alpha.2"
+dependencies = [
+ "libc",
+ "scribe-core",
+ "scribe-module-api",
+ "scribe-module-conformance",
+ "scribe-test-support",
+ "serde",
+ "toml",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

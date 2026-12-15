@@ -351,7 +351,7 @@ async fn read_calls_report_status_hosts_alerts_baseline_and_modules() {
     assert!(url.enabled);
     assert_eq!((url.state.as_str(), url.health.as_str()), ("running", "ok"));
     let missing = client
-        .get_module(pb::GetModuleRequest { id: "kperf".into() })
+        .get_module(pb::GetModuleRequest { id: "nosuchmodule".into() })
         .await
         .unwrap_err();
     assert_eq!(missing.code(), tonic::Code::NotFound);

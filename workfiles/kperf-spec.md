@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** step 1 done 2026-12-15 (`crates/module-kperf`; what was found is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -520,3 +520,23 @@ counter's section that is only `demand` starts its live view.
 | | **Added** | **9–12.5** |
 
 Phase 15 grows from 11.5–16.5 to 20.5–29 days.
+
+## 13. Found while implementing
+
+**Step 1 (2026-12-15):**
+
+- **macOS 27 shows the TCP statistics to root only.** Without root, `sysctl net.inet.tcp.stats`
+  answers with a `tcpstat` of zeros (`netstat -s -p tcp` says 0 packets sent with 24 open
+  connections; with sudo, 3.86 M sent and 12,361 retransmitted; macOS 27.2.1). UDP, IP and interface
+  counters are not affected. kperf reads an all-zero `tcpstat` as *no counters*, never as an idle
+  system. Decided: the root helper of the privilege split serves the struct (one more fixed
+  request without input) in step 4, with `ProbeHost`; until then macOS logs interfaces, UDP and load.
+- **Gaps in 2.1:** macOS has no count of resets sent (`tcps_sndrst` doesn't exist) and no output
+  drop count (`if_data64` has no `ifi_oqdrops`); Windows has no timeouts. Windows resets come from
+  `dwOutRsts` (resets sent, as Linux `OutRsts`) rather than `dwEstabResets`.
+- **Sections:** `kperf.load` and `kperf.cpu_pressure` belong to `sched` (12.1 wins over 2.1); the
+  counters to `net`.
+- **Metric names:** the manifest allows one dot (`kperf.<identifier>`), so 2.2's
+  `kperf.connect_rtt_ms.p50` can't be declared. To decide in step 2: a `stat` label
+  (`kperf.connect_rtt_ms {host, stat = p50}`) or the name `kperf.connect_rtt_ms_p50`.
+

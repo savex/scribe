@@ -128,6 +128,19 @@ query = "redact_values"
 # allow_processes = []    # programs that may use encrypted DNS without the signal: a full path,
 #                         # or a file name that matches in any folder, e.g. "firefox"
 
+# Kernel metrics (plan phase 15, first step): system TCP / UDP counters and per-interface bytes,
+# errors and drops as rates per second, plus the load, logged every `interval` as `kperf.*` metric
+# samples (they go to every sink taking metrics). Not built by default: `--features kperf`. On
+# macOS 27 the TCP counters are visible to root only, so a scribed running as `_scribe` logs
+# interfaces, UDP and load until the root helper serves them. Every setting applies on reload.
+# [modules.kperf]
+# interval = "60s"        # 10s to 1h
+# max_interfaces = 16     # 1 to 64; interfaces that are up, not loopback and have seen traffic
+# [modules.kperf.sections]  # "off", "demand" (live views, later) or "log"
+# net = "log"             # TCP, UDP and interface counters
+# sched = "demand"        # load (and CPU pressure on Linux)
+# cpu, mem, disk = "demand"; fs, syscalls, tracepoints = "off": these can't be logged yet
+
 
 # ─── Sensor ──────────────────────────────────────────────────────────────────
 

@@ -1,0 +1,344 @@
+//! Kernel metrics module (`kperf`, plan phase 15; spec `workfiles/kperf-spec.md`).
+//!
+//! This version reads the system-wide counters of spec section 2.1 on every `interval` tick and
+//! reports them as metric samples (`kperf.<name>`): TCP segments sent and retransmitted, the
+//! retransmit ratio, failed connects, resets sent, retransmit timeouts, UDP datagrams dropped for
+//! full buffers and, per interface (`{iface}`, `{dir}`), bytes, errors and drops, all as rates per
+//! second over the interval; the load average and Linux CPU pressure as read.
+//!
+//! The metrics are grouped in sections (spec 12): `net` (the counters) and `sched` (load and
+//! pressure) can be logged in this version; each section is `off`, `demand` (live views and
+//! captures, which come later in the phase, so nothing yet) or `log`. Other sections are accepted
+//! as `off` or `demand` only.
+//!
+//! | System | Source |
+//! |---|---|
+//! | Linux | `/proc/net/snmp`, `/proc/net/netstat`, `/proc/net/dev`, `/proc/loadavg`, `/proc/pressure/cpu` |
+//! | macOS | `sysctl` `net.inet.tcp.stats`, `net.inet.udp.stats`, `NET_RT_IFLIST2`; `getloadavg` |
+//! | Windows | IP Helper `GetTcpStatisticsEx2`, `GetUdpStatisticsEx2`, `GetIfTable2`; PDH processor queue |
+//!
+//! Nothing here needs privileges, and nothing is kept across restarts: after a start or a wake-up
+//! the first reading is only the baseline for the next interval.
+
+pub mod linux;
+pub mod macos;
+pub mod snapshot;
+#[cfg(windows)]
+pub mod windows;
+
+use std::collections::BTreeMap;
+use std::time::{Duration, SystemTime};
+
+use scribe_core::{HumanDuration, MetricSample};
+use scribe_module_api::{
+    ConfigDoc, Manifest, Module, ModuleContext, ModuleError, ModuleHealth, Reload, SectionError,
+    Source,
+};
+use serde::Deserialize;
+
+pub use snapshot::{samples, select_interfaces, Interface, Sample, Snapshot, Wanted, METRICS};
+
+pub const ID: &str = "kperf";
+pub const MIN_INTERVAL: Duration = Duration::from_secs(10);
+pub const MAX_INTERVAL: Duration = Duration::from_secs(3600);
+pub const MAX_INTERFACES: usize = 64;
+
+/// How a section is collected (spec 12.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Off,
+    /// Live views and captures only (later in phase 15): nothing is logged.
+    Demand,
+    /// Also logged every `interval`.
+    Log,
+}
+
+impl Mode {
+    fn as_str(self) -> &'static str {
+        match self {
+            Mode::Off => "off",
+            Mode::Demand => "demand",
+            Mode::Log => "log",
+        }
+    }
+}
+
+/// `[modules.kperf.sections]`, defaults as spec 12.3.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Sections {
+    pub net: Mode,
+    pub sched: Mode,
+    pub cpu: Mode,
+    pub mem: Mode,
+    pub disk: Mode,
+    pub fs: Mode,
+    pub syscalls: Mode,
+    pub tracepoints: Mode,
+}
+
+impl Default for Sections {
+    fn default() -> Self {
+        Self {
+            net: Mode::Log,
+            sched: Mode::Demand,
+            cpu: Mode::Demand,
+            mem: Mode::Demand,
+            disk: Mode::Demand,
+            fs: Mode::Off,
+            syscalls: Mode::Off,
+            tracepoints: Mode::Off,
+        }
+    }
+}
+
+impl Sections {
+    fn all(&self) -> [(&'static str, Mode); 8] {
+        [
+            ("net", self.net),
+            ("sched", self.sched),
+            ("cpu", self.cpu),
+            ("mem", self.mem),
+            ("disk", self.disk),
+            ("fs", self.fs),
+            ("syscalls", self.syscalls),
+            ("tracepoints", self.tracepoints),
+        ]
+    }
+
+    fn wanted(&self) -> Wanted {
+        Wanted {
+            net: self.net == Mode::Log,
+            sched: self.sched == Mode::Log,
+        }
+    }
+}
+
+/// Sections this version can log.
+const LOGGABLE: [&str; 2] = ["net", "sched"];
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Section {
+    interval: HumanDuration,
+    max_interfaces: usize,
+    sections: Sections,
+}
+
+impl Default for Section {
+    fn default() -> Self {
+        Self {
+            interval: HumanDuration::from_secs(60),
+            max_interfaces: 16,
+            sections: Sections::default(),
+        }
+    }
+}
+
+/// Reads the system's counters; tests give their own.
+pub type Reader = Box<dyn FnMut() -> Snapshot + Send>;
+
+pub struct KperfModule {
+    manifest: Manifest,
+    interval: Duration,
+    max_interfaces: usize,
+    sections: Sections,
+    /// Behind a lock only because `Module` is `Sync`; only the module host's thread reads.
+    reader: std::sync::Mutex<Reader>,
+    ctx: Option<ModuleContext>,
+    paused: bool,
+    /// The last reading and when it was taken.
+    prev: Option<(SystemTime, Snapshot)>,
+    health: ModuleHealth,
+}
+
+impl Default for KperfModule {
+    fn default() -> Self {
+        Self::with_reader(os_reader())
+    }
+}
+
+/// This system's reader; one that reads nothing where there is none.
+pub fn os_reader() -> Reader {
+    #[cfg(target_os = "linux")]
+    return Box::new(linux::read);
+    #[cfg(target_os = "macos")]
+    return Box::new(macos::read);
+    #[cfg(windows)]
+    {
+        let mut load = windows::Load::open();
+        return Box::new(move || windows::read(load.as_mut()));
+    }
+    #[allow(unreachable_code)]
+    Box::new(Snapshot::default)
+}
+
+impl KperfModule {
+    pub fn with_reader(reader: Reader) -> Self {
+        let mut manifest = Manifest::new(ID, 1, "system network counters and load");
+        manifest.metrics.extend(METRICS);
+        let section = Section::default();
+        Self {
+            manifest,
+            interval: section.interval.into(),
+            max_interfaces: section.max_interfaces,
+            sections: section.sections,
+            reader: std::sync::Mutex::new(reader),
+            ctx: None,
+            paused: false,
+            prev: None,
+            health: ModuleHealth::Healthy,
+        }
+    }
+
+    fn read(&mut self) -> Snapshot {
+        let mut snap = (self.reader.get_mut().unwrap_or_else(|p| p.into_inner()))();
+        snap.interfaces =
+            select_interfaces(std::mem::take(&mut snap.interfaces), self.max_interfaces);
+        self.health = if snap == Snapshot::default() {
+            ModuleHealth::Degraded("no counters could be read on this system".into())
+        } else {
+            ModuleHealth::Healthy
+        };
+        snap
+    }
+
+    /// Take a reading as the baseline for the next interval.
+    fn baseline(&mut self, now: SystemTime) {
+        let snap = self.read();
+        self.prev = Some((now, snap));
+    }
+}
+
+impl Module for KperfModule {
+    fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+
+    fn configure(&mut self, doc: &ConfigDoc<'_>) -> Result<Reload, ModuleError> {
+        let section: Section = doc.section(ID)?;
+        let interval: Duration = section.interval.into();
+        if !(MIN_INTERVAL..=MAX_INTERVAL).contains(&interval) {
+            return Err(SectionError::new(
+                format!(
+                    "[modules.kperf] interval must be between {}s and {}s",
+                    MIN_INTERVAL.as_secs(),
+                    MAX_INTERVAL.as_secs()
+                ),
+                doc.span_of(&["modules", ID, "interval"]),
+            )
+            .into());
+        }
+        if !(1..=MAX_INTERFACES).contains(&section.max_interfaces) {
+            return Err(SectionError::new(
+                format!("[modules.kperf] max_interfaces must be between 1 and {MAX_INTERFACES}"),
+                doc.span_of(&["modules", ID, "max_interfaces"]),
+            )
+            .into());
+        }
+        if let Some((name, _)) = section
+            .sections
+            .all()
+            .into_iter()
+            .find(|(name, mode)| *mode == Mode::Log && !LOGGABLE.contains(name))
+        {
+            return Err(SectionError::new(
+                format!(
+                    "[modules.kperf.sections] {name} = \"log\": this version can log only {}; use \"demand\" or \"off\"",
+                    LOGGABLE.join(" and ")
+                ),
+                doc.span_of(&["modules", ID, "sections", name]),
+            )
+            .into());
+        }
+        self.interval = interval;
+        self.max_interfaces = section.max_interfaces;
+        self.sections = section.sections;
+        Ok(Reload::Live)
+    }
+
+    fn start(&mut self, ctx: ModuleContext) -> Result<(), ModuleError> {
+        let now = ctx.now();
+        self.ctx = Some(ctx);
+        self.paused = false;
+        self.baseline(now);
+        Ok(())
+    }
+
+    fn pause(&mut self) {
+        self.paused = true;
+        self.prev = None;
+    }
+
+    fn resume(&mut self) {
+        self.paused = false;
+        if let Some(now) = self.ctx.as_ref().map(ModuleContext::now) {
+            self.baseline(now);
+        }
+    }
+
+    fn stop(&mut self) {
+        self.ctx = None;
+        self.prev = None;
+    }
+
+    fn health(&self) -> ModuleHealth {
+        self.health.clone()
+    }
+
+    fn effective_config(&self) -> Option<toml::Table> {
+        let mut table = toml::Table::new();
+        table.insert(
+            "interval".into(),
+            toml::Value::String(HumanDuration::from_secs(self.interval.as_secs()).to_string()),
+        );
+        table.insert(
+            "max_interfaces".into(),
+            toml::Value::Integer(i64::try_from(self.max_interfaces).unwrap_or(i64::MAX)),
+        );
+        let sections: toml::Table = self
+            .sections
+            .all()
+            .into_iter()
+            .map(|(name, mode)| (name.to_owned(), toml::Value::String(mode.as_str().into())))
+            .collect();
+        table.insert("sections".into(), toml::Value::Table(sections));
+        Some(table)
+    }
+
+    fn source(&mut self) -> Option<&mut dyn Source> {
+        Some(self)
+    }
+}
+
+impl Source for KperfModule {
+    fn interval(&self) -> Duration {
+        self.interval
+    }
+
+    fn tick(&mut self, now: SystemTime) {
+        if self.paused || self.ctx.is_none() {
+            return;
+        }
+        let wanted = self.sections.wanted();
+        let cur = self.read();
+        if let (Some((then, prev)), Some(ctx)) = (&self.prev, &self.ctx) {
+            let elapsed = now.duration_since(*then).unwrap_or_default();
+            for s in samples(prev, &cur, elapsed, wanted) {
+                ctx.emitter.metric(MetricSample {
+                    ts: now,
+                    module: ID.into(),
+                    name: s.name.into(),
+                    labels: s
+                        .labels
+                        .into_iter()
+                        .map(|(k, v)| (k.to_owned(), v))
+                        .collect::<BTreeMap<_, _>>(),
+                    value: s.value,
+                });
+            }
+        }
+        self.prev = Some((now, cur));
+    }
+}

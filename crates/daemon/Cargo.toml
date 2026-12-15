@@ -18,11 +18,12 @@ path = "src/main.rs"
 default = ["sqlite", "url", "heartbeat", "encdns"]
 sqlite = ["scribe-storage-manager/sqlite"]
 postgres = ["scribe-storage-manager/postgres"]
-# Modules (specs 7.4), all built by default; only `url` is enabled by default
-# (`[modules] enabled`).
+# Modules (specs 7.4), built by default except `kperf` (plan phase 15: built by default one release
+# after it ships); only `url` is enabled by default (`[modules] enabled`).
 url = ["dep:scribe-module-url", "scribe-module-url/server"]
 heartbeat = ["dep:scribe-module-heartbeat"]
 encdns = ["dep:scribe-module-encdns", "scribe-module-encdns/server"]
+kperf = ["dep:scribe-module-kperf"]
 
 [dependencies]
 scribe-core.workspace = true
@@ -44,6 +45,7 @@ serde_json.workspace = true
 scribe-module-url = { workspace = true, optional = true }
 scribe-module-heartbeat = { workspace = true, optional = true }
 scribe-module-encdns = { workspace = true, optional = true }
+scribe-module-kperf = { workspace = true, optional = true }
 scribe-sensor-pcap.workspace = true
 scribe-process.workspace = true
 serde.workspace = true

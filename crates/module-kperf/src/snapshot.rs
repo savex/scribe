@@ -1,0 +1,197 @@
+//! One reading of the system's counters, and the samples two readings give.
+
+use std::time::Duration;
+
+/// Cumulative counters and gauges as the OS reports them at one moment. `None`: this system has
+/// no such counter (macOS has no "resets sent", Windows no "timeouts").
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Snapshot {
+    pub tcp_out_segs: Option<u64>,
+    pub tcp_retrans_segs: Option<u64>,
+    pub tcp_connect_fails: Option<u64>,
+    pub tcp_resets_out: Option<u64>,
+    pub tcp_timeouts: Option<u64>,
+    pub udp_rcvbuf_errors: Option<u64>,
+    /// Interfaces that are up and not loopback, in any order.
+    pub interfaces: Vec<Interface>,
+    /// One-minute load average.
+    pub load: Option<f64>,
+    /// Linux PSI `cpu some avg10`, in percent.
+    pub cpu_pressure: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Interface {
+    pub name: String,
+    pub bytes_in: u64,
+    pub bytes_out: u64,
+    pub errors_in: u64,
+    pub errors_out: u64,
+    pub drops_in: u64,
+    /// macOS keeps no output drop count.
+    pub drops_out: Option<u64>,
+}
+
+/// One value for the emitter: `kperf.<name>` with its labels.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sample {
+    pub name: &'static str,
+    pub labels: Vec<(&'static str, String)>,
+    pub value: f64,
+}
+
+impl Sample {
+    fn new(name: &'static str, value: f64) -> Self {
+        Self {
+            name,
+            labels: Vec::new(),
+            value,
+        }
+    }
+
+    fn with(mut self, key: &'static str, value: &str) -> Self {
+        self.labels.push((key, value.to_owned()));
+        self
+    }
+}
+
+/// Every metric kperf reports in this version, as declared in its manifest.
+pub const METRICS: [&str; 13] = [
+    "kperf.tcp_out_segs",
+    "kperf.tcp_retrans_segs",
+    "kperf.tcp_retrans_ratio",
+    "kperf.tcp_connect_fails",
+    "kperf.tcp_resets_out",
+    "kperf.tcp_timeouts",
+    "kperf.udp_rcvbuf_errors",
+    "kperf.if_bytes_in",
+    "kperf.if_bytes_out",
+    "kperf.if_errors",
+    "kperf.if_drops",
+    "kperf.load",
+    "kperf.cpu_pressure",
+];
+
+/// The interfaces worth a series: some traffic so far, at most `max` of them, by name (so the
+/// same ones keep their series from one interval to the next).
+pub fn select_interfaces(mut interfaces: Vec<Interface>, max: usize) -> Vec<Interface> {
+    interfaces.retain(|i| i.bytes_in > 0 || i.bytes_out > 0);
+    interfaces.sort_by(|a, b| a.name.cmp(&b.name));
+    interfaces.dedup_by(|a, b| a.name == b.name);
+    interfaces.truncate(max);
+    interfaces
+}
+
+/// What a section contributes. `net`: TCP, UDP and interface rates; `sched`: load and pressure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Wanted {
+    pub net: bool,
+    pub sched: bool,
+}
+
+/// Samples for the interval between `prev` and `cur`: counters as rates per second, gauges as
+/// read. A counter that went backwards (reset, or a 32-bit counter that wrapped) gives no sample
+/// this time; one missing from either reading neither.
+pub fn samples(prev: &Snapshot, cur: &Snapshot, elapsed: Duration, wanted: Wanted) -> Vec<Sample> {
+    let mut out = Vec::new();
+    let secs = elapsed.as_secs_f64();
+    let rate = |a: Option<u64>, b: Option<u64>| -> Option<f64> {
+        let d = b?.checked_sub(a?)?;
+        (secs > 0.0).then(|| d as f64 / secs)
+    };
+    if wanted.net {
+        let counters = [
+            ("kperf.tcp_out_segs", prev.tcp_out_segs, cur.tcp_out_segs),
+            (
+                "kperf.tcp_retrans_segs",
+                prev.tcp_retrans_segs,
+                cur.tcp_retrans_segs,
+            ),
+            (
+                "kperf.tcp_connect_fails",
+                prev.tcp_connect_fails,
+                cur.tcp_connect_fails,
+            ),
+            (
+                "kperf.tcp_resets_out",
+                prev.tcp_resets_out,
+                cur.tcp_resets_out,
+            ),
+            ("kperf.tcp_timeouts", prev.tcp_timeouts, cur.tcp_timeouts),
+            (
+                "kperf.udp_rcvbuf_errors",
+                prev.udp_rcvbuf_errors,
+                cur.udp_rcvbuf_errors,
+            ),
+        ];
+        for (name, a, b) in counters {
+            if let Some(v) = rate(a, b) {
+                out.push(Sample::new(name, v));
+            }
+        }
+        let sent = cur
+            .tcp_out_segs
+            .zip(prev.tcp_out_segs)
+            .and_then(|(b, a)| b.checked_sub(a));
+        let resent = cur
+            .tcp_retrans_segs
+            .zip(prev.tcp_retrans_segs)
+            .and_then(|(b, a)| b.checked_sub(a));
+        if let (Some(sent), Some(resent)) = (sent, resent) {
+            if sent > 0 {
+                out.push(Sample::new(
+                    "kperf.tcp_retrans_ratio",
+                    (resent as f64 / sent as f64).min(1.0),
+                ));
+            }
+        }
+        for now in &cur.interfaces {
+            let Some(before) = prev.interfaces.iter().find(|i| i.name == now.name) else {
+                continue; // new this interval: its first rate comes next time
+            };
+            let iface = now.name.as_str();
+            let pairs = [
+                ("kperf.if_bytes_in", None, before.bytes_in, now.bytes_in),
+                ("kperf.if_bytes_out", None, before.bytes_out, now.bytes_out),
+                (
+                    "kperf.if_errors",
+                    Some("in"),
+                    before.errors_in,
+                    now.errors_in,
+                ),
+                (
+                    "kperf.if_errors",
+                    Some("out"),
+                    before.errors_out,
+                    now.errors_out,
+                ),
+                ("kperf.if_drops", Some("in"), before.drops_in, now.drops_in),
+            ];
+            for (name, dir, a, b) in pairs {
+                if let Some(v) = rate(Some(a), Some(b)) {
+                    let s = Sample::new(name, v).with("iface", iface);
+                    out.push(match dir {
+                        Some(d) => s.with("dir", d),
+                        None => s,
+                    });
+                }
+            }
+            if let Some(v) = rate(before.drops_out, now.drops_out) {
+                out.push(
+                    Sample::new("kperf.if_drops", v)
+                        .with("iface", iface)
+                        .with("dir", "out"),
+                );
+            }
+        }
+    }
+    if wanted.sched {
+        if let Some(v) = cur.load {
+            out.push(Sample::new("kperf.load", v));
+        }
+        if let Some(v) = cur.cpu_pressure {
+            out.push(Sample::new("kperf.cpu_pressure", v));
+        }
+    }
+    out
+}

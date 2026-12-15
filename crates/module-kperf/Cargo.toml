@@ -1,0 +1,32 @@
+[package]
+name = "scribe-module-kperf"
+description = "Kernel metrics module: system network counters and load, as rates per interval (plan phase 15)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+scribe-core.workspace = true
+scribe-module-api.workspace = true
+serde.workspace = true
+toml.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
+  "Win32_Networking_WinSock",
+  "Win32_System_Performance",
+] }
+
+[dev-dependencies]
+libc.workspace = true
+scribe-module-conformance.workspace = true
+scribe-test-support.workspace = true
+

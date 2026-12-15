@@ -66,5 +66,10 @@ pub fn builtin() -> Vec<ModuleSpec> {
         id: scribe_module_encdns::ID,
         make: || Box::new(scribe_module_encdns::EncdnsModule::default()),
     });
+    #[cfg(feature = "kperf")]
+    specs.push(ModuleSpec {
+        id: scribe_module_kperf::ID,
+        make: || Box::new(scribe_module_kperf::KperfModule::default()),
+    });
     specs
 }

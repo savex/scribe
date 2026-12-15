@@ -59,13 +59,13 @@ fn warns_about_the_deprecated_url_query() {
 #[test]
 fn rejects_an_unknown_module() {
     let dir = tempfile::tempdir().unwrap();
-    let path = write_config(dir.path(), "[modules]\nenabled = [\"kperf\"]");
+    let path = write_config(dir.path(), "[modules]\nenabled = [\"nosuchmodule\"]");
     let out = scribed(&["--check-config", "--config", path.to_str().unwrap()])
         .output()
         .unwrap();
     assert_exit(&out, 2);
     let stderr = text(&out.stderr);
-    assert!(stderr.contains("module \"kperf\" is not built"), "{stderr}");
+    assert!(stderr.contains("module \"nosuchmodule\" is not built"), "{stderr}");
     assert!(stderr.contains("line 3"), "{stderr}");
 }
 
