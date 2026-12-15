@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** steps 1, 2, 3a and 3 done 2026-12-15 (step 3 not yet run on Windows) (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** steps 1, 2, 3a and 3 done 2026-12-15 (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -610,8 +610,9 @@ and after tell "no retransmit was forced" from "no event for it".
   interval (Windows knows no others), so `count` is the number of such connections and a host with
   no retransmits has no `retrans` series. Linux drops its zero values to match; `srtt_ms` keeps
   every open connection. Windows still has no `srtt_ms` (question 2).
-- Not yet run on Windows: the sensor's session code and the Windows tests build only there (clippy
-  for `x86_64-pc-windows-msvc` passes on the library code).
+- Run on Windows 2026-12-15: Tests run `49653550785` (Windows tests built and passed) and Sensor
+  tests run `49653556148` (the ETW session starts with the retransmit ids in its event filter and
+  conforms). No end-to-end check yet that a forced retransmit reaches `kperf.retrans`.
 
 **Step 2 (2026-12-15):** handshake and DNS timing, tier 2 aggregation.
 
