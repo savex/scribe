@@ -555,6 +555,9 @@ and after tell "no retransmit was forced" from "no event for it".
 - **Data retransmits: not forced.** The firewall rule didn't drop traffic to the computer's own
   address (the transfer finished and no other retransmits were counted), so ids 14 / 30 are neither
   confirmed nor ruled out. Data retransmits need a peer that isn't the computer itself.
+  Second run: an HTTP request on open connections to `example.com:80` while its packets are
+  dropped for 3 s, by a firewall rule, a /32 route to an unused next hop, and a /32 route onto the
+  loopback interface, each with its own counter change.
 - Other ids seen: 10 / 11 (data sent / received), 12 (connection attempted, with `mss`, window and
   option fields), 13 (disconnect), 15 (connection accepted).
 

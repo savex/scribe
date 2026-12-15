@@ -3,12 +3,17 @@
 # which fields. An ETW session on the provider (all keywords, no event-id filter) runs while
 #   (a) connects to unreachable documentation addresses (192.0.2.1:9, [2001:db8::1]:9) retry
 #       their SYN, and
-#   (b) a few MB go to a listener on the runner's own IPv4 address while a firewall rule drops the
-#       traffic for a moment mid-transfer, forcing data retransmits.
-# The session is decoded with tracerpt and every event id is printed with its count and sample
-# fields (events of this script's connections first). The system retransmit counters before and
-# after tell "no retransmit happened" from "no event for it". Expected: 14 (IPv4) and 30 (IPv6)
-# with PID, size, addresses and ports, like the classic TcpIp Retransmit event.
+#   (b) on open connections to example.com:80 an HTTP request goes out while its packets are
+#       dropped for about 3 s, forcing data retransmits: once by a firewall rule added after the
+#       connection is set up, then by a /32 route to an unused next hop on the runner's subnet, then
+#       by one onto the loopback interface (the routes don't depend on the firewall reauthorizing
+#       open connections; Azure may forward by destination whatever the next hop).
+# Traffic to the computer's own address can't be used: the firewall doesn't drop it (first run,
+# Sensor tests 49639305895). The session is decoded with tracerpt and every event id is printed
+# with its count and sample fields (events of this script's connections first). The system
+# retransmit counters around each part tell "no retransmit happened" from "no event for it".
+# Expected: 14 (IPv4) and 30 (IPv6) with PID, size, addresses and ports, like the classic TcpIp
+# Retransmit event; SYN retries came as 16 in the first run.
 #
 # Exploratory: it fails only when the session or the decoding can't be set up, never on what the
 # events turn out to be. The result goes into the scribe-conventions skill.
@@ -27,21 +32,73 @@ function Get-Retransmits {
     [pscustomobject]@{ V4 = [uint64]$v4; V6 = [uint64]$v6 }
 }
 
+function ConvertTo-UInt32([string]$Ip) {
+    $b = [System.Net.IPAddress]::Parse($Ip).GetAddressBytes()
+    [Array]::Reverse($b)
+    [BitConverter]::ToUInt32($b, 0)
+}
+
+function ConvertFrom-UInt32([uint32]$N) {
+    $b = [BitConverter]::GetBytes($N)
+    [Array]::Reverse($b)
+    ([System.Net.IPAddress]::new($b)).ToString()
+}
+
+# Opens a connection to the peer, starts dropping its packets with $Drop, sends an HTTP request,
+# waits, stops dropping with $Undrop and reads what comes back. Prints the retransmit counter
+# change for this part alone.
+function Test-DataRetransmit([string]$Label, [scriptblock]$Drop, [scriptblock]$Undrop) {
+    $start = Get-Retransmits
+    $client = [System.Net.Sockets.TcpClient]::new([System.Net.Sockets.AddressFamily]::InterNetwork)
+    $dropping = $false
+    try {
+        $client.Connect($peer, 80)
+        $sport = ([System.Net.IPEndPoint]$client.Client.LocalEndPoint).Port
+        & $Drop
+        $dropping = $true
+        $stream = $client.GetStream()
+        $request = [Text.Encoding]::ASCII.GetBytes("GET / HTTP/1.1`r`nHost: $peerName`r`nConnection: close`r`n`r`n")
+        $stream.Write($request, 0, $request.Length)
+        Start-Sleep -Seconds 3
+        & $Undrop
+        $dropping = $false
+        $stream.ReadTimeout = 15000
+        $buf = New-Object byte[] 4096
+        $got = 0
+        try { while (($n = $stream.Read($buf, 0, $buf.Length)) -gt 0) { $got += $n } } catch { }
+        $now = Get-Retransmits
+        Write-Host "(b) $Label, local port ${sport}: $got bytes of response, IPv4 retransmits +$($now.V4 - $start.V4)"
+    } catch {
+        Write-Host "(b) ${Label}: $($_.Exception.GetBaseException().Message)"
+    } finally {
+        if ($dropping) { try { & $Undrop } catch { } }
+        $client.Dispose()
+    }
+}
+
 $session = 'scribe-kperf-retransmit'
 $dir = Join-Path $env:RUNNER_TEMP 'etw-retransmit'
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $etl = Join-Path $dir 'kernel-network.etl'
 $xml = Join-Path $dir 'kernel-network.xml'
-$port = 47913
 $ruleOut = 'scribe-kperf-retransmit-out'
 $ruleIn = 'scribe-kperf-retransmit-in'
 
-# The runner's own IPv4 address on the interface of the default route: traffic to it isn't
-# 127.0.0.1, so the firewall rule below has a chance to apply.
-$ifIndex = (Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1).InterfaceIndex
-$local = (Get-NetIPAddress -InterfaceIndex $ifIndex -AddressFamily IPv4 | Select-Object -First 1).IPAddress
-if (-not $local) { Fail 'no IPv4 address on the default route interface' }
-Write-Host "listener address: ${local}:$port"
+$peerName = 'example.com'
+$peer = ([System.Net.Dns]::GetHostAddresses($peerName) | Where-Object AddressFamily -eq 'InterNetwork' | Select-Object -First 1).IPAddressToString
+if (-not $peer) { Fail "no IPv4 address for $peerName" }
+
+# The default route's interface, and an address on its subnet that nothing uses (the last host
+# address) as a next hop that never forwards.
+$route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | Select-Object -First 1
+$ifIndex = $route.InterfaceIndex
+$addr = Get-NetIPAddress -InterfaceIndex $ifIndex -AddressFamily IPv4 | Select-Object -First 1
+if (-not $addr) { Fail 'no IPv4 address on the default route interface' }
+$hostBits = ([uint64]1 -shl (32 - $addr.PrefixLength)) - 1
+$network = [uint64](ConvertTo-UInt32 $addr.IPAddress) -band ([uint64]4294967295 - $hostBits)
+$blackhole = ConvertFrom-UInt32 ([uint32]($network + $hostBits - 1))
+$loopback = (Get-NetIPInterface -AddressFamily IPv4 | Where-Object InterfaceAlias -like 'Loopback*' | Select-Object -First 1).InterfaceIndex
+Write-Host "peer: $peerName $peer; runner $($addr.IPAddress)/$($addr.PrefixLength), gateway $($route.NextHop), unused next hop $blackhole, loopback interface $loopback"
 
 $profiles = Get-NetFirewallProfile | Select-Object Name, Enabled
 Write-Host "firewall profiles: $(($profiles | ForEach-Object { "$($_.Name)=$($_.Enabled)" }) -join ', ')"
@@ -52,7 +109,6 @@ $before = Get-Retransmits
 logman start $session -p 'Microsoft-Windows-Kernel-Network' 0xffffffffffffffff 0xff -o $etl -ets -bs 1024 -nb 16 128 | Out-Host
 if ($LASTEXITCODE -ne 0) { Fail "logman could not start the session ($LASTEXITCODE)" }
 
-$listener = $null
 try {
     # (a) SYN retries to addresses that never answer.
     foreach ($target in @(@('192.0.2.1', 9), @('2001:db8::1', 9))) {
@@ -67,47 +123,33 @@ try {
         }
     }
 
-    # (b) Data retransmits: a listener that reads and discards, a writer, and a firewall block of
-    # about 1.5 s in the middle of the transfer.
-    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Parse($local), $port)
-    $listener.Start()
-    $reader = Start-ThreadJob -ArgumentList $listener -ScriptBlock {
-        param($listener)
-        $conn = $listener.AcceptTcpClient()
-        $stream = $conn.GetStream()
-        $buf = New-Object byte[] 65536
-        $total = 0
-        while (($n = $stream.Read($buf, 0, $buf.Length)) -gt 0) { $total += $n }
-        $conn.Dispose()
-        $total
+    # (b) Data retransmits on open connections to the peer.
+    Test-DataRetransmit 'firewall rule' {
+        if ($disabled.Count -gt 0) { Set-NetFirewallProfile -Name $disabled -Enabled True }
+        New-NetFirewallRule -DisplayName $ruleOut -Direction Outbound -Action Block -Protocol TCP `
+            -RemoteAddress $peer -RemotePort 80 | Out-Null
+        New-NetFirewallRule -DisplayName $ruleIn -Direction Inbound -Action Block -Protocol TCP `
+            -RemoteAddress $peer -RemotePort 80 | Out-Null
+    } {
+        Remove-NetFirewallRule -DisplayName $ruleOut, $ruleIn
+        if ($disabled.Count -gt 0) { Set-NetFirewallProfile -Name $disabled -Enabled False }
     }
-    $writer = [System.Net.Sockets.TcpClient]::new()
-    $writer.NoDelay = $true
-    $writer.Connect($local, $port)
-    $stream = $writer.GetStream()
-    $chunk = New-Object byte[] 65536
-    foreach ($i in 1..32) { $stream.Write($chunk, 0, $chunk.Length) }   # 2 MB before the block
-
-    if ($disabled.Count -gt 0) { Set-NetFirewallProfile -Name $disabled -Enabled True }
-    New-NetFirewallRule -DisplayName $ruleOut -Direction Outbound -Action Block -Protocol TCP `
-        -RemoteAddress $local -RemotePort $port | Out-Null
-    New-NetFirewallRule -DisplayName $ruleIn -Direction Inbound -Action Block -Protocol TCP `
-        -LocalAddress $local -LocalPort $port | Out-Null
-    $rest = New-Object byte[] (4MB)
-    $pending = $stream.WriteAsync($rest, 0, $rest.Length)
-    Start-Sleep -Milliseconds 1500
-    Remove-NetFirewallRule -DisplayName $ruleOut, $ruleIn
-    if ($disabled.Count -gt 0) { Set-NetFirewallProfile -Name $disabled -Enabled False }
-    $written = $pending.Wait(60000)
-    $writer.Client.Shutdown([System.Net.Sockets.SocketShutdown]::Send)
-    $received = if (Wait-Job -Job $reader -Timeout 60) { Receive-Job -Job $reader } else { "(listener still reading after 60 s)" }
-    Remove-Job -Job $reader -Force
-    $writer.Dispose()
-    Write-Host "(b) transfer: write finished: $written, listener received $received bytes of $(2MB + 4MB)"
+    Test-DataRetransmit 'route to an unused next hop' {
+        New-NetRoute -DestinationPrefix "$peer/32" -InterfaceIndex $ifIndex -NextHop $blackhole `
+            -RouteMetric 1 -PolicyStore ActiveStore | Out-Null
+    } {
+        Remove-NetRoute -DestinationPrefix "$peer/32" -InterfaceIndex $ifIndex -NextHop $blackhole -Confirm:$false
+    }
+    Test-DataRetransmit 'route onto the loopback interface' {
+        New-NetRoute -DestinationPrefix "$peer/32" -InterfaceIndex $loopback -NextHop '0.0.0.0' `
+            -RouteMetric 1 -PolicyStore ActiveStore | Out-Null
+    } {
+        Remove-NetRoute -DestinationPrefix "$peer/32" -InterfaceIndex $loopback -Confirm:$false
+    }
 } finally {
     Remove-NetFirewallRule -DisplayName $ruleOut, $ruleIn -ErrorAction SilentlyContinue
     if ($disabled.Count -gt 0) { Set-NetFirewallProfile -Name $disabled -Enabled False -ErrorAction SilentlyContinue }
-    if ($listener) { $listener.Stop() }
+    Remove-NetRoute -DestinationPrefix "$peer/32" -Confirm:$false -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 1
     logman stop $session -ets | Out-Host
 }
@@ -119,9 +161,9 @@ if ($LASTEXITCODE -ne 0 -or -not (Test-Path $xml)) { Fail "tracerpt could not de
 $doc = New-Object System.Xml.XmlDocument
 $doc.Load($xml)
 
-# Ours: to the unreachable targets, or from or to the listener port (the runner's own address is
-# in every event, so it doesn't tell). tracerpt pads numbers with spaces.
-$ours = @('192.0.2.1', '2001:db8::1')
+# Ours: to the unreachable targets or the peer (the runner's own address is in every event, so it
+# doesn't tell). tracerpt pads numbers with spaces.
+$ours = @('192.0.2.1', '2001:db8::1', $peer)
 $byId = @{}
 foreach ($ev in $doc.DocumentElement.ChildNodes) {
     if ($ev.LocalName -ne 'Event') { continue }
@@ -135,7 +177,7 @@ foreach ($ev in $doc.DocumentElement.ChildNodes) {
     $render = $ev.ChildNodes | Where-Object LocalName -eq 'RenderingInfo'
     $task = if ($render) { (($render.ChildNodes | Where-Object LocalName -eq 'Task').InnerText) } else { '' }
     $opcode = if ($render) { (($render.ChildNodes | Where-Object LocalName -eq 'Opcode').InnerText) } else { '' }
-    $mine = ($ours -contains "$($fields['daddr'])".Trim()) -or "$($fields['dport'])".Trim() -eq "$port" -or "$($fields['sport'])".Trim() -eq "$port"
+    $mine = $ours -contains "$($fields['daddr'])".Trim()
     if (-not $byId.ContainsKey($id)) {
         $byId[$id] = [pscustomobject]@{ Id = $id; Count = 0; Mine = 0; Name = "$task $opcode".Trim(); Samples = [System.Collections.Generic.List[object]]::new() }
     }
