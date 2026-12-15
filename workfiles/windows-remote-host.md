@@ -1,0 +1,117 @@
+# Windows PC as a remote build and test host
+
+Goal: build, test and run scribe on a real Windows PC from the Mac (or Linux) over SSH, for things
+CI can't easily show: the ETW sensor live, the service as `NT SERVICE\scribed`, the MSI, Npcap.
+Claude Code sessions use the same path (`scripts/remote/windows.sh …` through their shell).
+
+Scripts:
+
+| Side | Script | Does |
+|---|---|---|
+| Windows (once, Administrator) | `scripts/remote/windows-host.ps1` | OpenSSH Server, key, login shell, sshd_config, firewall, optional sleep and toolchain |
+| Mac / Linux | `scripts/remote/windows.sh` | key, `~/.ssh/config` entry, check, sync, run, `windows.ps1` commands |
+
+## 1. Requirements
+
+- Windows 10 1809+ or Windows 11, x64 (`scripts/build/windows.ps1` builds `x86_64-pc-windows-msvc`).
+- An account that is in Administrators: the ETW sensor and `service-test` need an elevated session,
+  and a key login of an Administrator gets one without UAC.
+- The PC and the Mac on the same private network (or a VPN such as Tailscale; see 6).
+- Disk: ~10 GB for Build Tools and Rust, ~5 GB for `target\`.
+
+## 2. On the Mac: make a key
+
+```bash
+scripts/remote/windows.sh key
+```
+
+Makes `~/.ssh/scribe_windows` (ed25519, no passphrase so runs can be unattended; add one and use
+`ssh-add --apple-use-keychain` if you prefer) and prints the exact command for step 3 with the public key in it.
+
+## 3. On the PC: run the setup script
+
+In an **Administrator** PowerShell, signed in as the account SSH will use:
+
+```powershell
+irm https://raw.githubusercontent.com/savex/scribe/main/scripts/remote/windows-host.ps1 -OutFile windows-host.ps1
+powershell -ExecutionPolicy Bypass -File .\windows-host.ps1 -NoSleep -Toolchain -PublicKey 'ssh-ed25519 AAAA… scribe-remote'
+```
+
+Options: `-AllowFrom 192.168.4.0/24` (accept SSH only from that subnet), `-Port 2222`,
+`-KeepPasswords` (leave password login on), `-Check` (report only). Safe to run again.
+
+What it changes:
+
+1. Installs the OpenSSH Server capability; `sshd` starts at boot.
+2. Adds the key to `C:\ProgramData\ssh\administrators_authorized_keys` (Administrators; ACL: SYSTEM and
+   Administrators only, or sshd ignores it) or `~\.ssh\authorized_keys` (other accounts).
+3. Login shell: PowerShell 7 if installed, else 5.1 (`HKLM\SOFTWARE\OpenSSH\DefaultShell`).
+4. `sshd_config`: its own block at the top: key login on, password and keyboard-interactive login off;
+   checked with `sshd -t`, the original kept as `sshd_config.scribe-backup`.
+5. Firewall rule `scribe-remote-sshd` for Private and Domain networks only; the capability's own
+   all-profile rule is turned off. Warns when the network is Public (then SSH stays blocked: set it Private
+   if it is your own network).
+6. `-NoSleep`: no sleep or hibernation on AC power.
+7. `-Toolchain` (winget, needs the desktop session, so run it here and not over SSH): Git, PowerShell 7,
+   rustup + stable MSVC with clippy and rustfmt, VS 2022 Build Tools (C++ workload), .NET 8 SDK (WiX for the MSI).
+
+At the end it prints the PC's addresses and the host key fingerprint. Optional by hand: Npcap from
+npcap.com (pcap fallback sensor, SNI and URLs).
+
+The user name for SSH is the local profile name (`$env:USERNAME`), also for a Microsoft account.
+
+## 4. On the Mac: add the host and check
+
+```bash
+scripts/remote/windows.sh add 192.168.4.120 builder
+```
+
+```bash
+ssh scribe-win
+```
+
+The first `ssh` asks to accept the host key: compare it with the fingerprint from step 3. Then:
+
+```bash
+scripts/remote/windows.sh check
+```
+
+It should show `Elevated: True` and versions for Git, rustup and cargo.
+
+## 5. Day to day
+
+```bash
+scripts/remote/windows.sh doctor
+```
+
+```bash
+scripts/remote/windows.sh test
+```
+
+```bash
+scripts/remote/windows.sh check-all
+```
+
+```bash
+scripts/remote/windows.sh run 'cargo run -p scribe-cli -- status'
+```
+
+Each build command first runs `sync`: this checkout, with uncommitted changes to tracked files,
+goes over as a git bundle (only the new commits after the first time) into `~\reps\scribe` on the PC,
+checked out detached at `refs/remotes/mac/head`. Untracked files are not sent. Changes made on the PC
+are dropped on the next sync; `target\` stays, so builds are incremental. Remote commands run in
+Windows PowerShell 5.1, sent as `-EncodedCommand` so quotes survive. Several PCs: `SCRIBE_WINDOWS_HOST=other-pc`.
+
+## 6. Security notes
+
+- Only key login; the key is for this PC only (`IdentitiesOnly yes` in the ssh config entry).
+- The session is a full Administrator: keep the PC on a private network, use `-AllowFrom`, and don't
+  forward port 22 on the router. Away from home, use a VPN (Tailscale gives the PC a 100.x address;
+  then `-AllowFrom 100.64.0.0/10`).
+- Undo: `Stop-Service sshd; Set-Service sshd -StartupType Disabled; Remove-NetFirewallRule -Name scribe-remote-sshd`;
+  remove the key line from the key file; restore `sshd_config.scribe-backup` if wanted.
+
+## 7. Not checked yet
+
+Written on macOS without a Windows PC at hand (2026-12-15): `windows-host.ps1` hasn't run yet,
+and `windows.sh` was only checked for syntax and for how it encodes commands. Record the first real run here.

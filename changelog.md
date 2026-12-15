@@ -11,6 +11,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Remote Windows host: `scripts/remote/windows-host.ps1` prepares a Windows PC for SSH key login
+  (OpenSSH Server, key, firewall, optional toolchain) and `scripts/remote/windows.sh` syncs this
+  checkout to it and runs `scripts\build\windows.ps1` there; procedure in
+  `workfiles/windows-remote-host.md`.
 - Sensor tests (Windows): step *Kernel-Network retransmit events* (`scripts/ci/etw-retransmit-check.ps1`,
   kperf step 3a) records which Kernel-Network ETW events report TCP retransmits, and with which
   fields, while it forces SYN retries and data retransmits; exploratory, for the per-host retransmits
