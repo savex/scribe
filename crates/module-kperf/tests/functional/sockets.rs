@@ -326,8 +326,12 @@ fn this_kernel_lists_an_open_connection_with_tcp_info() {
     let all = match scribe_module_kperf::sockdiag::dump() {
         Ok(all) => all,
         // Kernels built without CONFIG_INET_DIAG (Apple's container VM) have no handler; the
-        // module reports that as a health warning. Distribution kernels and CI have it.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+        // module reports that as a health warning. Distribution kernels have it, and the Tests
+        // workflow sets SCRIBE_REQUIRE_SOCK_DIAG on Linux so this never skips there.
+        Err(e)
+            if e.kind() == std::io::ErrorKind::NotFound
+                && std::env::var_os("SCRIBE_REQUIRE_SOCK_DIAG").is_none_or(|v| v.is_empty()) =>
+        {
             eprintln!("this kernel has no sock_diag for TCP: {e}");
             return;
         }

@@ -92,6 +92,9 @@ jobs:
         run: cargo nextest run --workspace --all-features --locked --profile ci -E 'binary(smoke) | test(/(^|::)smoke::/)'
       - name: Fast run (all tags, budget 60 s, limit 120 s)
         shell: bash
+        env:
+          # The runner's kernel has inet_diag: kperf's sock_diag test must read it, not skip.
+          SCRIBE_REQUIRE_SOCK_DIAG: ${{ runner.os == 'Linux' && '1' || '' }}
         run: |
           start=$(date +%s)
           cargo nextest run --workspace --all-features --locked --profile ci

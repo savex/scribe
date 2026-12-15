@@ -588,8 +588,8 @@ and after tell "no retransmit was forced" from "no event for it".
 - **Kernels without `CONFIG_INET_DIAG`** (found: Apple's `container` VM kernel 6.18 used by the
   Linux build container) answer `ENOENT`: a health warning naming the option; the rest of kperf
   runs. The real dump is checked by `this_kernel_lists_an_open_connection_with_tcp_info`, which
-  skips on such kernels; it hasn't run on a kernel with `inet_diag` yet (Tests workflow on
-  Ubuntu, or the Sensor tests kernel matrix).
+  skips on such kernels, except where `SCRIBE_REQUIRE_SOCK_DIAG` is set (the Tests workflow on
+  Linux), so CI proves the real dump.
 
 **Step 2 (2026-12-15):** handshake and DNS timing, tier 2 aggregation.
 
