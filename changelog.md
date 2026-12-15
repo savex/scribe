@@ -167,6 +167,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- Security review: the macOS privilege split's root side passed the sensor conformance suite on a Mac
+  (read-only BPF descriptor); the install checks wait for a Sensors run.
 - Plan: phase 14 at ~75 % (soak done with the time-squeezed run; left: macOS privilege split, more fuzz runs and a real-time soak before release), 45–62.5 days remaining.
 - Load-test reports moved from `loadtests/` to `workfiles/loadtests/`.
 - Readme and docs brought up to date: live capture works (the preview banner said it didn't), the

@@ -61,7 +61,7 @@ Not applicable: option 9B (pcap + `libproc`) was chosen; the requirements stay f
 
 ## Still open after this review
 
-1. ~~macOS privilege split~~ done 2026-12-15 (root helper; see *Parsers run after privileges are dropped*). Checked by the macOS install and pkg checks (processes and their users), not yet run in CI.
+1. ~~macOS privilege split~~ done 2026-12-15 (root helper; see *Parsers run after privileges are dropped*). Root side checked on a Mac (arm64) on 2026-12-15: `pcap_sensor_conforms_through_a_handed_over_device` passed twice as root (the whole sensor suite through a read-only BPF descriptor). Left: the install and pkg checks of the Sensors workflow (processes and their users), not yet run.
 2. `storage.encrypt` (phase 13).
 3. UI security (phase 16).
 4. ~~Fuzzing~~ done: Fuzz run `49421848556` (2026-12-14, commit `9d13a15`): 30 min per target, no crashes; TLS ClientHello 256 M inputs, HTTP request 196 M, DNS message 145 M, QUIC Initial 138 M (735 M in all). Before each release, as the plan says.
