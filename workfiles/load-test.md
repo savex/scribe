@@ -186,4 +186,7 @@ wake-ups are cheap there; the VM paid for them.
 4. ~~Linux run in the build container~~ done (above), and after fewer wake-ups NFR-2 holds there
    (1.4 %). Still worth one run on real Linux hardware or the Ubuntu runner (x86_64). A longer
    host-batch window at low rates (2 s) remains in reserve.
-5. The 24 h soak (NFR-5) with `--duration 24h`.
+5. The 24 h soak (NFR-5): `scripts/soak.sh start` (50/s for 24 h in `target/soak`, sampled every
+   5 min: memory, open files, data size, spool files) and `scripts/soak.sh status` (elapsed and
+   remaining time, first / lowest / highest / latest samples, NFR-5 so far, the report at the end).
+   First run started 2026-12-15 00:15 UTC on macOS.

@@ -11,6 +11,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- `scripts/soak.sh`: `start` runs the 24 h soak (NFR-5) detached with a sampler every 5 minutes;
+  `status` shows progress, memory, open files, spool and the NFR-5 verdict so far.
 - Linux load results (build container, arm64 VM): 1,000 new connections/s with nothing lost, 26 MiB,
   p99 267 ms; CPU 2.0–2.2 % at 50/s, just over NFR-2, still to check on real hardware
   (`workfiles/load-test.md`).
