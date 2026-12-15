@@ -329,6 +329,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
 
 ### Fixed
+- kperf's eBPF probes load on Linux 5.8: no atomic instructions, which its verifier refuses
+  (per-CPU counters instead).
 - The `scribe notify` restart test no longer fails on Windows when the old pipe instance is still
   held for a moment (Tests run 49612476980); it retries the restart for up to 5 s.
 - The time-squeezed soak's integration test no longer fails on a busy machine (it asked for 3 sample

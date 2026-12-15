@@ -5,8 +5,8 @@ use std::net::SocketAddr;
 
 use scribe_module_api::Retransmit;
 use scribe_sensor_linux::probes::{
-    consume, decode_retransmit, encode_retransmit, ring_record, sum_histograms, RETRANSMIT_SIZE,
-    RUNQ_HIST_SIZE, RUNQ_SLOTS,
+    consume, decode_retransmit, encode_retransmit, ring_record, sum_counters, sum_histograms,
+    RETRANSMIT_SIZE, RUNQ_HIST_SIZE, RUNQ_SLOTS,
 };
 
 fn r(local: &str, remote: &str) -> Retransmit {
@@ -31,6 +31,12 @@ fn histograms_are_summed_over_cpus() {
     assert_eq!(total[0], 7);
     assert_eq!(total[RUNQ_SLOTS - 1], 7);
     assert_eq!(total.iter().sum::<u64>(), 14);
+}
+
+#[test]
+fn lost_counts_are_summed_over_cpus() {
+    let region: Vec<u8> = [3u64, 0, 4].iter().flat_map(|n| n.to_ne_bytes()).collect();
+    assert_eq!(sum_counters(&region), 7);
 }
 
 #[test]

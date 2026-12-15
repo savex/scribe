@@ -60,6 +60,12 @@ fn addr(family: u16, raw: &[u8]) -> Option<IpAddr> {
     }
 }
 
+/// The per-CPU counters of `retrans_lost` summed.
+pub fn sum_counters(region: &[u8]) -> u64 {
+    let (words, _) = region.as_chunks::<8>();
+    words.iter().map(|w| u64::from_ne_bytes(*w)).sum()
+}
+
 /// One `struct kperf_retransmit`; `None` when short or of another family.
 pub fn decode_retransmit(rec: &[u8]) -> Option<Retransmit> {
     if rec.len() < RETRANSMIT_SIZE {
@@ -414,7 +420,7 @@ mod host {
             Ok(Self {
                 consumer: Mapping::new(ring, page, 0, true)?,
                 producer: Mapping::new(ring, page + 2 * RETRANSMIT_RING, page, false)?,
-                lost: Mapping::new(lost, page, 0, false)?,
+                lost: Mapping::new(lost, round_up(MAX_CPUS * 8, page), 0, false)?,
                 _keep: keep,
             })
         }
@@ -433,7 +439,7 @@ mod host {
                 }
             });
             self.consumer.u64_at(0).store(next, Ordering::Release);
-            let lost = self.lost.u64_at(0).load(Ordering::Relaxed);
+            let lost = sum_counters(&self.lost.bytes()[..MAX_CPUS * 8]);
             Ok(ProbeReading::Retransmits { events, lost })
         }
     }

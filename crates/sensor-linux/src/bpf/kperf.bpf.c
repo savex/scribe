@@ -8,7 +8,10 @@
  *                 mmapable array). `targ_tgid` limits it to one process (scribed's own threads).
  * tcp_retransmit: tp_btf/tcp_retransmit_skb writes the socket's addresses to the `retransmits`
  *                 ring buffer for every segment sent again (data and SYN); `retrans_lost` counts
- *                 records the full ring buffer couldn't take.
+ *                 records the full ring buffer couldn't take, per CPU.
+ *
+ * No atomic instructions: each CPU writes only its own entries (kernel 5.8 refuses the atomics
+ * clang emits for -mcpu=v3).
  *
  * Each probe's programs are loaded alone (autoload), so only what a module asked for runs.
  * Kernel types come with CO-RE relocations, as in scribe.bpf.c. */
@@ -160,7 +163,9 @@ int BPF_PROG(runq_switch, bool preempt, struct task_struct *prev, struct task_st
 	__u32 slot = log2_u64(us);
 	if (slot >= KPERF_RUNQ_SLOTS)
 		slot = KPERF_RUNQ_SLOTS - 1;
-	__sync_fetch_and_add(&hist->slots[slot], 1);
+	/* This CPU's own histogram, and tracepoint programs don't nest on a CPU: no atomic needed
+	 * (kernel 5.8's verifier refuses the atomic instructions clang emits for -mcpu=v3). */
+	hist->slots[slot] += 1;
 	return 0;
 }
 
@@ -171,9 +176,10 @@ struct {
 	__uint(max_entries, 1024 * 1024);
 } retransmits SEC(".maps");
 
+/* Records the full ring buffer couldn't take, one counter per CPU (summed by scribed). */
 struct {
 	__uint(type, BPF_MAP_TYPE_ARRAY);
-	__uint(max_entries, 1);
+	__uint(max_entries, KPERF_MAX_CPUS);
 	__uint(map_flags, BPF_F_MMAPABLE);
 	__type(key, __u32);
 	__type(value, __u64);
@@ -198,10 +204,10 @@ int BPF_PROG(tcp_retransmit, const struct sock *sk, const struct sk_buff *skb)
 		return 0;
 	}
 	if (bpf_ringbuf_output(&retransmits, &r, sizeof(r), 0)) {
-		__u32 zero = 0;
-		__u64 *lost = bpf_map_lookup_elem(&retrans_lost, &zero);
+		__u32 cpu = bpf_get_smp_processor_id();
+		__u64 *lost = bpf_map_lookup_elem(&retrans_lost, &cpu);
 		if (lost)
-			__sync_fetch_and_add(lost, 1);
+			*lost += 1;
 	}
 	return 0;
 }

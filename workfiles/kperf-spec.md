@@ -600,7 +600,9 @@ and after tell "no retransmit was forced" from "no event for it".
   histograms into a `BPF_F_MMAPABLE` array (`runq_hist`, one 216-byte value per CPU, ≤ 512 CPUs);
   `tcp_retransmit` writes 40-byte records into a 1 MiB ring buffer read through its mmap
   interface (consumer page writable, producer page and data area mapped twice, read-only) and
-  counts what didn't fit in a mmapable `retrans_lost`. Layouts in `src/bpf/kperf.h`, mirrored by
+  counts what didn't fit in a mmapable `retrans_lost` (one counter per CPU). No atomic
+  instructions: each CPU writes only its own entries, because kernel 5.8's verifier refuses the
+  atomics clang emits ("BPF_STX uses reserved fields", Sensor tests run `49666955206`). Layouts in `src/bpf/kperf.h`, mirrored by
   `sensor-linux/src/probes.rs`.
 - **Module API (additive):** `scribe_module_api::probe` with `ProbeHost::open(name, &ProbeOptions
   { tgid })` → `Box<dyn Probe>`, `Probe::read()` → `ProbeReading::Histogram` (cumulative, 27
