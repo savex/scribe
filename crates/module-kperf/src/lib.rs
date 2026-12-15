@@ -22,7 +22,8 @@
 //! resolver (`kperf.dns_ms`), which the packet sensors measure; the module gets them through its
 //! flow hook and reports `count`, `p50`, `p90` and `max` per interval for the `top_hosts` busiest.
 //! On Linux each tick also reads the open TCP sockets (`sock_diag`, [`sockdiag`]) for each
-//! connection's smoothed RTT (`kperf.srtt_ms`) and retransmits (`kperf.retrans`) per host
+//! connection's smoothed RTT (`kperf.srtt_ms`) and retransmits (`kperf.retrans`) per host; on
+//! Windows the sensor's retransmit events (`FlowHook::on_retransmit`) give `kperf.retrans`
 //! ([`sockets`]).
 //!
 //! Nothing here needs privileges, and nothing is kept across restarts: after a start or a wake-up
@@ -44,7 +45,7 @@ use std::time::{Duration, SystemTime};
 use scribe_core::{FlowKind, HumanDuration, MetricSample, Protocol};
 use scribe_module_api::{
     ConfigDoc, DnsTiming, FlowContext, FlowHook, HookOutput, Manifest, Module, ModuleContext,
-    ModuleError, ModuleHealth, Reload, SectionError, Source,
+    ModuleError, ModuleHealth, Reload, Retransmit, SectionError, Source,
 };
 use serde::Deserialize;
 
@@ -269,10 +270,20 @@ impl KperfModule {
     /// Reads the open sockets into this interval's per-host values (only the retransmit baselines
     /// with `baseline`); a failure is a health warning.
     fn read_sockets(&mut self, baseline: bool) -> Option<String> {
-        let result = (self
+        let reader = self
             .socket_reader
             .get_mut()
-            .unwrap_or_else(|p| p.into_inner()))()?;
+            .unwrap_or_else(|p| p.into_inner());
+        let Some(result) = reader() else {
+            // No socket list (Windows, macOS): the interval's retransmit events. Names of flows
+            // are kept for about an hour of disuse.
+            if !baseline {
+                let keep = (3_600 / self.interval.as_secs().max(1)).max(2);
+                let readings = self.sockets().tick_events(keep);
+                self.quality().sockets(readings);
+            }
+            return None;
+        };
         match result {
             Ok(list) => {
                 let readings = self.sockets().read(&list);
@@ -480,6 +491,13 @@ impl FlowHook for KperfModule {
     fn on_dns(&self, dns: &DnsTiming) {
         if self.hosts && !self.paused {
             self.quality().dns(dns.resolver.to_string(), dns.rtt);
+        }
+    }
+
+    fn on_retransmit(&self, retransmit: &Retransmit) {
+        if self.hosts && !self.paused {
+            self.sockets()
+                .retransmit(retransmit.local, retransmit.remote);
         }
     }
 }

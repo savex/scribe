@@ -141,6 +141,7 @@ fn seen(e: &scribe_core::FlowEvent) -> Seen {
             FlowKind::Payload => "payload",
             FlowKind::Close => "close",
             FlowKind::DnsResponse => "dns_response",
+            FlowKind::Retransmit => "retransmit",
         },
         encdns: e
             .notes

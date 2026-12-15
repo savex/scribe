@@ -268,8 +268,9 @@ impl Joiner {
         let now = self.clock.now();
         let mut out = Vec::new();
         while let Some((obs, since)) = self.held.front_mut() {
-            // DNS answers are not flows: they never get a process.
-            let found = obs.event.kind == FlowKind::DnsResponse || self.owners.attribute(obs);
+            // DNS answers and retransmits are not flows: they never wait for a process.
+            let found = matches!(obs.event.kind, FlowKind::DnsResponse | FlowKind::Retransmit)
+                || self.owners.attribute(obs);
             let waited = now.duration_since(*since).unwrap_or_default() >= self.hold;
             if !(found || waited || all) {
                 break;

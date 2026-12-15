@@ -59,6 +59,7 @@ fn kind_name(k: FlowKind) -> &'static str {
         FlowKind::Payload => "payload",
         FlowKind::Close => "close",
         FlowKind::DnsResponse => "dns_response",
+        FlowKind::Retransmit => "retransmit",
     }
 }
 

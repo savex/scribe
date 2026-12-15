@@ -159,6 +159,10 @@ mod naming {
         ]);
         let retrans: Vec<_> = r.iter().map(|x| x.retrans).collect();
         assert_eq!(retrans, vec![Some(3.0), Some(2.0)]);
+        // No growth: no value (connections without retransmits give none).
+        let r = s.read(&[open("192.0.2.2:50001", "198.51.100.7:443", 2, 10, 2)]);
+        assert_eq!(r[0].retrans, None);
+        assert_eq!(r[0].srtt_ms, Some(0.01));
         // The same cookie with a lower total is a new socket.
         let r = s.read(&[open("192.0.2.2:50000", "198.51.100.7:443", 1, 10, 1)]);
         assert_eq!(r[0].retrans, Some(1.0));
@@ -259,7 +263,9 @@ mod module {
         assert_eq!(value(&s, "kperf.srtt_ms", host, "max"), Some(40.0));
         assert_eq!(value(&s, "kperf.srtt_ms", host, "p50"), Some(20.0));
         assert_eq!(value(&s, "kperf.retrans", host, "max"), Some(3.0));
-        assert_eq!(value(&s, "kperf.retrans", host, "p50"), Some(0.0));
+        // Only connections that retransmitted count: one of the two.
+        assert_eq!(value(&s, "kperf.retrans", host, "count"), Some(1.0));
+        assert_eq!(value(&s, "kperf.retrans", host, "p50"), Some(3.0));
         assert_eq!(value(&s, "kperf.srtt_ms", "203.0.113.9", "p90"), Some(90.0));
         assert_eq!(
             value(&s, "kperf.retrans", "203.0.113.9", "count"),
@@ -366,4 +372,121 @@ fn a_kernel_without_sock_diag_is_named_in_the_warning() {
         "{:?}",
         m.health()
     );
+}
+
+/// Windows: retransmit events from the flow hook, no socket list.
+mod events {
+    use super::*;
+    use scribe_module_api::Retransmit;
+
+    fn key(host: &str) -> (String, Option<String>) {
+        (host.into(), None)
+    }
+
+    #[test]
+    fn events_are_counted_per_connection_and_named_after_the_flow() {
+        let mut s = Sockets::default();
+        let (a, b) = (addr("192.0.2.2:50000"), addr("192.0.2.2:50001"));
+        let remote = addr("198.51.100.7:443");
+        s.flow(a, remote, key("api.example.com"));
+        for _ in 0..3 {
+            s.retransmit(a, remote);
+        }
+        s.retransmit(b, remote); // flow not seen: its IP
+        s.retransmit(addr("127.0.0.1:50002"), addr("127.0.0.1:8080")); // loopback: left out
+        let mut r = s.tick_events(60);
+        r.sort_by(|x, y| x.key.cmp(&y.key));
+        assert_eq!(
+            r,
+            vec![
+                Reading {
+                    key: key("198.51.100.7"),
+                    srtt_ms: None,
+                    retrans: Some(1.0),
+                },
+                Reading {
+                    key: key("api.example.com"),
+                    srtt_ms: None,
+                    retrans: Some(3.0),
+                },
+            ]
+        );
+        assert!(s.tick_events(60).is_empty(), "a new interval");
+    }
+
+    #[test]
+    fn names_unused_for_keep_ticks_are_forgotten() {
+        let mut s = Sockets::default();
+        let (local, remote) = (addr("192.0.2.2:50000"), addr("198.51.100.7:443"));
+        s.flow(local, remote, key("api.example.com"));
+        s.tick_events(2);
+        s.retransmit(local, remote); // used: kept on
+        assert_eq!(s.tick_events(2)[0].key.0, "api.example.com");
+        for _ in 0..3 {
+            s.tick_events(2);
+        }
+        s.retransmit(local, remote);
+        assert_eq!(s.tick_events(2)[0].key.0, "198.51.100.7");
+    }
+
+    #[test]
+    fn the_module_reports_retransmits_without_a_socket_reader() {
+        let mut m = KperfModule::with_reader(Box::new(|| Snapshot {
+            tcp_out_segs: Some(1_000),
+            ..Snapshot::default()
+        }));
+        m.configure(&ConfigDoc::new("")).unwrap();
+        let clock = FakeClock::at_unix(1_800_000_000);
+        let (ctx, emitter) = module_context(&clock);
+        m.start(ctx).unwrap();
+        let mut obs = flow("198.51.100.7:443")
+            .tls()
+            .host("api.example.com")
+            .observe();
+        obs.event.src = addr("192.0.2.2:50000");
+        let hook = m.flow_hook().unwrap();
+        hook.on_flow(&FlowContext::of(&obs));
+        let r = Retransmit {
+            local: addr("192.0.2.2:50000"),
+            remote: addr("198.51.100.7:443"),
+        };
+        hook.on_retransmit(&r);
+        hook.on_retransmit(&r);
+        clock.advance(Duration::from_secs(60));
+        m.tick(scribe_core::Clock::now(&clock));
+        let s = emitter.metrics();
+        let get = |stat: &str| {
+            s.iter()
+                .find(|x| {
+                    x.name == "kperf.retrans"
+                        && x.labels.get("host").map(String::as_str) == Some("api.example.com")
+                        && x.labels.get("stat").map(String::as_str) == Some(stat)
+                })
+                .map(|x| x.value)
+        };
+        assert_eq!((get("count"), get("max")), (Some(1.0), Some(2.0)));
+        assert!(
+            s.iter().all(|x| x.name != "kperf.srtt_ms"),
+            "no RTT from events"
+        );
+        assert_eq!(m.health(), ModuleHealth::Healthy);
+    }
+
+    #[test]
+    fn hibernation_drops_the_events_so_far() {
+        let mut m = KperfModule::with_reader(Box::new(Snapshot::default));
+        m.configure(&ConfigDoc::new("")).unwrap();
+        let clock = FakeClock::at_unix(1_800_000_000);
+        let (ctx, emitter) = module_context(&clock);
+        m.start(ctx).unwrap();
+        m.flow_hook().unwrap().on_retransmit(&Retransmit {
+            local: addr("192.0.2.2:50000"),
+            remote: addr("198.51.100.7:443"),
+        });
+        m.pause();
+        m.resume();
+        clock.advance(Duration::from_secs(60));
+        m.tick(scribe_core::Clock::now(&clock));
+        assert!(emitter.metrics().iter().all(|x| x.name != "kperf.retrans"));
+    }
 }

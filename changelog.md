@@ -16,6 +16,11 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (`sock_diag` with `tcp_info`, no privileges), read every interval and named after the flow each
   socket belongs to (else its IP); accepted connections and loopback are left out. A kernel without
   `CONFIG_INET_DIAG` gives a health warning.
+- `kperf` per-host retransmits on Windows (plan phase 15, step 3): the ETW sensor now reads
+  Kernel-Network events 14 / 30 (data retransmitted) and 16 / 32 (SYN retried) and passes each as a
+  `FlowKind::Retransmit` observation; flow hooks get a new `on_retransmit` call (no-op by default)
+  and `kperf.retrans {host, stat}` counts them per connection. `kperf.retrans` now has a value only
+  for connections that retransmitted in the interval, on Linux too (`count` = such connections).
 - Tests workflow: the Linux fast run sets `SCRIBE_REQUIRE_SOCK_DIAG`, so kperf's real `sock_diag`
   dump test fails there instead of skipping when the kernel can't answer.
 - Remote Windows host: `scripts/remote/windows-host.ps1` prepares a Windows PC for SSH key login

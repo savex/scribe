@@ -29,6 +29,10 @@ pub enum FlowKind {
     /// A DNS response the client received: the message travels in [`Observation::head`]. It feeds
     /// the DNS cache only; it is not a flow of its own and is never judged or counted.
     DnsResponse,
+    /// One TCP segment the client retransmitted (data or SYN) on the connection `src` → `dst`,
+    /// as the OS reported it (Windows Kernel-Network events 14 / 30 and 16 / 32). It reaches the
+    /// modules' `on_retransmit` only: never a flow, never judged, counted or stored.
+    Retransmit,
 }
 
 /// One normalized observation emitted by any sensor.

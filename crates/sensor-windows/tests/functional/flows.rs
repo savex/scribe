@@ -59,3 +59,25 @@ fn a_udp_flow_is_new_once_per_socket_and_destination_until_it_goes_quiet() {
         .is_some());
     assert_eq!(f.udp_flows(), 3);
 }
+
+#[test]
+fn retransmits_start_no_flow_and_become_retransmit_observations() {
+    let mut f = EtwFlows::new();
+    let t = SystemTime::UNIX_EPOCH;
+    for kind in [NetKind::TcpRetransmit, NetKind::TcpReconnect] {
+        let e = ev(kind, 5524, "192.0.2.2:50001", "198.51.100.7:443");
+        assert!(f.observe(&e, t).is_none());
+        let o = scribe_sensor_windows::flows::retransmit(&e, t);
+        assert_eq!(o.event.kind, FlowKind::Retransmit);
+        assert_eq!(o.event.proto, Protocol::Tcp);
+        assert_eq!(o.event.pid, Some(5524));
+        assert_eq!(
+            o.event.src,
+            "192.0.2.2:50001".parse::<SocketAddr>().unwrap()
+        );
+        assert_eq!(
+            (o.event.dst_ip.to_string(), o.event.dst_port),
+            ("198.51.100.7".into(), 443)
+        );
+    }
+}

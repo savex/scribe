@@ -17,7 +17,7 @@ use std::time::{Duration, SystemTime};
 use scribe_core::{Alert, Clock, FlowKind, Notes, Observation, Protocol, Security};
 use scribe_enrich::quic::Progress;
 use scribe_enrich::{Enricher, InitialReassembler};
-use scribe_module_api::DnsTiming;
+use scribe_module_api::{DnsTiming, Retransmit};
 use scribe_policy::{alert_key, Policy};
 use scribe_storage_api::{
     AlertRecord, AlertState, AuditRecord, BaselineEntry, EntrySource, HostDelta, StateStore,
@@ -491,6 +491,13 @@ impl Pipeline {
                 self.counters.dns_responses += 1;
                 return Writes::default();
             }
+            FlowKind::Retransmit => {
+                self.modules.on_retransmit(&Retransmit {
+                    local: obs.event.src,
+                    remote: SocketAddr::new(obs.event.dst_ip, obs.event.dst_port),
+                });
+                return Writes::default();
+            }
             FlowKind::Close => {
                 let mut w = self.release(&flow_key(&obs));
                 w.extend(self.judge(obs));
@@ -616,7 +623,7 @@ impl Pipeline {
         match event.kind {
             FlowKind::NewFlow => self.counters.flows += 1,
             FlowKind::Payload => self.counters.payloads += 1,
-            FlowKind::Close | FlowKind::DnsResponse => {}
+            FlowKind::Close | FlowKind::DnsResponse | FlowKind::Retransmit => {}
         }
         // A Close carries the client bytes sent after the flow's last observation: counted, but
         // neither a connection nor a stored flow event.

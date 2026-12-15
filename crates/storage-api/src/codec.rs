@@ -143,6 +143,7 @@ pub fn decode(row: Row) -> Result<StoredEvent, StorageError> {
                 Some("payload") | Some("request") => FlowKind::Payload,
                 Some("close") => FlowKind::Close,
                 Some("dns_response") => FlowKind::DnsResponse,
+                Some("retransmit") => FlowKind::Retransmit,
                 Some(other) => return Err(bad(&format!("unknown flow kind `{other}`"))),
             };
             Ok(StoredEvent::Flow(FlowEvent {
@@ -301,5 +302,6 @@ fn flow_kind_name(k: FlowKind) -> &'static str {
         FlowKind::Payload => "payload",
         FlowKind::Close => "close",
         FlowKind::DnsResponse => "dns_response",
+        FlowKind::Retransmit => "retransmit",
     }
 }

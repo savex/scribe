@@ -500,10 +500,11 @@ fn audits(w: &scribe_daemon::pipeline::Writes) -> Vec<String> {
         .collect()
 }
 
-/// A module whose flow hook records timed DNS answers (or panics on them).
+/// A module whose flow hook records timed DNS answers and retransmits (or panics on them).
 struct DnsRecorder {
     manifest: scribe_module_api::Manifest,
     seen: Arc<std::sync::Mutex<Vec<scribe_module_api::DnsTiming>>>,
+    retransmits: Arc<std::sync::Mutex<Vec<scribe_module_api::Retransmit>>>,
     panics: bool,
 }
 
@@ -512,6 +513,7 @@ impl DnsRecorder {
         Self {
             manifest: scribe_module_api::Manifest::new(id, 1, "records DNS timings"),
             seen: Arc::default(),
+            retransmits: Arc::default(),
             panics,
         }
     }
@@ -551,6 +553,10 @@ impl scribe_module_api::FlowHook for DnsRecorder {
     fn on_dns(&self, dns: &scribe_module_api::DnsTiming) {
         assert!(!self.panics, "on_dns fails");
         self.seen.lock().unwrap().push(*dns);
+    }
+    fn on_retransmit(&self, r: &scribe_module_api::Retransmit) {
+        assert!(!self.panics, "on_retransmit fails");
+        self.retransmits.lock().unwrap().push(*r);
     }
 }
 
@@ -608,4 +614,50 @@ fn timed_dns_answers_reach_flow_hooks_and_a_failing_one_is_switched_off() {
         state("bad")
     );
     assert_eq!(state("good"), scribe_daemon::modules::RunState::Running);
+}
+
+#[test]
+fn retransmits_reach_flow_hooks_and_are_not_flows() {
+    let clock = FakeClock::default();
+    let dyn_clock: Arc<dyn scribe_core::Clock> = Arc::new(clock.clone());
+    let good = DnsRecorder::new("good", false);
+    let seen = good.retransmits.clone();
+    let modules: Vec<Box<dyn Module>> =
+        vec![Box::new(DnsRecorder::new("bad", true)), Box::new(good)];
+    let mut host = ModuleHost::new(
+        modules,
+        &ConfigDoc::new("[modules]\nenabled = [\"good\", \"bad\"]\n"),
+    )
+    .unwrap();
+    for (_, started) in host.start(
+        dyn_clock.clone(),
+        |_| Arc::new(RecordingEmitter::default()),
+        BTreeMap::new(),
+    ) {
+        started.unwrap();
+    }
+    let policy = Policy::new(PolicyConfig::default(), dyn_clock.clone());
+    let enricher = Enricher::new(dyn_clock.clone(), 1_000);
+    let mut p = Pipeline::new(dyn_clock, "default", enricher, host, policy);
+
+    let mut obs = flow("198.51.100.7:443").observe();
+    obs.event.kind = FlowKind::Retransmit;
+    obs.event.src = "192.0.2.2:50000".parse().unwrap();
+    let w = p.process(obs);
+    assert!(w.events.is_empty() && w.hosts.is_empty(), "{w:?}");
+    assert_eq!(p.counters().flows, 0);
+    assert_eq!(
+        *seen.lock().unwrap(),
+        [scribe_module_api::Retransmit {
+            local: "192.0.2.2:50000".parse().unwrap(),
+            remote: "198.51.100.7:443".parse().unwrap(),
+        }]
+    );
+    let status = p.modules().status();
+    let state = |id: &str| status.iter().find(|s| s.id == id).unwrap().state.clone();
+    assert!(
+        matches!(state("bad"), scribe_daemon::modules::RunState::Failed(why) if why.contains("retransmit hook panicked")),
+        "{:?}",
+        state("bad")
+    );
 }

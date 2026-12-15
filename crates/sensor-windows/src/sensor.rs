@@ -39,7 +39,8 @@ use windows_sys::Win32::System::Diagnostics::Etw::{
 };
 
 use crate::events::{
-    DNS_QUERY_COMPLETED, TCP_CONNECT_V4, TCP_CONNECT_V6, UDP_SEND_V4, UDP_SEND_V6,
+    DNS_QUERY_COMPLETED, TCP_CONNECT_V4, TCP_CONNECT_V6, TCP_RECONNECT_V4, TCP_RECONNECT_V6,
+    TCP_RETRANSMIT_V4, TCP_RETRANSMIT_V6, UDP_SEND_V4, UDP_SEND_V6,
 };
 use crate::processes::{
     DevicePaths, ProcEvent, Processes, KEYWORD_PROCESS, PROCESS_RUNDOWN, PROCESS_START,
@@ -332,6 +333,11 @@ fn work(
                 let now = clock.now();
                 match raw.provider {
                     Provider::Network => match NetEvent::parse(raw.id, &raw.data) {
+                        // Also with Npcap: packets don't say what the OS sent again. Through the
+                        // joiner, so they stay behind the NewFlow of their connection.
+                        Ok(Some(e)) if e.kind.is_retransmit() => {
+                            ready.extend(joiner.push(vec![crate::flows::retransmit(&e, now)]));
+                        }
                         Ok(Some(e)) => {
                             let mut c = e.connection();
                             c.path = processes.path(e.pid).map(str::to_owned);
@@ -429,7 +435,16 @@ impl Sensor for EtwSensor {
             session,
             &KERNEL_NETWORK,
             u64::MAX,
-            &[TCP_CONNECT_V4, TCP_CONNECT_V6, UDP_SEND_V4, UDP_SEND_V6],
+            &[
+                TCP_CONNECT_V4,
+                TCP_CONNECT_V6,
+                UDP_SEND_V4,
+                UDP_SEND_V6,
+                TCP_RETRANSMIT_V4,
+                TCP_RETRANSMIT_V6,
+                TCP_RECONNECT_V4,
+                TCP_RECONNECT_V6,
+            ],
         )
         .and_then(|()| enable(session, &DNS_CLIENT, u64::MAX, &[DNS_QUERY_COMPLETED]))
         .and_then(|()| {

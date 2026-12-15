@@ -123,6 +123,15 @@ pub struct DnsTiming {
     pub rtt: Duration,
 }
 
+/// One TCP segment the client retransmitted, data or SYN, as the OS reported it (Windows
+/// Kernel-Network; spec kperf 2.2). Retransmits are never flows: they reach
+/// [`FlowHook::on_retransmit`] only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Retransmit {
+    pub local: std::net::SocketAddr,
+    pub remote: std::net::SocketAddr,
+}
+
 /// A policy input from a module. `reason` is namespaced with the module id
 /// (e.g. `url.credentials_in_query`); its score comes from `[policy.scores]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,6 +168,9 @@ pub trait FlowHook: Send + Sync {
 
     /// A timed DNS answer; most hooks ignore them.
     fn on_dns(&self, _dns: &DnsTiming) {}
+
+    /// A retransmitted TCP segment; most hooks ignore them.
+    fn on_retransmit(&self, _retransmit: &Retransmit) {}
 }
 
 /// Produces data on its own schedule (timers, kernel feeds).

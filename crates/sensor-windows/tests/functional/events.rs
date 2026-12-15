@@ -127,3 +127,48 @@ fn dns_queries_read_back_with_their_addresses() {
     assert_eq!(addrs, ["192.0.2.50", "192.0.2.51", "2001:db8::50"]);
     assert!(DnsQuery::parse(&[0x61, 0x00, 0x62]).is_err(), "no NUL");
 }
+
+#[test]
+fn retransmit_events_read_back_for_both_families() {
+    use scribe_sensor_windows::events::{
+        TCP_RECONNECT_V4, TCP_RECONNECT_V6, TCP_RETRANSMIT_V4, TCP_RETRANSMIT_V6,
+    };
+    for (kind, src, dst, id) in [
+        (
+            NetKind::TcpRetransmit,
+            "192.0.2.2:50001",
+            "198.51.100.7:443",
+            TCP_RETRANSMIT_V4,
+        ),
+        (
+            NetKind::TcpRetransmit,
+            "[2001:db8::2]:50002",
+            "[2001:db8::7]:443",
+            TCP_RETRANSMIT_V6,
+        ),
+        (
+            NetKind::TcpReconnect,
+            "192.0.2.2:50003",
+            "192.0.2.1:9",
+            TCP_RECONNECT_V4,
+        ),
+        (
+            NetKind::TcpReconnect,
+            "[2001:db8::2]:50004",
+            "[2001:db8::1]:9",
+            TCP_RECONNECT_V6,
+        ),
+    ] {
+        let e = event(kind, 5524, src, dst);
+        let (got_id, bytes) = e.to_bytes();
+        assert_eq!(got_id, id);
+        assert_eq!(NetEvent::parse(id, &bytes).unwrap(), Some(e));
+        assert!(kind.is_retransmit());
+    }
+    assert_eq!(
+        (TCP_RETRANSMIT_V4, TCP_RECONNECT_V4),
+        (14, 16),
+        "seen on the runner"
+    );
+    assert!(!NetKind::TcpConnect.is_retransmit() && !NetKind::UdpSend.is_retransmit());
+}

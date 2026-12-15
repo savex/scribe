@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 use scribe_core::{Clock, Notes, Observation};
 use scribe_module_api::{
     ConfigDoc, DnsTiming, Emitter, FlowContext, Module, ModuleContext, ModuleError, ModuleHealth,
-    Reload, Signal,
+    Reload, Retransmit, Signal,
 };
 use serde_json::Value;
 
@@ -159,6 +159,23 @@ impl ModuleHost {
                 tracing::error!(
                     module = slot.module.manifest().id,
                     "DNS hook panicked ({why}); module switched off"
+                );
+            }
+        }
+    }
+
+    /// Pass a retransmitted TCP segment to every active flow hook.
+    pub fn on_retransmit(&self, retransmit: &Retransmit) {
+        for slot in self.slots.iter().filter(|s| s.active()) {
+            let Some(hook) = slot.module.flow_hook() else {
+                continue;
+            };
+            if let Err(why) = guarded(|| hook.on_retransmit(retransmit)) {
+                slot.failed.store(true, Ordering::Relaxed);
+                *slot.failure.lock().unwrap() = Some(format!("retransmit hook panicked: {why}"));
+                tracing::error!(
+                    module = slot.module.manifest().id,
+                    "retransmit hook panicked ({why}); module switched off"
                 );
             }
         }

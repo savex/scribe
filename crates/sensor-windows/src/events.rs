@@ -9,6 +9,11 @@
 //! |---|---|---|
 //! | 12 / 28 | TCP connection attempted, IPv4 / IPv6 | `PID` u32, `size` u32, `daddr`, `saddr`, `dport`, `sport` |
 //! | 42 / 58 | UDP datagram sent, IPv4 / IPv6 | the same |
+//! | 14 / 30 | TCP data retransmitted, IPv4 / IPv6 | the same (`size` is 0) |
+//! | 16 / 32 | TCP SYN retried (*Reconnect attempted*), IPv4 / IPv6 | the same |
+//!
+//! Ids 14 and 16 were seen on `windows-latest` (Sensor tests runs 49639305895, 49641443634); the
+//! IPv6 ids follow the provider's pairing 16 apart (the runner has no IPv6).
 //!
 //! Integers are little-endian; addresses and ports are in network order, as on the wire.
 //!
@@ -30,6 +35,10 @@ pub const TCP_CONNECT_V4: u16 = 12;
 pub const TCP_CONNECT_V6: u16 = 28;
 pub const UDP_SEND_V4: u16 = 42;
 pub const UDP_SEND_V6: u16 = 58;
+pub const TCP_RETRANSMIT_V4: u16 = 14;
+pub const TCP_RETRANSMIT_V6: u16 = 30;
+pub const TCP_RECONNECT_V4: u16 = 16;
+pub const TCP_RECONNECT_V6: u16 = 32;
 /// DNS-Client: a query completed.
 pub const DNS_QUERY_COMPLETED: u16 = 3008;
 
@@ -37,14 +46,23 @@ pub const DNS_QUERY_COMPLETED: u16 = 3008;
 pub enum NetKind {
     TcpConnect,
     UdpSend,
+    /// A data segment sent again.
+    TcpRetransmit,
+    /// A SYN sent again.
+    TcpReconnect,
 }
 
 impl NetKind {
     pub fn transport(self) -> Transport {
         match self {
-            NetKind::TcpConnect => Transport::Tcp,
             NetKind::UdpSend => Transport::Udp,
+            _ => Transport::Tcp,
         }
+    }
+
+    /// A retransmitted segment rather than a new connection or datagram.
+    pub fn is_retransmit(self) -> bool {
+        matches!(self, NetKind::TcpRetransmit | NetKind::TcpReconnect)
     }
 }
 
@@ -86,6 +104,10 @@ impl NetEvent {
             TCP_CONNECT_V6 => (NetKind::TcpConnect, true),
             UDP_SEND_V4 => (NetKind::UdpSend, false),
             UDP_SEND_V6 => (NetKind::UdpSend, true),
+            TCP_RETRANSMIT_V4 => (NetKind::TcpRetransmit, false),
+            TCP_RETRANSMIT_V6 => (NetKind::TcpRetransmit, true),
+            TCP_RECONNECT_V4 => (NetKind::TcpReconnect, false),
+            TCP_RECONNECT_V6 => (NetKind::TcpReconnect, true),
             _ => return Ok(None),
         };
         let alen = if v6 { 16 } else { 4 };
@@ -129,6 +151,10 @@ impl NetEvent {
             (NetKind::TcpConnect, true) => TCP_CONNECT_V6,
             (NetKind::UdpSend, false) => UDP_SEND_V4,
             (NetKind::UdpSend, true) => UDP_SEND_V6,
+            (NetKind::TcpRetransmit, false) => TCP_RETRANSMIT_V4,
+            (NetKind::TcpRetransmit, true) => TCP_RETRANSMIT_V6,
+            (NetKind::TcpReconnect, false) => TCP_RECONNECT_V4,
+            (NetKind::TcpReconnect, true) => TCP_RECONNECT_V6,
         };
         let mut b = Vec::with_capacity(80);
         b.extend_from_slice(&self.pid.to_le_bytes());

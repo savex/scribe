@@ -30,10 +30,11 @@ impl EtwFlows {
         Self::default()
     }
 
-    /// The new flow this event starts, if any.
+    /// The new flow this event starts, if any (retransmits start none: see [`retransmit`]).
     pub fn observe(&mut self, e: &NetEvent, now: SystemTime) -> Option<Observation> {
         let proto = match e.kind {
             NetKind::TcpConnect => Protocol::Tcp,
+            NetKind::TcpRetransmit | NetKind::TcpReconnect => return None,
             NetKind::UdpSend => {
                 let key = (e.pid, e.src, e.dst);
                 let last = self.udp.insert(key, now);
@@ -70,4 +71,24 @@ impl EtwFlows {
     pub fn udp_flows(&self) -> usize {
         self.udp.len()
     }
+}
+
+/// The observation of one retransmitted segment (`FlowKind::Retransmit`): not a flow, only for
+/// the modules' `on_retransmit`.
+pub fn retransmit(e: &NetEvent, now: SystemTime) -> Observation {
+    Observation::new(FlowEvent {
+        ts: now,
+        pid: Some(e.pid),
+        process_path: None,
+        proto: Protocol::Tcp,
+        src: e.src,
+        dst_ip: e.dst.ip(),
+        dst_port: e.dst.port(),
+        hostname: None,
+        ech: false,
+        notes: Notes::new(),
+        security: Security::Unknown,
+        bytes_out: 0,
+        kind: FlowKind::Retransmit,
+    })
 }

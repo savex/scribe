@@ -266,3 +266,29 @@ fn dns_answers_and_known_processes_pass_at_once_and_flush_empties_the_queue() {
     assert_eq!(j.flush().len(), 1);
     assert_eq!(j.held(), 0);
 }
+
+#[test]
+fn retransmits_pass_at_once_but_stay_behind_a_held_flow() {
+    let (mut j, clock) = joiner();
+    let mut retransmit = flow("192.0.2.10:443").observe();
+    retransmit.event.kind = FlowKind::Retransmit;
+    assert_eq!(
+        j.push(vec![retransmit.clone()]).len(),
+        1,
+        "nothing to wait for"
+    );
+
+    // Behind a new flow still waiting for its process, it waits too: modules see the flow first.
+    assert!(j
+        .push(vec![new_flow("10.0.0.2:3", "192.0.2.10:443"), retransmit])
+        .is_empty());
+    clock.advance(HOLD);
+    let out = j.ready();
+    let kinds: Vec<_> = out.iter().map(|o| o.event.kind).collect();
+    assert_eq!(kinds, [FlowKind::NewFlow, FlowKind::Retransmit]);
+    assert_eq!(
+        (j.stats().attributed, j.stats().missed),
+        (0, 1),
+        "not counted as a flow"
+    );
+}

@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** steps 1, 2 and 3a done, step 3 done on Linux 2026-12-15 (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** steps 1, 2, 3a and 3 done 2026-12-15 (step 3 not yet run on Windows) (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -576,8 +576,8 @@ and after tell "no retransmit was forced" from "no event for it".
   daemon's own network namespace is seen.
 - **Values:** `srtt_ms` is each open connection's `tcpi_rtt` at the tick; `retrans` is each open
   connection's growth of `tcpi_total_retrans` since the last tick (all of it for a socket opened
-  since, by socket cookie). Both get `count` (open connections), `p50`, `p90`, `max` over the
-  connections, under the same `top_hosts` cap as `connect_rtt_ms`. The first dump after a start or
+  since, by socket cookie; connections without growth give no value, see step 3 Windows). Both
+  get `count`, `p50`, `p90`, `max` over the connections, under the same `top_hosts` cap as `connect_rtt_ms`. The first dump after a start or
   wake-up is a baseline (no `retrans`). Retransmits of a connection that closed between two ticks
   are missed; the `tcp_retransmit` probe of step 4 counts them.
 - **Naming:** the flow hook remembers each TCP flow's (local, remote) addresses with its host key
@@ -591,6 +591,27 @@ and after tell "no retransmit was forced" from "no event for it".
   skips on such kernels, except where `SCRIBE_REQUIRE_SOCK_DIAG` is set (the Tests workflow on
   Linux), so CI proves the real dump: passed on `ubuntu-latest` in Tests run `49648722506`
   (2026-12-15).
+
+**Step 3, Windows (2026-12-15):** `kperf.retrans` per host from Kernel-Network events.
+
+- **Sensor:** the ETW session also takes ids 14 / 30 (data retransmitted) and 16 / 32 (SYN retried,
+  *Reconnect attempted*), same leading fields as the connect events (`NetKind::TcpRetransmit`,
+  `TcpReconnect`), with or without Npcap. Each becomes one `FlowKind::Retransmit` observation
+  (`src` → `dst`, pid, no process path) sent through the joiner without waiting for a process,
+  so it stays behind its connection's held `NewFlow`. Never a flow: not judged, counted or stored.
+- **Module API:** `FlowHook::on_retransmit(&Retransmit { local, remote })`, no-op by default,
+  called by the pipeline; a panic switches the module off, as for `on_dns`. Additive.
+- **kperf:** per connection and interval the number of events (≤ 65,536 connections, further ones
+  left out), named from the flow map (names unused for about an hour forgotten, at least 2 ticks)
+  else the remote IP; loopback left out. SYN retries count like data retransmits (Windows counts
+  both in `SegmentsRetransmitted`; Linux dumps only established sockets, so its SYN retries are
+  missed until step 4).
+- **`kperf.retrans` semantics, both systems:** one value per connection that retransmitted in the
+  interval (Windows knows no others), so `count` is the number of such connections and a host with
+  no retransmits has no `retrans` series. Linux drops its zero values to match; `srtt_ms` keeps
+  every open connection. Windows still has no `srtt_ms` (question 2).
+- Not yet run on Windows: the sensor's session code and the Windows tests build only there (clippy
+  for `x86_64-pc-windows-msvc` passes on the library code).
 
 **Step 2 (2026-12-15):** handshake and DNS timing, tier 2 aggregation.
 

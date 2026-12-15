@@ -371,7 +371,7 @@ pub trait Module: Send + Sync {
 }
 ```
 
-- **Flow hook:** called for each flow with its context and first payload bytes; returns flow notes and optional policy signals. It must be fast; slow modules get flows through a bounded queue instead. The context also carries the TCP handshake time when a packet sensor saw it; `FlowHook::on_dns` (no-op by default) receives timed plain DNS answers, which are never flows (added for `kperf`, 2026-12-15).
+- **Flow hook:** called for each flow with its context and first payload bytes; returns flow notes and optional policy signals. It must be fast; slow modules get flows through a bounded queue instead. The context also carries the TCP handshake time when a packet sensor saw it; `FlowHook::on_dns` (no-op by default) receives timed plain DNS answers, which are never flows (added for `kperf`, 2026-12-15); `FlowHook::on_retransmit(&Retransmit { local, remote })` (no-op by default) receives each TCP segment the OS reports retransmitted, data or SYN (Windows Kernel-Network; observations of kind `FlowKind::Retransmit`, never flows, judged or stored; added for `kperf` step 3, 2026-12-15).
 - **Source:** runs on its own schedule or from a kernel feed and emits records or metric samples.
 - Time comes only from `ModuleContext`'s `Clock`.
 
