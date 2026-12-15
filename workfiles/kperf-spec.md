@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) implemented 2026-12-15, without the macOS root helper (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -637,9 +637,10 @@ and after tell "no retransmit was forced" from "no event for it".
   gives the probe host only to `Bpf` modules. Privileged `sensors::kperf_probes_load_and_read`
   (sensor conformance, kernel matrix and the Ubuntu job of Sensor tests): both probes load, read
   and load again after a drop, a SYN retry to `192.0.2.1:9` arrives as an event, a foreign tgid
-  sees no wakeups. Passed as root with every capability on Linux 6.18 arm64 (Apple container).
-  Not yet run: the kernel matrix (5.8 – 6.18 x86_64), reading after the keeper hand-off as
-  `[daemon] user`.
+  sees no wakeups. Passed as root with every capability on Linux 6.18 arm64 (Apple container) and
+  on the kernel matrix 5.8, 5.15, 6.1, 6.18 x86_64 plus the Ubuntu runner (Sensor tests run
+  `49671527709`, after the 5.8 fix; Tests run `49666949410` green on all three systems). Not yet
+  run: reading after the keeper hand-off as `[daemon] user`.
 - **Not done in step 4:** the macOS root helper serving `tcpstat` (step 1's decision) moves to its
   own step.
 
