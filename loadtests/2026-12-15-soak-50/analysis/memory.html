@@ -1,0 +1,29 @@
+<h2 style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Soak memory grows from 19 to 54 MiB over 3.4 hours; each step lines up with the alert dedupe map crossing a hash-map resize point.</h2>
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:0 0 1.5rem;font-family:var(--font-sans,system-ui)">
+  <div style="background:var(--bg-neutral,#f3f3f3);border-radius:var(--radius,8px);padding:1rem"><div style="font-size:13px;color:var(--text-secondary,#666)">Memory now</div><div style="font-size:24px;font-weight:500">53.5 MiB</div><div style="font-size:12px;color:var(--text-danger,#c33)">+35 % Q2 to Q4 (limit 10 %)</div></div>
+  <div style="background:var(--bg-neutral,#f3f3f3);border-radius:var(--radius,8px);padding:1rem"><div style="font-size:13px;color:var(--text-secondary,#666)">Alert keys held</div><div style="font-size:24px;font-weight:500">32,283</div><div style="font-size:12px;color:var(--text-secondary,#666)">never pruned</div></div>
+  <div style="background:var(--bg-neutral,#f3f3f3);border-radius:var(--radius,8px);padding:1rem"><div style="font-size:13px;color:var(--text-secondary,#666)">Open files</div><div style="font-size:24px;font-weight:500">23</div><div style="font-size:12px;color:var(--text-success,#0a7)">flat, 42 samples</div></div>
+  <div style="background:var(--bg-neutral,#f3f3f3);border-radius:var(--radius,8px);padding:1rem"><div style="font-size:13px;color:var(--text-secondary,#666)">Spool files</div><div style="font-size:24px;font-weight:500">0</div><div style="font-size:12px;color:var(--text-success,#0a7)">always empty</div></div>
+</div>
+<div style="font-size:13px;color:var(--text-secondary,#666);margin-bottom:6px;font-family:var(--font-sans,system-ui)">Resident memory, MiB (dashed lines: alert dedupe map passes 3,584 / 7,168 / 14,336 / 28,672 keys)</div>
+<div style="position:relative;width:100%;height:260px;margin-bottom:1.5rem"><canvas id="rss" role="img" aria-label="Line chart of resident memory from 18.9 MiB at 00:16 to 53.5 MiB at 03:41 UTC, with jumps at 00:31, 00:41, 01:16 and 03:01">Memory rises from 18.9 to 53.5 MiB.</canvas></div>
+<div style="font-size:13px;color:var(--text-secondary,#666);margin-bottom:6px;font-family:var(--font-sans,system-ui)">Memory against alert keys held (each dot one 5-min sample)</div>
+<div style="position:relative;width:100%;height:240px"><canvas id="sc" role="img" aria-label="Scatter of memory against alert keys; memory rises with keys, in steps at the hash-map resize points">Memory rises with alert keys.</canvas></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+const T=["00:16","00:21","00:26","00:31","00:36","00:41","00:46","00:51","00:56","01:01","01:06","01:11","01:16","01:21","01:26","01:31","01:36","01:41","01:46","01:51","01:56","02:01","02:06","02:11","02:16","02:21","02:26","02:31","02:36","02:41","02:46","02:51","02:56","03:01","03:06","03:11","03:16","03:21","03:26","03:31","03:36","03:41"];
+const R=[18.9,21.8,23.7,26.3,27.2,30.7,30.7,31.4,32.1,32.7,33.3,34.0,37.2,37.7,38.3,38.8,39.4,39.8,40.4,39.6,40.1,40.6,41.2,41.6,42.1,42.5,42.9,43.3,43.9,44.4,44.8,45.1,45.4,51.1,51.4,51.8,52.0,52.3,52.6,52.9,53.2,53.5];
+const K=[90,1639,3163,4516,5886,7178,8445,9577,10706,11776,12815,13870,14816,15658,16600,17458,18287,19081,19866,20642,21367,22096,22779,23482,24106,24713,25347,25894,26477,27013,27493,27961,28467,28943,29406,29859,30265,30697,31085,31483,31908,32283];
+const dark=matchMedia('(prefers-color-scheme: dark)').matches||document.documentElement.dataset.mode==='dark';
+const ink=dark?'#9c9c9c':'#666666',grid=dark?'#303030':'#e7e7e7',blue=dark?'#338ced':'#257de0',surf=dark?'#191919':'#ffffff';
+const steps=[3,5,12,33];
+const refs={id:'refs',afterDatasetsDraw(c){if(c.canvas.id!=='rss')return;const x=c.scales.x,y=c.scales.y,g=c.ctx;g.save();g.setLineDash([6,4]);g.lineWidth=1.5;g.strokeStyle=ink;g.fillStyle=ink;g.font='11px system-ui';
+[[3,'3,584'],[5,'7,168'],[12,'14,336'],[33,'28,672']].forEach(([i,l])=>{const px=x.getPixelForValue(i);g.beginPath();g.moveTo(px,y.top);g.lineTo(px,y.bottom);g.stroke();g.fillText(l,px+4,y.top+10)});g.restore()}};
+const ax={grid:{color:grid},ticks:{color:ink},border:{color:dark?'#474747':'#c2c2c2'}};
+new Chart(document.getElementById('rss'),{type:'line',data:{labels:T,datasets:[{data:R,borderColor:blue,backgroundColor:blue+'1a',fill:true,borderWidth:2,pointRadius:0,pointHoverRadius:5,tension:0}]},
+options:{responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.raw} MiB, ${K[c.dataIndex].toLocaleString()} alert keys`}}},
+scales:{x:{...ax,grid:{display:false},ticks:{color:ink,maxTicksLimit:8}},y:{...ax,min:0,title:{display:true,text:'MiB',color:ink}}}},plugins:[refs]});
+new Chart(document.getElementById('sc'),{type:'scatter',data:{datasets:[{data:K.map((k,i)=>({x:k,y:R[i]})),backgroundColor:blue,borderColor:surf,borderWidth:2,pointRadius:5,pointHoverRadius:7}]},
+options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${T[c.dataIndex]}: ${c.raw.x.toLocaleString()} keys, ${c.raw.y} MiB`}}},
+scales:{x:{...ax,title:{display:true,text:'Alert keys held by the policy',color:ink},ticks:{color:ink,callback:v=>(v/1000)+'k'}},y:{...ax,min:0,title:{display:true,text:'MiB',color:ink}}}}});
+</script>

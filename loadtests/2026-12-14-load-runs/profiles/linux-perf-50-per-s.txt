@@ -1,0 +1,94 @@
+[0/6] [0s]
+[1/6] Fetching image [0s]
+[2/6] Unpacking image [0s]
+[3/6] Fetching kernel [0s]
+[4/6] Fetching init image [0s]
+[5/6] Unpacking init image [0s]
+[6/6] Starting container [0s]
+[6/6] Starting container [0s]
+[ perf record: Woken up 40 times to write data ]
+[ perf record: Captured and wrote 10.841 MB /tmp/perf.data (676 samples) ]
+cpu           2.3 % of one core
+=== by thread
+    53.99%  scribe-load    
+            |          
+            |--8.58%--try_to_wake_up
+            |          wake_up_q
+            |          futex_wake
+            |          do_futex
+            |          __arm64_sys_futex
+            |          invoke_syscall.constprop.0
+            |          do_el0_svc
+            |          el0_svc
+            |          el0t_64_sync_handler
+            |          el0t_64_sync
+            |          syscall
+            |          |          
+            |          |--5.77%--_RNvNtNtNtNtCs5zxP6yxRqCi_3std3sys4sync5futex4unix10futex_wake
+            |          |          |          
+            |          |           --5.47%--_RNvMs1_NtNtNtCs5zxP6yxRqCi_3std4sync4mpmc4listINtB5_7ChannelNtNtCsd2jIIqCoZOK_11scribe_core5event11ObservationE4sendCsee3MigwnyOR_12scribe_tests
+            |          |                     unpark (inlined)
+            |          |                     unpark (inlined)
+            |          |                     {closure#0} (inlined)
+=== by symbol, excluding the generator
+     8.58%  scribe-load      [kernel.kallsyms]  [k] try_to_wake_up
+     3.70%  scribe-sensor-f  [kernel.kallsyms]  [k] try_to_wake_up
+     2.37%  tokio-rt-worker  [kernel.kallsyms]  [k] eventfd_write
+     2.22%  tokio-rt-worker  [kernel.kallsyms]  [k] try_to_wake_up
+     1.92%  scribe-load      [kernel.kallsyms]  [k] eventfd_write
+     1.63%  scribe-load      libc.so.6          [.] malloc
+     1.48%  scribe-load      scribe-load        [.] _RNvNtCsee3MigwnyOR_12scribe_tests4load8generate
+     1.04%  scribe-load      libc.so.6          [.] clock_nanosleep
+     1.04%  scribe-load      scribe-load        [.] _RNCINvNtCs9IYPOf4qzH8_13scribe_daemon3app10serve_fullNCNCNvNtCsee3MigwnyOR_12scribe_tests4load3run00E0BX_
+     0.89%  scribe-load      libc.so.6          [.] clock_gettime
+     0.89%  sqlite:state.db  scribe-load        [.] sqlite3VdbeExec
+     0.74%  scribe-load      [kernel.kallsyms]  [k] __rseq_handle_notify_resume
+     0.74%  scribe-load      scribe-load        [.] _RNvMs0_NtCscEyUVridvBU_13scribe_policy6engineNtB5_6Policy6decide
+     0.74%  scribe-load      scribe-load        [.] _RNvMs1_NtCs9IYPOf4qzH8_13scribe_daemon8pipelineNtB5_8Pipeline7process
+     0.74%  sqlite:state.db  scribe-load        [.] sqlite3BtreeIndexMoveto
+     0.74%  tokio-rt-worker  [kernel.kallsyms]  [k] __rseq_handle_notify_resume
+     0.59%  scribe-load      [kernel.kallsyms]  [k] el0_svc
+     0.59%  scribe-load      [kernel.kallsyms]  [k] finish_task_switch.isra.0
+     0.59%  scribe-load      libc.so.6          [.] realloc
+     0.59%  scribe-load      scribe-load        [.] sqlite3VdbeExec
+     0.59%  scribe-sensor-f  scribe-load        [.] _RNvMs_NtNtCskoIs71IS1ge_5tokio7runtime4parkNtB4_5Inner6unpark.llvm.8918473704911224083
+     0.59%  sqlite:events.d  scribe-load        [.] sqlite3BtreeIndexMoveto
+     0.59%  tokio-rt-worker  [kernel.kallsyms]  [k] finish_task_switch.isra.0
+     0.59%  tokio-rt-worker  scribe-load        [.] _RNCNvMs0_NtCshYBBGRfJe8S_22scribe_storage_manager6writerNtB7_6Writer3run0B9_.llvm.1496552172360984242
+     0.44%  scribe-load      [kernel.kallsyms]  [k] __arch_copy_to_user
+     0.44%  scribe-load      [kernel.kallsyms]  [k] futex_wake
+     0.44%  scribe-load      [kernel.kallsyms]  [k] hrtimer_start_range_ns
+     0.44%  scribe-load      libc.so.6          [.] cfree
+     0.44%  scribe-load      libc.so.6          [.] memcmp
+     0.44%  scribe-load      libc.so.6          [.] 0x0000000000140700
+     0.44%  scribe-load      scribe-load        [.] _RINvNtCscp9wYLKclqE_4core3ptr9drop_glueNtNtCs2p2F7kajlBY_18scribe_storage_api5model11StoredEventECsee3MigwnyOR_12scribe_tests.llvm.12671229609799584605
+     0.44%  scribe-load      scribe-load        [.] _RNCNvMs2_NtCs9IYPOf4qzH8_13scribe_daemon3appNtB7_6Writer5apply0Csee3MigwnyOR_12scribe_tests
+     0.44%  scribe-load      scribe-load        [.] _RNCNvNtCskoIs71IS1ge_5tokio6signal11make_future0B5_.llvm.8918473704911224083
+     0.44%  scribe-load      scribe-load        [.] _RNCNvXs1_NtCshYBBGRfJe8S_22scribe_storage_manager5batchNtB7_12BatchedStateNtNtCs2p2F7kajlBY_18scribe_storage_api6traits10StateStore11upsert_host0B9_
+     0.44%  scribe-load      scribe-load        [.] _RNvXs1_NtCshYBBGRfJe8S_22scribe_storage_manager5batchNtB5_12BatchedStateNtNtCs2p2F7kajlBY_18scribe_storage_api6traits10StateStore11upsert_host
+     0.44%  scribe-load      scribe-load        [.] jsonTranslateTextToBlob
+     0.44%  scribe-load      scribe-load        [.] sqlite3Select
+     0.44%  scribe-sensor-f  libc.so.6          [.] syscall
+     0.44%  scribe-sensor-f  scribe-load        [.] _RINvMs2_NtNtCskoIs71IS1ge_5tokio7runtime4parkNtB6_16CachedParkThread8block_onNCNvMs1_NtNtNtBa_4sync4mpsc7boundedINtB1l_6SenderNtNtCsd2jIIqCoZOK_11scribe_core5event11ObservationE4send0ECsee3MigwnyOR_12scribe_tests
+     0.44%  sqlite:state.db  [kernel.kallsyms]  [k] try_to_wake_up
+     0.44%  sqlite:state.db  scribe-load        [.] walChecksumBytes
+     0.44%  sqlite:state.db  scribe-load        [.] walIndexAppend
+     0.44%  tokio-rt-worker  [vdso]             [.] __kernel_clock_gettime
+     0.44%  tokio-rt-worker  libc.so.6          [.] cfree
+     0.44%  tokio-rt-worker  scribe-load        [.] _RNvMs_NtNtNtNtCskoIs71IS1ge_5tokio7runtime9scheduler12multi_thread6workerNtB4_7Context3run
+     0.30%  scribe-load      [kernel.kallsyms]  [k] __futex_wait
+     0.30%  scribe-load      [kernel.kallsyms]  [k] __schedule
+     0.30%  scribe-load      [kernel.kallsyms]  [k] __update_cpu_freelist_fast
+     0.30%  scribe-load      [kernel.kallsyms]  [k] posix_lock_inode
+     0.30%  scribe-load      [vdso]             [.] __kernel_clock_gettime
+     0.30%  scribe-load      libc.so.6          [.] syscall
+     0.30%  scribe-load      libc.so.6          [.] 0x00000000000928bc
+     0.30%  scribe-load      libc.so.6          [.] 0x0000000000140710
+     0.30%  scribe-load      scribe-load        [.] _RINvNtCscp9wYLKclqE_4core3ptr9drop_glueINtNtNtNtCseXacos5ZgoL_5alloc11collections5btree3map8IntoIterNtNtBK_6string6StringNtNtCs96aNLk4Xl3R_10serde_json5value5ValueEECs9IYPOf4qzH8_13scribe_daemon.llvm.3114047024500154891
+     0.30%  scribe-load      scribe-load        [.] _RINvNtNtNtCskoIs71IS1ge_5tokio7runtime4task3raw8scheduleINtNtCseXacos5ZgoL_5alloc4sync3ArcNtNtNtNtB6_9scheduler12multi_thread6handle6HandleEECshYBBGRfJe8S_22scribe_storage_manager
+     0.30%  scribe-load      scribe-load        [.] _RNCNvMs0_NtCshYBBGRfJe8S_22scribe_storage_manager5stateNtB7_13BufferedState5write0B9_
+     0.30%  scribe-load      scribe-load        [.] _RNCNvNtCs9IYPOf4qzH8_13scribe_daemon3app12next_command0Csee3MigwnyOR_12scribe_tests
+     0.30%  scribe-load      scribe-load        [.] _RNCNvXs1_NtCshYBBGRfJe8S_22scribe_storage_manager5cacheNtB7_11CachedStateNtNtCs2p2F7kajlBY_18scribe_storage_api6traits10StateStore11upsert_host0B9_
+     0.30%  scribe-load      scribe-load        [.] _RNvMNtCs9Are1Of5lJa_13scribe_enrich8enricherNtB2_8Enricher6enrich
+     0.30%  scribe-load      scribe-load        [.] _RNvMNtCskoIs71IS1ge_5tokio6signalNtB2_8RxFuture9poll_recv
+bash: line 12: /work/perf-children.txt: No such file or directory

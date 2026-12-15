@@ -190,3 +190,7 @@ wake-ups are cheap there; the VM paid for them.
    5 min: memory, open files, data size, spool files) and `scripts/soak.sh status` (elapsed and
    remaining time, first / lowest / highest / latest samples, NFR-5 so far, the report at the end).
    First run started 2026-12-15 00:15 UTC on macOS.
+   At 3.4 h open files stay at 23 and the spool empty, but memory rose 18.9 → 53.5 MiB (+35 % second
+   to last quarter): the policy's `raised` dedupe map is never pruned and grows with every new alert
+   key; its resize points match the memory steps. Raw files and the analysis are in
+   [loadtests/](../loadtests/README.md).

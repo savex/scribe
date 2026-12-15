@@ -1,0 +1,32 @@
+{
+  "rate": 1000,
+  "duration_s": 59.991774041,
+  "sent": {
+    "new_flows": 60000,
+    "tls": 43273,
+    "tls_fresh": 8546,
+    "quic": 8899,
+    "http": 4793,
+    "raw_ip": 1763,
+    "dot": 1272,
+    "dns_responses": 12000,
+    "closes": 21468,
+    "late_ticks": 0
+  },
+  "achieved_rate": 1000.1371181154666,
+  "stored_new_flows": 60000,
+  "stored_hosts": 14914,
+  "stored_alerts": 5800,
+  "lost_new_flows": 0,
+  "cpu_percent": 33.27131515457229,
+  "peak_rss_mib": 30.65625,
+  "rss_first_quarter_mib": 24.625,
+  "rss_last_quarter_mib": 30.1875,
+  "generator_pool_mib": 1.3557052612304688,
+  "lag_p50_ms": 139,
+  "lag_p99_ms": 262,
+  "lag_max_ms": 263,
+  "drain_ms": 1017,
+  "events_db_mib": 30.561492919921875,
+  "state_db_mib": 9.5546875
+}

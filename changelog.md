@@ -11,6 +11,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- `loadtests/`: raw load-test reports and profiles (2026-12-14), the soak's scripts and samples, and
+  the mid-run memory analysis (charts, `analyse.py`) pointing at the unpruned policy dedupe map.
 - `scripts/soak.sh`: `start` runs the 24 h soak (NFR-5) detached with a sampler every 5 minutes;
   `status` shows progress, memory, open files, spool and the NFR-5 verdict so far.
 - Linux load results (build container, arm64 VM): 1,000 new connections/s with nothing lost, 26 MiB,
