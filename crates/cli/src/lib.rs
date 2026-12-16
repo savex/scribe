@@ -201,9 +201,12 @@ pub enum MetricsCommand {
         /// Only samples with this label value, e.g. stat=p50 (repeatable)
         #[arg(long = "label", value_name = "KEY=VALUE", value_parser = parse_label)]
         labels: Vec<(String, String)>,
-        /// How far back
-        #[arg(long, value_name = "DURATION", default_value = "1h", value_parser = parse_duration)]
-        since: Duration,
+        /// Only the samples of this capture (`scribe kperf captures`)
+        #[arg(long, value_name = "ID")]
+        capture: Option<String>,
+        /// How far back (default 1h; with --capture, all of it)
+        #[arg(long, value_name = "DURATION", value_parser = parse_duration)]
+        since: Option<Duration>,
         /// Print JSON
         #[arg(long)]
         json: bool,
@@ -229,6 +232,35 @@ pub enum KperfCommand {
         #[arg(long, value_name = "N")]
         frames: Option<u64>,
         /// One JSON object per frame instead of the view
+        #[arg(long)]
+        json: bool,
+    },
+    /// Store kperf's counters every step for a while (a timed capture), then stop by itself
+    Capture {
+        /// Sections to capture (net, sched, cpu); none: every one that isn't off
+        sections: Vec<String>,
+        /// Step, 250ms to 60s
+        #[arg(long, value_name = "DURATION", default_value = "1s", value_parser = parse_capture_step)]
+        every: Duration,
+        /// How long, up to capture_max (default 10m)
+        #[arg(long = "for", value_name = "DURATION", value_parser = parse_duration, required_unless_present = "stop")]
+        window: Option<Duration>,
+        /// Start without asking, however many rows it stores
+        #[arg(long)]
+        yes: bool,
+        /// End the running capture now
+        #[arg(long, conflicts_with_all = ["sections", "window", "yes"])]
+        stop: bool,
+        /// Print JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Captures: the running one and those stored
+    Captures {
+        /// How far back
+        #[arg(long, value_name = "DURATION", default_value = "30d", value_parser = parse_duration)]
+        since: Duration,
+        /// Print JSON
         #[arg(long)]
         json: bool,
     },
@@ -292,15 +324,29 @@ fn parse_label(s: &str) -> Result<(String, String), String> {
     }
 }
 
+/// `250ms`, or a duration as elsewhere.
+fn parse_millis(s: &str) -> Result<Duration, String> {
+    match s.strip_suffix("ms") {
+        Some(ms) => ms
+            .parse()
+            .map(Duration::from_millis)
+            .map_err(|_| format!("invalid step {s:?}: e.g. 250ms, 1s or 10s")),
+        None => parse_duration(s),
+    }
+}
+
+/// A capture's step: `250ms` to `60s` (`scribe_module_api::CAPTURE_MIN_STEP`, `CAPTURE_MAX_STEP`).
+fn parse_capture_step(s: &str) -> Result<Duration, String> {
+    let step = parse_millis(s)?;
+    if !(Duration::from_millis(250)..=Duration::from_secs(60)).contains(&step) {
+        return Err(format!("the step must be between 250ms and 60s, not {s}"));
+    }
+    Ok(step)
+}
+
 /// A live view's step: `250ms` to `10s` (milliseconds, or a duration as elsewhere).
 fn parse_step(s: &str) -> Result<Duration, String> {
-    let step = match s.strip_suffix("ms") {
-        Some(ms) => Duration::from_millis(
-            ms.parse()
-                .map_err(|_| format!("invalid step {s:?}: e.g. 250ms, 1s or 10s"))?,
-        ),
-        None => parse_duration(s)?,
-    };
+    let step = parse_millis(s)?;
     // `scribe_module_api::LIVE_MIN_STEP` and `LIVE_MAX_STEP`; scribed checks them too.
     if !(Duration::from_millis(250)..=Duration::from_secs(10)).contains(&step) {
         return Err(format!("the step must be between 250ms and 10s, not {s}"));
@@ -355,6 +401,12 @@ impl Command {
             Command::Kperf {
                 command: KperfCommand::Live { .. },
             } => "kperf live".into(),
+            Command::Kperf {
+                command: KperfCommand::Capture { .. },
+            } => "kperf capture".into(),
+            Command::Kperf {
+                command: KperfCommand::Captures { .. },
+            } => "kperf captures".into(),
             Command::Daemon { command } => format!(
                 "daemon {}",
                 match command {

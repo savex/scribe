@@ -128,6 +128,9 @@ async fn watch_alerts(socket: &Path, as_json: bool) -> Outcome {
     }
 }
 
+/// Rows above which `scribe kperf capture` asks first (kperf spec 12.2).
+const CAPTURE_ASK_ROWS: u64 = 100_000;
+
 /// `scribe kperf live`: a frame every step until Ctrl-C (or `--frames`). On a terminal each frame
 /// replaces the last; otherwise frames follow each other.
 async fn kperf_live(
@@ -357,12 +360,21 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
                     name,
                     host,
                     labels,
+                    capture,
                     since,
                     json: as_json,
                 },
         } => {
             let mut wanted: std::collections::HashMap<String, String> =
                 labels.iter().cloned().collect();
+            if let Some(id) = capture {
+                wanted.insert("capture".into(), id.clone());
+            }
+            let since_ms = match (since, capture) {
+                (Some(d), _) => ms_ago(*d),
+                (None, Some(_)) => 0,
+                (None, None) => ms_ago(Duration::from_secs(3_600)),
+            };
             if let Some(h) = host {
                 wanted.insert(
                     "host".into(),
@@ -373,7 +385,7 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
                 .query_metrics(pb::QueryMetricsRequest {
                     name: name.clone(),
                     labels: wanted,
-                    since_ms: Some(ms_ago(*since)),
+                    since_ms: Some(since_ms),
                     ..Default::default()
                 })
                 .await
@@ -383,6 +395,99 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
                 json(&page)? + "\n"
             } else {
                 output::metric_samples(name, &page)
+            });
+        }
+        Command::Kperf {
+            command:
+                KperfCommand::Captures {
+                    since,
+                    json: as_json,
+                },
+        } => {
+            let list = client
+                .list_captures(pb::ListCapturesRequest {
+                    module: "kperf".into(),
+                    since_ms: Some(ms_ago(*since)),
+                })
+                .await
+                .map_err(call_failure)?
+                .into_inner();
+            print(&if *as_json {
+                json(&list)? + "\n"
+            } else {
+                output::captures(&list)
+            });
+        }
+        Command::Kperf {
+            command:
+                KperfCommand::Capture {
+                    stop: true,
+                    json: as_json,
+                    ..
+                },
+        } => {
+            let c = client
+                .stop_capture(pb::StopCaptureRequest {})
+                .await
+                .map_err(call_failure)?
+                .into_inner();
+            print(&if *as_json {
+                json(&c)? + "\n"
+            } else {
+                format!("capture {} stopped after {} rows\n", c.id, c.rows)
+            });
+        }
+        Command::Kperf {
+            command:
+                KperfCommand::Capture {
+                    sections,
+                    every,
+                    window,
+                    yes,
+                    json: as_json,
+                    ..
+                },
+        } => {
+            let request = |dry_run: bool| pb::StartCaptureRequest {
+                module: "kperf".into(),
+                views: sections.clone(),
+                every_ms: u32::try_from(every.as_millis()).unwrap_or(u32::MAX),
+                for_ms: window.map_or(0, |w| u64::try_from(w.as_millis()).unwrap_or(u64::MAX)),
+                dry_run,
+            };
+            let plan = client
+                .start_capture(request(true))
+                .await
+                .map_err(call_failure)?
+                .into_inner();
+            if !*as_json {
+                print(&output::capture_plan(&plan));
+            }
+            if plan.expected_rows > CAPTURE_ASK_ROWS && !*yes {
+                let asked = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
+                if !asked {
+                    return Err(Failure::new(format!(
+                        "about {} rows; add --yes to start it anyway",
+                        plan.expected_rows
+                    )));
+                }
+                eprint!("Store about {} rows? [y/N] ", plan.expected_rows);
+                let mut answer = String::new();
+                let _ = std::io::stdin().read_line(&mut answer);
+                if !matches!(answer.trim(), "y" | "Y" | "yes") {
+                    eprintln!("not started");
+                    return Ok(ExitCode::from(1));
+                }
+            }
+            let c = client
+                .start_capture(request(false))
+                .await
+                .map_err(call_failure)?
+                .into_inner();
+            print(&if *as_json {
+                json(&c)? + "\n"
+            } else {
+                output::capture_started(&c)
             });
         }
         Command::Kperf {

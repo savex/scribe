@@ -320,6 +320,29 @@ pub enum Command {
     },
     /// A live viewer went away.
     LiveLeave { module: String, viewer: u64 },
+    /// `StartCapture`.
+    CaptureStart {
+        module: String,
+        views: Vec<String>,
+        every: Duration,
+        window: Duration,
+        dry_run: bool,
+        caller: String,
+        reply: tokio::sync::oneshot::Sender<Result<modules::CaptureInfo, modules::CaptureError>>,
+    },
+    /// The running capture's next step: whether it still runs.
+    CaptureStep {
+        reply: tokio::sync::oneshot::Sender<bool>,
+    },
+    /// `StopCapture`.
+    CaptureStop {
+        caller: String,
+        reply: tokio::sync::oneshot::Sender<Option<modules::CaptureInfo>>,
+    },
+    /// The running capture and the ones that ended since scribed started.
+    Captures {
+        reply: tokio::sync::oneshot::Sender<Vec<modules::CaptureInfo>>,
+    },
     /// Everything the API reports from the loop: status, sensor, config and rates.
     Describe {
         reply: tokio::sync::oneshot::Sender<Box<Snapshot>>,
@@ -986,6 +1009,26 @@ pub async fn serve_full(
                     }
                     Command::LiveLeave { module, viewer } => {
                         pipeline.modules_mut().live_leave(&module, viewer);
+                        continue;
+                    }
+                    Command::CaptureStart { module, views, every, window, dry_run, caller, reply } => {
+                        let started = pipeline.modules_mut().capture_start(&module, &views, every, window, dry_run);
+                        if let (Ok(c), false) = (&started, dry_run) {
+                            info!(caller = %caller, capture = %c.id, module = %module, "capture started");
+                        }
+                        let _ = reply.send(started);
+                        continue;
+                    }
+                    Command::CaptureStep { reply } => {
+                        let _ = reply.send(pipeline.modules_mut().capture_step());
+                        continue;
+                    }
+                    Command::CaptureStop { caller, reply } => {
+                        let _ = reply.send(pipeline.modules_mut().capture_stop(&caller));
+                        continue;
+                    }
+                    Command::Captures { reply } => {
+                        let _ = reply.send(pipeline.modules().captures());
                         continue;
                     }
                     Command::Reload { caller, reply } => {

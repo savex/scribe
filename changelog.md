@@ -11,6 +11,12 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- `scribe kperf capture [section …] --every 1s --for 60s`: stores kperf's counters every step for a
+  while (labelled `capture=<id>`), then stops by itself; `--stop`, `scribe kperf captures`,
+  `scribe metrics show --capture <id>`, kperf option `capture_max` (default 10m). API
+  `StartCapture`, `StopCapture`, `ListCaptures` for any module with a live view.
+- Integration tests: the test daemon now gives modules their config sections (it ran every module
+  with its defaults before).
 - `scripts/ci/local.sh`: the Tests workflow's jobs (lint, deny, msrv, test per system, SQLite,
   Postgres) on this machine; Linux tests in the build container, Windows over `scripts/remote/windows.sh`,
   Postgres in a `postgres:16` container; per-job logs in `target/local-ci/` and a summary.

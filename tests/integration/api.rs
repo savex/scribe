@@ -32,13 +32,17 @@ pub(crate) fn settings_with(dir: &Path, mode: &str, extra: &str) -> Settings {
     let text = config_text(dir, mode, extra);
     std::fs::write(&path, &text).unwrap();
     let source = Source::File(path);
-    resolve(
+    let mut settings = resolve(
         parse(&text, &source, &context()).unwrap(),
         source,
         &DefaultPaths::current().unwrap(),
         &HostFacts,
     )
-    .unwrap()
+    .unwrap();
+    // As `load_settings`: modules read their sections from the text.
+    settings.modules = scribe_daemon::config::module_settings(&settings.config, &text, &context());
+    settings.text = text;
+    settings
 }
 
 pub(crate) fn settings(dir: &Path, mode: &str) -> Settings {
@@ -1292,5 +1296,127 @@ async fn kperf_live_view_streams_frames_and_refuses_bad_requests() {
         .await
         .unwrap_err();
     assert_eq!(status.code(), tonic::Code::InvalidArgument);
+    daemon.stop().await;
+}
+
+/// `StartCapture`, `ListCaptures`, `StopCapture` (kperf spec 12.2): a capture stores kperf's
+/// samples labelled with its id every step for its window, then a summary; its rows match the
+/// samples stored; one runs at a time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kperf_capture_is_stored_and_listed() {
+    let config = format!(
+        "{}\n[modules]\nenabled = [\"kperf\"]\n[modules.kperf]\ncapture_max = \"1m\"\n\
+         [modules.kperf.sections]\nsched = \"demand\"\n",
+        my_admin_group()
+    );
+    let daemon = Daemon::start_with("learn", &config, vec![]).await;
+    let mut client = daemon.client().await;
+    let start = |dry_run: bool, for_ms: u64| pb::StartCaptureRequest {
+        module: "kperf".into(),
+        views: vec!["net".into(), "sched".into()],
+        every_ms: 250,
+        for_ms,
+        dry_run,
+    };
+    let plan = client
+        .start_capture(start(true, 1_000))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(plan.id.is_empty());
+    assert!(plan.series >= 9, "net and sched: {plan:?}");
+    assert_eq!(plan.expected_rows, plan.series * 4);
+    let too_long = client
+        .start_capture(start(true, 120_000))
+        .await
+        .unwrap_err();
+    assert_eq!(too_long.code(), tonic::Code::InvalidArgument);
+
+    let c = client
+        .start_capture(start(false, 1_000))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(c.state, "running");
+    let busy = client.start_capture(start(false, 1_000)).await.unwrap_err();
+    assert_eq!(busy.code(), tonic::Code::AlreadyExists);
+    assert!(busy.message().contains(&c.id), "{}", busy.message());
+
+    let list = |since_ms| pb::ListCapturesRequest {
+        module: "kperf".into(),
+        since_ms,
+    };
+    let mut done = None;
+    for _ in 0..60 {
+        let items = client
+            .list_captures(list(None))
+            .await
+            .unwrap()
+            .into_inner()
+            .items;
+        if items[0].state != "running" {
+            done = Some(items[0].clone());
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let done = done.expect("the capture ended by itself");
+    assert_eq!(done.id, c.id);
+    assert_eq!(done.state, "done");
+    assert!(done.ended_ms >= done.started_ms + 1_000, "{done:?}");
+
+    // The samples and the summary reach storage at the next drain (each second).
+    let mut stored = 0;
+    let mut from_storage = false;
+    for _ in 0..40 {
+        let series = client
+            .list_metric_series(pb::ListMetricSeriesRequest {
+                prefix: "kperf.".into(),
+                since_ms: Some(0),
+            })
+            .await
+            .unwrap()
+            .into_inner();
+        stored = series
+            .items
+            .iter()
+            .filter(|s| s.name != "kperf.capture" && s.labels.get("capture") == Some(&c.id))
+            .map(|s| s.samples)
+            .sum::<u64>();
+        from_storage = series.items.iter().any(|s| s.name == "kperf.capture");
+        if from_storage && stored == done.rows {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(from_storage, "the summary is stored");
+    assert_eq!(stored, done.rows, "rows counts the samples stored");
+
+    let none = client
+        .stop_capture(pb::StopCaptureRequest {})
+        .await
+        .unwrap_err();
+    assert_eq!(none.code(), tonic::Code::NotFound);
+    let long = client
+        .start_capture(start(false, 60_000))
+        .await
+        .unwrap()
+        .into_inner();
+    let stopped = client
+        .stop_capture(pb::StopCaptureRequest {})
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(stopped.id, long.id);
+    assert_eq!(stopped.state, "stopped");
+    let items = client
+        .list_captures(list(Some(0)))
+        .await
+        .unwrap()
+        .into_inner()
+        .items;
+    let ids: Vec<&str> = items.iter().map(|c| c.id.as_str()).collect();
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert!(ids.contains(&c.id.as_str()) && ids.contains(&long.id.as_str()));
     daemon.stop().await;
 }

@@ -84,6 +84,27 @@ impl Scribe for Mock {
         unimplemented()
     }
 
+    async fn start_capture(
+        &self,
+        _: Request<scribe_api::pb::StartCaptureRequest>,
+    ) -> Reply<scribe_api::pb::Capture> {
+        unimplemented()
+    }
+
+    async fn stop_capture(
+        &self,
+        _: Request<scribe_api::pb::StopCaptureRequest>,
+    ) -> Reply<scribe_api::pb::Capture> {
+        unimplemented()
+    }
+
+    async fn list_captures(
+        &self,
+        _: Request<scribe_api::pb::ListCapturesRequest>,
+    ) -> Reply<scribe_api::pb::CaptureList> {
+        unimplemented()
+    }
+
     type WatchModuleStream = BoxStream<scribe_api::pb::LiveFrame>;
 
     async fn watch_module(

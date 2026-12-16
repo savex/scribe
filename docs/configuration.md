@@ -164,6 +164,7 @@ runq_scope = "scribed"    # run-queue latency for scribed's threads, or "all"
 perf = false              # Linux perf counters and packet drops; scribed's own cost
 perf_hardware = "auto"    # with cpu = "log": hardware counters where the CPU has them, or "off"
 perf_cgroups = []         # with cpu = "log": services to measure, e.g. ["system.slice/nginx.service"]
+capture_max = "10m"       # the longest `scribe kperf capture`, at most 1h
 
 [modules.kperf.sections]
 net = "log"               # off, demand or log
@@ -192,6 +193,14 @@ own last frame. With `perf = true` the perf counters and drop probe a viewer nee
 it, also when nothing is logged, and closed 10 s after the last viewer leaves; at most 8 viewers
 at a time. Per-host values and run-queue latency stay per `interval`; `mem`, `disk`, `fs`,
 `syscalls` and `tracepoints` come in a later version.
+
+`scribe kperf capture [section …] --every 1s --for 60s` stores the same frames for a while, a
+sample per series every step (250ms to 60s), labelled `capture=<id>`, then stops by itself
+(`--stop` ends it early; hibernation ends it too). `--for` goes up to `capture_max`. It first
+prints about how many rows it will store and asks when that is over 100,000 (`--yes` skips the
+question; without a terminal it is required). One capture runs at a time. `scribe kperf captures`
+lists them with their id, sections, step and rows; `scribe metrics show kperf.ctx_switches
+--capture <id>` reads one back. Captured rows follow the sink's `retention` like any metric.
 
 kperf also checks the computer's health. `scribe daemon health` shows a check that failed for
 `for_intervals` intervals in a row as `degraded: kperf.<check> (value)`; it clears after as many

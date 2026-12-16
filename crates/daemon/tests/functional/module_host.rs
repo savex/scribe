@@ -436,3 +436,172 @@ fn live_frames_reach_only_running_modules_with_a_live_view() {
     faulty.live_leave("tag", 1); // no panic, no effect
     faulty.tick();
 }
+
+/// Metric samples in the queue, as (name, labels, value).
+fn metrics(queue: &OutputQueue) -> Vec<(String, BTreeMap<String, String>, f64)> {
+    queue
+        .take()
+        .into_iter()
+        .filter_map(|o| match o {
+            Output::Event(scribe_storage_api::StoredEvent::Metric(m)) => {
+                Some((m.name.into_owned(), m.labels, m.value))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// kperf with a reader whose `tcp_out_segs` grows by 1,000 a read.
+fn kperf_host(clock: &FakeClock, queue: &OutputQueue) -> ModuleHost {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let segs = Arc::new(AtomicU64::new(0));
+    let kperf = scribe_module_kperf::KperfModule::with_reader(Box::new(move || {
+        scribe_module_kperf::Snapshot {
+            tcp_out_segs: Some(segs.fetch_add(1_000, Ordering::Relaxed)),
+            ..Default::default()
+        }
+    }));
+    let mut host = host(
+        vec![Box::new(kperf)],
+        "[modules.kperf]\ncapture_max = \"1m\"\n",
+    );
+    start(&mut host, clock, queue);
+    queue.take();
+    host
+}
+
+/// Timed captures (kperf spec 12.2): a dry run estimates, one runs at a time, each step's samples
+/// carry `capture = <id>`, and the window's end stores the summary `kperf.capture`.
+#[test]
+fn a_capture_stores_every_step_then_a_summary() {
+    use scribe_daemon::modules::{from_summary, CaptureError, CaptureState};
+
+    let clock = FakeClock::at_unix(1_800_000_000);
+    let queue = OutputQueue::new(1_000);
+    let mut host = kperf_host(&clock, &queue);
+    let net = vec!["net".to_owned()];
+    let (every, window) = (Duration::from_secs(1), Duration::from_secs(3));
+
+    let plan = host
+        .capture_start("kperf", &net, every, window, true)
+        .unwrap();
+    assert!(plan.id.is_empty());
+    assert_eq!(
+        plan.series, 7,
+        "7 system net counters, no interfaces, no perf"
+    );
+    assert_eq!(plan.expected_rows, 21);
+    assert!(host.captures().is_empty(), "a dry run starts nothing");
+
+    let c = host
+        .capture_start("kperf", &net, every, window, false)
+        .unwrap();
+    assert_eq!(c.id, "20270115-080000");
+    assert_eq!(c.rows, 0, "the first frame is the baseline");
+    let Err(CaptureError::Busy(running)) = host.capture_start("kperf", &net, every, window, false)
+    else {
+        panic!("one capture at a time");
+    };
+    assert_eq!(running.id, c.id);
+
+    for step in 1..=3 {
+        clock.advance(every);
+        assert_eq!(host.capture_step(), step < 3, "step {step}");
+    }
+    assert!(!host.capture_step(), "ended");
+    let out = metrics(&queue);
+    let segs: Vec<f64> = out
+        .iter()
+        .filter(|(n, l, _)| n == "kperf.tcp_out_segs" && l.get("capture") == Some(&c.id))
+        .map(|(_, _, v)| *v)
+        .collect();
+    assert_eq!(segs, [1_000.0; 3], "one sample a step, rates per second");
+    let (_, labels, rows) = out
+        .iter()
+        .find(|(n, _, _)| n == "kperf.capture")
+        .expect("the summary");
+    assert_eq!(labels["state"], "done");
+    assert_eq!(labels["views"], "net");
+    assert_eq!(labels["every_ms"], "1000");
+    let back = from_summary("kperf", clock.now(), labels, *rows).unwrap();
+    assert_eq!(back.id, c.id);
+    assert_eq!(back.rows, 3);
+    assert_eq!(back.started, c.started);
+    assert_eq!(back.state, CaptureState::Done);
+    let listed = host.captures();
+    assert_eq!(listed[0].state, CaptureState::Done);
+    assert_eq!(listed[0].rows, 3);
+}
+
+#[test]
+fn a_capture_ends_early_on_stop_and_on_hibernation() {
+    use scribe_daemon::modules::CaptureState;
+
+    let clock = FakeClock::at_unix(1_800_000_000);
+    let queue = OutputQueue::new(1_000);
+    let mut host = kperf_host(&clock, &queue);
+    let (every, window) = (Duration::from_secs(1), Duration::from_secs(30));
+    assert!(host.capture_stop("a test").is_none(), "nothing runs");
+
+    let first = host
+        .capture_start("kperf", &[], every, window, false)
+        .unwrap();
+    clock.advance(every);
+    assert!(host.capture_step());
+    let stopped = host.capture_stop("uid 501").unwrap();
+    assert_eq!(stopped.id, first.id);
+    assert_eq!(stopped.state, CaptureState::Stopped("uid 501".into()));
+    assert!(!host.capture_step());
+
+    clock.advance(every); // another second: another id
+    let second = host
+        .capture_start("kperf", &[], every, window, false)
+        .unwrap();
+    assert_ne!(second.id, first.id);
+    host.pause();
+    assert_eq!(host.captures()[0].state, CaptureState::Hibernated);
+    let summaries: Vec<String> = metrics(&queue)
+        .into_iter()
+        .filter(|(n, _, _)| n == "kperf.capture")
+        .map(|(_, l, _)| l["state"].clone())
+        .collect();
+    assert_eq!(summaries, ["stopped", "hibernated"]);
+}
+
+#[test]
+fn captures_are_refused_with_the_reason() {
+    use scribe_daemon::modules::{CaptureError, LiveError};
+
+    let clock = FakeClock::at_unix(1_800_000_000);
+    let queue = OutputQueue::new(1_000);
+    let mut host = kperf_host(&clock, &queue);
+    let s = Duration::from_secs;
+    let invalid = |r: Result<_, CaptureError>| match r {
+        Err(CaptureError::Invalid(why)) => why,
+        other => panic!("{other:?}"),
+    };
+    assert!(
+        invalid(host.capture_start("kperf", &[], Duration::from_millis(100), s(10), true))
+            .contains("between 250 ms and 60 s")
+    );
+    assert!(
+        invalid(host.capture_start("kperf", &[], s(1), s(120), true))
+            .contains("capture_max of module kperf")
+    );
+    assert!(matches!(
+        host.capture_start("kperf", &["fs".into()], s(1), s(10), true),
+        Err(CaptureError::Live(LiveError::Refused(why))) if why.contains("fs is off")
+    ));
+    assert_eq!(
+        host.capture_start("nope", &[], s(1), s(10), true),
+        Err(CaptureError::Live(LiveError::NoModule))
+    );
+
+    let mut faulty = scribe_daemon::modules::ModuleHost::new(
+        vec![Box::new(MisbehavingModule::new(Fault::PanicsInLive))],
+        &ConfigDoc::new("[modules.tag]\n"),
+    )
+    .unwrap();
+    start(&mut faulty, &clock, &queue);
+    assert!(invalid(faulty.capture_start("tag", &[], s(1), s(10), true)).contains("no captures"));
+}

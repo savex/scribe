@@ -69,6 +69,8 @@ pub const MIN_INTERVAL: Duration = Duration::from_secs(10);
 pub const MAX_INTERVAL: Duration = Duration::from_secs(3600);
 pub const MAX_INTERFACES: usize = 64;
 pub const MAX_TOP_HOSTS: usize = 200;
+/// `capture_max`: the longest capture allowed (spec 12.2), default and ceiling.
+pub const DEFAULT_CAPTURE_MAX: Duration = Duration::from_secs(600);
 
 /// How a section is collected (spec 12.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -209,6 +211,7 @@ struct Section {
     perf: bool,
     perf_hardware: PerfHardware,
     perf_cgroups: Vec<String>,
+    capture_max: HumanDuration,
 }
 
 impl Default for Section {
@@ -225,6 +228,7 @@ impl Default for Section {
             perf: false,
             perf_hardware: PerfHardware::Auto,
             perf_cgroups: Vec::new(),
+            capture_max: HumanDuration::from_secs(DEFAULT_CAPTURE_MAX.as_secs()),
         }
     }
 }
@@ -273,6 +277,7 @@ pub struct KperfModule {
     perf_hardware: PerfHardware,
     perf_cgroups: Vec<String>,
     perf_state: Mutex<PerfState>,
+    capture_max: Duration,
     /// Live views (step 7), behind a lock for the same reason as `reader`.
     live: Mutex<live::LiveState>,
 }
@@ -353,6 +358,7 @@ impl KperfModule {
             perf_hardware: section.perf_hardware,
             perf_cgroups: Vec::new(),
             perf_state: Mutex::new(PerfState::default()),
+            capture_max: DEFAULT_CAPTURE_MAX,
             live: Mutex::new(live::LiveState::default()),
         }
     }
@@ -639,6 +645,14 @@ impl Module for KperfModule {
             )
             .into());
         }
+        let capture_max: Duration = section.capture_max.into();
+        if !(Duration::from_secs(1)..=scribe_module_api::CAPTURE_MAX).contains(&capture_max) {
+            return Err(SectionError::new(
+                "[modules.kperf] capture_max must be between 1s and 1h",
+                doc.span_of(&["modules", ID, "capture_max"]),
+            )
+            .into());
+        }
         if section.perf_cgroups.len() > perf::MAX_CGROUPS {
             return Err(SectionError::new(
                 format!(
@@ -682,6 +696,7 @@ impl Module for KperfModule {
         self.perf = section.perf;
         self.perf_hardware = section.perf_hardware;
         self.perf_cgroups = cgroups;
+        self.capture_max = capture_max;
         let (runq, retrans) = self.wanted_probes();
         let (want_perf, want_drops) = self.wanted_perf();
         self.manifest.needs.privileges = if runq.is_some()
@@ -793,6 +808,7 @@ impl Module for KperfModule {
             },
             "perf": self.perf,
             "perf_cgroups": self.perf_cgroups,
+            "capture_max_s": self.capture_max.as_secs(),
             "pmu": perf::pmu_state(
                 &perf_state.perf,
                 self.perf && self.sections.cpu == Mode::Log && self.perf_hardware == PerfHardware::Auto,
@@ -840,6 +856,10 @@ impl Module for KperfModule {
         table.insert(
             "perf_hardware".into(),
             toml::Value::String(self.perf_hardware.as_str().into()),
+        );
+        table.insert(
+            "capture_max".into(),
+            toml::Value::String(HumanDuration::from_secs(self.capture_max.as_secs()).to_string()),
         );
         table.insert(
             "perf_cgroups".into(),
@@ -1151,6 +1171,24 @@ impl Live for KperfModule {
             samples: out.into_iter().map(|s| metric(s, now)).collect(),
             notes,
         })
+    }
+
+    fn capture_max(&self) -> Option<Duration> {
+        Some(self.capture_max)
+    }
+
+    fn series(&self, views: &[String]) -> Result<u64, String> {
+        let shown = live::chosen(views, &self.sections.all())?;
+        let interfaces = self
+            .prev
+            .as_ref()
+            .map_or(self.max_interfaces, |(_, s)| s.interfaces.len());
+        Ok(live::series(
+            shown,
+            interfaces,
+            self.perf,
+            self.perf_cgroups.len(),
+        ))
     }
 
     fn leave(&mut self, viewer: u64, now: SystemTime) {

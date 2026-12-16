@@ -74,7 +74,8 @@ fn parses_every_command() {
                 name: "kperf.srtt_ms".into(),
                 host: Some("api.example.com".into()),
                 labels: vec![("stat".into(), "p50".into())],
-                since: Duration::from_secs(6 * 3600),
+                capture: None,
+                since: Some(Duration::from_secs(6 * 3600)),
                 json: true
             }
         }
@@ -260,4 +261,37 @@ fn version_needs_no_daemon() {
         run(cli, Some("/nonexistent/api.sock".into())),
         std::process::ExitCode::SUCCESS
     );
+}
+
+#[test]
+fn kperf_capture_takes_a_step_a_window_or_stop() {
+    assert_eq!(
+        parse(&["kperf", "capture", "net", "--every", "250ms", "--for", "1m", "--yes"]),
+        Command::Kperf {
+            command: KperfCommand::Capture {
+                sections: vec!["net".into()],
+                every: Duration::from_millis(250),
+                window: Some(Duration::from_secs(60)),
+                yes: true,
+                stop: false,
+                json: false,
+            }
+        }
+    );
+    assert!(matches!(
+        parse(&["kperf", "capture", "--stop"]),
+        Command::Kperf {
+            command: KperfCommand::Capture { stop: true, .. }
+        }
+    ));
+    for args in [
+        &["scribe", "kperf", "capture", "net"][..],
+        &["scribe", "kperf", "capture", "--stop", "--for", "1m"],
+        &["scribe", "kperf", "capture", "--for", "1m", "--every", "2m"],
+        &[
+            "scribe", "kperf", "capture", "--for", "1m", "--every", "100ms",
+        ],
+    ] {
+        assert!(Cli::try_parse_from(args).is_err(), "{args:?}");
+    }
 }

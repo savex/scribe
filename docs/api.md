@@ -50,6 +50,7 @@ Every control call is stored as an audit event, refused ones too.
 | `VerifyAudit` | Checks the audit chain; lists gaps and changed records | `scribe audit verify` |
 | `ListModules`, `GetModule(id)` | Module state, health, drops, the module's own status as JSON (`details_json`, e.g. kperf's) and the conditions it raised (`conditions`: kperf's health checks, also in `Health` and `GetStatus`) | `scribe modules`, `scribe kperf status` |
 | `WatchModule(module, views, every_ms)` | Stream of live frames (`ts_ms`, `samples`, `notes`) every step (250–10,000 ms, default 1,000) from a module's live view (`Module::live`); nothing is stored. The first frame answers the call: `NOT_FOUND` for no such module, `UNIMPLEMENTED` for one without a live view, `INVALID_ARGUMENT` for a view it refuses (kperf: a section that is `off`), `FAILED_PRECONDITION` when it isn't running | `scribe kperf live` |
+| `ListCaptures(module, since_ms)` | A module's captures: the running one, then those that ended, newest first (from each capture's stored summary `<module>.capture`; default: last 30 days) | `scribe kperf captures` |
 | `QueryMetrics(name, labels, since_ms, until_ms, limit)` | Samples of one metric matching every label given, the newest `limit` (at most 20,000) oldest first, with the `total` that match (default: last hour) | `scribe metrics show`, `scribe hosts --quality` |
 | `ListMetricSeries(prefix, since_ms)` | Stored series, one per name and label set, with sample count and time span (default: last day, at most 5,000) | `scribe metrics list` |
 | `Url.List(host, limit, since_ms)` | Stored plaintext HTTP requests (URL module only) | `scribe url list` |
@@ -67,6 +68,8 @@ The standard `grpc.health.v1.Health` service is served too, with the same answer
 | `Reset(counters, caches, config)` | Zeroes counters, clears caches, reloads the config (none set = all); says which config keys need a restart | `scribe daemon reset` |
 | `Hibernate(for_s)` | Pauses processing; wakes up on its own (default and maximum `[daemon] max_hibernate`) | `scribe daemon hibernate` |
 | `Wakeup` | Resumes processing | `scribe daemon wakeup` |
+| `StartCapture(module, views, every_ms, for_ms, dry_run)` | Starts a timed capture: the module's live view stored every step (250–60,000 ms) for `for_ms` (up to the module's `capture_max`), labelled `capture = <id>`; `dry_run` only checks it and returns the estimate (`series`, `expected_rows`). One at a time: `ALREADY_EXISTS` names the running one | `scribe kperf capture` |
+| `StopCapture` | Ends the running capture early (`NOT_FOUND` when none runs) | `scribe kperf capture --stop` |
 
 ## Example
 

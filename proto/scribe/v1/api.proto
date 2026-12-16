@@ -38,6 +38,9 @@ service Scribe {
   // refuses, e.g. a section that is off), FAILED_PRECONDITION (the module isn't running).
   rpc WatchModule(WatchModuleRequest) returns (stream LiveFrame);
 
+  // Lists a module's captures: the running one, then the ended ones newest first.
+  rpc ListCaptures(ListCapturesRequest) returns (CaptureList);
+
   // Samples of one metric, the newest `limit` oldest first (`scribe metrics show`).
   rpc QueryMetrics(QueryMetricsRequest) returns (MetricPage);
   // Stored series, one per name and label set (`scribe metrics list`).
@@ -48,6 +51,12 @@ service Scribe {
   rpc SetMode(SetModeRequest) returns (SetModeReply);
   rpc EditBaseline(EditBaselineRequest) returns (EditBaselineReply);
   rpc Reset(ResetRequest) returns (ResetReply);
+  // A timed capture (`scribe kperf capture`): a module's live view stored every step for a window,
+  // samples labelled `capture = <id>`. One at a time: ALREADY_EXISTS names the running one.
+  // `dry_run` checks and estimates without starting. Other errors as `WatchModule`.
+  rpc StartCapture(StartCaptureRequest) returns (Capture);
+  // Ends the running capture early; NOT_FOUND when none runs.
+  rpc StopCapture(StopCaptureRequest) returns (Capture);
   rpc Hibernate(HibernateRequest) returns (Status);
   rpc Wakeup(WakeupRequest) returns (Status);
 }
@@ -407,6 +416,49 @@ message LiveSample {
   string name = 1;
   map<string, string> labels = 2;
   double value = 3;
+}
+
+// -------------------------------------------------------------------------------------- captures
+message StartCaptureRequest {
+  string module = 1;
+  // As `WatchModuleRequest.views`.
+  repeated string views = 2;
+  // Step in milliseconds, 250–60,000; 0 for 1,000.
+  uint32 every_ms = 3;
+  // Window in milliseconds, up to the module's `capture_max`.
+  uint64 for_ms = 4;
+  bool dry_run = 5;
+}
+message StopCaptureRequest {}
+message ListCapturesRequest {
+  string module = 1;
+  // Absent: the last 30 days.
+  optional int64 since_ms = 2;
+}
+message CaptureList {
+  repeated Capture items = 1;
+}
+message Capture {
+  // `YYYYMMDD-HHMMSS` (UTC) of its start; empty for a dry run.
+  string id = 1;
+  string module = 2;
+  repeated string views = 3;
+  uint32 every_ms = 4;
+  uint64 for_ms = 5;
+  int64 started_ms = 6;
+  // 0 while it runs.
+  int64 ended_ms = 7;
+  // Samples stored.
+  uint64 rows = 8;
+  // running, done, stopped, hibernated or failed.
+  string state = 9;
+  // Who stopped it, or why it failed.
+  string detail = 10;
+  // The module's estimate: samples per step, and rows for the window.
+  uint64 series = 11;
+  uint64 expected_rows = 12;
+  // The last frame's notes.
+  repeated string notes = 13;
 }
 
 // --------------------------------------------------------------------------------- daemon controls

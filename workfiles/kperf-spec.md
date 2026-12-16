@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) done 2026-12-16 (CI green), its cgroup counters done 2026-12-16 (CI green), step 7's live view implemented 2026-12-16 (sections and `off` / `demand` / `log` were already there from step 1) (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) done 2026-12-16 (CI green), its cgroup counters done 2026-12-16 (CI green), step 7's live view done 2026-12-16 (CI green), step 8's captures implemented 2026-12-16 (sections and `off` / `demand` / `log` were already there from step 1) (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -850,3 +850,43 @@ check came with step 1; this step adds the live stream and opening on demand.
   on the mock API. Not yet checked: a live view opening the perf probe through the keeper after
   scribed dropped root.
 
+**Step 8 (2026-12-16):** timed captures.
+
+- **A capture is a live view that scribed stores.** The module host keeps one capture at a time
+  (`modules/host/capture.rs`): it asks the module's `Live` view for a frame every step as a viewer
+  of its own (ids from `u64::MAX` down, apart from the API's), adds the label `capture = <id>` and
+  writes the samples through the module's own emitter. Nothing is kperf-specific: module-api adds
+  `CAPTURE_MIN_STEP` 250 ms, `CAPTURE_MAX_STEP` 60 s, `CAPTURE_MAX` 1 h and two `Live` methods
+  with defaults, `capture_max()` (`None`: no captures) and `series(views)` (samples per frame,
+  for the estimate). The id is the start as `YYYYMMDD-HHMMSS` UTC (`-<n>` added if two start in
+  the same second). The first frame is the baseline (no rates), so a window of N steps stores N
+  frames.
+- **Listing without a table of its own:** when a capture ends (window passed, `StopCapture`,
+  hibernation, scribed stopping, or the module refusing a frame after a reload) the host stores one
+  summary sample `<module>.capture`, value = rows stored, labels `capture`, `views`, `every_ms`,
+  `for_ms`, `started_ms`, `state` (done / stopped / hibernated / failed). `ListCaptures` reads
+  those back (default 30 days, at most 1,000) and adds the running one and the last 20 that ended
+  since scribed started (kept in memory until their summary is stored). Who stopped one and why
+  one failed are only in the in-memory list and the log.
+- **API:** `StartCapture(module, views, every_ms, for_ms, dry_run)` and `StopCapture` are control
+  calls (refusals audited like the others), `ListCaptures(module, since_ms)` a read call. A task
+  started by `StartCapture` sends a step to the main loop every `every_ms` until the host says the
+  capture ended; it doesn't depend on the client staying connected. `ALREADY_EXISTS` names the
+  running capture and when it ends.
+- **kperf:** `capture_max` (default 10m, 1s–1h; `details.capture_max_s`); `series`: `net` 7 + 6
+  per interface (from the last reading, else `max_interfaces`) + 12 drops with perf, `sched` 2 (+2
+  with perf), `cpu` with perf 3 + 3 per cgroup.
+- **CLI:** `scribe kperf capture [section …] [--every 1s] --for D [--yes] [--json]` first asks for
+  a dry run and prints the estimate; over 100,000 rows it asks on a terminal and otherwise needs
+  `--yes`. `--stop` ends the running one. `scribe kperf captures [--since 30d]`; `scribe metrics
+  show <name> --capture <id>` (all of it unless `--since`). `--pid` of 12.2 is left out: no
+  section counts per process yet (it comes with the sections that do, steps 9–10).
+- **Found:** the integration tests' daemon was resolved without the config text, so every module
+  ran with its defaults whatever the test wrote (`load_settings` sets `Settings.text`; the
+  harness didn't). Fixed in the harness (`module_settings` is now exported); the earlier tests
+  didn't depend on module settings.
+- **Checked:** the module host with kperf and a fake reader (estimate, one at a time, a sample per
+  step with its label, the summary read back, stop, hibernation, every refusal); kperf's estimate
+  and `capture_max` check; an integration test against a real scribed (250 ms for 1 s, rows equal
+  to the samples stored, the summary stored, busy and stop errors); CLI scenario on the mock API
+  (estimate line, the 100,000-row rule, list, stop, `metrics show --capture`).

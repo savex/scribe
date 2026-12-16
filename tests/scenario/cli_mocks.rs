@@ -424,3 +424,101 @@ async fn kperf_live_frames() {
     );
     assert!(err.contains("between 250ms and 10s"), "{err}");
 }
+
+/// `scribe kperf capture`, `captures` and `metrics show --capture` (kperf spec 12.2): the row
+/// estimate first; over 100,000 rows only with `--yes` when there's no terminal to ask on.
+#[tokio::test(flavor = "multi_thread")]
+async fn kperf_capture_and_captures() {
+    use scribe_api::pb;
+    let mut s = scenario("typical");
+    s.capture_series = 40;
+    s.metrics = vec![
+        (
+            "kperf.ctx_switches".into(),
+            pb::MetricPoint {
+                ts_ms: 1_800_000_001_000,
+                labels: [("capture".to_owned(), "20270115-080000".to_owned())].into(),
+                value: 4_200.0,
+            },
+        ),
+        (
+            "kperf.ctx_switches".into(),
+            pb::MetricPoint {
+                ts_ms: 1_800_000_001_000,
+                labels: Default::default(),
+                value: 3_000.0,
+            },
+        ),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("api.sock");
+    let _server = MockApiServer::start(s, &socket).unwrap();
+
+    // 250 ms for 10 minutes: 40 × 2,400 = 96,000 rows, under the line.
+    let (text, _) = out(
+        &scribe(
+            &socket,
+            &[
+                "kperf", "capture", "net", "sched", "--every", "250ms", "--for", "10m",
+            ],
+        )
+        .await,
+        0,
+    );
+    assert!(
+        text.contains(
+            "capture of net, sched every 250ms for 10m: about 40 samples a step, about 96000 rows"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("capture 20270115-080000 started"), "{text}");
+    assert!(
+        text.contains("scribe metrics show <metric> --capture 20270115-080000"),
+        "{text}"
+    );
+
+    let (_, err) = out(
+        &scribe(&socket, &["kperf", "capture", "--for", "1m"]).await,
+        1,
+    );
+    assert!(err.contains("is running"), "one at a time: {err}");
+
+    let (list, _) = out(&scribe(&socket, &["kperf", "captures"]).await, 0);
+    let row = list.lines().nth(1).unwrap();
+    assert!(
+        row.starts_with("20270115-080000  running until 2027-01-15T08:10:00"),
+        "{list}"
+    );
+    assert!(row.contains("net,sched  250ms  10m"), "{list}");
+
+    let (stopped, _) = out(&scribe(&socket, &["kperf", "capture", "--stop"]).await, 0);
+    assert_eq!(stopped, "capture 20270115-080000 stopped after 200 rows\n");
+    let (_, err) = out(&scribe(&socket, &["kperf", "capture", "--stop"]).await, 1);
+    assert!(err.contains("no capture is running"), "{err}");
+
+    // 250 ms for 20 minutes: 192,000 rows; without a terminal it needs --yes.
+    let big = ["kperf", "capture", "--every", "250ms", "--for", "20m"];
+    let (_, err) = out(&scribe(&socket, &big).await, 1);
+    assert!(err.contains("about 192000 rows; add --yes"), "{err}");
+    let mut yes = big.to_vec();
+    yes.push("--yes");
+    let (text, _) = out(&scribe(&socket, &yes).await, 0);
+    assert!(text.contains("started"), "{text}");
+
+    let (show, _) = out(
+        &scribe(
+            &socket,
+            &[
+                "metrics",
+                "show",
+                "kperf.ctx_switches",
+                "--capture",
+                "20270115-080000",
+            ],
+        )
+        .await,
+        0,
+    );
+    assert!(show.contains("capture=20270115-080000  1  4200"), "{show}");
+    assert!(!show.contains("3000"), "only the capture's samples: {show}");
+}

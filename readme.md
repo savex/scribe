@@ -162,6 +162,7 @@ scribe hosts --quality              # add round-trip time and retransmits per ho
 scribe metrics show kperf.srtt_ms --host example.com   # a metric over time
 scribe kperf status                 # what kperf collects and from where
 scribe kperf live net sched         # kperf's counters as they change, nothing stored
+scribe kperf capture --every 1s --for 5m   # store every second for five minutes
 scribe daemon hibernate --for 30m   # pause processing for a while
 scribe daemon health                # healthy / degraded / unhealthy, for scripts
 scribe audit verify                 # check the tamper-evident audit trail

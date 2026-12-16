@@ -88,6 +88,23 @@ pub fn chosen(requested: &[String], modes: &[(&'static str, Mode)]) -> Result<Sh
     Ok(shown)
 }
 
+/// About how many samples one frame of `shown` holds: `net` 7 system counters, 6 per interface
+/// and with perf the drops (total, top 10, other); `sched` 2, with perf 2 more; `cpu` with perf
+/// the 3 ratios and 3 per cgroup.
+pub fn series(shown: Shown, interfaces: usize, perf: bool, cgroups: usize) -> u64 {
+    let mut n = 0;
+    if shown.net {
+        n += 7 + 6 * interfaces as u64 + if perf { 12 } else { 0 };
+    }
+    if shown.sched {
+        n += 2 + if perf { 2 } else { 0 };
+    }
+    if shown.cpu && perf {
+        n += 3 + 3 * cgroups as u64;
+    }
+    n
+}
+
 /// One viewer's previous readings.
 #[derive(Debug, Clone)]
 pub(crate) struct Viewer {

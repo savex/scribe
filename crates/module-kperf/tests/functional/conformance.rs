@@ -57,6 +57,11 @@ fn kperf_module_conforms() {
             contains: "unknown variant",
         },
         BadConfig {
+            text: "[modules.kperf]\ncapture_max = \"2h\"\n",
+            line: 2,
+            contains: "capture_max must be between 1s and 1h",
+        },
+        BadConfig {
             text: "[modules.kperf]\nperf = true\nperf_cgroups = [\"../etc\"]\n",
             line: 3,
             contains: "is not a cgroup path",

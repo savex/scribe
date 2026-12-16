@@ -225,3 +225,28 @@ fn a_viewer_that_stops_asking_is_dropped() {
     m.idle(later(&clock, LIVE_LINGER));
     assert_eq!(m.details().unwrap()["live"]["perf"], "off");
 }
+
+#[test]
+fn captures_are_estimated_per_section_and_capped_by_capture_max() {
+    let probes = FakeProbeHost::default();
+    let (m, _clock) = started(
+        "[modules.kperf]\nperf = true\nperf_cgroups = [\"a.service\", \"b.service\"]\ncapture_max = \"30m\"\n[modules.kperf.sections]\ncpu = \"demand\"\n",
+        &probes,
+    );
+    assert_eq!(m.capture_max(), Some(Duration::from_secs(1_800)));
+    // net: 7 counters + 12 drops (no interfaces in the fake reading); sched: 2 + 2 perf;
+    // cpu: 3 ratios + 3 per cgroup.
+    assert_eq!(m.series(&views(&["net"])), Ok(19));
+    assert_eq!(m.series(&views(&["sched"])), Ok(4));
+    assert_eq!(m.series(&views(&["cpu"])), Ok(9));
+    assert_eq!(m.series(&[]), Ok(32), "every section that isn't off");
+    assert!(m.series(&views(&["fs"])).unwrap_err().contains("fs is off"));
+
+    let (plain, _) = started("[modules.kperf]\n", &probes);
+    assert_eq!(
+        plain.capture_max(),
+        Some(Duration::from_secs(600)),
+        "10 minutes by default"
+    );
+    assert_eq!(plain.series(&views(&["sched"])), Ok(2));
+}

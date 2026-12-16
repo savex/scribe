@@ -206,6 +206,11 @@ pub const LIVE_DEFAULT_STEP: Duration = Duration::from_secs(1);
 /// What a module keeps open after its last viewer left, in case one comes back.
 pub const LIVE_LINGER: Duration = Duration::from_secs(10);
 
+/// Shortest and longest step of a capture, and the longest any module may allow (kperf spec 12.2).
+pub const CAPTURE_MIN_STEP: Duration = Duration::from_millis(250);
+pub const CAPTURE_MAX_STEP: Duration = Duration::from_secs(60);
+pub const CAPTURE_MAX: Duration = Duration::from_secs(3600);
+
 /// One frame of a live view: samples named as the logged ones, nothing stored.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LiveFrame {
@@ -231,6 +236,17 @@ pub trait Live: Send {
     /// Called about every second while the module runs: close what no viewer has used for
     /// [`LIVE_LINGER`].
     fn idle(&mut self, now: SystemTime);
+    /// The longest capture of this view the module allows (its config, at most [`CAPTURE_MAX`]);
+    /// `None` (the default): no captures. A capture is a viewer whose frames scribed stores,
+    /// labelled `capture = <id>`.
+    fn capture_max(&self) -> Option<Duration> {
+        None
+    }
+    /// About how many samples one frame of `views` holds, for a capture's row estimate; a view
+    /// it refuses is an error, as in [`Live::frame`].
+    fn series(&self, _views: &[String]) -> Result<u64, String> {
+        Ok(0)
+    }
 }
 
 /// A scribed module. Lifecycle: `configure` → `start` → (`pause` ↔ `resume`, `configure`)* → `stop`;

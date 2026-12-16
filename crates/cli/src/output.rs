@@ -922,14 +922,92 @@ pub fn kperf_live(frame: &pb::LiveFrame, every: std::time::Duration) -> String {
     out
 }
 
-/// A live view's step: `250ms`, `1s`, `2.5s`.
+/// A step or window: `250ms`, `1s`, `2.5s`, `10m`, `1h`.
 fn step(every: std::time::Duration) -> String {
     let ms = every.as_millis();
     if ms < 1000 {
         format!("{ms}ms")
-    } else if ms.is_multiple_of(1000) {
-        format!("{}s", ms / 1000)
-    } else {
+    } else if !ms.is_multiple_of(1000) {
         format!("{}s", ms as f64 / 1000.0)
+    } else if ms.is_multiple_of(3_600_000) {
+        format!("{}h", ms / 3_600_000)
+    } else if ms.is_multiple_of(60_000) && ms >= 60_000 {
+        format!("{}m", ms / 60_000)
+    } else {
+        format!("{}s", ms / 1000)
     }
+}
+
+fn capture_views(views: &[String]) -> String {
+    if views.is_empty() {
+        "every section that isn't off".into()
+    } else {
+        views.join(", ")
+    }
+}
+
+/// What `scribe kperf capture` is about to store.
+pub fn capture_plan(c: &pb::Capture) -> String {
+    format!(
+        "capture of {} every {} for {}: about {} samples a step, about {} rows\n",
+        capture_views(&c.views),
+        step(std::time::Duration::from_millis(u64::from(c.every_ms))),
+        step(std::time::Duration::from_millis(c.for_ms)),
+        c.series,
+        c.expected_rows
+    )
+}
+
+/// A capture that just started.
+pub fn capture_started(c: &pb::Capture) -> String {
+    let mut out = format!(
+        "capture {} started; it ends at {}\n\
+         read it back: scribe metrics show <metric> --capture {}\n\
+         end it early: scribe kperf capture --stop\n",
+        c.id,
+        rfc3339_ms(c.started_ms + c.for_ms as i64),
+        c.id
+    );
+    for note in &c.notes {
+        let _ = writeln!(out, "note: {note}");
+    }
+    out
+}
+
+/// `scribe kperf captures`.
+pub fn captures(list: &pb::CaptureList) -> String {
+    if list.items.is_empty() {
+        return "no captures in that time\n".into();
+    }
+    let rows: Vec<Vec<String>> = list
+        .items
+        .iter()
+        .map(|c| {
+            let state = match (c.state.as_str(), c.detail.is_empty()) {
+                ("running", _) => format!(
+                    "running until {}",
+                    rfc3339_ms(c.started_ms + c.for_ms as i64)
+                ),
+                (s, true) => s.to_owned(),
+                (s, false) => format!("{s} ({})", c.detail),
+            };
+            vec![
+                c.id.clone(),
+                state,
+                if c.views.is_empty() {
+                    "all".into()
+                } else {
+                    c.views.join(",")
+                },
+                step(std::time::Duration::from_millis(u64::from(c.every_ms))),
+                step(std::time::Duration::from_millis(c.for_ms)),
+                rfc3339_ms(c.started_ms),
+                c.rows.to_string(),
+            ]
+        })
+        .collect();
+    table(
+        &["ID", "STATE", "SECTIONS", "STEP", "FOR", "STARTED", "ROWS"],
+        &rows,
+    )
 }

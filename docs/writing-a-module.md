@@ -56,7 +56,9 @@ A module never touches storage, the network or the sensor directly. It only uses
      one frame of samples for that viewer (each viewer has its own id and step, so keep rates per
      viewer), `leave` says a viewer went away and `idle` is called about every second to close
      what nobody watches (`LIVE_LINGER`, 10 s). A refused view is an `Err` with the reason; a
-     panic turns the module off, as in the hook.
+     panic turns the module off, as in the hook. Return a `capture_max` to allow timed captures
+     (`StartCapture`: scribed stores each frame labelled `capture = <id>`) and `series(views)`,
+     your estimate of samples per frame, for the row count shown before one starts.
 4. **Keep the hook fast and safe.** It runs for every connection, within a time budget, and gets
    untrusted bytes (`FlowContext::head`). It must never panic: a panic turns the module off. Read
    time only through `ModuleContext::clock`, never the system clock. `FlowContext::handshake` has

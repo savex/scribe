@@ -15,6 +15,10 @@ use scribe_module_api::{
 };
 use serde_json::Value;
 
+mod capture;
+
+pub use capture::{from_summary, CaptureError, CaptureInfo, CaptureState};
+
 /// Default time budget for one flow-hook call.
 pub const HOOK_BUDGET: Duration = Duration::from_millis(1);
 
@@ -65,6 +69,8 @@ struct Slot {
     next_tick: Option<SystemTime>,
     /// Conditions as of the last tick (id, since), to log raises and clears.
     conditions: Vec<(String, SystemTime)>,
+    /// The module's output channel, also used for its captures.
+    emitter: Option<Arc<dyn Emitter>>,
 }
 
 impl Slot {
@@ -79,6 +85,7 @@ pub struct ModuleHost {
     clock: Option<Arc<dyn Clock>>,
     data_dir: Option<PathBuf>,
     probes: Option<Arc<dyn ProbeHost>>,
+    captures: capture::Captures,
 }
 
 impl ModuleHost {
@@ -99,6 +106,7 @@ impl ModuleHost {
                 over_budget: AtomicU64::new(0),
                 next_tick: None,
                 conditions: Vec::new(),
+                emitter: None,
             });
         }
         Ok(Self {
@@ -107,6 +115,7 @@ impl ModuleHost {
             clock: None,
             data_dir: None,
             probes: None,
+            captures: capture::Captures::default(),
         })
     }
 
@@ -150,9 +159,11 @@ impl ModuleHost {
         let mut results = Vec::new();
         for slot in &mut self.slots {
             let id = slot.module.manifest().id;
+            let out = emitter(id);
+            slot.emitter = Some(out.clone());
             let ctx = ModuleContext {
                 clock: clock.clone(),
-                emitter: emitter(id),
+                emitter: out,
                 state: state.remove(id).unwrap_or_default(),
                 data_dir: self.data_dir.clone(),
                 probes: self.probes.clone().filter(|_| {
@@ -289,11 +300,30 @@ impl ModuleHost {
         viewer: u64,
         views: &[String],
     ) -> Result<(SystemTime, LiveFrame), LiveError> {
-        let now = self
+        let now = self.now()?;
+        let slot = self.live_slot(module)?;
+        let live = slot.module.live().ok_or(LiveError::NoLiveView)?;
+        match guarded(|| live.frame(viewer, views, now)) {
+            Ok(frame) => frame.map(|f| (now, f)).map_err(LiveError::Refused),
+            Err(why) => {
+                slot.failed.store(true, Ordering::Relaxed);
+                let why = format!("live view panicked: {why}");
+                *slot.failure.lock().unwrap() = Some(why.clone());
+                Err(LiveError::NotRunning(why))
+            }
+        }
+    }
+
+    fn now(&self) -> Result<SystemTime, LiveError> {
+        Ok(self
             .clock
             .as_ref()
             .ok_or_else(|| LiveError::NotRunning("modules are not started".into()))?
-            .now();
+            .now())
+    }
+
+    /// `module`'s slot when it runs or is paused (its live view says so itself).
+    fn live_slot(&mut self, module: &str) -> Result<&mut Slot, LiveError> {
         let slot = self
             .slots
             .iter_mut()
@@ -306,27 +336,13 @@ impl ModuleHost {
             )));
         }
         match &slot.state {
-            RunState::Running | RunState::Paused => {}
-            RunState::Failed(why) => {
-                return Err(LiveError::NotRunning(format!(
-                    "module {module} failed: {why}"
-                )))
-            }
-            RunState::Configured | RunState::Stopped => {
-                return Err(LiveError::NotRunning(format!(
-                    "module {module} is not running"
-                )))
-            }
-        }
-        let live = slot.module.live().ok_or(LiveError::NoLiveView)?;
-        match guarded(|| live.frame(viewer, views, now)) {
-            Ok(frame) => frame.map(|f| (now, f)).map_err(LiveError::Refused),
-            Err(why) => {
-                slot.failed.store(true, Ordering::Relaxed);
-                let why = format!("live view panicked: {why}");
-                *slot.failure.lock().unwrap() = Some(why.clone());
-                Err(LiveError::NotRunning(why))
-            }
+            RunState::Running | RunState::Paused => Ok(slot),
+            RunState::Failed(why) => Err(LiveError::NotRunning(format!(
+                "module {module} failed: {why}"
+            ))),
+            RunState::Configured | RunState::Stopped => Err(LiveError::NotRunning(format!(
+                "module {module} is not running"
+            ))),
         }
     }
 
@@ -361,6 +377,7 @@ impl ModuleHost {
     }
 
     pub fn pause(&mut self) {
+        self.capture_interrupted(CaptureState::Hibernated);
         for slot in self
             .slots
             .iter_mut()
@@ -383,6 +400,7 @@ impl ModuleHost {
     }
 
     pub fn stop(&mut self) {
+        self.capture_interrupted(CaptureState::Stopped("scribed stopping".into()));
         for slot in &mut self.slots {
             if matches!(slot.state, RunState::Running | RunState::Paused) {
                 let _ = guarded(|| slot.module.stop());

@@ -38,6 +38,10 @@ pub struct Scenario {
     /// Live frames by module id, sent in order by `WatchModule` (then the stream ends); tests
     /// set them. A module in the status without frames has no live view.
     pub live: Vec<(String, pb::LiveFrame)>,
+    /// Captures, the running one first; `StartCapture` adds one (id `20270115-080000`, started
+    /// at 1,800,000,000 s) estimating `capture_series` samples a step.
+    pub captures: Vec<pb::Capture>,
+    pub capture_series: u64,
 }
 
 fn merge(base: &mut Value, over: Value) {
@@ -135,6 +139,8 @@ impl Scenario {
             refuses_connections: doc.get("connect").is_some(),
             metrics: Vec::new(),
             live: Vec::new(),
+            captures: Vec::new(),
+            capture_series: 0,
         })
     }
 
@@ -310,6 +316,56 @@ impl Scribe for MockApi {
             .ok_or_else(|| {
                 RpcStatus::not_found(format!("module {id} is not built into this scribed"))
             })
+    }
+
+    async fn start_capture(&self, r: Request<pb::StartCaptureRequest>) -> Reply<pb::Capture> {
+        let r = r.into_inner();
+        self.with(|s| {
+            if let Some(running) = s.captures.iter().find(|c| c.state == "running") {
+                return Err(RpcStatus::already_exists(format!(
+                    "capture {} of module {} is running",
+                    running.id, running.module
+                )));
+            }
+            let every_ms = if r.every_ms == 0 { 1_000 } else { r.every_ms };
+            let mut c = pb::Capture {
+                module: r.module,
+                views: r.views,
+                every_ms,
+                for_ms: r.for_ms,
+                state: "running".into(),
+                series: s.capture_series,
+                expected_rows: s.capture_series * (r.for_ms / u64::from(every_ms)),
+                ..Default::default()
+            };
+            if !r.dry_run {
+                c.id = "20270115-080000".into();
+                c.started_ms = 1_800_000_000_000;
+                s.captures.insert(0, c.clone());
+            }
+            Ok(Response::new(c))
+        })
+    }
+
+    async fn stop_capture(&self, _: Request<pb::StopCaptureRequest>) -> Reply<pb::Capture> {
+        self.with(|s| {
+            let c = s
+                .captures
+                .iter_mut()
+                .find(|c| c.state == "running")
+                .ok_or_else(|| RpcStatus::not_found("no capture is running"))?;
+            c.state = "stopped".into();
+            c.detail = "stopped by a test".into();
+            c.ended_ms = c.started_ms + 5_000;
+            c.rows = 5 * c.series;
+            Ok(Response::new(c.clone()))
+        })
+    }
+
+    async fn list_captures(&self, _: Request<pb::ListCapturesRequest>) -> Reply<pb::CaptureList> {
+        Ok(Response::new(pb::CaptureList {
+            items: self.with(|s| s.captures.clone()),
+        }))
     }
 
     type WatchModuleStream = BoxStream<pb::LiveFrame>;

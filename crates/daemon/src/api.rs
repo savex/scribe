@@ -27,7 +27,7 @@ use tracing::{info, warn};
 
 use crate::app::Command;
 use crate::config::Settings;
-use crate::modules::{LiveError, RunState};
+use crate::modules::{CaptureError, CaptureInfo, LiveError, RunState};
 use crate::pipeline::{DaemonState, Status};
 
 /// How long a call waits for the main loop before reporting it stuck.
@@ -641,17 +641,9 @@ impl Api {
                 reply,
             })
             .await?;
-        match answer {
-            Ok((ts, frame)) => Ok(live_frame_message(ts, frame)),
-            Err(LiveError::NoModule) => Err(RpcStatus::not_found(format!(
-                "no module {module} is built and enabled"
-            ))),
-            Err(LiveError::NoLiveView) => Err(RpcStatus::unimplemented(format!(
-                "module {module} has no live view"
-            ))),
-            Err(LiveError::Refused(why)) => Err(RpcStatus::invalid_argument(why)),
-            Err(LiveError::NotRunning(why)) => Err(RpcStatus::failed_precondition(why)),
-        }
+        answer
+            .map(|(ts, frame)| live_frame_message(ts, frame))
+            .map_err(|e| live_status(module, e))
     }
 
     async fn status_now(&self) -> Result<pb::Status, RpcStatus> {
@@ -965,6 +957,128 @@ impl Scribe for Api {
                 }
             })
         })))
+    }
+
+    async fn start_capture(&self, request: Request<pb::StartCaptureRequest>) -> Reply<pb::Capture> {
+        let caller = self.control(&request, "StartCapture").await?;
+        let r = request.into_inner();
+        let every = match r.every_ms {
+            0 => scribe_module_api::LIVE_DEFAULT_STEP,
+            ms => Duration::from_millis(u64::from(ms)),
+        };
+        let window = Duration::from_millis(r.for_ms);
+        let module = r.module.clone();
+        let started = self
+            .ask(CONTROL_TIMEOUT, |reply| Command::CaptureStart {
+                module: r.module,
+                views: r.views,
+                every,
+                window,
+                dry_run: r.dry_run,
+                caller,
+                reply,
+            })
+            .await?;
+        let info = match started {
+            Ok(info) => info,
+            Err(CaptureError::Busy(running)) => {
+                return Err(RpcStatus::already_exists(format!(
+                    "capture {} of module {} is running until {}; scribe {} capture --stop ends it",
+                    running.id,
+                    running.module,
+                    scribe_core::time::rfc3339_ms(epoch_ms(running.started + running.window)),
+                    running.module
+                )))
+            }
+            Err(CaptureError::Invalid(why)) => return Err(RpcStatus::invalid_argument(why)),
+            Err(CaptureError::Live(e)) => return Err(live_status(&module, e)),
+        };
+        if !r.dry_run {
+            let api = self.clone();
+            let mut stopping = self.stopping.clone();
+            tokio::spawn(async move {
+                let mut every = tokio::time::interval(every);
+                every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                every.tick().await;
+                loop {
+                    tokio::select! {
+                        _ = every.tick() => {}
+                        _ = stopping.changed() => break,
+                    }
+                    match api
+                        .ask(LOOP_TIMEOUT, |reply| Command::CaptureStep { reply })
+                        .await
+                    {
+                        Ok(true) => {}
+                        Ok(false) | Err(_) => break,
+                    }
+                }
+            });
+        }
+        Ok(Response::new(capture_message(&info)))
+    }
+
+    async fn stop_capture(&self, request: Request<pb::StopCaptureRequest>) -> Reply<pb::Capture> {
+        let caller = self.control(&request, "StopCapture").await?;
+        let stopped = self
+            .ask(CONTROL_TIMEOUT, |reply| Command::CaptureStop {
+                caller,
+                reply,
+            })
+            .await?;
+        stopped
+            .map(|c| Response::new(capture_message(&c)))
+            .ok_or_else(|| RpcStatus::not_found("no capture is running"))
+    }
+
+    async fn list_captures(
+        &self,
+        request: Request<pb::ListCapturesRequest>,
+    ) -> Reply<pb::CaptureList> {
+        self.policy.check(&request, Access::Read)?;
+        let r = request.into_inner();
+        let module = r.module.trim().to_owned();
+        if module.is_empty() {
+            return Err(RpcStatus::invalid_argument("a module id is needed"));
+        }
+        let since = match r.since_ms {
+            Some(ms) => from_ms(ms),
+            None => SystemTime::now()
+                .checked_sub(DEFAULT_CAPTURE_WINDOW)
+                .unwrap_or(UNIX_EPOCH),
+        };
+        let mut items: Vec<CaptureInfo> = self
+            .ask(LOOP_TIMEOUT, |reply| Command::Captures { reply })
+            .await?
+            .into_iter()
+            .filter(|c| c.module == module && c.ended.is_none_or(|e| e >= since))
+            .collect();
+        let query = scribe_storage_api::MetricQuery {
+            name: format!("{module}.capture"),
+            labels: Default::default(),
+            since: Some(since),
+            until: None,
+            limit: Some(MAX_CAPTURES),
+        };
+        let stored = self
+            .storage
+            .metrics(&query)
+            .await
+            .map_err(|e| storage_error("captures", e))?;
+        for m in stored.items.into_iter().rev() {
+            let Some(c) = crate::modules::from_summary(&module, m.ts, &m.labels, m.value) else {
+                continue;
+            };
+            if !items.iter().any(|known| known.id == c.id) {
+                items.push(c);
+            }
+        }
+        // The running one first, then by start, newest first.
+        items.sort_by_key(|c| (c.ended.is_some(), std::cmp::Reverse(c.started)));
+        items.truncate(MAX_CAPTURES);
+        Ok(Response::new(pb::CaptureList {
+            items: items.iter().map(capture_message).collect(),
+        }))
     }
 
     type WatchAlertsStream = BoxStream<pb::Alert>;
@@ -1517,5 +1631,42 @@ fn live_frame_message(ts: SystemTime, frame: scribe_module_api::LiveFrame) -> pb
             })
             .collect(),
         notes: frame.notes,
+    }
+}
+
+/// `ListCaptures` without `since_ms`: the last 30 days.
+const DEFAULT_CAPTURE_WINDOW: Duration = Duration::from_secs(30 * 86_400);
+/// Most captures one `ListCaptures` returns.
+const MAX_CAPTURES: usize = 1_000;
+
+/// A live view's refusal as the API's status.
+fn live_status(module: &str, e: LiveError) -> RpcStatus {
+    match e {
+        LiveError::NoModule => {
+            RpcStatus::not_found(format!("no module {module} is built and enabled"))
+        }
+        LiveError::NoLiveView => {
+            RpcStatus::unimplemented(format!("module {module} has no live view"))
+        }
+        LiveError::Refused(why) => RpcStatus::invalid_argument(why),
+        LiveError::NotRunning(why) => RpcStatus::failed_precondition(why),
+    }
+}
+
+fn capture_message(c: &CaptureInfo) -> pb::Capture {
+    pb::Capture {
+        id: c.id.clone(),
+        module: c.module.clone(),
+        views: c.views.clone(),
+        every_ms: u32::try_from(c.every.as_millis()).unwrap_or(u32::MAX),
+        for_ms: u64::try_from(c.window.as_millis()).unwrap_or(u64::MAX),
+        started_ms: epoch_ms(c.started),
+        ended_ms: c.ended.map_or(0, epoch_ms),
+        rows: c.rows,
+        state: c.state.word().into(),
+        detail: c.state.detail(),
+        series: c.series,
+        expected_rows: c.expected_rows,
+        notes: c.notes.clone(),
     }
 }
