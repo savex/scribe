@@ -76,6 +76,10 @@ pub fn cgroup_dirs(path: &str) -> Option<[String; 2]> {
     ])
 }
 
+/// `missing@<path>`'s value for a cgroup that exists but this kernel can't count per cgroup
+/// (`EOPNOTSUPP`).
+pub const CGROUP_UNSUPPORTED: u64 = 95;
+
 /// The key telling whether hardware counters run (1) or the machine has no PMU (0); only in
 /// readings of a probe opened with hardware wanted.
 pub const PMU: &str = "pmu";
@@ -401,7 +405,14 @@ mod linux {
                         per_cpu,
                     }),
                     Err(e) => {
-                        missing.push((path.clone(), e.raw_os_error().unwrap_or(libc::EIO)));
+                        // ENOENT for a directory that exists: the kernel finds no perf_event
+                        // controller on this cgroup's hierarchy (not built in, or not enabled
+                        // there).
+                        let errno = match e.raw_os_error() {
+                            Some(libc::ENOENT) => libc::EOPNOTSUPP,
+                            other => other.unwrap_or(libc::EIO),
+                        };
+                        missing.push((path.clone(), errno));
                         break;
                     }
                 }

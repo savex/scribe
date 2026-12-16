@@ -318,6 +318,8 @@ mod cgroups {
         assert_eq!(get(CGROUP_CTX_SWITCHES), Some(10.0));
         assert_eq!(get(CGROUP_IPC), Some(1.0));
         assert_eq!(s.len(), 3, "nothing for the missing cgroup: {s:?}");
+        let unsupported = BTreeMap::from([("missing@a.service".to_owned(), 95)]);
+        assert!(missing_cgroups(Some(&unsupported))[0].contains("can't count per cgroup"));
         let warnings = missing_cgroups(Some(&now));
         assert_eq!(warnings.len(), 1);
         assert!(

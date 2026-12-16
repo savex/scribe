@@ -210,6 +210,10 @@ pub fn missing_cgroups(reading: Option<&BTreeMap<String, u64>>) -> Vec<String> {
                 2 => format!(
                     "perf_cgroups: {path} not found under /sys/fs/cgroup (not running yet?)"
                 ),
+                95 => format!(
+                    "perf_cgroups: {path}: this kernel can't count per cgroup (no perf_event \
+                     controller on its cgroup hierarchy)"
+                ),
                 n => format!(
                     "perf_cgroups: {path}: {}",
                     std::io::Error::from_raw_os_error(*n as i32)

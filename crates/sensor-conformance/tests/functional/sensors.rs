@@ -264,6 +264,11 @@ fn kperf_perf_counters_and_drops() {
             let _ = std::fs::remove_dir(&dir);
             let key = format!("task_clock@{path}");
             eprintln!("cgroup counters: {b:?}");
+            if b.get(&format!("missing@{path}")) == Some(&95) {
+                // The virtme-ng matrix kernels have no perf_event controller on cgroup v2.
+                eprintln!("this kernel can't count per cgroup: cgroup counters not checked");
+                return;
+            }
             assert!(
                 b.get(&key).copied().unwrap_or(0) > a.get(&key).copied().unwrap_or(0) + 50_000_000,
                 "{key} doesn't count the 200 ms spin in it: {a:?} → {b:?}"

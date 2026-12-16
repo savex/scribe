@@ -639,7 +639,10 @@ and after tell "no retransmit was forced" from "no event for it".
   `kperf.cgroup_ctx_switches`, `kperf.cgroup_ipc` `{cgroup}`; missing ones are a health warning
   (`not found under /sys/fs/cgroup (not running yet?)`) and the probe is opened again after 10
   intervals with one missing (one interval of system counters lost then). `--check-config` counts
-  3 more samples per cgroup. Checked in the Linux container: a child cgroup with a 200 ms shell
+  3 more samples per cgroup. A cgroup whose directory exists but whose perf open says ENOENT is
+  reported as `EOPNOTSUPP` ("this kernel can't count per cgroup"): no perf_event controller on
+  that hierarchy. The virtme-ng matrix kernels 5.8–6.18 gave ENOENT there (the privileged test
+  then skips the cgroup part); the Ubuntu runner and the Apple container count. Checked in the Linux container: a child cgroup with a 200 ms shell
   spin gave 132 ms of `task_clock` (the rest is `date` forks waiting), the missing one ENOENT.
 - **Checked:** decoding and scaling tests on every system; the module with a fake host; in the
   Linux container (6.18, arm64 VM, paranoid 2, root): software counters move, `pmu` 0 and no
