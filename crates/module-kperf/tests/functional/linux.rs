@@ -201,4 +201,14 @@ full avg10=0.75 avg60=0.10 avg300=0.00 total=2345
         assert_eq!(snap.mem.pressure, None);
         assert_eq!(snap.disks.len(), 1);
     }
+
+    #[test]
+    fn dirty_and_writeback_pages_come_from_meminfo() {
+        use scribe_module_kperf::linux::file_cache_from;
+        let c = file_cache_from(Some(
+            "MemTotal: 100 kB\nDirty:  2048 kB\nWriteback:   0 kB\n",
+        ));
+        assert_eq!((c.dirty, c.writeback), (Some(2 << 20), Some(0)));
+        assert_eq!(file_cache_from(None).dirty, None);
+    }
 }

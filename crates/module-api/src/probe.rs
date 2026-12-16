@@ -28,8 +28,37 @@ pub const SKB_DROP: &str = "skb_drop";
 pub const PERF: &str = "perf";
 /// Separates an event from its cgroup in [`PERF`]'s keys.
 pub const CGROUP_SEP: char = '@';
+/// System calls (`raw_syscalls` `sys_enter` / `sys_exit`): `calls/<name>` per system call
+/// (`calls/(other)` past the table), `errors` (calls that returned an error), and per program
+/// `comm/<name>` ([`COMM_OTHER`] past the table).
+pub const SYSCALLS: &str = "syscalls";
+/// File opens (`open`, `openat`, `openat2` on return): `opens`, `errors`, and per program
+/// `comm/<name>`.
+pub const OPENS: &str = "opens";
+/// Block I/O from issue to completion: `latency/<k>` (log2 µs buckets as
+/// [`HISTOGRAM_BUCKETS`]) and `size/<k>` (log2 KiB buckets, the same count).
+pub const BLOCK_IO: &str = "block_io";
+/// Programs started and signals: `execs`, `forks`, `signal/<SIGNAME>` per signal generated, and
+/// per program started `comm/<name>`.
+pub const PROC_EVENTS: &str = "proc_events";
+/// Kernel tracepoints counted with perf (counting only), each of [`ProbeOptions::tracepoints`]
+/// as `<subsystem>:<name>`; one that couldn't be opened gives `missing/<subsystem>:<name>` with
+/// the OS error number.
+pub const TRACEPOINTS: &str = "tracepoints";
 /// The probes a host knows.
-pub const PROBES: [&str; 4] = [RUNQLAT, TCP_RETRANSMIT, SKB_DROP, PERF];
+pub const PROBES: [&str; 9] = [
+    RUNQLAT,
+    TCP_RETRANSMIT,
+    SKB_DROP,
+    PERF,
+    SYSCALLS,
+    OPENS,
+    BLOCK_IO,
+    PROC_EVENTS,
+    TRACEPOINTS,
+];
+/// Programs counted by name past a probe's table (256 names a CPU since it opened).
+pub const COMM_OTHER: &str = "(other)";
 /// [`SKB_DROP`]'s key on kernels without drop reasons.
 pub const DROP_UNKNOWN: &str = "unknown";
 
@@ -47,6 +76,8 @@ pub struct ProbeOptions {
     /// `perf`: also count these cgroups (paths below the cgroup root, e.g.
     /// `system.slice/nginx.service`).
     pub cgroups: Vec<String>,
+    /// `tracepoints`: the tracepoints to count, as `<subsystem>:<name>`.
+    pub tracepoints: Vec<String>,
 }
 
 /// What one read of a probe gives.

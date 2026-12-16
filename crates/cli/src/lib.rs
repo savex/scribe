@@ -223,7 +223,8 @@ pub enum KperfCommand {
     },
     /// A live view of kperf's counters, refreshed every step until Ctrl-C; nothing is stored
     Live {
-        /// Sections to show (net, sched, cpu, mem, disk); none: every one that isn't off
+        /// Sections to show (net, sched, cpu, mem, disk, fs, syscalls, tracepoints); none: every
+        /// one that isn't off
         sections: Vec<String>,
         /// Step between frames, 250ms to 10s
         #[arg(long, value_name = "DURATION", default_value = "1s", value_parser = parse_step)]
@@ -237,7 +238,8 @@ pub enum KperfCommand {
     },
     /// Store kperf's counters every step for a while (a timed capture), then stop by itself
     Capture {
-        /// Sections to capture (net, sched, cpu, mem, disk); none: every one that isn't off
+        /// Sections to capture (net, sched, cpu, mem, disk, fs, syscalls, tracepoints); none: every
+        /// one that isn't off
         sections: Vec<String>,
         /// Step, 250ms to 60s
         #[arg(long, value_name = "DURATION", default_value = "1s", value_parser = parse_capture_step)]

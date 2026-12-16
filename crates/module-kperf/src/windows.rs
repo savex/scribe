@@ -342,6 +342,7 @@ mod sys {
             cpu: cpu(),
             mem: memory_from(faults, reads, pages_in, pages_out, available_memory()),
             disks,
+            file_cache: Default::default(),
         }
     }
 }

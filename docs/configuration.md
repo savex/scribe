@@ -148,7 +148,8 @@ the host name; scribed never decrypts anything.
 `[modules.kperf]` measures how well connections work: the handshake time, smoothed round-trip time
 and retransmits per host, DNS answer times per resolver, and system-wide TCP, UDP and interface
 counters. It can also log CPU use, memory (page faults, swap, memory available) and disk I/O, and
-on Linux run-queue latency (how long programs wait for a CPU). It writes metric samples every
+on Linux run-queue latency (how long programs wait for a CPU), system calls, file opens, disk I/O
+times and sizes, programs started and signals, and tracepoint counts. It writes metric samples every
 `interval`, read back with `scribe metrics show`, `scribe hosts
 --quality` and `scribe kperf status`.
 
@@ -173,6 +174,12 @@ sched = "demand"          # "log" adds the load and, on Linux, run-queue latency
 cpu = "demand"            # "log" adds CPU %; with perf = true IPC, misses, stalls, scribed's own cost
 mem = "demand"            # "log" adds page faults, swap, memory available (and pressure on Linux)
 disk = "demand"           # "log" adds I/O per disk: operations, MB, average time (and % busy on Linux)
+fs = "off"                # Linux: file opens, failed opens, dirty and writeback pages
+syscalls = "off"          # Linux: system calls per second, the busiest calls and programs, error share
+tracepoints = "off"       # Linux: counts of the tracepoints in [modules.kperf.tracepoints]
+
+[modules.kperf.tracepoints]
+allow = ["skb:kfree_skb", "tcp:tcp_retransmit_skb", "sched:sched_switch"]   # at most 32
 ```
 
 The `cpu`, `mem` and `disk` sections read the system's own tables and need no privileges:
@@ -192,6 +199,24 @@ Disks are whole devices with some I/O (on Linux the ones `/sys/block/<name>/devi
 partitions, loop or device-mapper volumes), at most 16, by name. Each logged section adds rows:
 `cpu` 1 an interval, `mem` 6, `disk` 6 per disk.
 
+On Linux, kernel probes add more. They need scribed to start as root (it keeps `CAP_BPF` and
+`CAP_PERFMON`), kernel 5.8 or later (6.0 on arm64); `fs` and `tracepoints` also need tracefs
+(`/sys/kernel/tracing`, mounted on most systems). `fs`, `syscalls` and `tracepoints` exist only
+on Linux: elsewhere anything but `off` is a config error. A probe that can't load is a warning in
+`scribe daemon health`, and the section's other values are still logged. Programs are named by
+the kernel's short name (at most 15 characters), never a path or command line.
+
+| Section | Metric |
+|---|---|
+| `sched` | `kperf.execs`, `kperf.forks` per second, `kperf.execs {program}` (5 busiest), `kperf.signals` and `{signal}` (10 most frequent) |
+| `disk` | `kperf.io_latency_ms {stat = p50, p99}` over all disks, `kperf.io_latency_us {le}` and `kperf.io_size_kb {le}` (cumulative log2 buckets) |
+| `fs` | `kperf.opens`, `kperf.open_errors` per second, `kperf.opens {program}`, `kperf.dirty_mb`, `kperf.writeback_mb` |
+| `syscalls` | `kperf.syscalls` per second, `{syscall}` (10 busiest), `{program}` (5 busiest), `kperf.syscall_error_ratio` |
+| `tracepoints` | `kperf.tracepoint {tracepoint}` per second for each name in `allow` (`subsystem:name`; one the kernel lacks is a warning) |
+
+Names past the busiest are added up as `(other)`. Logged, these add about 20 rows an interval for
+`sched`, 40 for `disk`, 10 for `fs`, 19 for `syscalls` and one per tracepoint.
+
 With `perf = true`, Linux adds system-wide context switches and CPU migrations per second
 (`sched = "log"`), packets the kernel dropped per second with the 10 most frequent reasons
 (`kperf.skb_drops`, with `net = "log"`; one count, reason `unknown`, before Linux 5.17), and with
@@ -208,13 +233,13 @@ again every 10 intervals. These need scribed to start as root (it keeps `CAP_PER
 older Ubuntu kernels with `kernel.perf_event_paranoid` above 2, the counters are refused:
 `scribe daemon health` names the setting; lower it to 2 yourself if you want them.
 
-`scribe kperf live [net] [sched] [cpu] [mem] [disk] [--every 1s]` shows the same counters as they change, a
+`scribe kperf live [section …] [--every 1s]` shows the same counters as they change, a
 frame every step (250ms to 10s) until Ctrl-C, and stores nothing. It shows any section that is
 `demand` or `log` (all of those without arguments; `off` ones are refused), with rates since its
-own last frame. With `perf = true` the perf counters and drop probe a viewer needs are opened for
-it, also when nothing is logged, and closed 10 s after the last viewer leaves; at most 8 viewers
-at a time. Per-host values and run-queue latency stay per `interval`; `fs`, `syscalls` and
-`tracepoints` come in a later version.
+own last frame. The probes a viewer needs (with `perf = true` the perf counters and drop probe;
+on Linux the kernel probes of the sections above) are opened for it, also when nothing is
+logged, and closed 10 s after the last viewer leaves; at most 8 viewers at a time. Per-host
+values and run-queue latency stay per `interval`.
 
 `scribe kperf capture [section …] --every 1s --for 60s` stores the same frames for a while, a
 sample per series every step (250ms to 60s), labelled `capture=<id>`, then stops by itself

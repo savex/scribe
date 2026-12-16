@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) done 2026-12-16 (CI green), its cgroup counters done 2026-12-16 (CI green), step 7's live view done 2026-12-16 (CI green), step 8's captures done 2026-12-16 (CI green), step 9's `cpu`, `mem` and `disk` implemented 2026-12-16 (sections and `off` / `demand` / `log` were already there from step 1) (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) done 2026-12-16 (CI green), its cgroup counters done 2026-12-16 (CI green), step 7's live view done 2026-12-16 (CI green), step 8's captures done 2026-12-16 (CI green), step 9's `cpu`, `mem` and `disk` done 2026-12-16 (CI green), step 10's kernel probes implemented 2026-12-16 (sections and `off` / `demand` / `log` were already there from step 1) (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -939,3 +939,35 @@ check came with step 1; this step adds the live stream and opening on demand.
   disk, the cap), the module logging the three sections and showing `mem` / `disk` live without
   perf, the stall ratios with a PMU that has one pair, and the real readers: macOS (disk0, 9.8 GB
   available), the Linux container (`vda`–`vdc`; no PSI there), Windows on the CI runner.
+
+**Step 10 (2026-12-16):** kernel probes and tracepoint counts (spec 12.1), Linux only.
+
+- **Probes** (module-api `probe`, now nine): `syscalls` (`tp_btf/sys_enter` counts by number into
+  512 slots, slot 511 for higher numbers; `sys_exit` counts returns in −4095…−1 as errors),
+  `opens` (`tracepoint/syscalls/sys_exit_openat`, plus `sys_exit_open` and `sys_exit_openat2`
+  where tracefs lists them; arm64 has no `open`), `block_io` (`tp_btf/block_rq_issue` stamps the
+  request in an LRU hash of 10,240, `block_rq_complete` adds log2 µs and log2 KiB; the issue
+  tracepoint took the queue as its first argument before 5.11, so there are two programs and Rust
+  picks one by `uname` release: a ctx offset that depends on a run-time value is refused by the
+  verifier), `proc_events` (`sched_process_exec`, `sched_process_fork`, `signal_generate` by
+  signal number) and `tracepoints` (perf `PERF_TYPE_TRACEPOINT` counters, one per allowlisted
+  name and CPU, ids from tracefs on the privileged side; keys `<sys>:<name>`, `missing/<name>` =
+  errno).
+- **Maps:** per-CPU arrays (`BPF_F_MMAPABLE`, one entry per possible CPU, sized at load), so no
+  atomics; read through mmap. Programs per CPU in a 256-slot table hashed by `comm` (FNV-1a, 4
+  probes, then `(other)`); the module merges them by name. System call names from libc's `SYS_*`
+  for x86_64 (360) and aarch64 (302), else `syscall_<n>`.
+- **Module:** a logged section opens its probe at start (and on reload), closed while
+  hibernating; a live viewer's sections open theirs on demand like perf. `fs`, `syscalls`,
+  `tracepoints` other than `off` on another system is a config error (`KperfModule::as_linux`
+  tests it anywhere). `[modules.kperf.tracepoints] allow` (≤ 32, `subsystem:name` of lower-case
+  letters, digits, `_`), default `skb:kfree_skb`, `tcp:tcp_retransmit_skb`,
+  `sched:sched_switch`. `fs` also logs `kperf.dirty_mb` / `writeback_mb` from `/proc/meminfo`.
+- **Series:** see section 12.1's table; busiest 10 names and 5 programs per interval, the rest as
+  `(other)`; `io_latency_ms {stat = p50 | p99}` over all disks next to step 9's per-disk `avg`;
+  buckets reported up to 2^24 µs and 2^14 KiB.
+- **Estimates:** frames: `syscalls` 19, `fs` 8 + 2, `disk` 40 more, `sched` 20 more, one per
+  tracepoint; `--check-config` rows a day add the same for logged sections on Linux.
+- **Checked:** map decoding on any system, sample arithmetic, the module opening probes for logged
+  and watched sections; the probes on kernel 6.18 arm64 in the privileged container (with tracefs
+  mounted; without it `opens` fails to attach and a tracepoint reads as missing, both reported).

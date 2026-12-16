@@ -1,6 +1,7 @@
 //! Functional tests for `scribe_module_kperf`.
 
 mod conformance;
+mod events;
 mod health;
 mod linux;
 mod live;

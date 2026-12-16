@@ -10,6 +10,9 @@ const ALL: Wanted = Wanted {
     cpu: true,
     mem: true,
     disk: true,
+    fs: true,
+    syscalls: true,
+    tracepoints: true,
 };
 
 fn iface(name: &str, bytes_in: u64, bytes_out: u64) -> Interface {
@@ -296,4 +299,25 @@ mod system {
         let names: Vec<&str> = kept.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["sda", "sdc"]);
     }
+}
+
+#[test]
+fn fs_reports_the_page_cache_waiting_to_be_written() {
+    use scribe_module_kperf::FileCache;
+    let snap = |dirty| Snapshot {
+        file_cache: FileCache {
+            dirty: Some(dirty),
+            writeback: None,
+        },
+        ..Snapshot::default()
+    };
+    let fs = Wanted {
+        fs: true,
+        ..Wanted::default()
+    };
+    let out = samples(&snap(0), &snap(3 << 20), Duration::from_secs(60), fs);
+    let dirty: Vec<_> = out.iter().filter(|s| s.name == "kperf.dirty_mb").collect();
+    assert_eq!(dirty.len(), 1);
+    assert_eq!(dirty[0].value, 3.0);
+    assert!(out.iter().all(|s| s.name != "kperf.writeback_mb"));
 }

@@ -4,8 +4,9 @@
 //! ones, so a live view never disturbs an interval) and closed [`LIVE_LINGER`] after the last
 //! viewer left.
 //!
-//! This version serves `net`, `sched`, `cpu`, `mem` and `disk`: the system's counters, perf
-//! counters and drops by reason. Per-host values (tier 2) and `runqlat` stay per interval.
+//! Every section can be watched: the system's counters, perf counters, drops by reason and the
+//! step 10 probes ([`crate::events`]), opened for the union of the viewers' sections. Per-host
+//! values (tier 2) and `runqlat` stay per interval.
 //!
 //! [`LIVE_LINGER`]: scribe_module_api::LIVE_LINGER
 
@@ -16,8 +17,17 @@ use crate::perf::Counted;
 use crate::snapshot::Snapshot;
 use crate::Mode;
 
-/// Sections a live view can show in this version.
-pub const LIVE_SECTIONS: [&str; 5] = ["net", "sched", "cpu", "mem", "disk"];
+/// Sections a live view can show.
+pub const LIVE_SECTIONS: [&str; 8] = [
+    "net",
+    "sched",
+    "cpu",
+    "mem",
+    "disk",
+    "fs",
+    "syscalls",
+    "tracepoints",
+];
 /// Viewers at a time.
 pub const MAX_VIEWERS: usize = 8;
 
@@ -88,6 +98,9 @@ pub fn series(shown: Shown, interfaces: usize, disks: usize, perf: bool, cgroups
     if shown.disk {
         n += 6 * disks as u64;
     }
+    if shown.fs {
+        n += 2;
+    }
     n
 }
 
@@ -100,6 +113,8 @@ pub(crate) struct Viewer {
     pub snap: Option<(SystemTime, Snapshot)>,
     pub perf: Option<(SystemTime, BTreeMap<String, u64>)>,
     pub drops: Option<(SystemTime, BTreeMap<String, u64>)>,
+    /// Its last reading of each step 10 probe.
+    pub bpf: BTreeMap<&'static str, (SystemTime, BTreeMap<String, u64>)>,
 }
 
 impl Viewer {
@@ -110,6 +125,7 @@ impl Viewer {
             snap: None,
             perf: None,
             drops: None,
+            bpf: BTreeMap::new(),
         }
     }
 }
@@ -120,6 +136,8 @@ pub(crate) struct LiveState {
     pub viewers: BTreeMap<u64, Viewer>,
     pub perf: Counted,
     pub drops: Counted,
+    /// The step 10 probes the viewers' sections need.
+    pub bpf: BTreeMap<&'static str, Counted>,
     /// When the last viewer left (the probes close [`LIVE_LINGER`] later).
     ///
     /// [`LIVE_LINGER`]: scribe_module_api::LIVE_LINGER
@@ -138,6 +156,7 @@ impl LiveState {
         self.viewers.clear();
         self.perf.close();
         self.drops.close();
+        self.bpf.clear();
         self.empty_since = None;
     }
 }

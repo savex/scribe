@@ -153,6 +153,7 @@ fn kperf_probes_load_and_read() {
                 tgid: Some(u32::MAX),
                 hardware: false,
                 cgroups: Vec::new(),
+                tracepoints: Vec::new(),
             },
         )
         .expect("runqlat for one process");
@@ -181,6 +182,7 @@ fn kperf_perf_counters_and_drops() {
         tgid: None,
         hardware: true,
         cgroups: Vec::new(),
+        tracepoints: Vec::new(),
     };
     let mut perf = match host.open(PERF, &options) {
         Ok(p) => p,
@@ -246,6 +248,7 @@ fn kperf_perf_counters_and_drops() {
                         tgid: None,
                         hardware: false,
                         cgroups: vec![path.clone(), "no-such.slice/x.service".into()],
+                        tracepoints: Vec::new(),
                     },
                 )
                 .expect("perf with cgroups");
@@ -303,6 +306,107 @@ fn kperf_perf_counters_and_drops() {
         counts.values().sum::<u64>() > 0,
         "no drops counted: {counts:?}"
     );
+}
+
+/// kperf's step 10 probes (spec 12.1) load, attach and count on this kernel: system calls, opens,
+/// block I/O, programs started and signals, and allowlisted tracepoints (with a name the kernel
+/// doesn't have reported as missing). `opens` and `tracepoints` need tracefs; without it they say
+/// so and the rest is still checked.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs root, or CAP_BPF and CAP_PERFMON; kernel 5.8+ (6.0+ on arm64)"]
+fn kperf_step10_probes_count() {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use scribe_module_api::probe::{BLOCK_IO, OPENS, PROC_EVENTS, SYSCALLS, TRACEPOINTS};
+    use scribe_module_api::{ProbeHost, ProbeOptions, ProbeReading};
+    use scribe_sensor_linux::probes::LinuxProbeHost;
+
+    let host = LinuxProbeHost::new(Arc::new(|job| job()));
+    let counters = |probe: &mut Box<dyn scribe_module_api::Probe>| -> BTreeMap<String, u64> {
+        match probe.read().expect("read") {
+            ProbeReading::Counters(c) => c,
+            other => panic!("not counters: {other:?}"),
+        }
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("f");
+    std::fs::write(&file, b"x").unwrap();
+
+    let mut syscalls = host
+        .open(SYSCALLS, &ProbeOptions::default())
+        .unwrap_or_else(|e| panic!("syscalls: {e}"));
+    for _ in 0..100 {
+        let _ = std::fs::metadata(&file);
+    }
+    let c = counters(&mut syscalls);
+    let calls: u64 = c
+        .iter()
+        .filter(|(k, _)| k.starts_with("calls/"))
+        .map(|(_, v)| v)
+        .sum();
+    assert!(calls >= 100, "syscalls: {c:?}");
+    assert!(
+        c.keys()
+            .any(|k| k.starts_with("calls/") && !k.contains("syscall_")),
+        "named calls: {c:?}"
+    );
+    assert!(c.keys().any(|k| k.starts_with("comm/")), "programs: {c:?}");
+    drop(syscalls);
+
+    match host.open(OPENS, &ProbeOptions::default()) {
+        Ok(mut opens) => {
+            for _ in 0..20 {
+                let _ = std::fs::File::open(&file);
+            }
+            let _ = std::fs::File::open(dir.path().join("missing"));
+            let c = counters(&mut opens);
+            assert!(c["opens"] >= 21, "opens: {c:?}");
+            assert!(c["errors"] >= 1, "a failed open: {c:?}");
+        }
+        Err(e) if e.to_string().contains("tracefs") => {
+            eprintln!("opens not checked (no tracefs here): {e}");
+        }
+        Err(e) => panic!("opens: {e}"),
+    }
+
+    let mut block = host
+        .open(BLOCK_IO, &ProbeOptions::default())
+        .unwrap_or_else(|e| panic!("block_io: {e}"));
+    let c = counters(&mut block);
+    assert!(
+        c.contains_key("latency/0") && c.contains_key("size/26"),
+        "{c:?}"
+    );
+    drop(block);
+
+    let mut procs = host
+        .open(PROC_EVENTS, &ProbeOptions::default())
+        .unwrap_or_else(|e| panic!("proc_events: {e}"));
+    for _ in 0..3 {
+        std::process::Command::new("true").status().unwrap();
+    }
+    let c = counters(&mut procs);
+    assert!(c["execs"] >= 3 && c["forks"] >= 3, "proc_events: {c:?}");
+    assert!(c.get("comm/true").copied().unwrap_or(0) >= 3, "{c:?}");
+    assert!(c.get("signal/SIGCHLD").copied().unwrap_or(0) >= 3, "{c:?}");
+    drop(procs);
+
+    let options = ProbeOptions {
+        tracepoints: vec!["sched:sched_switch".into(), "nosuch:event".into()],
+        ..ProbeOptions::default()
+    };
+    let mut tps = host
+        .open(TRACEPOINTS, &options)
+        .unwrap_or_else(|e| panic!("tracepoints: {e}"));
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let c = counters(&mut tps);
+    assert_eq!(c.get("missing/nosuch:event"), Some(&2), "{c:?}");
+    match c.get("missing/sched:sched_switch") {
+        Some(errno) => eprintln!("sched:sched_switch not counted (errno {errno}): no tracefs?"),
+        None => assert!(c["sched:sched_switch"] > 0, "{c:?}"),
+    }
 }
 
 #[cfg(windows)]

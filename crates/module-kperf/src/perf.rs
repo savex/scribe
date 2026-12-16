@@ -187,6 +187,7 @@ pub fn perf_options(
         tgid: None,
         hardware: cpu && hardware,
         cgroups: if cpu { cgroups.to_vec() } else { Vec::new() },
+        tracepoints: Vec::new(),
     })
 }
 

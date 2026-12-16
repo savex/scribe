@@ -97,6 +97,7 @@ fn perf_counters_give_rates_and_ratios_per_interval() {
             tgid: None,
             hardware: true,
             cgroups: Vec::new(),
+            tracepoints: Vec::new(),
         }
     )));
     assert!(m.manifest().needs.privileges.contains(&Privilege::Bpf));
@@ -150,6 +151,7 @@ fn settings_choose_the_probes() {
             tgid: None,
             hardware: false,
             cgroups: Vec::new(),
+            tracepoints: Vec::new(),
         }
     )));
     assert!(

@@ -154,7 +154,12 @@ query = "redact_values"
 # cpu = "demand"          # CPU % (perf = true adds the PMU ratios)
 # mem = "demand"          # page faults, swap, memory available (pressure on Linux)
 # disk = "demand"         # I/O per disk: operations, MB, average time (% busy on Linux)
-# fs, syscalls, tracepoints = "off": these can't be logged yet
+# fs = "off"              # Linux probes: file opens and failures; dirty and writeback pages
+# syscalls = "off"        # Linux probes: system calls per second, busiest calls and programs
+# tracepoints = "off"     # Linux: counts of the tracepoints below
+# (on Linux, sched and disk also take probes: execs, forks, signals; I/O time and size buckets)
+# [modules.kperf.tracepoints]
+# allow = ["skb:kfree_skb", "tcp:tcp_retransmit_skb", "sched:sched_switch"]  # at most 32
 # [modules.kperf.health]  # conditions shown by `scribe daemon health` as degraded; 0 turns one off
 # enabled = true
 # retrans_ratio = 0.05    # kperf.retrans_high: share of TCP segments sent again (>= 1,000 sent)

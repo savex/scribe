@@ -26,6 +26,9 @@ fn label(s: &MetricSample, key: &str) -> Option<String> {
     s.labels.get(key).cloned()
 }
 
+/// One more probe on Linux, where `sched = "log"` also opens `proc_events` (step 10).
+const LINUX: usize = if cfg!(target_os = "linux") { 1 } else { 0 };
+
 mod histogram {
     use super::*;
 
@@ -116,6 +119,7 @@ mod runqlat {
                 tgid: Some(std::process::id()),
                 hardware: false,
                 cgroups: Vec::new(),
+                tracepoints: Vec::new(),
             }
         )));
         tick(&mut m, &clock);
@@ -147,14 +151,15 @@ mod runqlat {
                 tgid: None,
                 hardware: false,
                 cgroups: Vec::new(),
+                tracepoints: Vec::new(),
             }
         );
         assert_eq!(
             m.effective_config().unwrap()["runq_scope"].as_str(),
             Some("all")
         );
-        // runqlat and tcp_retransmit.
-        assert_eq!(probes.open_now(), 2);
+        // runqlat and tcp_retransmit (and on Linux proc_events for sched = "log").
+        assert_eq!(probes.open_now(), 2 + LINUX);
     }
 
     #[test]
@@ -189,11 +194,11 @@ mod runqlat {
     fn hibernation_closes_the_probes_and_waking_opens_them_again() {
         let probes = FakeProbeHost::default();
         let (mut m, _clock, _emitter) = started(SCHED_LOG, &probes);
-        assert_eq!(probes.open_now(), 2);
+        assert_eq!(probes.open_now(), 2 + LINUX);
         m.pause();
         assert_eq!(probes.open_now(), 0);
         m.resume();
-        assert_eq!(probes.open_now(), 2);
+        assert_eq!(probes.open_now(), 2 + LINUX);
         m.stop();
         assert_eq!(probes.open_now(), 0);
     }

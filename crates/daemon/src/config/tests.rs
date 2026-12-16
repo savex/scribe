@@ -871,16 +871,35 @@ mod functional {
             "{:?}",
             with_perf.warnings
         );
-        // cpu, mem and disk logged: 1 + 6 + 12 more a minute.
+        // cpu, mem and disk logged: 1 + 6 + 12 more a minute; on Linux 40 more for the block
+        // I/O histograms.
         let sections = resolve_text(&format!(
             "{kperf}[modules.kperf.sections]\ncpu = \"log\"\nmem = \"log\"\ndisk = \"log\"\n\
              [[storage.sinks]]\nname = \"history\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/events.db\"\nretention = \"\"\n"
         ));
+        let rows = if cfg!(target_os = "linux") {
+            264_960
+        } else {
+            207_360
+        };
         assert!(
-            sections.warnings[0].contains("about 207360 metric rows a day"),
+            sections.warnings[0].contains(&format!("about {rows} metric rows a day")),
             "{:?}",
             sections.warnings
         );
+        if cfg!(target_os = "linux") {
+            // syscalls (19), fs (10) and two tracepoints logged: 125 + 31 a minute.
+            let probes = resolve_text(&format!(
+                "{kperf}[modules.kperf.sections]\nsyscalls = \"log\"\nfs = \"log\"\ntracepoints = \"log\"\n\
+                 [modules.kperf.tracepoints]\nallow = [\"skb:kfree_skb\", \"sched:sched_switch\"]\n\
+                 [[storage.sinks]]\nname = \"history\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/events.db\"\nretention = \"\"\n"
+            ));
+            assert!(
+                probes.warnings[0].contains("about 224640 metric rows a day"),
+                "{:?}",
+                probes.warnings
+            );
+        }
         let without = resolve_text(
             "[[storage.sinks]]\nname = \"history\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/events.db\"\nretention = \"\"\n",
         );

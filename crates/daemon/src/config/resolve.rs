@@ -557,6 +557,14 @@ const KPERF_PERF_SAMPLES: u64 = 22;
 /// Added by logging `cpu` (CPU %), `mem` (faults, swap, pressure, available) and `disk` (six per
 /// disk, two disks) (step 9).
 const KPERF_SECTION_SAMPLES: [(&str, u64); 3] = [("cpu", 1), ("mem", 6), ("disk", 12)];
+/// Added on Linux by the kernel probes of logged sections (step 10): `sched` execs, forks and
+/// signals with the busiest names and programs; `disk` I/O time and size buckets; `fs` opens,
+/// their programs and dirty pages; `syscalls` the total, error ratio, names and programs.
+/// `tracepoints` adds one per allowlisted name.
+const KPERF_PROBE_SAMPLES: [(&str, u64); 4] =
+    [("sched", 20), ("disk", 40), ("fs", 10), ("syscalls", 19)];
+/// `[modules.kperf.tracepoints] allow` by default.
+const KPERF_DEFAULT_TRACEPOINTS: u64 = 3;
 /// Bytes per metric row on SQLite, index included (kperf spec 7).
 const METRIC_ROW_BYTES: u64 = 60;
 /// Longest retention for metrics before `--check-config` suggests a separate sink.
@@ -590,7 +598,23 @@ pub(crate) fn kperf_retention_warnings(config: &Config) -> Vec<String> {
         .iter()
         .filter(|(name, _)| mode(name) == Some("log"))
         .map(|(_, n)| n)
-        .sum();
+        .sum::<u64>()
+        + if cfg!(target_os = "linux") {
+            let tracepoints = (mode("tracepoints") == Some("log")).then(|| {
+                value("tracepoints")
+                    .and_then(|t| t.get("allow"))
+                    .and_then(toml::Value::as_array)
+                    .map_or(KPERF_DEFAULT_TRACEPOINTS, |a| a.len() as u64)
+            });
+            KPERF_PROBE_SAMPLES
+                .iter()
+                .filter(|(name, _)| mode(name) == Some("log"))
+                .map(|(_, n)| n)
+                .sum::<u64>()
+                + tracepoints.unwrap_or(0)
+        } else {
+            0
+        };
     let hosts = net_logged
         && value("hosts")
             .and_then(toml::Value::as_bool)

@@ -17,9 +17,14 @@
 
 use std::collections::BTreeMap;
 
-/// `PERF_TYPE_HARDWARE`, `PERF_TYPE_SOFTWARE`.
+/// `PERF_TYPE_HARDWARE`, `PERF_TYPE_SOFTWARE`, `PERF_TYPE_TRACEPOINT`.
 pub const TYPE_HARDWARE: u32 = 0;
 pub const TYPE_SOFTWARE: u32 = 1;
+pub const TYPE_TRACEPOINT: u32 = 2;
+/// Tracepoints the `tracepoints` probe counts at most.
+pub const MAX_TRACEPOINTS: usize = 32;
+/// Where tracefs is mounted, in the order tried.
+pub const TRACEFS: [&str; 2] = ["/sys/kernel/tracing", "/sys/kernel/debug/tracing"];
 /// `PERF_ATTR_SIZE_VER1`: up to `config2`.
 pub const ATTR_SIZE: usize = 72;
 /// `PERF_FORMAT_TOTAL_TIME_ENABLED | PERF_FORMAT_TOTAL_TIME_RUNNING | PERF_FORMAT_GROUP`.
@@ -97,6 +102,24 @@ pub const CGROUP_UNSUPPORTED: u64 = 95;
 /// The key telling whether hardware counters run (1) or the machine has no PMU (0); only in
 /// readings of a probe opened with hardware wanted.
 pub const PMU: &str = "pmu";
+
+/// A tracepoint name as `<subsystem>:<name>`, both parts lower-case letters, digits and `_`:
+/// its two parts, else `None` (so a name can't reach outside tracefs' `events/`).
+pub fn tracepoint_parts(name: &str) -> Option<(&str, &str)> {
+    let (sys, event) = name.split_once(':')?;
+    let ok = |p: &str| {
+        !p.is_empty()
+            && p.len() <= 64
+            && p.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+    };
+    (ok(sys) && ok(event)).then_some((sys, event))
+}
+
+/// The `tracepoints` probe's key for a tracepoint that couldn't be opened.
+pub fn tracepoint_missing(name: &str) -> String {
+    format!("missing/{name}")
+}
 
 /// `struct perf_event_attr` (first [`ATTR_SIZE`] bytes) counting one event; `exclude_hv`.
 pub fn attr(kind: u32, config: u64) -> [u8; ATTR_SIZE] {
@@ -253,7 +276,7 @@ pub fn sum_drops(region: &[u8]) -> Vec<u64> {
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::{drop_reason_names, open_counters, PerfCounters};
+pub use linux::{drop_reason_names, open_counters, open_tracepoints, PerfCounters, Tracepoints};
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -472,6 +495,93 @@ mod linux {
             }
             for (path, errno) in &self.missing {
                 out.insert(counter_key("missing", Some(path)), *errno as u64);
+            }
+            out
+        }
+    }
+
+    /// Tracepoints counted on every online CPU (the `tracepoints` probe).
+    pub struct Tracepoints {
+        counted: Vec<(String, u64, Vec<OwnedFd>)>,
+        missing: Vec<(String, i32)>,
+    }
+
+    /// A tracepoint's id from tracefs (readable by root only on most systems).
+    fn tracepoint_id(sys: &str, event: &str) -> std::io::Result<u64> {
+        let mut last = std::io::Error::from_raw_os_error(libc::ENOENT);
+        for root in TRACEFS {
+            match std::fs::read_to_string(format!("{root}/events/{sys}/{event}/id")) {
+                Ok(text) => {
+                    return text
+                        .trim()
+                        .parse()
+                        .map_err(|_| std::io::Error::from_raw_os_error(libc::EINVAL))
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
+    }
+
+    /// Opens each of `names` (`<subsystem>:<name>`, at most [`MAX_TRACEPOINTS`]) counting on
+    /// every online CPU. One that doesn't exist or can't be opened is listed as missing; perf
+    /// refused altogether is an error.
+    pub fn open_tracepoints(names: &[String]) -> Result<Tracepoints, String> {
+        let cpus = std::fs::read_to_string("/sys/devices/system/cpu/online")
+            .map(|t| parse_cpu_list(&t))
+            .unwrap_or_default();
+        if cpus.is_empty() {
+            return Err("perf: no online CPUs listed in /sys/devices/system/cpu/online".into());
+        }
+        let mut out = Tracepoints {
+            counted: Vec::new(),
+            missing: Vec::new(),
+        };
+        for name in names.iter().take(MAX_TRACEPOINTS) {
+            let Some((sys, event)) = tracepoint_parts(name) else {
+                out.missing.push((name.clone(), libc::EINVAL));
+                continue;
+            };
+            let id = match tracepoint_id(sys, event) {
+                Ok(id) => id,
+                Err(e) => {
+                    out.missing
+                        .push((name.clone(), e.raw_os_error().unwrap_or(libc::EIO)));
+                    continue;
+                }
+            };
+            let opened: std::io::Result<Vec<OwnedFd>> = cpus
+                .iter()
+                .map(|&cpu| open(TYPE_TRACEPOINT, id, Target::System, cpu, None))
+                .collect();
+            match opened {
+                Ok(fds) => out.counted.push((name.clone(), id, fds)),
+                Err(e)
+                    if e.raw_os_error() == Some(libc::EACCES)
+                        || e.raw_os_error() == Some(libc::EPERM) =>
+                {
+                    return Err(denied(paranoid()));
+                }
+                Err(e) => out
+                    .missing
+                    .push((name.clone(), e.raw_os_error().unwrap_or(libc::EIO))),
+            }
+        }
+        Ok(out)
+    }
+
+    impl Tracepoints {
+        /// Each tracepoint's count over the CPUs, plus `missing/<name>` = errno for the others.
+        pub fn read(&self) -> BTreeMap<String, u64> {
+            let mut out = BTreeMap::new();
+            for (name, id, fds) in &self.counted {
+                let reads: Vec<Option<GroupRead>> =
+                    fds.iter().map(|fd| read_group(fd, 1)).collect();
+                add_group(&mut out, &[(name.as_str(), TYPE_TRACEPOINT, *id)], &reads);
+            }
+            for (name, errno) in &self.missing {
+                out.insert(tracepoint_missing(name), *errno as u64);
             }
             out
         }

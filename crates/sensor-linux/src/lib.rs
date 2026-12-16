@@ -19,6 +19,7 @@ use std::time::Duration;
 pub mod perf;
 pub mod probes;
 pub mod record;
+pub mod syscall_names;
 
 /// Longest wait for a connection record.
 pub const HOLD: Duration = Duration::from_millis(100);

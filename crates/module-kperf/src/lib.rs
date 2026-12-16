@@ -37,6 +37,7 @@
 //! Nothing is kept across restarts: after a start or a wake-up the first reading is only the
 //! baseline for the next interval.
 
+pub mod events;
 pub mod health;
 pub mod linux;
 pub mod live;
@@ -62,8 +63,8 @@ use scribe_module_api::{
 use serde::Deserialize;
 
 pub use snapshot::{
-    samples, select_disks, select_interfaces, CpuTimes, Disk, Interface, Memory, Sample, Snapshot,
-    Wanted, MAX_DISKS, METRICS,
+    samples, select_disks, select_interfaces, CpuTimes, Disk, FileCache, Interface, Memory, Sample,
+    Snapshot, Wanted, MAX_DISKS, METRICS,
 };
 
 pub const ID: &str = "kperf";
@@ -145,6 +146,9 @@ impl Sections {
             cpu: self.cpu == Mode::Log,
             mem: self.mem == Mode::Log,
             disk: self.disk == Mode::Log,
+            fs: self.fs == Mode::Log,
+            syscalls: self.syscalls == Mode::Log,
+            tracepoints: self.tracepoints == Mode::Log,
         }
     }
 }
@@ -168,8 +172,32 @@ impl RunqScope {
     }
 }
 
-/// Sections this version can log.
-const LOGGABLE: [&str; 5] = ["net", "sched", "cpu", "mem", "disk"];
+use live::LIVE_SECTIONS as LIVE_SECTIONS_ALL;
+
+/// Sections that come from kernel probes only, so Linux only.
+pub const LINUX_ONLY: [&str; 3] = ["syscalls", "fs", "tracepoints"];
+
+/// `[modules.kperf.tracepoints]`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct TracepointsSection {
+    allow: Vec<String>,
+}
+
+impl Default for TracepointsSection {
+    fn default() -> Self {
+        Self {
+            allow: DEFAULT_TRACEPOINTS.map(str::to_owned).to_vec(),
+        }
+    }
+}
+
+/// `allow` by default (spec 12.3).
+pub const DEFAULT_TRACEPOINTS: [&str; 3] = [
+    "skb:kfree_skb",
+    "tcp:tcp_retransmit_skb",
+    "sched:sched_switch",
+];
 
 /// `perf_hardware` (spec 2.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -200,6 +228,10 @@ struct PerfState {
     /// tried.
     cgroup_warnings: Vec<String>,
     cgroup_retry: u32,
+    /// The step 10 probes of logged sections, by probe name.
+    bpf: BTreeMap<&'static str, perf::Counted>,
+    /// Tracepoints the last reading couldn't count.
+    tracepoint_warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -217,6 +249,7 @@ struct Section {
     perf_hardware: PerfHardware,
     perf_cgroups: Vec<String>,
     capture_max: HumanDuration,
+    tracepoints: TracepointsSection,
 }
 
 impl Default for Section {
@@ -234,6 +267,7 @@ impl Default for Section {
             perf_hardware: PerfHardware::Auto,
             perf_cgroups: Vec::new(),
             capture_max: HumanDuration::from_secs(DEFAULT_CAPTURE_MAX.as_secs()),
+            tracepoints: TracepointsSection::default(),
         }
     }
 }
@@ -285,6 +319,10 @@ pub struct KperfModule {
     capture_max: Duration,
     /// Live views (step 7), behind a lock for the same reason as `reader`.
     live: Mutex<live::LiveState>,
+    /// Whether this is Linux: `syscalls`, `fs` and `tracepoints` need its kernel probes.
+    linux: bool,
+    /// `[modules.kperf.tracepoints] allow`.
+    tracepoints: Vec<String>,
 }
 
 /// What one tick emitted.
@@ -335,6 +373,7 @@ impl KperfModule {
         manifest.metrics.extend(METRICS);
         manifest.metrics.extend(quality::METRICS);
         manifest.metrics.extend(perf::METRICS);
+        manifest.metrics.extend(events::METRICS);
         let section = Section::default();
         Self {
             manifest,
@@ -365,7 +404,49 @@ impl KperfModule {
             perf_state: Mutex::new(PerfState::default()),
             capture_max: DEFAULT_CAPTURE_MAX,
             live: Mutex::new(live::LiveState::default()),
+            linux: cfg!(target_os = "linux"),
+            tracepoints: DEFAULT_TRACEPOINTS.map(str::to_owned).to_vec(),
         }
+    }
+
+    /// As on Linux, whatever this system is: tests of the probe sections on any system.
+    pub fn as_linux(mut self) -> Self {
+        self.linux = true;
+        self
+    }
+
+    /// The step 10 probes the logged sections want, with their options.
+    fn wanted_bpf(&self) -> Vec<(&'static str, ProbeOptions)> {
+        self.sections
+            .all()
+            .into_iter()
+            .filter(|(_, mode)| *mode == Mode::Log)
+            .filter_map(|(name, _)| events::probe_for(name, &self.tracepoints))
+            .filter(|_| self.linux)
+            .collect()
+    }
+
+    /// Whether some section needs a step 10 probe: `fs`, `syscalls` and `tracepoints` whenever
+    /// they are on (they have nothing else), `sched` and `disk` only when logged (their live
+    /// views use the probes only where kperf declares the privilege anyway, [`Self::live_bpf`]).
+    fn may_bpf(&self) -> bool {
+        self.linux
+            && self.sections.all().into_iter().any(|(name, mode)| {
+                events::probe_for(name, &[]).is_some()
+                    && match mode {
+                        Mode::Off => false,
+                        Mode::Log => true,
+                        Mode::Demand => LINUX_ONLY.contains(&name),
+                    }
+            })
+    }
+
+    /// Whether a live view of `section` opens its step 10 probe.
+    fn live_bpf(&self, section: &str) -> bool {
+        self.linux
+            && events::probe_for(section, &[]).is_some()
+            && (LINUX_ONLY.contains(&section)
+                || self.manifest.needs.privileges.contains(&Privilege::Bpf))
     }
 
     /// The system's counters, without touching health (live views read between ticks).
@@ -399,6 +480,7 @@ impl KperfModule {
             tgid: (self.runq_scope == RunqScope::Scribed).then(std::process::id),
             hardware: false,
             cgroups: Vec::new(),
+            tracepoints: Vec::new(),
         });
         (runq, self.hosts)
     }
@@ -465,6 +547,23 @@ impl KperfModule {
         } else if state.usage.is_none() {
             state.usage = perf::self_usage().map(|u| (now, u));
         }
+        let wanted = self.wanted_bpf();
+        let state = self.perf_state();
+        for probe in events::PROBES {
+            let want = wanted
+                .iter()
+                .find(|(p, _)| *p == probe)
+                .map(|(_, o)| o.clone());
+            if want.is_none() && !state.bpf.contains_key(probe) {
+                continue;
+            }
+            let counted = state.bpf.entry(probe).or_default();
+            counted.sync(host.as_deref(), probe, want, now);
+            if !counted.is_open() && counted.options().is_none() && counted.warnings().count() == 0
+            {
+                state.bpf.remove(probe);
+            }
+        }
     }
 
     fn close_perf(&mut self) {
@@ -474,6 +573,8 @@ impl KperfModule {
         state.usage = None;
         state.cgroup_warnings.clear();
         state.cgroup_retry = 0;
+        state.bpf.clear();
+        state.tracepoint_warnings.clear();
     }
 
     /// This interval's perf, drop and self samples (step 4b).
@@ -504,6 +605,17 @@ impl KperfModule {
                 state.usage = Some((now, cur));
             }
         }
+        for (probe, counted) in &mut state.bpf {
+            if let Some(c) = counted.take(probe, now) {
+                out.extend(events::samples(probe, &c.before, &c.now, c.elapsed));
+            }
+        }
+        state.tracepoint_warnings = events::missing_tracepoints(
+            state
+                .bpf
+                .get(scribe_module_api::probe::TRACEPOINTS)
+                .and_then(perf::Counted::last),
+        );
         out
     }
 
@@ -527,6 +639,8 @@ impl KperfModule {
         warnings.extend(state.perf.warnings());
         warnings.extend(state.drops.warnings());
         warnings.extend(state.cgroup_warnings.iter().cloned());
+        warnings.extend(state.bpf.values().flat_map(perf::Counted::warnings));
+        warnings.extend(state.tracepoint_warnings.iter().cloned());
         if !warnings.is_empty() && self.health == ModuleHealth::Healthy {
             self.health = ModuleHealth::Degraded(warnings.join("; "));
         }
@@ -629,18 +743,40 @@ impl Module for KperfModule {
             )
             .into());
         }
-        if let Some((name, _)) = section
+        if let Some((name, mode)) = section
             .sections
             .all()
             .into_iter()
-            .find(|(name, mode)| *mode == Mode::Log && !LOGGABLE.contains(name))
+            .find(|(name, mode)| *mode != Mode::Off && !self.linux && LINUX_ONLY.contains(name))
         {
             return Err(SectionError::new(
                 format!(
-                    "[modules.kperf.sections] {name} = \"log\": this version can log only {}; use \"demand\" or \"off\"",
-                    LOGGABLE.join(", ")
+                    "[modules.kperf.sections] {name} = \"{}\": only on Linux (it counts with \
+                     kernel probes); use \"off\" here",
+                    mode.as_str()
                 ),
                 doc.span_of(&["modules", ID, "sections", name]),
+            )
+            .into());
+        }
+        let allow = &section.tracepoints.allow;
+        if allow.len() > events::MAX_TRACEPOINTS {
+            return Err(SectionError::new(
+                format!(
+                    "[modules.kperf.tracepoints] allow lists {} tracepoints; at most {}",
+                    allow.len(),
+                    events::MAX_TRACEPOINTS
+                ),
+                doc.span_of(&["modules", ID, "tracepoints", "allow"]),
+            )
+            .into());
+        }
+        if let Some(bad) = allow.iter().find(|t| !events::tracepoint_ok(t)) {
+            return Err(SectionError::new(
+                format!(
+                    "[modules.kperf.tracepoints] allow: {bad:?} is not a tracepoint name such as \"sched:sched_switch\""
+                ),
+                doc.span_of(&["modules", ID, "tracepoints", "allow"]),
             )
             .into());
         }
@@ -696,6 +832,10 @@ impl Module for KperfModule {
         self.perf_hardware = section.perf_hardware;
         self.perf_cgroups = cgroups;
         self.capture_max = capture_max;
+        let mut allow = section.tracepoints.allow;
+        allow.sort();
+        allow.dedup();
+        self.tracepoints = allow;
         let (runq, retrans) = self.wanted_probes();
         let (want_perf, want_drops) = self.wanted_perf();
         self.manifest.needs.privileges = if runq.is_some()
@@ -703,6 +843,7 @@ impl Module for KperfModule {
             || want_perf.is_some()
             || want_drops.is_some()
             || self.live_perf()
+            || self.may_bpf()
         {
             vec![Privilege::Bpf]
         } else {
@@ -813,11 +954,22 @@ impl Module for KperfModule {
                 self.perf && self.sections.cpu == Mode::Log && self.perf_hardware == PerfHardware::Auto,
             ),
         });
+        for probe in events::PROBES {
+            let state = perf_state
+                .bpf
+                .get(probe)
+                .map_or_else(|| "off".to_owned(), |c| c.state.describe());
+            out["probes"][probe] = state.into();
+        }
+        out["tracepoints"] = self.tracepoints.clone().into();
         out["live"] = serde_json::json!({
             "viewers": live.viewers.len(),
             "perf": live.perf.state.describe(),
             "skb_drop": live.drops.state.describe(),
         });
+        for (probe, counted) in &live.bpf {
+            out["live"][*probe] = counted.state.describe().into();
+        }
         if let Some((at, counts)) = self.last_tick {
             out["last_tick_ms"] = at
                 .duration_since(std::time::UNIX_EPOCH)
@@ -874,6 +1026,17 @@ impl Module for KperfModule {
             toml::Value::String(self.runq_scope.as_str().into()),
         );
         table.insert("sections".into(), toml::Value::Table(sections));
+        let mut tracepoints = toml::Table::new();
+        tracepoints.insert(
+            "allow".into(),
+            toml::Value::Array(
+                self.tracepoints
+                    .iter()
+                    .map(|t| toml::Value::String(t.clone()))
+                    .collect(),
+            ),
+        );
+        table.insert("tracepoints".into(), toml::Value::Table(tracepoints));
         let h = &self.health_config;
         let mut health = toml::Table::new();
         health.insert("enabled".into(), toml::Value::Boolean(h.enabled));
@@ -1079,6 +1242,11 @@ impl Live for KperfModule {
         let perf_on = self.perf;
         let hardware = self.perf_hardware == PerfHardware::Auto;
         let cgroups = self.perf_cgroups.clone();
+        let live_bpf: Vec<&str> = LIVE_SECTIONS_ALL
+            .into_iter()
+            .filter(|s| self.live_bpf(s))
+            .collect();
+        let tracepoints = self.tracepoints.clone();
         let cur = self.read_counters();
         let state = self.live_state();
         if !state.viewers.contains_key(&viewer) && state.viewers.len() >= live::MAX_VIEWERS {
@@ -1133,6 +1301,39 @@ impl Live for KperfModule {
         } else if shown.cpu || shown.sched || shown.net {
             notes.push("perf counters and drops are off (perf = false in [modules.kperf])".into());
         }
+        // The step 10 probes for the sections any viewer shows.
+        let mut cur_bpf = BTreeMap::new();
+        for probe in events::PROBES {
+            let section = events::section_of(probe);
+            let want = (live_bpf.contains(&section) && all.has(section))
+                .then(|| events::probe_for(section, &tracepoints).map(|(_, o)| o))
+                .flatten();
+            if want.is_none() && !state.bpf.contains_key(probe) {
+                continue;
+            }
+            let counted = state.bpf.entry(probe).or_default();
+            let was = counted.options().cloned();
+            counted.sync(host.as_deref(), probe, want.clone(), now);
+            if counted.options() != was.as_ref() {
+                state.viewers.values_mut().for_each(|v| {
+                    v.bpf.remove(probe);
+                });
+            } else {
+                let _ = counted.take(probe, now);
+            }
+            if shown.has(section) {
+                notes.extend(counted.warnings());
+                if probe == scribe_module_api::probe::TRACEPOINTS {
+                    notes.extend(events::missing_tracepoints(counted.last()));
+                }
+            }
+            if let Some(last) = counted.last() {
+                cur_bpf.insert(probe, last.clone());
+            }
+            if want.is_none() {
+                state.bpf.remove(probe);
+            }
+        }
         let v = state.viewers.get_mut(&viewer).expect("inserted above");
         let mut out = Vec::new();
         match &v.snap {
@@ -1159,9 +1360,19 @@ impl Live for KperfModule {
             let elapsed = now.duration_since(*then).unwrap_or_default();
             out.extend(perf::drop_samples(before, now_map, elapsed));
         }
+        for (probe, now_map) in &cur_bpf {
+            if !shown.has(events::section_of(probe)) {
+                continue;
+            }
+            if let Some((then, before)) = v.bpf.get(probe) {
+                let elapsed = now.duration_since(*then).unwrap_or_default();
+                out.extend(events::samples(probe, before, now_map, elapsed));
+            }
+        }
         v.snap = Some((now, cur));
         v.perf = cur_perf.map(|c| (now, c));
         v.drops = cur_drops.map(|c| (now, c));
+        v.bpf = cur_bpf.into_iter().map(|(p, m)| (p, (now, m))).collect();
         Ok(LiveFrame {
             samples: out.into_iter().map(|s| metric(s, now)).collect(),
             notes,
@@ -1174,19 +1385,21 @@ impl Live for KperfModule {
 
     fn series(&self, views: &[String]) -> Result<u64, String> {
         let shown = live::chosen(views, &self.sections.all())?;
+        let probes: u64 = events::PROBES
+            .iter()
+            .filter(|p| {
+                let section = events::section_of(p);
+                self.live_bpf(section) && shown.has(section)
+            })
+            .map(|p| events::series(p, self.tracepoints.len()))
+            .sum();
         let (interfaces, disks) = self
             .prev
             .as_ref()
             .map_or((self.max_interfaces, MAX_DISKS), |(_, s)| {
                 (s.interfaces.len(), s.disks.len())
             });
-        Ok(live::series(
-            shown,
-            interfaces,
-            disks,
-            self.perf,
-            self.perf_cgroups.len(),
-        ))
+        Ok(probes + live::series(shown, interfaces, disks, self.perf, self.perf_cgroups.len()))
     }
 
     fn leave(&mut self, viewer: u64, now: SystemTime) {

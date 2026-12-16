@@ -11,6 +11,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- kperf step 10, Linux kernel probes: sections `syscalls` (calls per second by name and program,
+  error share), `fs` (opens, failed opens, dirty and writeback pages) and `tracepoints` (counts
+  of `[modules.kperf.tracepoints] allow`) can be logged and watched; `sched` adds execs, forks
+  and signals, `disk` I/O time and size buckets with p50 / p99.
 - kperf sections `cpu`, `mem` and `disk` from the system's own tables on Linux, macOS and Windows:
   CPU % (`cpu = "log"` no longer needs `perf = true`), page faults, swap, memory available (and
   pressure on Linux), and per disk operations and MB per second each way, average time per

@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use crate::snapshot::{CpuTimes, Disk, Interface, Memory, Snapshot};
+use crate::snapshot::{CpuTimes, Disk, FileCache, Interface, Memory, Snapshot};
 
 /// `/proc/diskstats` counts sectors of 512 bytes whatever the disk's own sector size.
 const SECTOR: u64 = 512;
@@ -125,6 +125,15 @@ pub fn memory_from(vmstat: Option<&str>, meminfo: Option<&str>, pressure: Option
     }
 }
 
+/// Dirty and writeback page cache from `/proc/meminfo` (kB).
+pub fn file_cache_from(meminfo: Option<&str>) -> FileCache {
+    let m = meminfo.map(parse_table).unwrap_or_default();
+    FileCache {
+        dirty: m.get("Dirty").map(|kb| kb * 1024),
+        writeback: m.get("Writeback").map(|kb| kb * 1024),
+    }
+}
+
 /// Disks from `/proc/diskstats` that `keep(name)` takes (whole devices, not partitions or loop
 /// devices). Fields after the name: reads, merged, sectors read, ms reading, writes, merged,
 /// sectors written, ms writing, in flight, ms busy, …
@@ -186,6 +195,7 @@ impl SystemFiles<'_> {
     pub fn fill(&self, snap: &mut Snapshot, keep_disk: impl Fn(&str) -> bool) {
         snap.cpu = self.stat.and_then(parse_stat);
         snap.mem = memory_from(self.vmstat, self.meminfo, self.memory_pressure);
+        snap.file_cache = file_cache_from(self.meminfo);
         snap.disks = self
             .diskstats
             .map(|t| parse_diskstats(t, keep_disk))

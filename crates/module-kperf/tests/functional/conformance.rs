@@ -22,9 +22,9 @@ fn kperf_module_conforms() {
             contains: "between 1 and 64",
         },
         BadConfig {
-            text: "[modules.kperf.sections]\nnet = \"log\"\nfs = \"log\"\n",
-            line: 3,
-            contains: "can log only net, sched, cpu, mem, disk",
+            text: "[modules.kperf.tracepoints]\nallow = [\"sched:sched_switch\", \"../x\"]\n",
+            line: 2,
+            contains: "is not a tracepoint name",
         },
         BadConfig {
             text: "[modules.kperf.sections]\nnet = \"sometimes\"\n",

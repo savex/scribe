@@ -135,3 +135,115 @@ mod ring {
         assert_eq!(seen, vec![Some(a)]);
     }
 }
+
+/// Step 10's maps: per-CPU entries summed, program tables merged by name.
+mod step10 {
+    use scribe_sensor_linux::probes::{
+        add_comms, block_counters, block_issue_has_queue, comm_slot, open_counters, proc_counters,
+        signal_name, sum_entries, syscall_counters, BLOCK_SIZE, COMMS_SIZE, COMM_SLOTS, OPENS_SIZE,
+        PROCS_SIZE, SYSCALLS_SIZE, SYSCALL_OTHER,
+    };
+    use scribe_sensor_linux::syscall_names::{self, AARCH64, X86_64};
+    use std::collections::BTreeMap;
+
+    fn words(values: &[(usize, u64)], size: usize) -> Vec<u8> {
+        let mut b = vec![0u8; size];
+        for (at, v) in values {
+            b[at * 8..at * 8 + 8].copy_from_slice(&v.to_ne_bytes());
+        }
+        b
+    }
+
+    /// A CPU's program table with `names` in slots from 0, and `other`.
+    fn comms(names: &[(&str, u64)], other: u64) -> Vec<u8> {
+        let mut b = Vec::with_capacity(COMMS_SIZE);
+        for i in 0..COMM_SLOTS {
+            match names.get(i) {
+                Some((n, c)) => b.extend_from_slice(&comm_slot(n, *c)),
+                None => b.extend_from_slice(&[0u8; 24]),
+            }
+        }
+        b.extend_from_slice(&other.to_ne_bytes());
+        b
+    }
+
+    #[test]
+    fn entries_sum_over_cpus_and_ignore_cpus_past_the_count() {
+        let mut region = words(&[(0, 3), (1, 4)], 16);
+        region.extend(words(&[(0, 10)], 16));
+        region.extend(words(&[(0, 1_000)], 16)); // a CPU past `cpus`
+        assert_eq!(sum_entries(&region, 16, 2), [13, 4]);
+    }
+
+    #[test]
+    fn program_tables_merge_by_name() {
+        let mut region = comms(&[("nginx", 5), ("curl", 2)], 1);
+        region.extend(comms(&[("curl", 3), ("kworker/0:1", 7)], 4));
+        let mut out = BTreeMap::new();
+        add_comms(&mut out, &region, 2);
+        assert_eq!(out["comm/nginx"], 5);
+        assert_eq!(out["comm/curl"], 5);
+        assert_eq!(out["comm/kworker/0:1"], 7, "a slash in a name is kept");
+        assert_eq!(out["comm/(other)"], 5);
+        assert_eq!(out.len(), 4);
+    }
+
+    #[test]
+    fn system_calls_are_named_for_the_architecture() {
+        let counts = words(
+            &[(0, 100), (2, 7), (400, 1), (SYSCALL_OTHER, 2), (512, 9)],
+            SYSCALLS_SIZE,
+        );
+        let out = syscall_counters(&counts, &comms(&[], 0), 1, X86_64);
+        assert_eq!(out["calls/read"], 100);
+        assert_eq!(out["calls/open"], 7);
+        assert_eq!(out["calls/syscall_400"], 1, "not in the table");
+        assert_eq!(out["calls/(other)"], 2);
+        assert_eq!(out["errors"], 9);
+        let arm = syscall_counters(&counts, &comms(&[], 0), 1, AARCH64);
+        assert_eq!(arm["calls/io_setup"], 100, "aarch64's generic table");
+        assert_eq!(syscall_names::name(AARCH64, 57), "close");
+        assert_eq!(syscall_names::name(X86_64, 3), "close");
+    }
+
+    #[test]
+    fn opens_blocks_and_process_events() {
+        let opens = open_counters(
+            &words(&[(0, 40), (1, 3)], OPENS_SIZE),
+            &comms(&[("sh", 40)], 0),
+            1,
+        );
+        assert_eq!(
+            (opens["opens"], opens["errors"], opens["comm/sh"]),
+            (40, 3, 40)
+        );
+        // latency slot 3, size slot 27 + 2 (= size/2).
+        let block = block_counters(&words(&[(3, 5), (29, 5)], BLOCK_SIZE), 1);
+        assert_eq!(block["latency/3"], 5);
+        assert_eq!(block["size/2"], 5);
+        assert_eq!(block.len(), 54);
+        let procs = proc_counters(
+            &words(
+                &[(0, 6), (1, 8), (2 + 17, 4), (2 + 9, 1), (2 + 40, 2)],
+                PROCS_SIZE,
+            ),
+            &comms(&[("true", 6)], 0),
+            1,
+        );
+        assert_eq!((procs["execs"], procs["forks"]), (6, 8));
+        assert_eq!(procs["signal/SIGCHLD"], 4);
+        assert_eq!(procs["signal/SIGKILL"], 1);
+        assert_eq!(procs["signal/SIGRTMIN+8"], 2);
+        assert_eq!(procs["comm/true"], 6);
+        assert_eq!(signal_name(0), "(other)");
+        assert_eq!(signal_name(31), "SIGSYS");
+    }
+
+    #[test]
+    fn block_issue_takes_the_queue_before_5_11() {
+        assert!(block_issue_has_queue("5.10.0-21-amd64"));
+        assert!(block_issue_has_queue("5.8.18"));
+        assert!(!block_issue_has_queue("5.11.0"));
+        assert!(!block_issue_has_queue("6.18.2-arch1-1"));
+    }
+}

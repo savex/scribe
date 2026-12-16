@@ -35,4 +35,58 @@ struct kperf_drops {
 	__u64 reasons[KPERF_DROP_SLOTS];
 }; /* 2048 bytes */
 
+/* Step 10. The maps below have one entry per possible CPU (sized when loaded). */
+
+/* Per-program counts: a CPU's table of program names (comm) and their counts. A name takes the
+ * first free slot of KPERF_COMM_PROBES tried from its hash and keeps it while the probe is open;
+ * names that find none count in `other`. */
+#define KPERF_COMM_LEN 16
+#define KPERF_COMM_SLOTS 256
+#define KPERF_COMM_PROBES 4
+
+struct kperf_comm_slot {
+	char comm[KPERF_COMM_LEN];
+	__u64 count;
+}; /* 24 bytes */
+
+struct kperf_comms {
+	struct kperf_comm_slot slots[KPERF_COMM_SLOTS];
+	__u64 other;
+}; /* 6152 bytes */
+
+/* syscalls: calls per system call number (numbers at or past KPERF_SYSCALL_OTHER count there)
+ * and calls that returned an error. */
+#define KPERF_SYSCALL_SLOTS 512
+#define KPERF_SYSCALL_OTHER 511
+
+struct kperf_syscalls {
+	__u64 calls[KPERF_SYSCALL_SLOTS];
+	__u64 errors;
+}; /* 4104 bytes */
+
+/* opens: open, openat and openat2 returns, and those that failed. */
+struct kperf_opens {
+	__u64 opens;
+	__u64 errors;
+}; /* 16 bytes */
+
+/* block_io: time from issue to completion, slot k counting [2^k, 2^(k+1)) microseconds as
+ * runqlat; size of the completed part, slot k counting [2^k, 2^(k+1)) KiB (slot 0: below 2). */
+#define KPERF_BLOCK_SLOTS 27
+
+struct kperf_block {
+	__u64 latency[KPERF_BLOCK_SLOTS];
+	__u64 size[KPERF_BLOCK_SLOTS];
+}; /* 432 bytes */
+
+/* proc_events: programs started, processes forked, signals generated per number (1..63; 0 takes
+ * the rest). */
+#define KPERF_SIGNALS 64
+
+struct kperf_procs {
+	__u64 execs;
+	__u64 forks;
+	__u64 signals[KPERF_SIGNALS];
+}; /* 528 bytes */
+
 #endif

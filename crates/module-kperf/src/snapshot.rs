@@ -24,6 +24,15 @@ pub struct Snapshot {
     pub mem: Memory,
     /// Whole disks, in any order (section `disk`).
     pub disks: Vec<Disk>,
+    /// Linux page cache waiting to be written (section `fs`).
+    pub file_cache: FileCache,
+}
+
+/// Page cache not yet on disk, in bytes (Linux `/proc/meminfo` `Dirty`, `Writeback`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FileCache {
+    pub dirty: Option<u64>,
+    pub writeback: Option<u64>,
 }
 
 /// Cumulative CPU time in the system's own unit (ticks, 100 ns): only the share matters.
@@ -104,7 +113,7 @@ impl Sample {
 pub const MAX_DISKS: usize = 16;
 
 /// Every metric kperf reports in this version, as declared in its manifest.
-pub const METRICS: [&str; 23] = [
+pub const METRICS: [&str; 25] = [
     "kperf.tcp_out_segs",
     "kperf.tcp_retrans_segs",
     "kperf.tcp_retrans_ratio",
@@ -128,6 +137,8 @@ pub const METRICS: [&str; 23] = [
     "kperf.disk_mb",
     "kperf.disk_util",
     "kperf.io_latency_ms",
+    "kperf.dirty_mb",
+    "kperf.writeback_mb",
 ];
 
 /// The interfaces worth a series: some traffic so far, at most `max` of them, by name (so the
@@ -150,7 +161,9 @@ pub fn select_disks(mut disks: Vec<Disk>, max: usize) -> Vec<Disk> {
 }
 
 /// What a section contributes. `net`: TCP, UDP and interface rates; `sched`: load and pressure;
-/// `cpu`: CPU use; `mem`: paging and free memory; `disk`: I/O per disk.
+/// `cpu`: CPU use; `mem`: paging and free memory; `disk`: I/O per disk; `fs`: page cache not yet
+/// written. `syscalls` and `tracepoints` come from probes only (as do parts of `sched`, `disk`
+/// and `fs`, [`crate::events`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Wanted {
     pub net: bool,
@@ -158,6 +171,9 @@ pub struct Wanted {
     pub cpu: bool,
     pub mem: bool,
     pub disk: bool,
+    pub fs: bool,
+    pub syscalls: bool,
+    pub tracepoints: bool,
 }
 
 impl Wanted {
@@ -169,12 +185,37 @@ impl Wanted {
             "cpu" => self.cpu = true,
             "mem" => self.mem = true,
             "disk" => self.disk = true,
+            "fs" => self.fs = true,
+            "syscalls" => self.syscalls = true,
+            "tracepoints" => self.tracepoints = true,
             _ => {}
         }
     }
 
+    /// Whether section `name` is in.
+    pub fn has(self, name: &str) -> bool {
+        match name {
+            "net" => self.net,
+            "sched" => self.sched,
+            "cpu" => self.cpu,
+            "mem" => self.mem,
+            "disk" => self.disk,
+            "fs" => self.fs,
+            "syscalls" => self.syscalls,
+            "tracepoints" => self.tracepoints,
+            _ => false,
+        }
+    }
+
     pub fn any(self) -> bool {
-        self.net || self.sched || self.cpu || self.mem || self.disk
+        self.net
+            || self.sched
+            || self.cpu
+            || self.mem
+            || self.disk
+            || self.fs
+            || self.syscalls
+            || self.tracepoints
     }
 
     /// Sections in either.
@@ -185,6 +226,9 @@ impl Wanted {
             cpu: self.cpu || other.cpu,
             mem: self.mem || other.mem,
             disk: self.disk || other.disk,
+            fs: self.fs || other.fs,
+            syscalls: self.syscalls || other.syscalls,
+            tracepoints: self.tracepoints || other.tracepoints,
         }
     }
 }
@@ -326,6 +370,16 @@ pub fn samples(prev: &Snapshot, cur: &Snapshot, elapsed: Duration, wanted: Wante
         }
         if let Some(v) = b.available {
             out.push(Sample::new("kperf.mem_available_mb", v as f64 / MB));
+        }
+    }
+    if wanted.fs {
+        for (name, v) in [
+            ("kperf.dirty_mb", cur.file_cache.dirty),
+            ("kperf.writeback_mb", cur.file_cache.writeback),
+        ] {
+            if let Some(v) = v {
+                out.push(Sample::new(name, v as f64 / MB));
+            }
         }
     }
     if wanted.disk {

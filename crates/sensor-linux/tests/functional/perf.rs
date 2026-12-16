@@ -170,3 +170,16 @@ fn stall_pairs_have_their_own_cycles_and_unique_names() {
     assert_eq!(unique.len(), names.len(), "{names:?}");
     assert!(names.contains(&"stalled_frontend") && names.contains(&"stalled_backend"));
 }
+
+#[test]
+fn tracepoint_names_stay_inside_tracefs() {
+    use scribe_sensor_linux::perf::{tracepoint_missing, tracepoint_parts};
+    assert_eq!(
+        tracepoint_parts("sched:sched_switch"),
+        Some(("sched", "sched_switch"))
+    );
+    for bad in ["sched", ":x", "x:", "../a:b", "a:b/c", "Sched:x", "a:b:c"] {
+        assert_eq!(tracepoint_parts(bad), None, "{bad}");
+    }
+    assert_eq!(tracepoint_missing("a:b"), "missing/a:b");
+}

@@ -109,7 +109,7 @@ fn a_reader_that_reads_nothing_is_degraded_not_failing() {
 
 #[test]
 fn effective_config_lists_every_section() {
-    let mut m = KperfModule::with_reader(Box::new(Snapshot::default));
+    let mut m = KperfModule::with_reader(Box::new(Snapshot::default)).as_linux();
     configure(
         &mut m,
         "[modules.kperf]\ninterval = \"5m\"\n[modules.kperf.sections]\nfs = \"demand\"\n",
@@ -122,6 +122,24 @@ fn effective_config_lists_every_section() {
     assert_eq!(s["net"].as_str(), Some("log"));
     assert_eq!(s["fs"].as_str(), Some("demand"));
     assert_eq!(s["syscalls"].as_str(), Some("off"));
+    let allow = t["tracepoints"]["allow"].as_array().unwrap();
+    assert_eq!(allow.len(), 3, "the default allowlist: {allow:?}");
+}
+
+/// `syscalls`, `fs` and `tracepoints` count with kernel probes: off unless the system is Linux.
+#[test]
+fn probe_only_sections_need_linux() {
+    let config = |m: &mut KperfModule, text: &str| m.configure(&ConfigDoc::new(text));
+    for section in ["syscalls", "fs", "tracepoints"] {
+        let text = format!("[modules.kperf.sections]\n{section} = \"demand\"\n");
+        let mut linux = KperfModule::with_reader(Box::new(Snapshot::default)).as_linux();
+        assert!(config(&mut linux, &text).is_ok(), "{section} on Linux");
+        let mut m = KperfModule::with_reader(Box::new(Snapshot::default));
+        if cfg!(not(target_os = "linux")) {
+            let err = config(&mut m, &text).unwrap_err().to_string();
+            assert!(err.contains("only on Linux"), "{section}: {err}");
+        }
+    }
 }
 
 /// This system's own counters (no privileges needed on any of the three).

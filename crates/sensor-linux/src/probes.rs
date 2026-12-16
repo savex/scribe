@@ -9,8 +9,10 @@
 //! The layouts mirror `src/bpf/kperf.h`. Decoding and the ring-buffer consumer build on every
 //! system, so their tests run anywhere; the loader is Linux only.
 
+use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
+use scribe_module_api::probe::COMM_OTHER;
 use scribe_module_api::Retransmit;
 
 /// `KPERF_RUNQ_SLOTS`.
@@ -58,6 +60,188 @@ fn addr(family: u16, raw: &[u8]) -> Option<IpAddr> {
         }
         _ => None,
     }
+}
+
+/// `KPERF_COMM_LEN`, `KPERF_COMM_SLOTS`; `sizeof(struct kperf_comms)`.
+pub const COMM_LEN: usize = 16;
+pub const COMM_SLOTS: usize = 256;
+pub const COMMS_SIZE: usize = COMM_SLOTS * (COMM_LEN + 8) + 8;
+/// `KPERF_SYSCALL_SLOTS`, `KPERF_SYSCALL_OTHER`; `sizeof(struct kperf_syscalls)`.
+pub const SYSCALL_SLOTS: usize = 512;
+pub const SYSCALL_OTHER: usize = 511;
+pub const SYSCALLS_SIZE: usize = SYSCALL_SLOTS * 8 + 8;
+/// `sizeof(struct kperf_opens)`.
+pub const OPENS_SIZE: usize = 16;
+/// `KPERF_BLOCK_SLOTS`; `sizeof(struct kperf_block)`.
+pub const BLOCK_SLOTS: usize = 27;
+pub const BLOCK_SIZE: usize = 2 * BLOCK_SLOTS * 8;
+/// `KPERF_SIGNALS`; `sizeof(struct kperf_procs)`.
+pub const SIGNALS: usize = 64;
+pub const PROCS_SIZE: usize = (2 + SIGNALS) * 8;
+
+/// The `u64`s of one CPU's entry, summed into `sums` (as long as the shorter of the two).
+fn add_words(sums: &mut [u64], entry: &[u8]) {
+    let (words, _) = entry.as_chunks::<8>();
+    for (sum, w) in sums.iter_mut().zip(words) {
+        *sum = sum.saturating_add(u64::from_ne_bytes(*w));
+    }
+}
+
+/// An array map's per-CPU entries of `size` bytes (`cpus` of them, back to back) summed word by
+/// word: `size / 8` sums.
+pub fn sum_entries(region: &[u8], size: usize, cpus: usize) -> Vec<u64> {
+    let mut sums = vec![0u64; size / 8];
+    for entry in region.chunks_exact(size).take(cpus) {
+        add_words(&mut sums, entry);
+    }
+    sums
+}
+
+/// The per-CPU program tables of a `struct kperf_comms` map, merged by name into `out` as
+/// `comm/<name>`, with the names that found no slot as `comm/(other)`.
+pub fn add_comms(out: &mut BTreeMap<String, u64>, region: &[u8], cpus: usize) {
+    let mut other = 0u64;
+    for table in region.as_chunks::<COMMS_SIZE>().0.iter().take(cpus) {
+        for slot in table[..COMM_SLOTS * (COMM_LEN + 8)]
+            .as_chunks::<{ COMM_LEN + 8 }>()
+            .0
+        {
+            let count = u64::from_ne_bytes(slot[COMM_LEN..].try_into().expect("8 bytes"));
+            let raw = &slot[..COMM_LEN];
+            let len = raw.iter().position(|&b| b == 0).unwrap_or(COMM_LEN);
+            if len == 0 || count == 0 {
+                continue;
+            }
+            let name = String::from_utf8_lossy(&raw[..len]).into_owned();
+            *out.entry(format!("comm/{name}")).or_default() += count;
+        }
+        other += u64::from_ne_bytes(table[COMMS_SIZE - 8..].try_into().expect("8 bytes"));
+    }
+    if other > 0 {
+        *out.entry(format!("comm/{COMM_OTHER}")).or_default() += other;
+    }
+}
+
+/// The `syscalls` probe's counters: `calls/<name>` (names from `table`, numbers past it as
+/// `syscall_<n>`, the last slot as `calls/(other)`), `errors`, and the programs.
+pub fn syscall_counters(
+    counts: &[u8],
+    comms: &[u8],
+    cpus: usize,
+    table: &[(u16, &str)],
+) -> BTreeMap<String, u64> {
+    let sums = sum_entries(counts, SYSCALLS_SIZE, cpus);
+    let mut out = BTreeMap::new();
+    for (nr, &n) in sums[..SYSCALL_SLOTS].iter().enumerate() {
+        if n == 0 {
+            continue;
+        }
+        let name = if nr == SYSCALL_OTHER {
+            COMM_OTHER.to_owned()
+        } else {
+            crate::syscall_names::name(table, nr as u16)
+        };
+        out.insert(format!("calls/{name}"), n);
+    }
+    out.insert("errors".into(), sums[SYSCALL_SLOTS]);
+    add_comms(&mut out, comms, cpus);
+    out
+}
+
+/// The `opens` probe's counters: `opens`, `errors` and the programs.
+pub fn open_counters(counts: &[u8], comms: &[u8], cpus: usize) -> BTreeMap<String, u64> {
+    let sums = sum_entries(counts, OPENS_SIZE, cpus);
+    let mut out = BTreeMap::from([("opens".into(), sums[0]), ("errors".into(), sums[1])]);
+    add_comms(&mut out, comms, cpus);
+    out
+}
+
+/// The `block_io` probe's counters: `latency/<k>` and `size/<k>` per bucket.
+pub fn block_counters(region: &[u8], cpus: usize) -> BTreeMap<String, u64> {
+    let sums = sum_entries(region, BLOCK_SIZE, cpus);
+    let mut out = BTreeMap::new();
+    for k in 0..BLOCK_SLOTS {
+        out.insert(format!("latency/{k}"), sums[k]);
+        out.insert(format!("size/{k}"), sums[BLOCK_SLOTS + k]);
+    }
+    out
+}
+
+/// Linux signal names by number (the same on x86_64 and arm64); real-time signals as
+/// `SIGRTMIN+<n>`, the catch-all slot 0 as `(other)`.
+pub fn signal_name(n: usize) -> String {
+    const NAMES: [&str; 32] = [
+        "(other)",
+        "SIGHUP",
+        "SIGINT",
+        "SIGQUIT",
+        "SIGILL",
+        "SIGTRAP",
+        "SIGABRT",
+        "SIGBUS",
+        "SIGFPE",
+        "SIGKILL",
+        "SIGUSR1",
+        "SIGSEGV",
+        "SIGUSR2",
+        "SIGPIPE",
+        "SIGALRM",
+        "SIGTERM",
+        "SIGSTKFLT",
+        "SIGCHLD",
+        "SIGCONT",
+        "SIGSTOP",
+        "SIGTSTP",
+        "SIGTTIN",
+        "SIGTTOU",
+        "SIGURG",
+        "SIGXCPU",
+        "SIGXFSZ",
+        "SIGVTALRM",
+        "SIGPROF",
+        "SIGWINCH",
+        "SIGIO",
+        "SIGPWR",
+        "SIGSYS",
+    ];
+    match NAMES.get(n) {
+        Some(name) => (*name).to_owned(),
+        None if n < SIGNALS => format!("SIGRTMIN+{}", n - 32),
+        None => COMM_OTHER.to_owned(),
+    }
+}
+
+/// The `proc_events` probe's counters: `execs`, `forks`, `signal/<SIGNAME>` and the programs.
+pub fn proc_counters(counts: &[u8], comms: &[u8], cpus: usize) -> BTreeMap<String, u64> {
+    let sums = sum_entries(counts, PROCS_SIZE, cpus);
+    let mut out = BTreeMap::from([("execs".into(), sums[0]), ("forks".into(), sums[1])]);
+    for (n, &count) in sums[2..].iter().enumerate() {
+        if count > 0 {
+            out.insert(format!("signal/{}", signal_name(n)), count);
+        }
+    }
+    add_comms(&mut out, comms, cpus);
+    out
+}
+
+/// One slot of a program table as the probe writes it (tests).
+pub fn comm_slot(name: &str, count: u64) -> [u8; COMM_LEN + 8] {
+    let mut b = [0u8; COMM_LEN + 8];
+    let n = name.len().min(COMM_LEN - 1);
+    b[..n].copy_from_slice(&name.as_bytes()[..n]);
+    b[COMM_LEN..].copy_from_slice(&count.to_ne_bytes());
+    b
+}
+
+/// Whether this kernel's `block_rq_issue` still passes the queue first (before 5.11), from a
+/// `uname` release such as `5.10.0-21-amd64`.
+pub fn block_issue_has_queue(release: &str) -> bool {
+    let mut parts = release
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|p| !p.is_empty())
+        .map(|p| p.parse::<u32>().unwrap_or(0));
+    let (major, minor) = (parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+    (major, minor) < (5, 11)
 }
 
 /// The per-CPU counters of `retrans_lost` summed.
@@ -158,7 +342,10 @@ mod host {
     use libbpf_rs::Link;
     use std::collections::BTreeMap;
 
-    use scribe_module_api::probe::{PERF, RUNQLAT, SKB_DROP, TCP_RETRANSMIT};
+    use scribe_module_api::probe::{
+        BLOCK_IO, OPENS, PERF, PROC_EVENTS, RUNQLAT, SKB_DROP, SYSCALLS, TCP_RETRANSMIT,
+        TRACEPOINTS,
+    };
     use scribe_module_api::{Probe, ProbeError, ProbeHost, ProbeOptions, ProbeReading};
 
     use super::*;
@@ -191,7 +378,20 @@ mod host {
             if name == PERF {
                 return self.open_perf(options.hardware, options.cgroups.clone());
             }
-            if ![RUNQLAT, TCP_RETRANSMIT, SKB_DROP].contains(&name) {
+            if name == TRACEPOINTS {
+                return self.open_tracepoints(options.tracepoints.clone());
+            }
+            if ![
+                RUNQLAT,
+                TCP_RETRANSMIT,
+                SKB_DROP,
+                SYSCALLS,
+                OPENS,
+                BLOCK_IO,
+                PROC_EVENTS,
+            ]
+            .contains(&name)
+            {
                 return Err(ProbeError::Unknown(name.to_owned()));
             }
             let (tx, rx) = mpsc::sync_channel::<Result<Loaded, String>>(1);
@@ -225,7 +425,10 @@ mod host {
             Ok(match name {
                 RUNQLAT => Box::new(RunqProbe::new(&fds[0], keep).map_err(read_error)?),
                 SKB_DROP => Box::new(DropProbe::new(&fds[0], keep).map_err(read_error)?),
-                _ => Box::new(RetransmitProbe::new(&fds[0], &fds[1], keep).map_err(read_error)?),
+                TCP_RETRANSMIT => {
+                    Box::new(RetransmitProbe::new(&fds[0], &fds[1], keep).map_err(read_error)?)
+                }
+                _ => Box::new(CountsProbe::new(name, &fds, keep).map_err(read_error)?),
             })
         }
     }
@@ -247,6 +450,88 @@ mod host {
                 .map_err(|_| ProbeError::Unavailable("the privileged side is gone".into()))?
                 .map_err(ProbeError::Unavailable)?;
             Ok(Box::new(PerfProbe { counters }))
+        }
+
+        /// Tracepoints are counted with perf, like [`Self::open_perf`]; their ids come from
+        /// tracefs, which only the privileged side may read.
+        fn open_tracepoints(&self, names: Vec<String>) -> Result<Box<dyn Probe>, ProbeError> {
+            let (tx, rx) = mpsc::sync_channel(1);
+            (self.runner)(Box::new(move || {
+                let _ = tx.send(crate::perf::open_tracepoints(&names));
+            }));
+            let counters = rx
+                .recv()
+                .map_err(|_| ProbeError::Unavailable("the privileged side is gone".into()))?
+                .map_err(ProbeError::Unavailable)?;
+            Ok(Box::new(TracepointProbe { counters }))
+        }
+    }
+
+    struct TracepointProbe {
+        counters: crate::perf::Tracepoints,
+    }
+
+    impl Probe for TracepointProbe {
+        fn read(&mut self) -> Result<ProbeReading, ProbeError> {
+            Ok(ProbeReading::Counters(self.counters.read()))
+        }
+    }
+
+    /// The step 10 probes: per-CPU arrays (one entry per possible CPU) read through mmap.
+    struct CountsProbe {
+        name: &'static str,
+        maps: Vec<Mapping>,
+        cpus: usize,
+        _keep: Keep,
+    }
+
+    /// Each map of a step 10 probe, with its entry size, in the order `attach` hands them back.
+    fn entry_sizes(name: &str) -> &'static [usize] {
+        match name {
+            SYSCALLS => &[SYSCALLS_SIZE, COMMS_SIZE],
+            OPENS => &[OPENS_SIZE, COMMS_SIZE],
+            BLOCK_IO => &[BLOCK_SIZE],
+            _ => &[PROCS_SIZE, COMMS_SIZE],
+        }
+    }
+
+    fn possible_cpus() -> std::io::Result<usize> {
+        libbpf_rs::num_possible_cpus().map_err(|e| std::io::Error::other(e.to_string()))
+    }
+
+    impl CountsProbe {
+        fn new(name: &str, fds: &[OwnedFd], keep: Keep) -> std::io::Result<Self> {
+            let cpus = possible_cpus()?;
+            let maps = fds
+                .iter()
+                .zip(entry_sizes(name))
+                .map(|(fd, size)| Mapping::new(fd, round_up(cpus * size, page()), 0, false))
+                .collect::<std::io::Result<Vec<_>>>()?;
+            let name = [SYSCALLS, OPENS, BLOCK_IO, PROC_EVENTS]
+                .into_iter()
+                .find(|n| *n == name)
+                .unwrap_or(PROC_EVENTS);
+            Ok(Self {
+                name,
+                maps,
+                cpus,
+                _keep: keep,
+            })
+        }
+    }
+
+    impl Probe for CountsProbe {
+        fn read(&mut self) -> Result<ProbeReading, ProbeError> {
+            let map = |i: usize| self.maps[i].bytes();
+            let cpus = self.cpus;
+            Ok(ProbeReading::Counters(match self.name {
+                SYSCALLS => {
+                    syscall_counters(map(0), map(1), cpus, crate::syscall_names::this_arch())
+                }
+                OPENS => open_counters(map(0), map(1), cpus),
+                BLOCK_IO => block_counters(map(0), cpus),
+                _ => proc_counters(map(0), map(1), cpus),
+            }))
         }
     }
 
@@ -304,6 +589,11 @@ mod host {
         let runq = name == RUNQLAT;
         let retrans = name == TCP_RETRANSMIT;
         let drop = name == SKB_DROP;
+        let syscalls = name == SYSCALLS;
+        let opens = name == OPENS;
+        let block = name == BLOCK_IO;
+        let procs = name == PROC_EVENTS;
+        let block_old = block && block_issue_has_queue(&kernel_release());
         open.progs.runq_wakeup.set_autoload(runq);
         open.progs.runq_wakeup_new.set_autoload(runq);
         open.progs.runq_switch.set_autoload(runq);
@@ -315,6 +605,35 @@ mod host {
         let _ = open.maps.retransmits.set_autocreate(retrans);
         let _ = open.maps.retrans_lost.set_autocreate(retrans);
         let _ = open.maps.skb_drops.set_autocreate(drop);
+        open.progs.syscall_enter.set_autoload(syscalls);
+        open.progs.syscall_exit.set_autoload(syscalls);
+        open.progs.open_exit_openat.set_autoload(opens);
+        open.progs.open_exit_open.set_autoload(opens);
+        open.progs.open_exit_openat2.set_autoload(opens);
+        open.progs.block_issue.set_autoload(block && !block_old);
+        open.progs.block_issue_old.set_autoload(block_old);
+        open.progs.block_complete.set_autoload(block);
+        open.progs.proc_exec.set_autoload(procs);
+        open.progs.proc_fork.set_autoload(procs);
+        open.progs.proc_signal.set_autoload(procs);
+        let cpus = u32::try_from(libbpf_rs::num_possible_cpus().map_err(|e| fail("CPUs", e))?)
+            .unwrap_or(u32::MAX);
+        for (map, wanted) in [
+            (&mut open.maps.syscall_counts, syscalls),
+            (&mut open.maps.syscall_comms, syscalls),
+            (&mut open.maps.open_counts, opens),
+            (&mut open.maps.open_comms, opens),
+            (&mut open.maps.block_hist, block),
+            (&mut open.maps.proc_counts, procs),
+            (&mut open.maps.exec_comms, procs),
+        ] {
+            let _ = map.set_autocreate(wanted);
+            if wanted {
+                map.set_max_entries(cpus)
+                    .map_err(|e| fail("sizing a map", e))?;
+            }
+        }
+        let _ = open.maps.block_start.set_autocreate(block);
         if let Some(rodata) = open.maps.rodata_data.as_deref_mut() {
             rodata.targ_tgid = options.tgid.unwrap_or(0);
         }
@@ -347,6 +666,88 @@ mod host {
             };
             let links = vec![prog.attach().map_err(|e| fail("attach kfree_skb", e))?];
             (links, vec![dup(skel.maps.skb_drops.as_fd())?])
+        } else if syscalls {
+            let links = vec![
+                skel.progs
+                    .syscall_enter
+                    .attach()
+                    .map_err(|e| fail("attach sys_enter", e))?,
+                skel.progs
+                    .syscall_exit
+                    .attach()
+                    .map_err(|e| fail("attach sys_exit", e))?,
+            ];
+            (
+                links,
+                vec![
+                    dup(skel.maps.syscall_counts.as_fd())?,
+                    dup(skel.maps.syscall_comms.as_fd())?,
+                ],
+            )
+        } else if opens {
+            // openat everywhere; open (not on arm64) and openat2 (5.6+) where they exist.
+            let mut links = vec![skel
+                .progs
+                .open_exit_openat
+                .attach()
+                .map_err(|e| fail("attach syscalls:sys_exit_openat (tracefs mounted?)", e))?];
+            // Tried only where tracefs lists them, so libbpf logs no failure for a missing one.
+            let exists = |event: &str| {
+                crate::perf::TRACEFS.iter().any(|root| {
+                    std::path::Path::new(&format!("{root}/events/syscalls/{event}")).is_dir()
+                })
+            };
+            if exists("sys_exit_open") {
+                links.extend(skel.progs.open_exit_open.attach().ok());
+            }
+            if exists("sys_exit_openat2") {
+                links.extend(skel.progs.open_exit_openat2.attach().ok());
+            }
+            (
+                links,
+                vec![
+                    dup(skel.maps.open_counts.as_fd())?,
+                    dup(skel.maps.open_comms.as_fd())?,
+                ],
+            )
+        } else if block {
+            let issue = if block_old {
+                &skel.progs.block_issue_old
+            } else {
+                &skel.progs.block_issue
+            };
+            let links = vec![
+                issue
+                    .attach()
+                    .map_err(|e| fail("attach block_rq_issue", e))?,
+                skel.progs
+                    .block_complete
+                    .attach()
+                    .map_err(|e| fail("attach block_rq_complete", e))?,
+            ];
+            (links, vec![dup(skel.maps.block_hist.as_fd())?])
+        } else if procs {
+            let links = vec![
+                skel.progs
+                    .proc_exec
+                    .attach()
+                    .map_err(|e| fail("attach sched_process_exec", e))?,
+                skel.progs
+                    .proc_fork
+                    .attach()
+                    .map_err(|e| fail("attach sched_process_fork", e))?,
+                skel.progs
+                    .proc_signal
+                    .attach()
+                    .map_err(|e| fail("attach signal_generate", e))?,
+            ];
+            (
+                links,
+                vec![
+                    dup(skel.maps.proc_counts.as_fd())?,
+                    dup(skel.maps.exec_comms.as_fd())?,
+                ],
+            )
         } else {
             let links = vec![skel
                 .progs
@@ -362,6 +763,20 @@ mod host {
             )
         };
         Ok((links, fds))
+    }
+
+    /// This kernel's release (`uname -r`).
+    fn kernel_release() -> String {
+        // SAFETY: utsname is plain data that uname fills.
+        let mut u: libc::utsname = unsafe { std::mem::zeroed() };
+        // SAFETY: as above.
+        if unsafe { libc::uname(&mut u) } != 0 {
+            return String::new();
+        }
+        // SAFETY: uname wrote a NUL-terminated release.
+        unsafe { std::ffi::CStr::from_ptr(u.release.as_ptr()) }
+            .to_string_lossy()
+            .into_owned()
     }
 
     /// Stops the probe thread (detaching the programs) when the probe is dropped.

@@ -2465,6 +2465,7 @@ dependencies = [
  "scribe-sensor-pcap",
  "scribe-sensor-windows",
  "scribe-test-support",
+ "tempfile",
 ]
 
 [[package]]
