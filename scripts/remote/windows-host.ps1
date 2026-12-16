@@ -6,7 +6,10 @@
 
 .DESCRIPTION
   scripts\remote\windows-host.ps1 -PublicKey '<ssh-ed25519 AAAA... comment>'
-      [-AllowFrom <address or subnet>[,...]] [-Port 22] [-Toolchain] [-NoSleep] [-KeepPasswords]
+      [-AllowFrom <address or subnet>[,...]] [-Port 22] [-Toolchain] [-NoSleep] [-NoAutoUpdate]
+      [-KeepPasswords]
+  scripts\remote\windows-host.ps1 [-NoSleep] [-NoAutoUpdate]
+                                                    (only those steps, on a PC already set up)
   scripts\remote\windows-host.ps1 -Check
 
   Steps, each safe to run again:
@@ -19,7 +22,16 @@
        with `sshd -t` before sshd restarts. The first run keeps a copy as sshd_config.scribe-backup.
     5. Firewall: inbound TCP on -Port for the Private and Domain profiles only, and only from
        -AllowFrom when given (e.g. 192.168.4.0/24). Warns when this PC's network is Public.
-    6. -NoSleep: no sleep while on AC power, so builds over SSH aren't cut off.
+    6. -NoSleep: keeps the PC reachable, so builds over SSH aren't cut off: no sleep or hibernation
+       on AC power; Windows may not turn the network adapters off to save power; sshd restarts
+       when it stops or fails (service recovery), and a scheduled task, scribe-sshd-wake, starts it
+       again after every wake from sleep (System log, Power-Troubleshooter event 1), since sshd
+       was found stopped after the PC had slept (2026-12-16).
+       -NoAutoUpdate: Windows Update no longer downloads, installs or restarts by itself (policy
+       NoAutoUpdate = 1, NoAutoRebootWithLoggedOnUsers = 1 under
+       HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU), after update restarts cut off
+       test runs (2026-12-16). Updates are then installed by hand: Settings > Windows Update >
+       Check for updates.
     7. -Toolchain: Git, PowerShell 7, rustup with the stable MSVC toolchain, Visual Studio Build
        Tools with the C++ workload, the .NET 8 SDK (WiX, for the MSI), through winget. Run this here
        rather than over SSH: winget needs a desktop session. scripts\build\windows.ps1 doctor
@@ -42,6 +54,7 @@ param(
     [int]$Port = 22,
     [switch]$Toolchain,
     [switch]$NoSleep,
+    [switch]$NoAutoUpdate,
     [switch]$KeepPasswords,
     [switch]$Check
 )
@@ -76,6 +89,52 @@ function Get-KeyFile {
     return (Join-Path $env:USERPROFILE '.ssh\authorized_keys')
 }
 
+# Step 6: everything that keeps sshd reachable across sleep.
+$WakeTask = 'scribe-sshd-wake'
+function Set-StayReachable {
+    Say 'no sleep or hibernation on AC power'
+    & powercfg.exe /change standby-timeout-ac 0
+    & powercfg.exe /change hibernate-timeout-ac 0
+
+    Say 'network adapters stay powered'
+    foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue)) {
+        try {
+            Set-NetAdapterPowerManagement -Name $a.Name -AllowComputerToTurnOffDevice Disabled -ErrorAction Stop
+        } catch {
+            Write-Warning "adapter '$($a.Name)': power management left as it is ($($_.Exception.Message))"
+        }
+    }
+
+    Say 'sshd: start at boot, restart on failure'
+    Set-Service -Name sshd -StartupType Automatic
+    # Restart after 5 s, 5 s, then 30 s; the failure count resets after a day. Also when sshd
+    # stops with an error code, not only when it crashes.
+    & sc.exe failure sshd reset= 86400 actions= restart/5000/restart/5000/restart/30000 | Out-Null
+    & sc.exe failureflag sshd 1 | Out-Null
+
+    Say "scheduled task ${WakeTask}: start sshd after every wake"
+    $query = "*[System[Provider[@Name='Microsoft-Windows-Power-Troubleshooter'] and EventID=1]]"
+    # No double quotes inside: Windows PowerShell 5.1 hands them to native programs unescaped.
+    $command = 'powershell.exe -NoProfile -NonInteractive -Command Start-Sleep -Seconds 5; Start-Service sshd'
+    & schtasks.exe /Create /F /TN $WakeTask /RU SYSTEM /RL HIGHEST /SC ONEVENT /EC System /MO $query /TR $command | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "schtasks /Create $WakeTask failed ($LASTEXITCODE)" }
+
+    Start-Service sshd
+}
+
+# Step 6b: no automatic updates (Windows 11 Pro and above honour the policy).
+$UpdatePolicy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'
+function Set-NoAutoUpdate {
+    Say 'Windows Update: no automatic download, install or restart'
+    New-Item -Path $UpdatePolicy -Force | Out-Null
+    Set-ItemProperty -Path $UpdatePolicy -Name NoAutoUpdate -Value 1 -Type DWord
+    Set-ItemProperty -Path $UpdatePolicy -Name NoAutoRebootWithLoggedOnUsers -Value 1 -Type DWord
+    $edition = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').EditionID
+    if ($edition -match '^Core') {
+        Write-Warning "Windows edition $edition ignores the update policy: pause updates in Settings instead"
+    }
+}
+
 function Show-State {
     $cap = Get-WindowsCapability -Online -Name 'OpenSSH.Server*' | Select-Object -First 1
     $svc = Get-Service sshd -ErrorAction SilentlyContinue
@@ -86,6 +145,11 @@ function Show-State {
     $managed = (Test-Path $SshdConfig) -and (Select-String -Path $SshdConfig -SimpleMatch $Marker -Quiet)
     $rule = Get-NetFirewallRule -Name $RuleName -ErrorAction SilentlyContinue
     $profiles = Get-NetConnectionProfile | ForEach-Object { "$($_.InterfaceAlias)=$($_.NetworkCategory)" }
+    $standby = (& powercfg.exe /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE) -match 'Current AC Power Setting Index: 0x([0-9a-f]+)' |
+        Select-Object -First 1
+    $wake = Get-ScheduledTask -TaskName $WakeTask -ErrorAction SilentlyContinue
+    $recovery = (& sc.exe qfailure sshd) -match 'RESTART' | Select-Object -First 1
+    $au = Get-ItemProperty -Path $UpdatePolicy -ErrorAction SilentlyContinue
     $addrs = Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } |
         ForEach-Object { $_.IPAddress }
     [pscustomobject]@{
@@ -95,6 +159,10 @@ function Show-State {
         'Key file'         = "$keyFile ($keys keys)"
         'Login shell'      = if ($shell) { $shell.DefaultShell } else { 'cmd.exe (default)' }
         'sshd_config'      = if ($managed) { 'managed by this script' } else { 'stock' }
+        'Sleep on AC'      = if ($standby -match '0x00000000') { 'never' } else { 'allowed' }
+        'sshd recovery'    = if ($recovery) { 'restarts on failure' } else { 'none' }
+        'Auto updates'     = if ($au -and $au.PSObject.Properties['NoAutoUpdate'] -and $au.NoAutoUpdate -eq 1) { 'off (by hand only)' } else { 'on' }
+        'Wake task'        = if ($wake) { "$WakeTask, $($wake.State)" } else { 'none' }
         'Firewall rule'    = if ($rule) { "$RuleName, $($rule.Profile), enabled=$($rule.Enabled)" } else { 'none from this script' }
         'Networks'         = $profiles -join '; '
         'IPv4 addresses'   = $addrs -join ', '
@@ -104,6 +172,12 @@ function Show-State {
 if ($Check) { Show-State; return }
 
 if (-not (Test-Elevated)) { throw 'run this from an Administrator PowerShell' }
+if (($NoSleep -or $NoAutoUpdate) -and -not $PublicKey) {
+    if ($NoSleep) { Set-StayReachable }
+    if ($NoAutoUpdate) { Set-NoAutoUpdate }
+    Show-State
+    return
+}
 if (-not $PublicKey) { throw "give -PublicKey '<ssh-ed25519 AAAA... comment>' (scripts/remote/windows.sh key prints it)" }
 $PublicKey = $PublicKey.Trim()
 if ($PublicKey -notmatch '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)|sk-ssh-ed25519@openssh\.com) [A-Za-z0-9+/=]+( .*)?$') {
@@ -192,12 +266,9 @@ foreach ($p in $public) {
         "Set-NetConnectionProfile -InterfaceAlias '$($p.InterfaceAlias)' -NetworkCategory Private")
 }
 
-# 6. Sleep
-if ($NoSleep) {
-    Say 'no sleep on AC power'
-    & powercfg.exe /change standby-timeout-ac 0
-    & powercfg.exe /change hibernate-timeout-ac 0
-}
+# 6. Sleep and updates
+if ($NoSleep) { Set-StayReachable }
+if ($NoAutoUpdate) { Set-NoAutoUpdate }
 
 # 7. Toolchain
 if ($Toolchain) {

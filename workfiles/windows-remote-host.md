@@ -58,7 +58,17 @@ What it changes:
 5. Firewall rule `scribe-remote-sshd` for Private and Domain networks only; the capability's own
    all-profile rule is turned off. Warns when the network is Public (then SSH stays blocked: set it Private
    if it is your own network).
-6. `-NoSleep`: no sleep or hibernation on AC power.
+6. `-NoSleep`: keeps the PC reachable: no sleep or hibernation on AC power, network adapters not
+   turned off to save power, sshd restarted when it stops or fails (service recovery), and the
+   scheduled task `scribe-sshd-wake` starting sshd after every wake (sshd was found stopped after
+   the PC slept, 2026-12-16). On a PC already set up, run only this step:
+   `& .\windows-host.ps1 -NoSleep` (Administrator); `-Check` shows `Sleep on AC`, `sshd recovery`
+   and `Wake task`.
+   `-NoAutoUpdate`: Windows Update no longer downloads, installs or restarts by itself (policy values
+   `NoAutoUpdate` and `NoAutoRebootWithLoggedOnUsers` = 1 under
+   `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU`; Pro and above), as two update restarts
+   cut off a test run on 2026-12-16. Install updates by hand from Settings > Windows Update now and then.
+   Also runs alone: `& .\windows-host.ps1 -NoAutoUpdate`; `-Check` shows `Auto updates`.
 7. `-Toolchain` (winget, needs the desktop session, so run it here and not over SSH): Git, PowerShell 7,
    rustup + stable MSVC with clippy and rustfmt, VS 2022 Build Tools (C++ workload), .NET 8 SDK (WiX for the MSI).
 
@@ -129,6 +139,9 @@ Windows PowerShell 5.1, sent as `-EncodedCommand` so quotes survive. Several PCs
   forward port 22 on the router. Away from home, use a VPN (Tailscale gives the PC a 100.x address;
   then `-AllowFrom 100.64.0.0/10`).
 - Undo: `Stop-Service sshd; Set-Service sshd -StartupType Disabled; Remove-NetFirewallRule -Name scribe-remote-sshd`;
+  `schtasks /Delete /TN scribe-sshd-wake /F` and `sc.exe failure sshd reset= 0 actions= ""` for `-NoSleep`;
+  `Remove-ItemProperty HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU -Name NoAutoUpdate, NoAutoRebootWithLoggedOnUsers`
+  for `-NoAutoUpdate`;
   remove the key line from the key file; restore `sshd_config.scribe-backup` if wanted.
 
 ## 7. Runs on real PCs
