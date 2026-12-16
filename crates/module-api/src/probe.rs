@@ -22,8 +22,12 @@ pub const SKB_DROP: &str = "skb_drop";
 /// System-wide perf counters (`perf_event_open`, counting only), one group per CPU: software
 /// (`ctx_switches`, `cpu_migrations`) and, with [`ProbeOptions::hardware`] on a machine with a
 /// PMU, `cycles`, `instructions`, `cache_references`, `cache_misses`, `branches`,
-/// `branch_misses`.
+/// `branch_misses`. With [`ProbeOptions::cgroups`], per cgroup `task_clock` (ns) and
+/// `ctx_switches`, plus `cycles` and `instructions` with a PMU, keyed `<event>@<cgroup path>`; a
+/// cgroup that couldn't be opened gives `missing@<path>` with the OS error number.
 pub const PERF: &str = "perf";
+/// Separates an event from its cgroup in [`PERF`]'s keys.
+pub const CGROUP_SEP: char = '@';
 /// The probes a host knows.
 pub const PROBES: [&str; 4] = [RUNQLAT, TCP_RETRANSMIT, SKB_DROP, PERF];
 /// [`SKB_DROP`]'s key on kernels without drop reasons.
@@ -40,6 +44,9 @@ pub struct ProbeOptions {
     pub tgid: Option<u32>,
     /// `perf`: also the hardware counters, where the machine has a PMU.
     pub hardware: bool,
+    /// `perf`: also count these cgroups (paths below the cgroup root, e.g.
+    /// `system.slice/nginx.service`).
+    pub cgroups: Vec<String>,
 }
 
 /// What one read of a probe gives.

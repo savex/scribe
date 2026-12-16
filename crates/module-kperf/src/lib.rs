@@ -187,6 +187,10 @@ struct PerfState {
     drops: perf::Counted,
     /// The last `getrusage` and when.
     usage: Option<(SystemTime, perf::SelfUsage)>,
+    /// Cgroups the last reading couldn't count, as warnings, and intervals since they were
+    /// tried.
+    cgroup_warnings: Vec<String>,
+    cgroup_retry: u32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -202,6 +206,7 @@ struct Section {
     health: health::HealthConfig,
     perf: bool,
     perf_hardware: PerfHardware,
+    perf_cgroups: Vec<String>,
 }
 
 impl Default for Section {
@@ -217,6 +222,7 @@ impl Default for Section {
             health: health::HealthConfig::default(),
             perf: false,
             perf_hardware: PerfHardware::Auto,
+            perf_cgroups: Vec::new(),
         }
     }
 }
@@ -263,6 +269,7 @@ pub struct KperfModule {
     /// `perf` and `perf_hardware` (step 4b).
     perf: bool,
     perf_hardware: PerfHardware,
+    perf_cgroups: Vec<String>,
     perf_state: Mutex<PerfState>,
 }
 
@@ -340,6 +347,7 @@ impl KperfModule {
             checks: health::Checks::default(),
             perf: section.perf,
             perf_hardware: section.perf_hardware,
+            perf_cgroups: Vec::new(),
             perf_state: Mutex::new(PerfState::default()),
         }
     }
@@ -367,6 +375,7 @@ impl KperfModule {
         let runq = (self.sections.sched == Mode::Log).then(|| ProbeOptions {
             tgid: (self.runq_scope == RunqScope::Scribed).then(std::process::id),
             hardware: false,
+            cgroups: Vec::new(),
         });
         (runq, self.hosts)
     }
@@ -382,6 +391,7 @@ impl KperfModule {
                 s.sched == Mode::Log,
                 s.cpu == Mode::Log,
                 self.perf_hardware == PerfHardware::Auto,
+                &self.perf_cgroups,
             ),
             perf::drop_options(s.net == Mode::Log),
         )
@@ -428,6 +438,8 @@ impl KperfModule {
         state.perf.close();
         state.drops.close();
         state.usage = None;
+        state.cgroup_warnings.clear();
+        state.cgroup_retry = 0;
     }
 
     /// This interval's perf, drop and self samples (step 4b).
@@ -438,6 +450,15 @@ impl KperfModule {
         let mut out = Vec::new();
         if let Some(c) = state.perf.take(scribe_module_api::probe::PERF, now) {
             out.extend(perf::perf_samples(&c.before, &c.now, c.elapsed, sched, cpu));
+            if cpu {
+                out.extend(perf::cgroup_samples(&c.before, &c.now, c.elapsed));
+            }
+        }
+        state.cgroup_warnings = perf::missing_cgroups(state.perf.last());
+        if state.cgroup_warnings.is_empty() {
+            state.cgroup_retry = 0;
+        } else {
+            state.cgroup_retry += 1;
         }
         if let Some(c) = state.drops.take(scribe_module_api::probe::SKB_DROP, now) {
             out.extend(perf::drop_samples(&c.before, &c.now, c.elapsed));
@@ -471,6 +492,7 @@ impl KperfModule {
         let state = self.perf_state();
         warnings.extend(state.perf.warnings());
         warnings.extend(state.drops.warnings());
+        warnings.extend(state.cgroup_warnings.iter().cloned());
         if !warnings.is_empty() && self.health == ModuleHealth::Healthy {
             self.health = ModuleHealth::Degraded(warnings.join("; "));
         }
@@ -595,6 +617,25 @@ impl Module for KperfModule {
             )
             .into());
         }
+        if section.perf_cgroups.len() > perf::MAX_CGROUPS {
+            return Err(SectionError::new(
+                format!(
+                    "[modules.kperf] perf_cgroups lists {} cgroups; at most {}",
+                    section.perf_cgroups.len(),
+                    perf::MAX_CGROUPS
+                ),
+                doc.span_of(&["modules", ID, "perf_cgroups"]),
+            )
+            .into());
+        }
+        let cgroups = section
+            .perf_cgroups
+            .iter()
+            .map(|c| perf::cgroup_path(c))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|message| {
+                SectionError::new(message, doc.span_of(&["modules", ID, "perf_cgroups"]))
+            })?;
         if let Err((key, message)) = section.health.check() {
             return Err(
                 SectionError::new(message, doc.span_of(&["modules", ID, "health", key])).into(),
@@ -618,6 +659,7 @@ impl Module for KperfModule {
         self.sections = section.sections;
         self.perf = section.perf;
         self.perf_hardware = section.perf_hardware;
+        self.perf_cgroups = cgroups;
         let (runq, retrans) = self.wanted_probes();
         let (want_perf, want_drops) = self.wanted_perf();
         self.manifest.needs.privileges =
@@ -721,6 +763,7 @@ impl Module for KperfModule {
                 "skb_drop": perf_state.drops.state.describe(),
             },
             "perf": self.perf,
+            "perf_cgroups": self.perf_cgroups,
             "pmu": perf::pmu_state(
                 &perf_state.perf,
                 self.perf && self.sections.cpu == Mode::Log && self.perf_hardware == PerfHardware::Auto,
@@ -763,6 +806,15 @@ impl Module for KperfModule {
         table.insert(
             "perf_hardware".into(),
             toml::Value::String(self.perf_hardware.as_str().into()),
+        );
+        table.insert(
+            "perf_cgroups".into(),
+            toml::Value::Array(
+                self.perf_cgroups
+                    .iter()
+                    .map(|c| toml::Value::String(c.clone()))
+                    .collect(),
+            ),
         );
         table.insert(
             "runq_scope".into(),
@@ -867,6 +919,13 @@ impl Source for KperfModule {
             Vec::new()
         };
         let perf_samples = self.perf_samples(now);
+        if self.perf_state().cgroup_retry >= perf::CGROUP_RETRY_TICKS {
+            // Missing cgroups may exist by now (a service started): open the counters again.
+            let state = self.perf_state();
+            state.perf.close();
+            state.cgroup_retry = 0;
+            self.sync_probes();
+        }
         if self.hosts {
             if let Some(warning) = self.read_sockets(false) {
                 if self.health == ModuleHealth::Healthy {

@@ -57,6 +57,11 @@ fn kperf_module_conforms() {
             contains: "unknown variant",
         },
         BadConfig {
+            text: "[modules.kperf]\nperf = true\nperf_cgroups = [\"../etc\"]\n",
+            line: 3,
+            contains: "is not a cgroup path",
+        },
+        BadConfig {
             text: "[modules.kperf]\ncounters = true\n",
             line: 2,
             contains: "unknown field `counters`",

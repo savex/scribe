@@ -11,6 +11,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- kperf `perf_cgroups` (Linux): CPU time, context switches and, with a PMU, instructions per cycle
+  per listed cgroup, such as a systemd service (`kperf.cgroup_cpu_ms {cgroup}` etc.); a cgroup that
+  doesn't exist yet is a health warning and is tried again every 10 intervals.
 - kperf perf counters (plan phase 15, step 4b) with `perf = true`: on Linux, context switches and
   CPU migrations per second, instructions per cycle and cache and branch miss ratios where the CPU
   has a PMU (`perf_hardware`), and packets dropped per second by reason (`kperf.skb_drops`); on

@@ -189,7 +189,7 @@ mod host {
     impl ProbeHost for LinuxProbeHost {
         fn open(&self, name: &str, options: &ProbeOptions) -> Result<Box<dyn Probe>, ProbeError> {
             if name == PERF {
-                return self.open_perf(options.hardware);
+                return self.open_perf(options.hardware, options.cgroups.clone());
             }
             if ![RUNQLAT, TCP_RETRANSMIT, SKB_DROP].contains(&name) {
                 return Err(ProbeError::Unknown(name.to_owned()));
@@ -233,10 +233,14 @@ mod host {
     impl LinuxProbeHost {
         /// Perf counters need no thread: the privileged side opens them and the descriptors
         /// count until dropped.
-        fn open_perf(&self, hardware: bool) -> Result<Box<dyn Probe>, ProbeError> {
+        fn open_perf(
+            &self,
+            hardware: bool,
+            cgroups: Vec<String>,
+        ) -> Result<Box<dyn Probe>, ProbeError> {
             let (tx, rx) = mpsc::sync_channel(1);
             (self.runner)(Box::new(move || {
-                let _ = tx.send(crate::perf::open_counters(hardware));
+                let _ = tx.send(crate::perf::open_counters(hardware, &cgroups));
             }));
             let counters = rx
                 .recv()

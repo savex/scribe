@@ -145,6 +145,8 @@ query = "redact_values"
 #                         # IPC and miss ratios where there is a PMU) and packet drops by reason
 #                         # (net = "log"); scribed's own CPU time, switches and faults (cpu = "log")
 # perf_hardware = "auto"  # "auto" (with a PMU) or "off"
+# perf_cgroups = []       # with cpu = "log", Linux: up to 16 cgroups to measure (CPU ms, switches,
+#                         # IPC), paths below /sys/fs/cgroup, e.g. ["system.slice/nginx.service"]
 # [modules.kperf.sections]  # "off", "demand" (live views, later) or "log"
 # net = "log"             # TCP, UDP and interface counters
 # sched = "demand"        # load (and CPU pressure on Linux)

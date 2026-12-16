@@ -592,7 +592,15 @@ pub(crate) fn kperf_retention_warnings(config: &Config) -> Vec<String> {
         KPERF_SAMPLES_WITH_HOSTS
     } else {
         KPERF_SAMPLES_WITHOUT_HOSTS
-    } + if perf { KPERF_PERF_SAMPLES } else { 0 };
+    } + if perf {
+        // Per cgroup in `perf_cgroups`: CPU ms, switches, IPC.
+        let cgroups = value("perf_cgroups")
+            .and_then(toml::Value::as_array)
+            .map_or(0, |a| a.len() as u64);
+        KPERF_PERF_SAMPLES + 3 * cgroups
+    } else {
+        0
+    };
     let rows = per_tick * 86_400 / interval;
     let mb = rows * METRIC_ROW_BYTES / 1_000_000;
     config

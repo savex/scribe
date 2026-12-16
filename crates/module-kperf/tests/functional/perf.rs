@@ -90,7 +90,8 @@ fn perf_counters_give_rates_and_ratios_per_interval() {
         PERF.into(),
         ProbeOptions {
             tgid: None,
-            hardware: true
+            hardware: true,
+            cgroups: Vec::new(),
         }
     )));
     assert!(m.manifest().needs.privileges.contains(&Privilege::Bpf));
@@ -136,7 +137,8 @@ fn settings_choose_the_probes() {
         PERF.into(),
         ProbeOptions {
             tgid: None,
-            hardware: false
+            hardware: false,
+            cgroups: Vec::new(),
         }
     )));
     assert!(
@@ -270,4 +272,119 @@ fn hibernation_closes_the_counters() {
     assert_eq!(probes.open_now(), 0);
     m.resume();
     assert_eq!(probes.open_now(), open);
+}
+
+mod cgroups {
+    use super::*;
+    use scribe_module_kperf::perf::{
+        cgroup_path, cgroup_samples, missing_cgroups, CGROUP_CPU, CGROUP_CTX_SWITCHES, CGROUP_IPC,
+        CGROUP_RETRY_TICKS,
+    };
+
+    const NGINX: &str = "system.slice/nginx.service";
+    const CONFIG: &str = "[modules.kperf]\nperf = true\nperf_cgroups = [\"/system.slice/nginx.service/\", \"system.slice/db.service\"]\n[modules.kperf.sections]\ncpu = \"log\"\n";
+
+    #[test]
+    fn paths_must_stay_below_the_cgroup_root() {
+        assert_eq!(cgroup_path("/system.slice/nginx.service/").unwrap(), NGINX);
+        for bad in ["", "/", "a/../b", "a//b", "./a", "a@b"] {
+            assert!(cgroup_path(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn each_cgroup_gets_cpu_ms_switches_and_ipc() {
+        let key = |e: &str| format!("{e}@{NGINX}");
+        let before = BTreeMap::from([
+            (key("task_clock"), 1_000_000_000),
+            (key("ctx_switches"), 100),
+            (key("cycles"), 1_000),
+            (key("instructions"), 500),
+        ]);
+        let now = BTreeMap::from([
+            (key("task_clock"), 7_000_000_000), // 6 s of CPU in 60 s
+            (key("ctx_switches"), 700),
+            (key("cycles"), 3_000),
+            (key("instructions"), 2_500),
+            ("missing@system.slice/db.service".to_owned(), 2),
+        ]);
+        let s = cgroup_samples(&before, &now, Duration::from_secs(60));
+        let get = |n: &str| {
+            s.iter()
+                .find(|x| x.name == n && x.labels == [("cgroup", NGINX.to_owned())])
+                .map(|x| x.value)
+        };
+        assert_eq!(get(CGROUP_CPU), Some(100.0));
+        assert_eq!(get(CGROUP_CTX_SWITCHES), Some(10.0));
+        assert_eq!(get(CGROUP_IPC), Some(1.0));
+        assert_eq!(s.len(), 3, "nothing for the missing cgroup: {s:?}");
+        let warnings = missing_cgroups(Some(&now));
+        assert_eq!(warnings.len(), 1);
+        assert!(
+            warnings[0].contains("system.slice/db.service not found"),
+            "{warnings:?}"
+        );
+    }
+
+    #[test]
+    fn the_module_counts_cgroups_and_retries_missing_ones() {
+        let probes = FakeProbeHost::default();
+        let reading = |clock_ns: u64| {
+            counters(&[
+                ("ctx_switches", 0),
+                ("pmu", 0),
+                (&format!("task_clock@{NGINX}"), clock_ns),
+                (&format!("ctx_switches@{NGINX}"), 0),
+                ("missing@system.slice/db.service", 2),
+            ])
+        };
+        probes.queue(PERF, reading(0));
+        probes.queue(PERF, reading(30_000_000_000));
+        let (mut m, clock, emitter) = started(CONFIG, &probes);
+        let opened: Vec<ProbeOptions> = probes
+            .opened()
+            .into_iter()
+            .filter(|(n, _)| n == PERF)
+            .map(|(_, o)| o)
+            .collect();
+        assert_eq!(
+            opened[0].cgroups,
+            [NGINX.to_owned(), "system.slice/db.service".to_owned()]
+        );
+        tick(&mut m, &clock);
+        let cpu = emitter
+            .metrics()
+            .iter()
+            .find(|s| s.name == CGROUP_CPU)
+            .map(|s| (s.labels.get("cgroup").cloned(), s.value));
+        assert_eq!(cpu, Some((Some(NGINX.to_owned()), 500.0)));
+        let ModuleHealth::Degraded(why) = m.health() else {
+            panic!("{:?}", m.health());
+        };
+        assert!(why.contains("system.slice/db.service not found"), "{why}");
+        assert_eq!(m.details().unwrap()["perf_cgroups"][0], NGINX);
+        for _ in 1..CGROUP_RETRY_TICKS {
+            tick(&mut m, &clock);
+        }
+        let perf_opens = probes.opened().iter().filter(|(n, _)| n == PERF).count();
+        assert_eq!(
+            perf_opens, 2,
+            "opened again after {CGROUP_RETRY_TICKS} intervals"
+        );
+    }
+
+    #[test]
+    fn cgroups_need_the_cpu_section() {
+        let probes = FakeProbeHost::default();
+        let (_m, _clock, _emitter) = started(
+            "[modules.kperf]\nperf = true\nperf_cgroups = [\"a.service\"]\n[modules.kperf.sections]\nsched = \"log\"\n",
+            &probes,
+        );
+        let perf = probes
+            .opened()
+            .into_iter()
+            .find(|(n, _)| n == PERF)
+            .unwrap();
+        assert!(perf.1.cgroups.is_empty());
+    }
 }

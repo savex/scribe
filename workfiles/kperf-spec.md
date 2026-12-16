@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) implemented 2026-12-16 without cgroup counters (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) done 2026-12-16 (CI green), its cgroup counters implemented 2026-12-16 (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -627,8 +627,20 @@ and after tell "no retransmit was forced" from "no event for it".
   `perf = true` at start and on reload): `configure` runs before the probe host is reachable, and
   the rest of `perf` (drops, own cost) still works. `scribe kperf status` shows `perf failed: …`
   and `pmu` (`yes`, `no PMU`, `off`).
-- **Not in this step:** `perf_cgroups` (per-service counters), and the manual PMU check of question
-  6 (needs bare metal).
+- **Not in this step:** the manual PMU check of question 6 (needs bare metal). The cgroup counters
+  followed the same day (below).
+- **Cgroup counters (`perf_cgroups`, 2026-12-16):** up to 16 paths below the cgroup root (leading
+  / trailing `/` dropped; `.`, `..`, empty parts and `@` refused with the line). With `perf = true`
+  and `cpu = "log"`, `ProbeOptions.cgroups` asks the `perf` probe for, per cgroup and CPU,
+  `PERF_FLAG_PID_CGROUP` groups of `task_clock` (ns) and `ctx_switches`, plus cycles /
+  instructions with a PMU; the directory is `/sys/fs/cgroup/<path>` (v2), else
+  `/sys/fs/cgroup/perf_event/<path>` (v1). Keys `<event>@<path>`; a cgroup that can't be opened
+  gives `missing@<path>` = errno and the others go on. Series `kperf.cgroup_cpu_ms`,
+  `kperf.cgroup_ctx_switches`, `kperf.cgroup_ipc` `{cgroup}`; missing ones are a health warning
+  (`not found under /sys/fs/cgroup (not running yet?)`) and the probe is opened again after 10
+  intervals with one missing (one interval of system counters lost then). `--check-config` counts
+  3 more samples per cgroup. Checked in the Linux container: a child cgroup with a 200 ms shell
+  spin gave 132 ms of `task_clock` (the rest is `date` forks waiting), the missing one ENOENT.
 - **Checked:** decoding and scaling tests on every system; the module with a fake host; in the
   Linux container (6.18, arm64 VM, paranoid 2, root): software counters move, `pmu` 0 and no
   hardware values, 20 UDP datagrams to a closed port counted as 20 `no_socket` drops.

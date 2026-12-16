@@ -152,6 +152,7 @@ fn kperf_probes_load_and_read() {
             &ProbeOptions {
                 tgid: Some(u32::MAX),
                 hardware: false,
+                cgroups: Vec::new(),
             },
         )
         .expect("runqlat for one process");
@@ -179,6 +180,7 @@ fn kperf_perf_counters_and_drops() {
     let options = ProbeOptions {
         tgid: None,
         hardware: true,
+        cgroups: Vec::new(),
     };
     let mut perf = match host.open(PERF, &options) {
         Ok(p) => p,
@@ -219,6 +221,57 @@ fn kperf_perf_counters_and_drops() {
         other => panic!("pmu key {other:?} in {second:?}"),
     }
     drop(perf);
+
+    // A cgroup of its own (v2) under this test's, with a shell that spins in it for 200 ms; and
+    // one that doesn't exist.
+    let own = std::fs::read_to_string("/proc/self/cgroup")
+        .ok()
+        .and_then(|t| {
+            t.lines()
+                .find_map(|l| l.strip_prefix("0::").map(str::to_owned))
+        })
+        .map(|p| p.trim_matches('/').to_owned());
+    let unified = std::path::Path::new("/sys/fs/cgroup/cgroup.controllers").exists();
+    match own.filter(|_| unified) {
+        Some(own) => {
+            let path = format!("{own}/scribe-kperf-test-{}", std::process::id())
+                .trim_matches('/')
+                .to_owned();
+            let dir = format!("/sys/fs/cgroup/{path}");
+            std::fs::create_dir(&dir).unwrap_or_else(|e| panic!("mkdir {dir}: {e}"));
+            let mut counted = host
+                .open(
+                    PERF,
+                    &ProbeOptions {
+                        tgid: None,
+                        hardware: false,
+                        cgroups: vec![path.clone(), "no-such.slice/x.service".into()],
+                    },
+                )
+                .expect("perf with cgroups");
+            let a = read(&mut counted);
+            let status = std::process::Command::new("sh")
+                .arg("-c")
+                .arg(format!(
+                    "echo $$ > {dir}/cgroup.procs && end=$(( $(date +%s%N) + 200000000 )) && \
+                     while [ $(date +%s%N) -lt $end ]; do :; done"
+                ))
+                .status()
+                .expect("sh");
+            assert!(status.success());
+            let b = read(&mut counted);
+            drop(counted);
+            let _ = std::fs::remove_dir(&dir);
+            let key = format!("task_clock@{path}");
+            eprintln!("cgroup counters: {b:?}");
+            assert!(
+                b.get(&key).copied().unwrap_or(0) > a.get(&key).copied().unwrap_or(0) + 50_000_000,
+                "{key} doesn't count the 200 ms spin in it: {a:?} → {b:?}"
+            );
+            assert_eq!(b.get("missing@no-such.slice/x.service"), Some(&2), "ENOENT");
+        }
+        None => eprintln!("no cgroup v2: cgroup counters not checked"),
+    }
 
     let mut drops = host
         .open(SKB_DROP, &ProbeOptions::default())

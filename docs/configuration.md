@@ -163,6 +163,7 @@ by_process = false        # per host and program
 runq_scope = "scribed"    # run-queue latency for scribed's threads, or "all"
 perf = false              # Linux perf counters and packet drops; scribed's own cost
 perf_hardware = "auto"    # with cpu = "log": hardware counters where the CPU has them, or "off"
+perf_cgroups = []         # with cpu = "log": services to measure, e.g. ["system.slice/nginx.service"]
 
 [modules.kperf.sections]
 net = "log"               # off, demand or log
@@ -176,7 +177,11 @@ With `perf = true`, Linux adds system-wide context switches and CPU migrations p
 `cpu = "log"` instructions per cycle, cache and branch miss ratios (only on a machine with a
 performance-monitoring unit: bare metal or a VM with a virtual PMU; `scribe kperf status` says
 `no PMU` otherwise) and scribed's own CPU time, context switches and page faults (also on macOS).
-These need scribed to start as root (it keeps `CAP_PERFMON` and `CAP_BPF` for them). On Debian and
+`perf_cgroups` (Linux, up to 16) adds the CPU time, context switches and, with a PMU,
+instructions per cycle of each listed cgroup (`kperf.cgroup_cpu_ms {cgroup}` etc.): a systemd
+service (`system.slice/nginx.service`) or a container's cgroup, as the path below
+`/sys/fs/cgroup`. One that doesn't exist yet is a warning in `scribe daemon health` and is tried
+again every 10 intervals. These need scribed to start as root (it keeps `CAP_PERFMON` and `CAP_BPF` for them). On Debian and
 older Ubuntu kernels with `kernel.perf_event_paranoid` above 2, the counters are refused:
 `scribe daemon health` names the setting; lower it to 2 yourself if you want them.
 
@@ -209,6 +214,7 @@ Each sample is one row in the history. How many depends on what is on:
 | **Default** | | **~125** | **~375** |
 | Run-queue latency (Linux, `sched = "log"`) | 19 | +19 | +19 |
 | `perf = true` (drops, counters, own cost) | up to 20 | +~10 | +20 |
+| Per cgroup in `perf_cgroups` | 3 | — | +48 (16 cgroups) |
 
 | `interval` | Rows a day (typical / caps) | SQLite a day | Suited for |
 |---|---|---|---|

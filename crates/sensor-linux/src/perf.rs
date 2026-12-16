@@ -43,6 +43,39 @@ pub const HARDWARE: &[&[(&str, u32, u64)]] = &[
         ("branch_misses", TYPE_HARDWARE, 5),
     ],
 ];
+/// Per cgroup: CPU time (ns) and context switches; with a PMU also [`HARDWARE`]'s first pair.
+pub const CGROUP_SOFTWARE: &[(&str, u32, u64)] = &[
+    ("task_clock", TYPE_SOFTWARE, 1),   // PERF_COUNT_SW_TASK_CLOCK
+    ("ctx_switches", TYPE_SOFTWARE, 3), // PERF_COUNT_SW_CONTEXT_SWITCHES
+];
+/// Cgroups counted at most.
+pub const MAX_CGROUPS: usize = 16;
+
+/// `<event>@<cgroup>` for a cgroup's counter; the event alone system-wide.
+pub fn counter_key(event: &str, cgroup: Option<&str>) -> String {
+    match cgroup {
+        Some(path) => format!("{event}{}{path}", scribe_module_api::probe::CGROUP_SEP),
+        None => event.to_owned(),
+    }
+}
+
+/// The directories to try for a cgroup path: cgroup v2's unified tree, then v1's `perf_event`
+/// hierarchy. `None` for a path that leaves the tree (`..`) or is empty.
+pub fn cgroup_dirs(path: &str) -> Option<[String; 2]> {
+    let path = path.trim_matches('/');
+    if path.is_empty()
+        || path
+            .split('/')
+            .any(|p| p == ".." || p == "." || p.is_empty())
+    {
+        return None;
+    }
+    Some([
+        format!("/sys/fs/cgroup/{path}"),
+        format!("/sys/fs/cgroup/perf_event/{path}"),
+    ])
+}
+
 /// The key telling whether hardware counters run (1) or the machine has no PMU (0); only in
 /// readings of a probe opened with hardware wanted.
 pub const PMU: &str = "pmu";
@@ -211,19 +244,37 @@ mod linux {
     use super::*;
 
     const PERF_FLAG_FD_CLOEXEC: libc::c_ulong = 8;
+    const PERF_FLAG_PID_CGROUP: libc::c_ulong = 4;
 
-    fn open(kind: u32, config: u64, cpu: u32, group: Option<&OwnedFd>) -> std::io::Result<OwnedFd> {
+    /// Who to count: everything on the CPU, or one cgroup (its directory) there.
+    #[derive(Clone, Copy)]
+    enum Target<'a> {
+        System,
+        Cgroup(&'a std::fs::File),
+    }
+
+    fn open(
+        kind: u32,
+        config: u64,
+        target: Target<'_>,
+        cpu: u32,
+        group: Option<&OwnedFd>,
+    ) -> std::io::Result<OwnedFd> {
         let a = attr(kind, config);
         let group_fd = group.map_or(-1, |g| g.as_raw_fd());
+        let (pid, flags) = match target {
+            Target::System => (-1, PERF_FLAG_FD_CLOEXEC),
+            Target::Cgroup(dir) => (dir.as_raw_fd(), PERF_FLAG_FD_CLOEXEC | PERF_FLAG_PID_CGROUP),
+        };
         // SAFETY: `a` is a valid perf_event_attr of the size it states; the kernel only reads it.
         let fd = unsafe {
             libc::syscall(
                 libc::SYS_perf_event_open,
                 a.as_ptr(),
-                -1 as libc::pid_t,
+                pid as libc::pid_t,
                 cpu as libc::c_int,
                 group_fd as libc::c_int,
-                PERF_FLAG_FD_CLOEXEC,
+                flags,
             )
         };
         if fd < 0 {
@@ -234,13 +285,28 @@ mod linux {
     }
 
     /// One group on one CPU: the leader first.
-    fn open_group(group: &[(&str, u32, u64)], cpu: u32) -> std::io::Result<Vec<OwnedFd>> {
+    fn open_group(
+        group: &[(&str, u32, u64)],
+        target: Target<'_>,
+        cpu: u32,
+    ) -> std::io::Result<Vec<OwnedFd>> {
         let mut fds: Vec<OwnedFd> = Vec::new();
         for (_, kind, config) in group {
-            let fd = open(*kind, *config, cpu, fds.first())?;
+            let fd = open(*kind, *config, target, cpu, fds.first())?;
             fds.push(fd);
         }
         Ok(fds)
+    }
+
+    /// One group on every CPU.
+    fn open_everywhere(
+        group: &[(&str, u32, u64)],
+        target: Target<'_>,
+        cpus: &[u32],
+    ) -> std::io::Result<Vec<Vec<OwnedFd>>> {
+        cpus.iter()
+            .map(|&cpu| open_group(group, target, cpu))
+            .collect()
     }
 
     fn paranoid() -> Option<i32> {
@@ -251,84 +317,126 @@ mod linux {
             .ok()
     }
 
-    /// The counters of every online CPU; each group's descriptors, leader first.
+    /// One group of events on every CPU, for the system or one cgroup.
+    struct Set {
+        events: &'static [(&'static str, u32, u64)],
+        cgroup: Option<String>,
+        per_cpu: Vec<Vec<OwnedFd>>,
+    }
+
+    /// The counters of every online CPU.
     pub struct PerfCounters {
-        /// (group index in [`SOFTWARE`] + [`HARDWARE`], CPU, fds).
-        groups: Vec<(usize, Vec<OwnedFd>)>,
-        cpus: usize,
+        sets: Vec<Set>,
         hardware: Option<bool>,
+        /// Cgroups that couldn't be opened, with the OS error number.
+        missing: Vec<(String, i32)>,
     }
 
     /// Opens the counters (privileged side). Software counters must open, else the reason;
-    /// hardware ones only where the machine has a PMU (`hardware` wanted).
-    pub fn open_counters(hardware: bool) -> Result<PerfCounters, String> {
+    /// hardware ones only where the machine has a PMU (`hardware` wanted); each of `cgroups`
+    /// that exists (at most [`MAX_CGROUPS`]).
+    pub fn open_counters(hardware: bool, cgroups: &[String]) -> Result<PerfCounters, String> {
         let cpus = std::fs::read_to_string("/sys/devices/system/cpu/online")
             .map(|t| parse_cpu_list(&t))
             .unwrap_or_default();
         if cpus.is_empty() {
             return Err("perf: no online CPUs listed in /sys/devices/system/cpu/online".into());
         }
-        let mut groups = Vec::new();
-        for &cpu in &cpus {
-            match open_group(SOFTWARE, cpu) {
-                Ok(fds) => groups.push((0, fds)),
-                Err(e)
-                    if e.raw_os_error() == Some(libc::EACCES)
-                        || e.raw_os_error() == Some(libc::EPERM) =>
-                {
-                    return Err(denied(paranoid()));
-                }
-                Err(e) => return Err(format!("perf: software counters on CPU {cpu}: {e}")),
+        let mut sets = Vec::new();
+        match open_everywhere(SOFTWARE, Target::System, &cpus) {
+            Ok(per_cpu) => sets.push(Set {
+                events: SOFTWARE,
+                cgroup: None,
+                per_cpu,
+            }),
+            Err(e)
+                if e.raw_os_error() == Some(libc::EACCES)
+                    || e.raw_os_error() == Some(libc::EPERM) =>
+            {
+                return Err(denied(paranoid()));
             }
+            Err(e) => return Err(format!("perf: software counters: {e}")),
         }
         let mut pmu = None;
         if hardware {
-            let mut opened = Vec::new();
-            let mut ok = true;
-            'cpus: for &cpu in &cpus {
-                for (i, group) in HARDWARE.iter().enumerate() {
-                    match open_group(group, cpu) {
-                        Ok(fds) => opened.push((1 + i, fds)),
-                        Err(_) => {
-                            // No PMU (ENOENT, EOPNOTSUPP), or a PMU too small for the pair.
-                            ok = false;
-                            break 'cpus;
-                        }
+            // No PMU (ENOENT, EOPNOTSUPP), or a PMU too small for a pair: no hardware at all.
+            let opened: std::io::Result<Vec<Set>> = HARDWARE
+                .iter()
+                .map(|group| {
+                    Ok(Set {
+                        events: group,
+                        cgroup: None,
+                        per_cpu: open_everywhere(group, Target::System, &cpus)?,
+                    })
+                })
+                .collect();
+            pmu = Some(match opened {
+                Ok(hw) => {
+                    sets.extend(hw);
+                    true
+                }
+                Err(_) => false,
+            });
+        }
+        let mut missing = Vec::new();
+        for path in cgroups.iter().take(MAX_CGROUPS) {
+            let Some(dirs) = cgroup_dirs(path) else {
+                missing.push((path.clone(), libc::EINVAL));
+                continue;
+            };
+            let dir = dirs.iter().find_map(|d| std::fs::File::open(d).ok());
+            let Some(dir) = dir else {
+                missing.push((path.clone(), libc::ENOENT));
+                continue;
+            };
+            let mut groups = vec![CGROUP_SOFTWARE];
+            if pmu == Some(true) {
+                groups.push(HARDWARE[0]);
+            }
+            for group in groups {
+                match open_everywhere(group, Target::Cgroup(&dir), &cpus) {
+                    Ok(per_cpu) => sets.push(Set {
+                        events: group,
+                        cgroup: Some(path.trim_matches('/').to_owned()),
+                        per_cpu,
+                    }),
+                    Err(e) => {
+                        missing.push((path.clone(), e.raw_os_error().unwrap_or(libc::EIO)));
+                        break;
                     }
                 }
             }
-            if ok {
-                groups.extend(opened);
-            }
-            pmu = Some(ok);
+            // The counters hold the cgroup; its directory can close.
         }
         Ok(PerfCounters {
-            groups,
-            cpus: cpus.len(),
+            sets,
             hardware: pmu,
+            missing,
         })
     }
 
     impl PerfCounters {
-        /// Every group's scaled sums over the CPUs (plus [`PMU`] with hardware wanted).
+        /// Every set's scaled sums over the CPUs, cgroup counters as `<event>@<path>`, plus
+        /// [`PMU`] with hardware wanted and `missing@<path>` per cgroup not counted.
         pub fn read(&self) -> BTreeMap<String, u64> {
             let mut out = BTreeMap::new();
-            let all: Vec<&[(&str, u32, u64)]> = std::iter::once(SOFTWARE)
-                .chain(HARDWARE.iter().copied())
-                .collect();
-            for (index, group) in all.iter().enumerate() {
-                let reads: Vec<Option<GroupRead>> = self
-                    .groups
+            for set in &self.sets {
+                let reads: Vec<Option<GroupRead>> = set
+                    .per_cpu
                     .iter()
-                    .filter(|(g, _)| *g == index)
-                    .map(|(_, fds)| read_group(&fds[0], group.len()))
+                    .map(|fds| read_group(&fds[0], set.events.len()))
                     .collect();
-                if reads.len() == self.cpus {
-                    add_group(&mut out, group, &reads);
+                let mut sums = BTreeMap::new();
+                add_group(&mut sums, set.events, &reads);
+                for (event, v) in sums {
+                    out.insert(counter_key(&event, set.cgroup.as_deref()), v);
                 }
             }
             if let Some(pmu) = self.hardware {
                 out.insert(PMU.to_owned(), u64::from(pmu));
+            }
+            for (path, errno) in &self.missing {
+                out.insert(counter_key("missing", Some(path)), *errno as u64);
             }
             out
         }

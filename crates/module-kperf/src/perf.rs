@@ -6,6 +6,10 @@
 //! - the `skb_drop` eBPF probe (Linux, section `net`): packets the kernel dropped per second,
 //!   `kperf.skb_drops` in total and `{reason}` for the 10 most frequent reasons of the interval,
 //!   the rest as `(other)`; kernels before 5.17 give one count, reason `unknown`;
+//! - with `perf_cgroups` (section `cpu`): per listed cgroup (a systemd service, a container) its CPU
+//!   time in ms per second, context switches per second and, with a PMU, instructions per cycle,
+//!   `{cgroup}`; a cgroup that doesn't exist (yet) is a health warning and is tried again every
+//!   [`CGROUP_RETRY_TICKS`] intervals;
 //! - scribed's own cost from `getrusage` (Linux, macOS; section `cpu`): CPU time in ms per second,
 //!   context switches and page faults per second, over all of scribed's threads.
 //!
@@ -32,7 +36,17 @@ pub const SKB_DROPS: &str = "kperf.skb_drops";
 pub const SELF_TASK_CLOCK: &str = "kperf.self_task_clock_ms";
 pub const SELF_CTX_SWITCHES: &str = "kperf.self_ctx_switches";
 pub const SELF_PAGE_FAULTS: &str = "kperf.self_page_faults";
-pub const METRICS: [&str; 9] = [
+pub const CGROUP_CPU: &str = "kperf.cgroup_cpu_ms";
+pub const CGROUP_CTX_SWITCHES: &str = "kperf.cgroup_ctx_switches";
+pub const CGROUP_IPC: &str = "kperf.cgroup_ipc";
+/// Cgroups in `perf_cgroups` at most (`sensor-linux` `perf::MAX_CGROUPS`).
+pub const MAX_CGROUPS: usize = 16;
+/// Intervals between tries to open cgroups that were missing.
+pub const CGROUP_RETRY_TICKS: u32 = 10;
+pub const METRICS: [&str; 12] = [
+    CGROUP_CPU,
+    CGROUP_CTX_SWITCHES,
+    CGROUP_IPC,
     CTX_SWITCHES,
     CPU_MIGRATIONS,
     IPC,
@@ -152,12 +166,92 @@ pub struct Change {
     pub elapsed: Duration,
 }
 
-/// What the configuration wants of the `perf` probe: `None` for nothing.
-pub fn perf_options(sched: bool, cpu: bool, hardware: bool) -> Option<ProbeOptions> {
-    (sched || cpu).then_some(ProbeOptions {
+/// What the configuration wants of the `perf` probe: `None` for nothing. Cgroups with `cpu`.
+pub fn perf_options(
+    sched: bool,
+    cpu: bool,
+    hardware: bool,
+    cgroups: &[String],
+) -> Option<ProbeOptions> {
+    (sched || cpu).then(|| ProbeOptions {
         tgid: None,
         hardware: cpu && hardware,
+        cgroups: if cpu { cgroups.to_vec() } else { Vec::new() },
     })
+}
+
+/// A `perf_cgroups` entry as written, checked: a path below the cgroup root without `.`, `..`,
+/// empty parts or `@`; leading and trailing slashes are dropped.
+pub fn cgroup_path(raw: &str) -> Result<String, String> {
+    let path = raw.trim_matches('/');
+    if path.is_empty()
+        || path.contains(scribe_module_api::probe::CGROUP_SEP)
+        || path
+            .split('/')
+            .any(|p| p.is_empty() || p == "." || p == "..")
+    {
+        return Err(format!(
+            "[modules.kperf] perf_cgroups: {raw:?} is not a cgroup path such as \"system.slice/nginx.service\""
+        ));
+    }
+    Ok(path.to_owned())
+}
+
+/// The cgroups a reading says couldn't be opened, with a reason for each.
+pub fn missing_cgroups(reading: Option<&BTreeMap<String, u64>>) -> Vec<String> {
+    let Some(reading) = reading else {
+        return Vec::new();
+    };
+    reading
+        .iter()
+        .filter_map(|(key, errno)| {
+            let path = key.strip_prefix("missing@")?;
+            Some(match errno {
+                2 => format!(
+                    "perf_cgroups: {path} not found under /sys/fs/cgroup (not running yet?)"
+                ),
+                n => format!(
+                    "perf_cgroups: {path}: {}",
+                    std::io::Error::from_raw_os_error(*n as i32)
+                ),
+            })
+        })
+        .collect()
+}
+
+/// Per cgroup in one interval: CPU ms per second, context switches per second, IPC with a PMU.
+pub fn cgroup_samples(
+    before: &BTreeMap<String, u64>,
+    now: &BTreeMap<String, u64>,
+    elapsed: Duration,
+) -> Vec<Sample> {
+    let secs = elapsed.as_secs_f64();
+    if secs <= 0.0 {
+        return Vec::new();
+    }
+    let paths: std::collections::BTreeSet<&str> = now
+        .keys()
+        .filter_map(|k| k.split_once(scribe_module_api::probe::CGROUP_SEP))
+        .filter(|(event, _)| *event != "missing")
+        .map(|(_, path)| path)
+        .collect();
+    let mut out = Vec::new();
+    for path in paths {
+        let key = |event: &str| format!("{event}{}{path}", scribe_module_api::probe::CGROUP_SEP);
+        let d = |event: &str| delta(before, now, &key(event));
+        if let Some(ns) = d("task_clock") {
+            out.push(Sample::new(CGROUP_CPU, ns as f64 / 1e6 / secs).with("cgroup", path));
+        }
+        if let Some(n) = d("ctx_switches") {
+            out.push(Sample::new(CGROUP_CTX_SWITCHES, n as f64 / secs).with("cgroup", path));
+        }
+        if let (Some(i), Some(c)) = (d("instructions"), d("cycles")) {
+            if c > 0 {
+                out.push(Sample::new(CGROUP_IPC, i as f64 / c as f64).with("cgroup", path));
+            }
+        }
+    }
+    out
 }
 
 /// The `skb_drop` probe's options when wanted.

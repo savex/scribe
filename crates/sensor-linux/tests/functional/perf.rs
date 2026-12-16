@@ -132,3 +132,22 @@ fn drop_reasons_are_named_and_summed_over_cpus() {
         ])
     );
 }
+
+#[test]
+fn cgroup_paths_and_keys() {
+    use scribe_sensor_linux::perf::{cgroup_dirs, counter_key};
+    assert_eq!(
+        cgroup_dirs("/system.slice/nginx.service/").unwrap(),
+        [
+            "/sys/fs/cgroup/system.slice/nginx.service".to_owned(),
+            "/sys/fs/cgroup/perf_event/system.slice/nginx.service".to_owned(),
+        ]
+    );
+    assert!(cgroup_dirs("a/../../etc").is_none());
+    assert!(cgroup_dirs("").is_none());
+    assert_eq!(
+        counter_key("task_clock", Some("a.service")),
+        "task_clock@a.service"
+    );
+    assert_eq!(counter_key("cycles", None), "cycles");
+}

@@ -115,6 +115,7 @@ mod runqlat {
             ProbeOptions {
                 tgid: Some(std::process::id()),
                 hardware: false,
+                cgroups: Vec::new(),
             }
         )));
         tick(&mut m, &clock);
@@ -144,7 +145,8 @@ mod runqlat {
             runqs[1].1,
             ProbeOptions {
                 tgid: None,
-                hardware: false
+                hardware: false,
+                cgroups: Vec::new(),
             }
         );
         assert_eq!(
