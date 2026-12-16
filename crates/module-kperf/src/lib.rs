@@ -48,6 +48,7 @@ pub mod quality;
 pub mod snapshot;
 pub mod sockdiag;
 pub mod sockets;
+pub mod summary;
 pub mod windows;
 
 use std::collections::BTreeMap;
@@ -199,6 +200,24 @@ pub const DEFAULT_TRACEPOINTS: [&str; 3] = [
     "sched:sched_switch",
 ];
 
+/// `summary` (spec 12.3): the summary counters logged every interval for the sections that are
+/// only on `demand`, or not at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SummaryMode {
+    Log,
+    Off,
+}
+
+impl SummaryMode {
+    fn as_str(self) -> &'static str {
+        match self {
+            SummaryMode::Log => "log",
+            SummaryMode::Off => "off",
+        }
+    }
+}
+
 /// `perf_hardware` (spec 2.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -249,6 +268,7 @@ struct Section {
     perf_hardware: PerfHardware,
     perf_cgroups: Vec<String>,
     capture_max: HumanDuration,
+    summary: SummaryMode,
     tracepoints: TracepointsSection,
 }
 
@@ -267,6 +287,7 @@ impl Default for Section {
             perf_hardware: PerfHardware::Auto,
             perf_cgroups: Vec::new(),
             capture_max: HumanDuration::from_secs(DEFAULT_CAPTURE_MAX.as_secs()),
+            summary: SummaryMode::Log,
             tracepoints: TracepointsSection::default(),
         }
     }
@@ -303,6 +324,11 @@ pub struct KperfModule {
     paused: bool,
     /// The last reading and when it was taken.
     prev: Option<(SystemTime, Snapshot)>,
+    /// `summary`.
+    summary: SummaryMode,
+    /// The last interval's per-interval samples (run-queue latency, connect and DNS times) for a
+    /// live summary ([`summary::PER_INTERVAL`]).
+    last_interval: Vec<Sample>,
     health: ModuleHealth,
     /// For `details` (`scribe kperf status`): the last tick, what it emitted, and the sources.
     last_tick: Option<(SystemTime, TickCounts)>,
@@ -374,6 +400,7 @@ impl KperfModule {
         manifest.metrics.extend(quality::METRICS);
         manifest.metrics.extend(perf::METRICS);
         manifest.metrics.extend(events::METRICS);
+        manifest.metrics.push(summary::SUMMARY);
         let section = Section::default();
         Self {
             manifest,
@@ -392,6 +419,8 @@ impl KperfModule {
             ctx: None,
             paused: false,
             prev: None,
+            summary: SummaryMode::Log,
+            last_interval: Vec::new(),
             health: ModuleHealth::Healthy,
             last_tick: None,
             counters_read: false,
@@ -832,6 +861,7 @@ impl Module for KperfModule {
         self.perf_hardware = section.perf_hardware;
         self.perf_cgroups = cgroups;
         self.capture_max = capture_max;
+        self.summary = section.summary;
         let mut allow = section.tracepoints.allow;
         allow.sort();
         allow.dedup();
@@ -929,6 +959,7 @@ impl Module for KperfModule {
         };
         let mut out = serde_json::json!({
             "interval_s": self.interval.as_secs(),
+            "summary": self.summary.as_str(),
             "sections": sections,
             "hosts": self.hosts,
             "top_hosts": self.top_hosts,
@@ -1007,6 +1038,10 @@ impl Module for KperfModule {
         table.insert(
             "perf_hardware".into(),
             toml::Value::String(self.perf_hardware.as_str().into()),
+        );
+        table.insert(
+            "summary".into(),
+            toml::Value::String(self.summary.as_str().into()),
         );
         table.insert(
             "capture_max".into(),
@@ -1197,11 +1232,28 @@ impl Source for KperfModule {
                 hosts: hosts_seen.len(),
             };
             self.last_tick = Some((now, counts));
+            let logged_summary = match (&self.prev, self.summary) {
+                (Some((then, prev)), SummaryMode::Log) => {
+                    let demand = summary::logged_sections(&self.sections.all());
+                    let mut wanted = Wanted::default();
+                    demand.iter().for_each(|n| wanted.add(n));
+                    let elapsed = now.duration_since(*then).unwrap_or_default();
+                    summary::summary(&samples(prev, &cur, elapsed, wanted), &demand)
+                }
+                _ => Vec::new(),
+            };
+            self.last_interval = runq
+                .iter()
+                .chain(hosts.iter())
+                .filter(|s| summary::PER_INTERVAL.contains(&s.name))
+                .cloned()
+                .collect();
             for s in counters
                 .into_iter()
                 .chain(runq)
                 .chain(perf_samples)
                 .chain(hosts)
+                .chain(logged_summary)
             {
                 ctx.emitter.metric(metric(s, now));
             }
@@ -1231,7 +1283,18 @@ impl Live for KperfModule {
         views: &[String],
         now: SystemTime,
     ) -> Result<LiveFrame, String> {
-        let shown = live::chosen(views, &self.sections.all())?;
+        let summary_view = views.len() == 1 && views[0] == summary::VIEW;
+        let (on, off) = summary::split(&self.sections.all());
+        let shown = if summary_view {
+            live::chosen(&[], &self.sections.all())?
+        } else {
+            live::chosen(views, &self.sections.all())?
+        };
+        let last_interval = if summary_view {
+            self.last_interval.clone()
+        } else {
+            Vec::new()
+        };
         if self.paused || self.ctx.is_none() {
             return Ok(LiveFrame {
                 samples: Vec::new(),
@@ -1373,6 +1436,11 @@ impl Live for KperfModule {
         v.perf = cur_perf.map(|c| (now, c));
         v.drops = cur_drops.map(|c| (now, c));
         v.bpf = cur_bpf.into_iter().map(|(p, m)| (p, (now, m))).collect();
+        if summary_view {
+            out.extend(last_interval);
+            out = summary::summary(&out, &on);
+            notes.extend(summary::off_note(&off));
+        }
         Ok(LiveFrame {
             samples: out.into_iter().map(|s| metric(s, now)).collect(),
             notes,
@@ -1384,6 +1452,10 @@ impl Live for KperfModule {
     }
 
     fn series(&self, views: &[String]) -> Result<u64, String> {
+        if views.len() == 1 && views[0] == summary::VIEW {
+            live::chosen(&[], &self.sections.all())?;
+            return Ok(summary::series(&summary::split(&self.sections.all()).0));
+        }
         let shown = live::chosen(views, &self.sections.all())?;
         let probes: u64 = events::PROBES
             .iter()

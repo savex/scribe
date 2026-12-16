@@ -11,6 +11,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- kperf summary (step 11): `scribe kperf summary [--watch]` shows up to three counters from
+  each section (the `summary` live view, also for captures); `summary = "log"` (default) stores
+  them every interval as `kperf.summary {section, counter}` for the sections on demand.
 - kperf step 10, Linux kernel probes: sections `syscalls` (calls per second by name and program,
   error share), `fs` (opens, failed opens, dirty and writeback pages) and `tracepoints` (counts
   of `[modules.kperf.tracepoints] allow`) can be logged and watched; `sched` adds execs, forks

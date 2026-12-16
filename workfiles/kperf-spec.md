@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) done 2026-12-16 (CI green), its cgroup counters done 2026-12-16 (CI green), step 7's live view done 2026-12-16 (CI green), step 8's captures done 2026-12-16 (CI green), step 9's `cpu`, `mem` and `disk` done 2026-12-16 (CI green), step 10's kernel probes implemented 2026-12-16 (sections and `off` / `demand` / `log` were already there from step 1) (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) done 2026-12-16 (CI green), its cgroup counters done 2026-12-16 (CI green), step 7's live view done 2026-12-16 (CI green), step 8's captures done 2026-12-16 (CI green), step 9's `cpu`, `mem` and `disk` done 2026-12-16 (CI green), step 10's kernel probes done 2026-12-16 (CI green on the kernel matrix), step 11's summary implemented 2026-12-16 (CLI; the TUI and desktop pages come with phase 16) (sections and `off` / `demand` / `log` were already there from step 1) (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -977,3 +977,32 @@ check came with step 1; this step adds the live stream and opening on demand.
 - **Checked:** map decoding on any system, sample arithmetic, the module opening probes for logged
   and watched sections; the probes on kernel 6.18 arm64 in the privileged container (with tracefs
   mounted; without it `opens` fails to attach and a tracepoint reads as missing, both reported).
+
+**Step 11 (2026-12-16):** the summary (12.4).
+
+- **Counters** (`summary.rs`, `COUNTERS`): `cpu` cpu_pct, ipc, cache_miss_pct; `sched`
+  runq_p99_ms, ctx_switches, execs; `syscalls` syscalls, top_syscall (label `name`), error_pct;
+  `fs` opens, open_errors, **dirty_mb** (page-cache hit % isn't measured: `cachestat` needs
+  kprobes, and `/proc/vmstat` has no hit count); `disk` iops, mb (summed over disks and
+  directions), io_p99_ms (the block probe's p99, else the slowest disk's `avg`); `net`
+  retrans_pct, connect_p50_ms (the hosts' p50 weighted by their count), dns_p90_ms (the slowest
+  resolver's p90); `mem` available_mb, major_faults, pressure_pct; `tracepoints` the three
+  busiest (`top`, label `name`). All as `kperf.summary {section, counter[, name]}`; a counter
+  without a source is missing, never 0.
+- **Live:** the view `summary` of `WatchModule` (also for captures): a frame of every section
+  that isn't `off`, opened like `scribe kperf live` with no sections, turned into the summary;
+  run-queue, connect and DNS values come from the last interval (`PER_INTERVAL`). A note
+  `sections off: …` names the off ones. `series` for a capture: 3 per section that isn't off.
+- **Logged:** `summary = "log"` (default) or `"off"` (`demand` is refused): each interval, the
+  summary of the sections on `demand` from the system tables' samples (cpu 1, disk 3, net 1, mem
+  3: perf and probes only serve logged or watched sections). Logged sections aren't repeated.
+  `--check-config` adds those rows (7 with the default sections: 180,000 → 190,080 a day at 60 s).
+- **CLI:** `scribe kperf summary [--watch] [--every 1s] [--json]`: prints once the first frame
+  with rates arrives (at most 3 frames), or every frame with `--watch`; a row per section, `off`,
+  `—` for a missing counter.
+- **Not here:** the TUI page `Kperf` and the desktop view `kperf` need the UI of phase 16 (none
+  exists yet; `ui/` holds only its plan); ui-spec records what they read. The mockups show step
+  11's counters (fs: dirty MB, disk p99 source, what is logged).
+- **Checked:** the counters from fixed samples (missing stays missing, `(other)` is never top,
+  weighted median, slowest resolver), the live view (first frame empty, off note, series),
+  logging (demand only; `summary = "off"`; `demand` refused), the CLI table.

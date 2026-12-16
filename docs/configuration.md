@@ -167,6 +167,7 @@ perf = false              # Linux perf counters and packet drops; scribed's own 
 perf_hardware = "auto"    # with cpu = "log": hardware counters where the CPU has them, or "off"
 perf_cgroups = []         # with cpu = "log": services to measure, e.g. ["system.slice/nginx.service"]
 capture_max = "10m"       # the longest `scribe kperf capture`, at most 1h
+summary = "log"           # the summary counters of sections on demand, every interval; or "off"
 
 [modules.kperf.sections]
 net = "log"               # off, demand or log
@@ -240,6 +241,31 @@ own last frame. The probes a viewer needs (with `perf = true` the perf counters 
 on Linux the kernel probes of the sections above) are opened for it, also when nothing is
 logged, and closed 10 s after the last viewer leaves; at most 8 viewers at a time. Per-host
 values and run-queue latency stay per `interval`.
+
+`scribe kperf summary [--watch] [--every 1s]` shows up to three counters from each section, a
+row per section, `off` for a section that is off and `—` for a counter this system or setup
+doesn't give (no PMU, no probe loaded):
+
+| Section | Counters |
+|---|---|
+| `cpu` | CPU %, instructions per cycle, cache misses % (both with a PMU) |
+| `sched` | run-queue p99 (with `sched = "log"`, from the last interval), context switches/s (perf), execs/s (Linux probe) |
+| `syscalls` | system calls/s, the busiest one, failed % |
+| `fs` | opens/s, failed opens/s, dirty MB |
+| `disk` | IOPS, MB/s, I/O p99 (the Linux block probe; elsewhere the slowest disk's average) |
+| `net` | TCP retransmits %, connect time p50 and DNS p90 (from the last interval, with `hosts = true`) |
+| `mem` | available MB, major faults/s, memory pressure % (Linux) |
+| `tracepoints` | the three busiest allowlisted tracepoints |
+
+It reads the live view of every section that isn't off, so it opens the same probes a `scribe
+kperf live` would, and prints once the first rates are in (about one step); `--watch` keeps
+refreshing until Ctrl-C. `scribe kperf capture summary` stores those counters every step.
+
+With `summary = "log"` (the default) kperf also stores these counters every `interval` as
+`kperf.summary {section, counter}` for the sections on `demand`, from what the system's own
+tables give: CPU %, the three disk ones, the retransmit share and the three memory ones. Logged
+sections store all their series already, and the summary never loads a probe by itself. That's
+up to 8 rows an interval (7 with the default sections); `summary = "off"` stores none.
 
 `scribe kperf capture [section …] --every 1s --for 60s` stores the same frames for a while, a
 sample per series every step (250ms to 60s), labelled `capture=<id>`, then stops by itself

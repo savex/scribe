@@ -409,7 +409,18 @@ mod system_sections {
 
     #[test]
     fn demand_sections_are_shown_live_but_not_logged() {
-        assert!(ticked("[modules.kperf.sections]\nnet = \"off\"\n").is_empty());
+        // Only their summary counters are stored (summary = "log", the default), and none with
+        // summary = "off".
+        let demand = ticked("[modules.kperf.sections]\nnet = \"off\"\n");
+        assert!(!demand.is_empty());
+        assert!(
+            demand.iter().all(|s| s.name == "kperf.summary"),
+            "{demand:?}"
+        );
+        assert!(ticked(
+            "[modules.kperf]\nsummary = \"off\"\n[modules.kperf.sections]\nnet = \"off\"\n"
+        )
+        .is_empty());
         let readings = Arc::new(Mutex::new(vec![system(1), system(2), system(3)]));
         let mut m = scripted(readings);
         configure(&mut m, "");

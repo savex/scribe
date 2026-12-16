@@ -95,6 +95,14 @@ pub async fn run(command: &Command, socket: &Path) -> Outcome {
                     json: as_json,
                 },
         } => kperf_live(socket, sections, *every, *frames, *as_json).await,
+        Command::Kperf {
+            command:
+                KperfCommand::Summary {
+                    watch,
+                    every,
+                    json: as_json,
+                },
+        } => kperf_summary(socket, *watch, *every, *as_json).await,
         Command::Version => unreachable!("handled before connecting"),
         other => data(other, socket).await,
     }
@@ -179,6 +187,65 @@ async fn kperf_live(
                     } else {
                         output::kperf_live(&frame, every) + "\n"
                     });
+                }
+                Some(Err(status)) => return Err(call_failure(status)),
+                None => return Ok(ExitCode::SUCCESS),
+            },
+        }
+    }
+}
+
+/// Frames `scribe kperf summary` waits for before printing what it has: rates need two.
+const SUMMARY_FRAMES: u64 = 3;
+
+/// `scribe kperf summary`: the summary view of the live stream (kperf spec 12.4). Printed once,
+/// as soon as a frame has rates; with `--watch` every frame until Ctrl-C.
+async fn kperf_summary(socket: &Path, watch: bool, every: Duration, as_json: bool) -> Outcome {
+    let mut client = connect(socket, CALL_TIMEOUT).await?;
+    let every_ms = u32::try_from(every.as_millis()).unwrap_or(u32::MAX);
+    let mut stream = client
+        .watch_module(pb::WatchModuleRequest {
+            module: "kperf".into(),
+            views: vec!["summary".into()],
+            every_ms,
+        })
+        .await
+        .map_err(|s| match s.code() {
+            tonic::Code::NotFound => {
+                Failure::new("kperf is not enabled in scribed: add it to [modules] enabled")
+            }
+            _ => call_failure(s),
+        })?
+        .into_inner();
+    let redraw = watch && !as_json && std::io::IsTerminal::is_terminal(&std::io::stdout());
+    let stop = tokio::signal::ctrl_c();
+    tokio::pin!(stop);
+    let mut seen = 0u64;
+    loop {
+        tokio::select! {
+            _ = &mut stop => return Ok(ExitCode::SUCCESS),
+            item = stream.next() => match item {
+                Some(Ok(frame)) => {
+                    seen += 1;
+                    if !watch && frame.samples.is_empty() && seen < SUMMARY_FRAMES {
+                        continue;
+                    }
+                    let text = if as_json {
+                        serde_json::to_string(&frame)
+                            .map_err(|e| Failure::new(format!("cannot print JSON: {e}")))?
+                            + "\n"
+                    } else if redraw {
+                        format!("\x1b[H\x1b[2J{}", output::kperf_summary(&frame))
+                    } else {
+                        output::kperf_summary(&frame)
+                    };
+                    print(&text);
+                    if !watch {
+                        return Ok(ExitCode::SUCCESS);
+                    }
+                    if !redraw && !as_json {
+                        print("\n");
+                    }
                 }
                 Some(Err(status)) => return Err(call_failure(status)),
                 None => return Ok(ExitCode::SUCCESS),
@@ -661,7 +728,7 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
         | Command::Audit { .. }
         | Command::Notify(_)
         | Command::Kperf {
-            command: KperfCommand::Live { .. },
+            command: KperfCommand::Live { .. } | KperfCommand::Summary { .. },
         }
         | Command::Version => {
             unreachable!("dispatched by run")

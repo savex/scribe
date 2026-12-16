@@ -155,7 +155,7 @@ JSON in step with `proto/`.
 | Alerts | list, notes, `a`, `b` | same | `ListAlerts`, `WatchAlerts` |
 | Programs | list, Enter → hosts of the program | same | `ListProcesses`, `ListHosts(process)` |
 | url, encdns, heartbeat | module pages | same | module services, `GetModule` |
-| kperf | sections beside the summary, live view, captures (kperf-spec 12) | same | phase 15 `Kperf.*` calls |
+| kperf | sections beside the summary, live view, captures (kperf-spec 12) | same | `WatchModule` (views `summary` for the summary, section names for a section), `StartCapture`, `SetModuleConfig`; the summary's rows as `scribe kperf summary` prints them (kperf step 11, 2026-12-16) |
 | Settings | — | read-only config, mode, hibernate, reset, export, about | `GetConfig`, controls |
 | States | daemon down, version mismatch, hibernating banner, first launch, module failed | same | mock scenarios |
 

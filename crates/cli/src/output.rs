@@ -922,6 +922,137 @@ pub fn kperf_live(frame: &pb::LiveFrame, every: std::time::Duration) -> String {
     out
 }
 
+/// kperf's summary sections and counters with their labels and units, in order (kperf spec 12.4;
+/// the module's `summary::COUNTERS`).
+/// A summary counter: its name, label and unit.
+type SummaryCounter = (&'static str, &'static str, &'static str);
+const SUMMARY: [(&str, [SummaryCounter; 3]); 8] = [
+    (
+        "cpu",
+        [
+            ("cpu_pct", "CPU", "%"),
+            ("ipc", "IPC", ""),
+            ("cache_miss_pct", "cache misses", "%"),
+        ],
+    ),
+    (
+        "sched",
+        [
+            ("runq_p99_ms", "run queue p99", " ms"),
+            ("ctx_switches", "switches", "/s"),
+            ("execs", "execs", "/s"),
+        ],
+    ),
+    (
+        "syscalls",
+        [
+            ("syscalls", "calls", "/s"),
+            ("top_syscall", "top", "/s"),
+            ("error_pct", "errors", "%"),
+        ],
+    ),
+    (
+        "fs",
+        [
+            ("opens", "opens", "/s"),
+            ("open_errors", "failed opens", "/s"),
+            ("dirty_mb", "dirty", " MB"),
+        ],
+    ),
+    (
+        "disk",
+        [
+            ("iops", "IOPS", ""),
+            ("mb", "throughput", " MB/s"),
+            ("io_p99_ms", "I/O p99", " ms"),
+        ],
+    ),
+    (
+        "net",
+        [
+            ("retrans_pct", "retransmits", "%"),
+            ("connect_p50_ms", "connect p50", " ms"),
+            ("dns_p90_ms", "DNS p90", " ms"),
+        ],
+    ),
+    (
+        "mem",
+        [
+            ("available_mb", "available", " MB"),
+            ("major_faults", "major faults", "/s"),
+            ("pressure_pct", "pressure", "%"),
+        ],
+    ),
+    (
+        "tracepoints",
+        [("top", "", "/s"), ("top", "", "/s"), ("top", "", "/s")],
+    ),
+];
+
+/// `scribe kperf summary`: a row per section with its three counters; `off` for a section that is
+/// off, `—` for a counter with no value (no source on this system, nothing loaded, no rates yet).
+pub fn kperf_summary(frame: &pb::LiveFrame) -> String {
+    const OFF_NOTE: &str = "sections off: ";
+    let off: Vec<&str> = frame
+        .notes
+        .iter()
+        .filter_map(|n| n.strip_prefix(OFF_NOTE))
+        .flat_map(|list| list.split(", "))
+        .collect();
+    let get = |section: &str, counter: &str| -> Vec<(Option<&str>, f64)> {
+        let mut found: Vec<(Option<&str>, f64)> = frame
+            .samples
+            .iter()
+            .filter(|s| {
+                s.labels.get("section").map(String::as_str) == Some(section)
+                    && s.labels.get("counter").map(String::as_str) == Some(counter)
+            })
+            .map(|s| (s.labels.get("name").map(String::as_str), s.value))
+            .collect();
+        found.sort_by(|a, b| b.1.total_cmp(&a.1));
+        found
+    };
+    let mut rows = Vec::new();
+    for (section, counters) in SUMMARY {
+        if off.contains(&section) {
+            rows.push(vec![
+                section.to_owned(),
+                "off".into(),
+                String::new(),
+                String::new(),
+            ]);
+            continue;
+        }
+        let mut cells = vec![section.to_owned()];
+        if section == "tracepoints" {
+            let top = get(section, "top");
+            for i in 0..3 {
+                cells.push(match top.get(i) {
+                    Some((name, v)) => format!("{} {}/s", name.unwrap_or("?"), number(*v)),
+                    None if i == 0 => "—".into(),
+                    None => String::new(),
+                });
+            }
+        } else {
+            for (counter, label, unit) in counters {
+                let value = match get(section, counter).first() {
+                    Some((Some(name), v)) => format!("{name} {}{unit}", number(*v)),
+                    Some((None, v)) => format!("{}{unit}", number(*v)),
+                    None => "—".into(),
+                };
+                cells.push(format!("{label} {value}"));
+            }
+        }
+        rows.push(cells);
+    }
+    let mut out = format!("kperf summary at {}\n", rfc3339_ms(frame.ts_ms));
+    out.push_str(&table(&["SECTION", "COUNTERS", "", ""], &rows));
+    for note in frame.notes.iter().filter(|n| !n.starts_with(OFF_NOTE)) {
+        let _ = writeln!(out, "note: {note}");
+    }
+    out
+}
+
 /// A step or window: `250ms`, `1s`, `2.5s`, `10m`, `1h`.
 fn step(every: std::time::Duration) -> String {
     let ms = every.as_millis();

@@ -842,7 +842,8 @@ mod functional {
         assert_eq!(forever.warnings.len(), 1, "{:?}", forever.warnings);
         let w = &forever.warnings[0];
         assert!(
-            w.contains("about 180000 metric rows a day at interval 60s (~10 MB")
+            // 125 samples a minute, and 7 summary counters for cpu, mem and disk on demand.
+            w.contains("about 190080 metric rows a day at interval 60s (~11 MB")
                 && w.contains("sink 'history' keeps them forever")
                 && w.contains("retention = \"7d\""),
             "{w}"
@@ -852,7 +853,7 @@ mod functional {
              [[storage.sinks]]\nname = \"history\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/events.db\"\nretention = \"90d\"\n"
         ));
         assert!(
-            slow.warnings[0].contains("about 6048 metric rows a day at interval 300s")
+            slow.warnings[0].contains("about 8064 metric rows a day at interval 300s")
                 && slow.warnings[0].contains("keeps them for 90d"),
             "{:?}",
             slow.warnings
@@ -867,7 +868,7 @@ mod functional {
              [[storage.sinks]]\nname = \"history\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/events.db\"\nretention = \"\"\n"
         ));
         assert!(
-            with_perf.warnings[0].contains("about 211680 metric rows a day"),
+            with_perf.warnings[0].contains("about 221760 metric rows a day"),
             "{:?}",
             with_perf.warnings
         );
@@ -888,18 +889,28 @@ mod functional {
             sections.warnings
         );
         if cfg!(target_os = "linux") {
-            // syscalls (19), fs (10) and two tracepoints logged: 125 + 31 a minute.
+            // syscalls (19), fs (10) and two tracepoints logged: 125 + 31 a minute, + 7 summary.
             let probes = resolve_text(&format!(
                 "{kperf}[modules.kperf.sections]\nsyscalls = \"log\"\nfs = \"log\"\ntracepoints = \"log\"\n\
                  [modules.kperf.tracepoints]\nallow = [\"skb:kfree_skb\", \"sched:sched_switch\"]\n\
                  [[storage.sinks]]\nname = \"history\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/events.db\"\nretention = \"\"\n"
             ));
             assert!(
-                probes.warnings[0].contains("about 224640 metric rows a day"),
+                probes.warnings[0].contains("about 234720 metric rows a day"),
                 "{:?}",
                 probes.warnings
             );
         }
+        // summary = "off": the 125 alone.
+        let no_summary = resolve_text(&format!(
+            "{kperf}[modules.kperf]\nsummary = \"off\"\n\
+             [[storage.sinks]]\nname = \"history\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/events.db\"\nretention = \"\"\n"
+        ));
+        assert!(
+            no_summary.warnings[0].contains("about 180000 metric rows a day"),
+            "{:?}",
+            no_summary.warnings
+        );
         let without = resolve_text(
             "[[storage.sinks]]\nname = \"history\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/events.db\"\nretention = \"\"\n",
         );

@@ -563,6 +563,12 @@ const KPERF_SECTION_SAMPLES: [(&str, u64); 3] = [("cpu", 1), ("mem", 6), ("disk"
 /// `tracepoints` adds one per allowlisted name.
 const KPERF_PROBE_SAMPLES: [(&str, u64); 4] =
     [("sched", 20), ("disk", 40), ("fs", 10), ("syscalls", 19)];
+/// Added by `summary = "log"` (the default, step 11) for each section on `demand`: its summary
+/// counters from the system's own tables (CPU %; IOPS, MB/s, I/O time; retransmit %; memory
+/// available, major faults, pressure).
+const KPERF_SUMMARY_SAMPLES: [(&str, u64); 4] = [("cpu", 1), ("disk", 3), ("net", 1), ("mem", 3)];
+/// Sections on `demand` by default (spec 12.3).
+const KPERF_DEMAND_BY_DEFAULT: [&str; 4] = ["sched", "cpu", "mem", "disk"];
 /// `[modules.kperf.tracepoints] allow` by default.
 const KPERF_DEFAULT_TRACEPOINTS: u64 = 3;
 /// Bytes per metric row on SQLite, index included (kperf spec 7).
@@ -612,6 +618,23 @@ pub(crate) fn kperf_retention_warnings(config: &Config) -> Vec<String> {
                 .map(|(_, n)| n)
                 .sum::<u64>()
                 + tracepoints.unwrap_or(0)
+        } else {
+            0
+        };
+    let summary = value("summary")
+        .and_then(toml::Value::as_str)
+        .is_none_or(|m| m == "log");
+    let demand = |name: &str| match mode(name) {
+        Some(m) => m == "demand",
+        None => KPERF_DEMAND_BY_DEFAULT.contains(&name),
+    };
+    let sections = sections
+        + if summary {
+            KPERF_SUMMARY_SAMPLES
+                .iter()
+                .filter(|(name, _)| demand(name))
+                .map(|(_, n)| n)
+                .sum::<u64>()
         } else {
             0
         };

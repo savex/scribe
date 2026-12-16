@@ -14,6 +14,8 @@
   a Keys page, a HIEW-style key line at the bottom, switches with a 3 s countdown, and a
   status bar for messages (no pop-up toasts). kperf page (kperf-spec section 12): section list
   beside a summary of up to three counters per section, live / logged / off, timed captures.
+  Summary counters as built in kperf step 11 (2026-12-16): the `summary` live view of
+  `WatchModule`, the same as `scribe kperf summary`.
 -->
 <style>
 :root{--page:#ecebe6;--win:#ffffff;--side:#f5f4ef;--card:#f7f6f2;--text:#1f1e1d;--sec:#5f5e5a;--muted:#8a8984;--border:#dedcd3;
@@ -153,8 +155,8 @@ const KSEC=[
  {id:'sched',name:'Scheduler',mode:'demand',m:[['runq_latency_us.p99','run-queue p99',1.2,.4,' ms','BPF runqlat','runq p99'],['ctx_switches','context switches',8400,900,'/s','perf software','ctx sw'],['execs','programs started',3.2,1.5,'/s','tracepoint sched_process_exec','execs'],
   ['forks','forks',4.1,1.5,'/s','tracepoint sched_process_fork'],['cpu_migrations','CPU migrations',310,60,'/s','perf software'],['cpu_pressure','CPU pressure',3,1.5,'%','PSI cpu'],['signals','signals',0.8,.5,'/s','tracepoint signal_generate']]},
  {id:'syscalls',name:'System calls',mode:'off',m:[['syscalls','system calls',52000,6000,'/s','BPF raw_syscalls','calls'],['top_syscall','top system call','read',0,'','BPF raw_syscalls','top'],['error_ratio','failed calls',1.8,.4,'%','BPF sys_exit','errors']]},
- {id:'fs',name:'File systems',mode:'off',m:[['opens','files opened',240,60,'/s','BPF openat','opens'],['open_errors','failed opens',6,3,'/s','BPF openat exit','errors'],['page_cache_hit_ratio','page-cache hits',98.6,.5,'%','/proc/vmstat','cache hit'],['dirty_mb','dirty pages',12,4,' MB','/proc/meminfo']]},
- {id:'disk',name:'Disk',mode:'demand',m:[['iops','reads + writes',180,60,'/s','/proc/diskstats','IOPS'],['mb','throughput',6.2,3,' MB/s','/proc/diskstats','I/O'],['io_latency_ms.p99','I/O latency p99',4.8,1.5,' ms','BPF block_rq','lat p99'],['util','busy',7,3,'%','/proc/diskstats']]},
+ {id:'fs',name:'File systems',mode:'off',m:[['opens','files opened',240,60,'/s','BPF openat','opens'],['open_errors','failed opens',6,3,'/s','BPF openat exit','errors'],['dirty_mb','dirty pages',12,4,' MB','/proc/meminfo','dirty'],['writeback_mb','writeback',0.4,.3,' MB','/proc/meminfo']]},
+ {id:'disk',name:'Disk',mode:'demand',m:[['iops','reads + writes',180,60,'/s','/proc/diskstats','IOPS'],['mb','throughput',6.2,3,' MB/s','/proc/diskstats','I/O'],['io_latency_ms.p99','I/O latency p99',4.8,1.5,' ms','BPF block_rq (Linux); else the slowest disk\'s average','I/O p99'],['util','busy',7,3,'%','/proc/diskstats']]},
  {id:'net',name:'Network',mode:'log',m:[['tcp_retrans_ratio','TCP retransmits',0.4,.15,'%','/proc/net/snmp','retrans'],['connect_rtt_ms.p50','connect RTT p50',18,4,' ms','flow tracker','RTT p50'],['dns_ms.p90','DNS p90',21,6,' ms','flow tracker','DNS p90'],
   ['tcp_out_segs','TCP segments out',1900,300,'/s','/proc/net/snmp'],['skb_drops','packets dropped',0.2,.2,'/s','BPF skb_drop'],['if_errors','interface errors',0,0,'/s','/proc/net/dev']]},
  {id:'mem',name:'Memory',mode:'demand',m:[['mem_available_mb','available',5120,80,' MB','/proc/meminfo','avail'],['page_faults.major','major page faults',0.6,.5,'/s','/proc/vmstat','maj flt'],['mem_pressure','memory pressure',0.5,.4,'%','PSI memory','pressure'],
@@ -292,7 +294,7 @@ function kSummary(){const t=S.tick*1.5;
   return `<div class="card kcard" data-ks="${i+1}"><h3>${s.name} <span class="pill ${md[0]}">${md[1]}</span></h3>`+(s.mode=='off'?'<p class="kv-off">Off. Open it and press o to turn it on.</p>':
    s.m.slice(0,3).map(m=>`<div class="kv"><span>${m[6]||m[1]}</span><b>${kf(m,t)}</b></div>`).join(''))+'</div>'}).join('')+`</div>
  <div class="card"><h3>Captures</h3><table><tr><th>Id</th><th>What</th><th>Step × length</th><th class="num">Rows</th><th>Started</th></tr>${(K.cap?[{...K.cap,ago:-1}]:[]).concat(K.caps).slice(0,4).map(c=>`<tr><td class="mono">${c.id}</td><td>${c.what}</td><td>1 s × ${c.len}</td><td class="num">${fmt(c.rows)}</td><td>${c.ago<0?`<span class="pill p-err">recording · ${c.left} s left</span>`:c.ago<3600?Math.floor(c.ago/60)+' min ago':c.ago<86400?Math.floor(c.ago/3600)+' h ago':Math.floor(c.ago/86400)+' d ago'}</td></tr>`).join('')}</table>
- <p style="font-size:12px;color:var(--muted);margin-bottom:0">The summary counters are stored every 60 s, live sections too (<span class="mono">summary = "log"</span>). Press c here to capture them every second.</p></div>`}
+ <p style="font-size:12px;color:var(--muted);margin-bottom:0">The summary counters are stored every 60 s for sections on demand; logged sections keep all their series (<span class="mono">summary = "log"</span>). Press c here to capture them every second.</p></div>`}
 function kSection(s){const t=S.tick*1.5,off=s.mode=='off';
  const how={log:'Stored every 60 s, and live while this page is open.',demand:'Live while this page is open; nothing is stored. Counters were opened when you came here and close 10 s after you leave.',off:'Off: nothing is opened or stored.'}[s.mode];
  const seg=['off','demand','log'].map(v=>`<button class="${s.mode==v?'on':''}" data-act="kmode" data-m="${v}">${KMODE[v][1]}</button>`).join('');

@@ -580,3 +580,61 @@ mod metrics {
         assert!(text.contains("reports no details"), "{text}");
     }
 }
+
+#[test]
+fn the_kperf_summary_has_a_row_per_section() {
+    let sample = |section: &str, counter: &str, name: Option<&str>, value: f64| {
+        let mut labels = HashMap::from([
+            ("section".to_owned(), section.to_owned()),
+            ("counter".to_owned(), counter.to_owned()),
+        ]);
+        if let Some(n) = name {
+            labels.insert("name".into(), n.into());
+        }
+        pb::LiveSample {
+            name: "kperf.summary".into(),
+            labels,
+            value,
+        }
+    };
+    let frame = pb::LiveFrame {
+        ts_ms: T0,
+        samples: vec![
+            sample("cpu", "cpu_pct", None, 12.5),
+            sample("tracepoints", "top", Some("skb:kfree_skb"), 4.0),
+            sample("tracepoints", "top", Some("sched:sched_switch"), 900.0),
+        ],
+        notes: vec![
+            "sections off: fs, syscalls".into(),
+            "perf counters and drops are off (perf = false in [modules.kperf])".into(),
+        ],
+    };
+    let text = output::kperf_summary(&frame);
+    let line = |section: &str| {
+        text.lines()
+            .find(|l| l.starts_with(&format!("{section} ")))
+            .unwrap_or_else(|| panic!("no {section} row in\n{text}"))
+            .to_owned()
+    };
+    assert!(
+        line("cpu").contains("CPU 12.5%") && line("cpu").contains("IPC —"),
+        "{text}"
+    );
+    assert!(line("fs").contains("off"), "{text}");
+    assert!(line("syscalls").contains("off"), "{text}");
+    assert!(line("mem").contains("available —"), "{text}");
+    let tp = line("tracepoints");
+    assert!(
+        tp.find("sched:sched_switch").unwrap() < tp.find("skb:kfree_skb").unwrap(),
+        "busiest first: {tp}"
+    );
+    assert!(
+        !text.contains("sections off"),
+        "the off note becomes the rows"
+    );
+    assert!(
+        text.contains("note: perf counters and drops are off"),
+        "{text}"
+    );
+    assert_eq!(text.lines().filter(|l| l.starts_with("note:")).count(), 1);
+}

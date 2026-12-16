@@ -148,6 +148,8 @@ query = "redact_values"
 # perf_cgroups = []       # with cpu = "log", Linux: up to 16 cgroups to measure (CPU ms, switches,
 #                         # IPC), paths below /sys/fs/cgroup, e.g. ["system.slice/nginx.service"]
 # capture_max = "10m"     # longest `scribe kperf capture`, at most 1h
+# summary = "log"         # `scribe kperf summary` counters of sections on "demand", stored every
+#                         # interval as kperf.summary {section, counter}; "off" stores none
 # [modules.kperf.sections]  # "off", "demand" (live views and captures) or "log"
 # net = "log"             # TCP, UDP and interface counters
 # sched = "demand"        # load (and CPU pressure on Linux)
