@@ -59,11 +59,15 @@ What it changes:
    all-profile rule is turned off. Warns when the network is Public (then SSH stays blocked: set it Private
    if it is your own network).
 6. `-NoSleep`: keeps the PC reachable: no sleep or hibernation on AC power, network adapters not
-   turned off to save power, sshd restarted when it stops or fails (service recovery), and the
+   turned off to save power (`PnPCapabilities = 24` in each adapter's driver key, from the next
+   adapter restart or boot: `Set-NetAdapterPowerManagement` lacks the switch on Windows 11 26300),
+   USB selective suspend off (a USB Ethernet adapter that idled kept answering ping but refused
+   SSH when the display went off, 2026-12-16), sshd restarted when it stops or fails (service recovery), and the
    scheduled task `scribe-sshd-wake` starting sshd after every wake (sshd was found stopped after
    the PC slept, 2026-12-16). On a PC already set up, run only this step:
-   `& .\windows-host.ps1 -NoSleep` (Administrator); `-Check` shows `Sleep on AC`, `sshd recovery`
-   and `Wake task`.
+   `& .\windows-host.ps1 -NoSleep` (Administrator); `-Check` shows `Sleep on AC`, `USB suspend on
+   AC`, `Adapter power-off`, `sshd recovery` and `Wake task`. Prefer the PC's built-in Ethernet
+   port for the SSH address over a USB adapter.
    `-NoAutoUpdate`: Windows Update no longer downloads, installs or restarts by itself (policy values
    `NoAutoUpdate` and `NoAutoRebootWithLoggedOnUsers` = 1 under
    `HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU`; Pro and above), as two update restarts

@@ -23,7 +23,8 @@
     5. Firewall: inbound TCP on -Port for the Private and Domain profiles only, and only from
        -AllowFrom when given (e.g. 192.168.4.0/24). Warns when this PC's network is Public.
     6. -NoSleep: keeps the PC reachable, so builds over SSH aren't cut off: no sleep or hibernation
-       on AC power; Windows may not turn the network adapters off to save power; sshd restarts
+       on AC power; Windows may not turn the network adapters off to save power (PnPCapabilities,
+       from the next adapter restart or boot) and USB selective suspend is off; sshd restarts
        when it stops or fails (service recovery), and a scheduled task, scribe-sshd-wake, starts it
        again after every wake from sleep (System log, Power-Troubleshooter event 1), since sshd
        was found stopped after the PC had slept (2026-12-16).
@@ -91,19 +92,38 @@ function Get-KeyFile {
 
 # Step 6: everything that keeps sshd reachable across sleep.
 $WakeTask = 'scribe-sshd-wake'
+$UsbSubgroup = '2a737441-1930-4402-8d77-b2bebba308a3'
+$UsbSuspend = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
+$NetClass = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}'
+
+# The driver key of a network adapter (its NetCfgInstanceId is the adapter's interface GUID).
+function Get-AdapterKey($Adapter) {
+    $guid = "$($Adapter.InterfaceGuid)"
+    Get-ChildItem $NetClass -ErrorAction SilentlyContinue |
+        Where-Object { (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).NetCfgInstanceId -eq $guid } |
+        Select-Object -First 1 -ExpandProperty PSPath
+}
 function Set-StayReachable {
     Say 'no sleep or hibernation on AC power'
     & powercfg.exe /change standby-timeout-ac 0
     & powercfg.exe /change hibernate-timeout-ac 0
 
     Say 'network adapters stay powered'
+    # "Allow the computer to turn off this device" off: PnPCapabilities = 24 in the adapter's
+    # driver key. Set-NetAdapterPowerManagement can't do it on every build (no
+    # -AllowComputerToTurnOffDevice on Windows 11 26300), and a USB adapter that powers down
+    # still answers ping while refusing TCP (2026-12-16). Applies when the adapter restarts.
     foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue)) {
-        try {
-            Set-NetAdapterPowerManagement -Name $a.Name -AllowComputerToTurnOffDevice Disabled -ErrorAction Stop
-        } catch {
-            Write-Warning "adapter '$($a.Name)': power management left as it is ($($_.Exception.Message))"
+        $key = Get-AdapterKey $a
+        if ($key) {
+            Set-ItemProperty -Path $key -Name PnPCapabilities -Value 24 -Type DWord
+        } else {
+            Write-Warning "adapter '$($a.Name)': no driver key found, power management left as it is"
         }
     }
+    Say 'USB selective suspend off on AC power'
+    & powercfg.exe /setacvalueindex SCHEME_CURRENT $UsbSubgroup $UsbSuspend 0
+    & powercfg.exe /setactive SCHEME_CURRENT
 
     Say 'sshd: start at boot, restart on failure'
     Set-Service -Name sshd -StartupType Automatic
@@ -149,6 +169,13 @@ function Show-State {
         Select-Object -First 1
     $wake = Get-ScheduledTask -TaskName $WakeTask -ErrorAction SilentlyContinue
     $recovery = (& sc.exe qfailure sshd) -match 'RESTART' | Select-Object -First 1
+    $usb = (& powercfg.exe /query SCHEME_CURRENT $UsbSubgroup $UsbSuspend) -match 'Current AC Power Setting Index: 0x([0-9a-f]+)' |
+        Select-Object -First 1
+    $poweroff = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up' | ForEach-Object {
+        $key = Get-AdapterKey $_
+        $caps = if ($key) { (Get-ItemProperty $key -ErrorAction SilentlyContinue).PnPCapabilities } else { $null }
+        "$($_.Name)=" + $(if ($caps -eq 24) { 'never' } else { 'allowed' })
+    })
     $au = Get-ItemProperty -Path $UpdatePolicy -ErrorAction SilentlyContinue
     $addrs = Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } |
         ForEach-Object { $_.IPAddress }
@@ -160,6 +187,8 @@ function Show-State {
         'Login shell'      = if ($shell) { $shell.DefaultShell } else { 'cmd.exe (default)' }
         'sshd_config'      = if ($managed) { 'managed by this script' } else { 'stock' }
         'Sleep on AC'      = if ($standby -match '0x00000000') { 'never' } else { 'allowed' }
+        'USB suspend on AC' = if ($usb -match '0x00000000') { 'off' } else { 'on' }
+        'Adapter power-off' = $poweroff -join '; '
         'sshd recovery'    = if ($recovery) { 'restarts on failure' } else { 'none' }
         'Auto updates'     = if ($au -and $au.PSObject.Properties['NoAutoUpdate'] -and $au.NoAutoUpdate -eq 1) { 'off (by hand only)' } else { 'on' }
         'Wake task'        = if ($wake) { "$WakeTask, $($wake.State)" } else { 'none' }

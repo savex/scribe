@@ -257,7 +257,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ### Changed
 - `scripts/remote/windows-host.ps1 -NoSleep` keeps sshd reachable: also no network adapter power-off,
   sshd restarted on failure, a `scribe-sshd-wake` task starting it after every wake; runs alone on a
-  PC already set up; `-Check` reports it. New `-NoAutoUpdate`: Windows Update no longer installs or
+  PC already set up; `-Check` reports it. Adapters are kept powered through `PnPCapabilities`
+  (the cmdlet switch is missing on Windows 11 26300) and USB selective suspend is off. New `-NoAutoUpdate`: Windows Update no longer installs or
   restarts by itself (Pro policy), as update restarts cut off test runs.
 - Tests, Sensor tests and End-to-end run on Ubuntu only by default (`os` input `ubuntu`): macOS is
   tested on the local Mac and Windows on the remote Windows host; `all`, `macos` or `windows`
