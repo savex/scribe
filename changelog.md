@@ -11,6 +11,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- `scripts/ci/local.sh`: the Tests workflow's jobs (lint, deny, msrv, test per system, SQLite,
+  Postgres) on this machine; Linux tests in the build container, Windows over `scripts/remote/windows.sh`,
+  Postgres in a `postgres:16` container; per-job logs in `target/local-ci/` and a summary.
 - `scribe kperf live [section …] [--every 1s]`: kperf's counters as they change, a frame every step,
   nothing stored; perf counters and the drop probe are opened for viewers on demand. API
   `WatchModule` streams any module's live view (`Module::live` in the module API).
