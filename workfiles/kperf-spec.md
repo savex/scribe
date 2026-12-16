@@ -971,7 +971,9 @@ check came with step 1; this step adds the live stream and opening on demand.
 - **Verifier:** Ubuntu's clang 18 on CI dropped `slot & 63` in `proc_signal` once it could prove
   `slot < 64`, then indexed with the raw signal number: "R0 unbounded memory access" on every
   kernel (Sensor tests `49898926600`; the container's build loaded). Indexes taken from a
-  tracepoint argument go through `bounded()`, an empty `asm volatile` before the mask.
+  tracepoint argument go through `bounded()`, an empty `asm volatile` before the mask. On 5.8 and 5.15
+  the verifier also refused `block_complete`'s clamped histogram slot ("unbounded min value",
+  Sensor tests `49901532758`); `clamped()` masks to 32 through the same barrier before clamping.
 - **Checked:** map decoding on any system, sample arithmetic, the module opening probes for logged
   and watched sections; the probes on kernel 6.18 arm64 in the privileged container (with tracefs
   mounted; without it `opens` fails to attach and a tracepoint reads as missing, both reported).

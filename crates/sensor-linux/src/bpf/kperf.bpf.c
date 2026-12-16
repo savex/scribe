@@ -330,6 +330,16 @@ static __always_inline __u32 bounded(__u32 v, __u32 n)
 	return v & (n - 1);
 }
 
+/* min(v, n - 1) for n <= 32, in a form the 5.8 and 5.15 verifiers follow: without the masked
+ * bound they refused the clamped index ("math between map_value pointer and register with
+ * unbounded min value", Sensor tests 49901532758). */
+static __always_inline __u32 clamped(__u32 v, __u32 n)
+{
+	v = v > 31 ? 31 : v;
+	v = bounded(v, 32);
+	return v < n ? v : n - 1;
+}
+
 static __always_inline void *this_cpu(void *map)
 {
 	__u32 cpu = bpf_get_smp_processor_id();
@@ -487,14 +497,8 @@ int block_complete(__u64 *ctx)
 	struct kperf_block *b = this_cpu(&block_hist);
 	if (!b)
 		return 0;
-	__u32 slot = log2_u64(us);
-	if (slot >= KPERF_BLOCK_SLOTS)
-		slot = KPERF_BLOCK_SLOTS - 1;
-	b->latency[slot] += 1;
-	slot = log2_u64(bytes >> 10);
-	if (slot >= KPERF_BLOCK_SLOTS)
-		slot = KPERF_BLOCK_SLOTS - 1;
-	b->size[slot] += 1;
+	b->latency[clamped(log2_u64(us), KPERF_BLOCK_SLOTS)] += 1;
+	b->size[clamped(log2_u64(bytes >> 10), KPERF_BLOCK_SLOTS)] += 1;
 	return 0;
 }
 
