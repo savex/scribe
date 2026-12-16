@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) done 2026-12-16 (CI green), its cgroup counters implemented 2026-12-16 (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) done 2026-12-16 (CI green), its cgroup counters done 2026-12-16 (CI green), step 7's live view implemented 2026-12-16 (sections and `off` / `demand` / `log` were already there from step 1) (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -809,4 +809,44 @@ and after tell "no retransmit was forced" from "no event for it".
 - **Config:** `hosts` (default true), `top_hosts` (1–200, default 20; per metric, so DNS resolvers
   too) and `by_process` (default false) stay from 3.1, all live; tier 2 is reported only while
   `sections.net = "log"`. Hibernation and a change of `by_process` drop the interval so far.
+
+**Step 7 (2026-12-16):** live view. The section model with `off` / `demand` / `log` and its config
+check came with step 1; this step adds the live stream and opening on demand.
+
+- **Interface (additive):** module-api `Live { frame(viewer, views, now) -> Result<LiveFrame,
+  String>, leave(viewer, now), idle(now) }`, `Module::live()` (default `None`), `LiveFrame {
+  samples: Vec<MetricSample>, notes }`, `LIVE_MIN_STEP` 250 ms, `LIVE_MAX_STEP` 10 s,
+  `LIVE_DEFAULT_STEP` 1 s, `LIVE_LINGER` 10 s. Generic rather than `Kperf.Live`: the API call is
+  `WatchModule(module, views, every_ms)` streaming `LiveFrame { ts_ms, samples, notes }`, so other
+  modules can offer views without their own service. `API_VERSION` stays 1.
+- **Daemon:** the stream task asks the main loop for a frame every step (`Command::Live`), like
+  `Describe`; viewer ids come from a counter; a guard sends `Command::LiveLeave` however the
+  stream ends (client gone, daemon stopping, error). The first frame is taken before the call
+  returns, so a refusal is the call's status (`NOT_FOUND`, `UNIMPLEMENTED`, `INVALID_ARGUMENT`,
+  `FAILED_PRECONDITION`); a later refusal (a reload turned the section off) ends the stream with
+  it. The module host calls `idle` on every main-loop tick (1 s); a panic in a live view turns the
+  module off like a panicking hook. Read access, like `QueryMetrics`: what a viewer can open is
+  only what the config allows (`perf = true`, a section not `off`).
+- **kperf (`live.rs`):** views are sections; this version serves `net`, `sched`, `cpu` (tier 1
+  counters, perf counters with cgroups, drops by reason), the others are refused as "no live view
+  in this version", `off` ones as off, none given = every servable one not `off`. Each viewer
+  keeps its own previous readings, so rates are since its own last frame (the first frame has none
+  and says so). The perf counters and drop probe for live views are separate from the logged ones
+  (a viewer never shortens an interval), opened for the union of the viewers' sections and
+  reopened when that union changes (every viewer's perf rates restart then); closed `LIVE_LINGER`
+  after the last viewer left, or when a viewer stopped asking for 20 s. At most 8 viewers. Pause
+  (hibernation) and stop close everything; a paused module answers with a note. `Privilege::Bpf`
+  is declared when `perf = true` and `net`, `sched` or `cpu` isn't `off`, so live views can open
+  probes with nothing logged. Per-host values and `runqlat` stay per interval; the last 20 opens
+  or execs of 12.1 come with those sections (steps 9–10). `details` gains `live { viewers, perf,
+  skb_drop }`.
+- **CLI:** `scribe kperf live [section …] [--every 1s] [--frames N] [--json]`: on a terminal each
+  frame redraws the screen, otherwise frames follow each other; `--every` takes `250ms`–`10s`.
+  The TUI and desktop pages (step 11) use the same stream.
+- **Checked:** kperf functional tests with a fake reader and probe host (section choice, per-viewer
+  rates, opening and lingering, reopening for a wider union, the cap, pause); the module host's
+  errors and a panicking live view; an integration test through the API against a real scribed
+  with kperf (frames at 250 ms, the leave reaching the module, every refusal); a CLI scenario test
+  on the mock API. Not yet checked: a live view opening the perf probe through the keeper after
+  scribed dropped root.
 

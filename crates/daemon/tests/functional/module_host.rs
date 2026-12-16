@@ -397,3 +397,42 @@ fn conditions_show_in_status_health_and_the_module() {
         "none while paused (hibernation)"
     );
 }
+
+/// Live frames (kperf spec 12.2): unknown modules, modules without a live view, modules not
+/// running, and a live view that panics (the module is switched off, like a panicking hook).
+#[test]
+fn live_frames_reach_only_running_modules_with_a_live_view() {
+    use scribe_daemon::modules::LiveError;
+
+    let clock = FakeClock::at_unix(1_800_000_000);
+    let queue = OutputQueue::new(100);
+    let mut tags = host(vec![Box::new(TagModule::default())], "[modules.tag]\n");
+    assert!(matches!(
+        tags.live_frame("tag", 1, &[]),
+        Err(LiveError::NotRunning(_))
+    ));
+    start(&mut tags, &clock, &queue);
+    assert_eq!(tags.live_frame("nope", 1, &[]), Err(LiveError::NoModule));
+    assert_eq!(tags.live_frame("tag", 1, &[]), Err(LiveError::NoLiveView));
+
+    let mut faulty = host(
+        vec![Box::new(MisbehavingModule::new(Fault::PanicsInLive))],
+        "[modules.tag]\n",
+    );
+    start(&mut faulty, &clock, &queue);
+    let Err(LiveError::NotRunning(why)) = faulty.live_frame("tag", 1, &[]) else {
+        panic!("a panicking live view is an error");
+    };
+    assert!(why.contains("live view broke"), "{why}");
+    assert!(
+        matches!(&faulty.status()[0].state, RunState::Failed(why) if why.contains("live view panicked")),
+        "{:?}",
+        faulty.status()[0].state
+    );
+    assert!(matches!(
+        faulty.live_frame("tag", 1, &[]),
+        Err(LiveError::NotRunning(_))
+    ));
+    faulty.live_leave("tag", 1); // no panic, no effect
+    faulty.tick();
+}

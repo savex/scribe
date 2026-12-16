@@ -49,6 +49,7 @@ Every control call is stored as an audit event, refused ones too.
 | `Export` | Stream of all hosts and baseline entries | `scribe export` |
 | `VerifyAudit` | Checks the audit chain; lists gaps and changed records | `scribe audit verify` |
 | `ListModules`, `GetModule(id)` | Module state, health, drops, the module's own status as JSON (`details_json`, e.g. kperf's) and the conditions it raised (`conditions`: kperf's health checks, also in `Health` and `GetStatus`) | `scribe modules`, `scribe kperf status` |
+| `WatchModule(module, views, every_ms)` | Stream of live frames (`ts_ms`, `samples`, `notes`) every step (250–10,000 ms, default 1,000) from a module's live view (`Module::live`); nothing is stored. The first frame answers the call: `NOT_FOUND` for no such module, `UNIMPLEMENTED` for one without a live view, `INVALID_ARGUMENT` for a view it refuses (kperf: a section that is `off`), `FAILED_PRECONDITION` when it isn't running | `scribe kperf live` |
 | `QueryMetrics(name, labels, since_ms, until_ms, limit)` | Samples of one metric matching every label given, the newest `limit` (at most 20,000) oldest first, with the `total` that match (default: last hour) | `scribe metrics show`, `scribe hosts --quality` |
 | `ListMetricSeries(prefix, since_ms)` | Stored series, one per name and label set, with sample count and time span (default: last day, at most 5,000) | `scribe metrics list` |
 | `Url.List(host, limit, since_ms)` | Stored plaintext HTTP requests (URL module only) | `scribe url list` |

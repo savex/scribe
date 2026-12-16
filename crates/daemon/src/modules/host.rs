@@ -10,8 +10,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use scribe_core::{Clock, Notes, Observation};
 use scribe_module_api::{
-    Condition, ConfigDoc, DnsTiming, Emitter, FlowContext, Module, ModuleContext, ModuleError,
-    ModuleHealth, Privilege, ProbeHost, Reload, Retransmit, Signal,
+    Condition, ConfigDoc, DnsTiming, Emitter, FlowContext, LiveFrame, Module, ModuleContext,
+    ModuleError, ModuleHealth, Privilege, ProbeHost, Reload, Retransmit, Signal,
 };
 use serde_json::Value;
 
@@ -26,6 +26,19 @@ pub enum RunState {
     /// Switched off after a fault; the reason is kept for status.
     Failed(String),
     Stopped,
+}
+
+/// Why a live frame wasn't given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LiveError {
+    /// No module with that id is built and enabled.
+    NoModule,
+    /// The module has no live view.
+    NoLiveView,
+    /// The module refused the request (a section that is off, say).
+    Refused(String),
+    /// The module is failed or stopped.
+    NotRunning(String),
 }
 
 /// What `scribe daemon status` and `scribe modules` show per module.
@@ -256,6 +269,80 @@ impl ModuleHost {
             }
             slot.next_tick = Some(now + interval);
             log_conditions(slot);
+        }
+        // Live views close what no viewer uses any more (every main-loop tick, about 1 s).
+        for slot in self.slots.iter_mut().filter(|s| s.active()) {
+            if let Some(live) = slot.module.live() {
+                if let Err(why) = guarded(|| live.idle(now)) {
+                    slot.failed.store(true, Ordering::Relaxed);
+                    *slot.failure.lock().unwrap() = Some(format!("live view panicked: {why}"));
+                }
+            }
+        }
+    }
+
+    /// One live frame of `module` for `viewer` (kperf spec 12.2). A paused module answers with
+    /// its own note; a failed or stopped one with [`LiveError::NotRunning`].
+    pub fn live_frame(
+        &mut self,
+        module: &str,
+        viewer: u64,
+        views: &[String],
+    ) -> Result<(SystemTime, LiveFrame), LiveError> {
+        let now = self
+            .clock
+            .as_ref()
+            .ok_or_else(|| LiveError::NotRunning("modules are not started".into()))?
+            .now();
+        let slot = self
+            .slots
+            .iter_mut()
+            .find(|s| s.module.manifest().id == module)
+            .ok_or(LiveError::NoModule)?;
+        if slot.failed.load(Ordering::Relaxed) {
+            let why = slot.failure.lock().unwrap().clone().unwrap_or_default();
+            return Err(LiveError::NotRunning(format!(
+                "module {module} failed: {why}"
+            )));
+        }
+        match &slot.state {
+            RunState::Running | RunState::Paused => {}
+            RunState::Failed(why) => {
+                return Err(LiveError::NotRunning(format!(
+                    "module {module} failed: {why}"
+                )))
+            }
+            RunState::Configured | RunState::Stopped => {
+                return Err(LiveError::NotRunning(format!(
+                    "module {module} is not running"
+                )))
+            }
+        }
+        let live = slot.module.live().ok_or(LiveError::NoLiveView)?;
+        match guarded(|| live.frame(viewer, views, now)) {
+            Ok(frame) => frame.map(|f| (now, f)).map_err(LiveError::Refused),
+            Err(why) => {
+                slot.failed.store(true, Ordering::Relaxed);
+                let why = format!("live view panicked: {why}");
+                *slot.failure.lock().unwrap() = Some(why.clone());
+                Err(LiveError::NotRunning(why))
+            }
+        }
+    }
+
+    /// `viewer` of `module`'s live view went away.
+    pub fn live_leave(&mut self, module: &str, viewer: u64) {
+        let Some(now) = self.clock.as_ref().map(|c| c.now()) else {
+            return;
+        };
+        if let Some(slot) = self
+            .slots
+            .iter_mut()
+            .find(|s| s.module.manifest().id == module)
+        {
+            if let Some(live) = slot.module.live() {
+                let _ = guarded(|| live.leave(viewer, now));
+            }
         }
     }
 

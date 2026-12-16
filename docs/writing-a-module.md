@@ -51,7 +51,12 @@ A module never touches storage, the network or the sensor directly. It only uses
    - `flow_hook` if it looks at connections, `source` if it works on a timer;
    - optionally `details` (its own status as JSON, returned by `GetModule`) and `conditions`
      (problems it measured on the computer, ids `mymod.<check>`: `scribe daemon health` shows them
-     as degraded, apart from the module's own `health`).
+     as degraded, apart from the module's own `health`);
+   - optionally `live`, a `Live` view (`WatchModule` in the API): `frame(viewer, views, now)` gives
+     one frame of samples for that viewer (each viewer has its own id and step, so keep rates per
+     viewer), `leave` says a viewer went away and `idle` is called about every second to close
+     what nobody watches (`LIVE_LINGER`, 10 s). A refused view is an `Err` with the reason; a
+     panic turns the module off, as in the hook.
 4. **Keep the hook fast and safe.** It runs for every connection, within a time budget, and gets
    untrusted bytes (`FlowContext::head`). It must never panic: a panic turns the module off. Read
    time only through `ModuleContext::clock`, never the system clock. `FlowContext::handshake` has

@@ -330,3 +330,97 @@ async fn kperf_quality_and_metrics() {
     );
     server.stop().await;
 }
+
+/// `scribe kperf live` (kperf spec 12.2): frames from the stream as a table, with notes; `--frames`
+/// stops it, `--json` prints one object per frame, and a step out of range is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn kperf_live_frames() {
+    use scribe_api::pb;
+    let frame = |ts_ms: i64, samples: Vec<pb::LiveSample>, notes: &[&str]| pb::LiveFrame {
+        ts_ms,
+        samples,
+        notes: notes.iter().map(|n| (*n).to_owned()).collect(),
+    };
+    let sample = |name: &str, labels: &[(&str, &str)], value: f64| pb::LiveSample {
+        name: name.into(),
+        labels: labels
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
+        value,
+    };
+    let mut s = scenario("typical");
+    s.status.modules.push(pb::Module {
+        id: "kperf".into(),
+        enabled: true,
+        ..Default::default()
+    });
+    s.live = vec![
+        (
+            "kperf".into(),
+            frame(
+                1_800_000_000_000,
+                vec![],
+                &["first frame: rates from the next one"],
+            ),
+        ),
+        (
+            "kperf".into(),
+            frame(
+                1_800_000_001_000,
+                vec![
+                    sample("kperf.tcp_out_segs", &[], 1_250.0),
+                    sample("kperf.skb_drops", &[("reason", "no_socket")], 3.0),
+                    sample("kperf.ctx_switches", &[], 4_200.0),
+                ],
+                &[],
+            ),
+        ),
+        ("kperf".into(), frame(1_800_000_002_000, vec![], &[])),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("api.sock");
+    let _server = MockApiServer::start(s, &socket).unwrap();
+
+    let (text, _) = out(
+        &scribe(&socket, &["kperf", "live", "net", "--frames", "2"]).await,
+        0,
+    );
+    let frames: Vec<&str> = text.split("kperf live, every 1s at ").collect();
+    assert_eq!(frames.len(), 3, "two frames: {text}");
+    assert!(frames[1].contains("(no samples yet)"), "{text}");
+    assert!(
+        frames[1].contains("note: first frame: rates from the next one"),
+        "{text}"
+    );
+    let rows: Vec<&str> = frames[2].lines().skip(2).collect();
+    assert!(
+        rows[0].starts_with("ctx_switches "),
+        "sorted by name: {text}"
+    );
+    assert!(
+        rows[1].starts_with("skb_drops ") && rows[1].contains("reason=no_socket"),
+        "{text}"
+    );
+    assert!(
+        rows[2].starts_with("tcp_out_segs ") && rows[2].trim_end().ends_with("1250"),
+        "{text}"
+    );
+
+    let (json, _) = out(
+        &scribe(&socket, &["kperf", "live", "--json", "--every", "250ms"]).await,
+        0,
+    );
+    let lines: Vec<serde_json::Value> = json
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 3, "every frame until the stream ends: {json}");
+    assert_eq!(lines[1]["samples"].as_array().unwrap().len(), 3);
+
+    let (_, err) = out(
+        &scribe(&socket, &["kperf", "live", "--every", "100ms"]).await,
+        2,
+    );
+    assert!(err.contains("between 250ms and 10s"), "{err}");
+}

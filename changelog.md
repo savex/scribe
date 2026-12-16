@@ -11,6 +11,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- `scribe kperf live [section …] [--every 1s]`: kperf's counters as they change, a frame every step,
+  nothing stored; perf counters and the drop probe are opened for viewers on demand. API
+  `WatchModule` streams any module's live view (`Module::live` in the module API).
 - kperf `perf_cgroups` (Linux): CPU time, context switches and, with a PMU, instructions per cycle
   per listed cgroup, such as a systemd service (`kperf.cgroup_cpu_ms {cgroup}` etc.); a cgroup that
   doesn't exist yet is a health warning and is tried again every 10 intervals.

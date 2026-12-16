@@ -131,6 +131,11 @@ impl Counted {
         self.probe.is_some()
     }
 
+    /// The options it is open with.
+    pub fn options(&self) -> Option<&ProbeOptions> {
+        self.options.as_ref()
+    }
+
     /// The last reading (for `pmu`).
     pub fn last(&self) -> Option<&BTreeMap<String, u64>> {
         self.prev.as_ref().map(|(_, c)| c)

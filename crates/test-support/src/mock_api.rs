@@ -35,6 +35,9 @@ pub struct Scenario {
     pub refuses_connections: bool,
     /// Stored metric samples as (name, point), oldest first; tests set them.
     pub metrics: Vec<(String, pb::MetricPoint)>,
+    /// Live frames by module id, sent in order by `WatchModule` (then the stream ends); tests
+    /// set them. A module in the status without frames has no live view.
+    pub live: Vec<(String, pb::LiveFrame)>,
 }
 
 fn merge(base: &mut Value, over: Value) {
@@ -131,6 +134,7 @@ impl Scenario {
             baseline: section(&doc, "baseline")?,
             refuses_connections: doc.get("connect").is_some(),
             metrics: Vec::new(),
+            live: Vec::new(),
         })
     }
 
@@ -306,6 +310,36 @@ impl Scribe for MockApi {
             .ok_or_else(|| {
                 RpcStatus::not_found(format!("module {id} is not built into this scribed"))
             })
+    }
+
+    type WatchModuleStream = BoxStream<pb::LiveFrame>;
+
+    async fn watch_module(
+        &self,
+        r: Request<pb::WatchModuleRequest>,
+    ) -> Reply<Self::WatchModuleStream> {
+        let module = r.into_inner().module;
+        let (known, frames) = self.with(|s| {
+            (
+                s.status.modules.iter().any(|m| m.id == module),
+                s.live
+                    .iter()
+                    .filter(|(id, _)| *id == module)
+                    .map(|(_, f)| Ok(f.clone()))
+                    .collect::<Vec<_>>(),
+            )
+        });
+        if !known {
+            return Err(RpcStatus::not_found(format!(
+                "no module {module} is built and enabled"
+            )));
+        }
+        if frames.is_empty() {
+            return Err(RpcStatus::unimplemented(format!(
+                "module {module} has no live view"
+            )));
+        }
+        Ok(Response::new(Box::pin(tokio_stream::iter(frames))))
     }
 
     async fn query_metrics(&self, r: Request<pb::QueryMetricsRequest>) -> Reply<pb::MetricPage> {

@@ -1211,3 +1211,86 @@ async fn metric_samples_are_read_back_through_the_api() {
     assert_eq!(heartbeat.details_json, "");
     daemon.stop().await;
 }
+
+/// `WatchModule` (kperf spec 12.2): kperf's live view sends a frame every step and tells kperf
+/// when the viewer leaves; a refused section, a module without a live view, an unknown module
+/// and a step out of range are the call's status.
+#[tokio::test(flavor = "multi_thread")]
+async fn kperf_live_view_streams_frames_and_refuses_bad_requests() {
+    let config = "[modules]\nenabled = [\"heartbeat\", \"kperf\"]\n\
+                  [modules.kperf.sections]\nsched = \"demand\"\nfs = \"off\"\n";
+    let daemon = Daemon::start_with("learn", config, vec![]).await;
+    let mut client = daemon.client().await;
+    let watch = |module: &str, views: &[&str], every_ms: u32| pb::WatchModuleRequest {
+        module: module.into(),
+        views: views.iter().map(|v| (*v).to_owned()).collect(),
+        every_ms,
+    };
+
+    let mut stream = client
+        .watch_module(watch("kperf", &["net", "sched"], 250))
+        .await
+        .unwrap()
+        .into_inner();
+    let first = stream.next().await.unwrap().unwrap();
+    assert!(first.ts_ms > 0);
+    assert!(
+        first.notes.iter().any(|n| n.contains("first frame")),
+        "{first:?}"
+    );
+    let second = stream.next().await.unwrap().unwrap();
+    assert!(
+        second.ts_ms >= first.ts_ms + 200,
+        "a step of 250 ms: {} → {}",
+        first.ts_ms,
+        second.ts_ms
+    );
+    assert!(!second.notes.iter().any(|n| n.contains("first frame")));
+    let viewers = |details: &str| -> u64 {
+        serde_json::from_str::<serde_json::Value>(details).unwrap()["live"]["viewers"]
+            .as_u64()
+            .unwrap()
+    };
+    let kperf = || pb::GetModuleRequest { id: "kperf".into() };
+    let module = client.get_module(kperf()).await.unwrap().into_inner();
+    assert_eq!(viewers(&module.details_json), 1);
+
+    drop(stream);
+    let mut left = false;
+    for _ in 0..40 {
+        let module = client.get_module(kperf()).await.unwrap().into_inner();
+        if viewers(&module.details_json) == 0 {
+            left = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(left, "kperf was told the viewer left");
+
+    let status = client
+        .watch_module(watch("kperf", &["fs"], 0))
+        .await
+        .unwrap_err();
+    assert_eq!(status.code(), tonic::Code::InvalidArgument);
+    assert!(
+        status.message().contains("fs is off"),
+        "{}",
+        status.message()
+    );
+    let status = client
+        .watch_module(watch("heartbeat", &[], 0))
+        .await
+        .unwrap_err();
+    assert_eq!(status.code(), tonic::Code::Unimplemented);
+    let status = client
+        .watch_module(watch("nope", &[], 0))
+        .await
+        .unwrap_err();
+    assert_eq!(status.code(), tonic::Code::NotFound);
+    let status = client
+        .watch_module(watch("kperf", &[], 100))
+        .await
+        .unwrap_err();
+    assert_eq!(status.code(), tonic::Code::InvalidArgument);
+    daemon.stop().await;
+}

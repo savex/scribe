@@ -27,7 +27,7 @@ use tracing::{info, warn};
 
 use crate::app::Command;
 use crate::config::Settings;
-use crate::modules::RunState;
+use crate::modules::{LiveError, RunState};
 use crate::pipeline::{DaemonState, Status};
 
 /// How long a call waits for the main loop before reporting it stuck.
@@ -626,6 +626,34 @@ impl Api {
         }
     }
 
+    /// One live frame from the main loop, as the API sends it.
+    async fn live_frame(
+        &self,
+        module: &str,
+        viewer: u64,
+        views: &[String],
+    ) -> Result<pb::LiveFrame, RpcStatus> {
+        let answer = self
+            .ask(LOOP_TIMEOUT, |reply| Command::Live {
+                module: module.to_owned(),
+                viewer,
+                views: views.to_vec(),
+                reply,
+            })
+            .await?;
+        match answer {
+            Ok((ts, frame)) => Ok(live_frame_message(ts, frame)),
+            Err(LiveError::NoModule) => Err(RpcStatus::not_found(format!(
+                "no module {module} is built and enabled"
+            ))),
+            Err(LiveError::NoLiveView) => Err(RpcStatus::unimplemented(format!(
+                "module {module} has no live view"
+            ))),
+            Err(LiveError::Refused(why)) => Err(RpcStatus::invalid_argument(why)),
+            Err(LiveError::NotRunning(why)) => Err(RpcStatus::failed_precondition(why)),
+        }
+    }
+
     async fn status_now(&self) -> Result<pb::Status, RpcStatus> {
         let snap = self.snapshot().await?;
         let view = StorageView::read(&self.storage).await;
@@ -888,6 +916,55 @@ impl Scribe for Api {
             items,
             total: page.total,
         }))
+    }
+
+    type WatchModuleStream = BoxStream<pb::LiveFrame>;
+
+    async fn watch_module(
+        &self,
+        request: Request<pb::WatchModuleRequest>,
+    ) -> Reply<Self::WatchModuleStream> {
+        self.policy.check(&request, Access::Read)?;
+        let req = request.into_inner();
+        let step = match req.every_ms {
+            0 => scribe_module_api::LIVE_DEFAULT_STEP,
+            ms => Duration::from_millis(u64::from(ms)),
+        };
+        if !(scribe_module_api::LIVE_MIN_STEP..=scribe_module_api::LIVE_MAX_STEP).contains(&step) {
+            return Err(RpcStatus::invalid_argument(format!(
+                "every_ms must be between {} and {}",
+                scribe_module_api::LIVE_MIN_STEP.as_millis(),
+                scribe_module_api::LIVE_MAX_STEP.as_millis()
+            )));
+        }
+        let viewer = NEXT_VIEWER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let leave = LiveLeave {
+            commands: self.commands.clone(),
+            module: req.module.clone(),
+            viewer,
+        };
+        // The first frame answers the request, so a refusal is the call's status.
+        let first = self.live_frame(&req.module, viewer, &req.views).await?;
+        let api = self.clone();
+        Ok(Response::new(self.stream(move |tx| {
+            Box::pin(async move {
+                let _leave = leave; // tells the module when the stream ends, however it ends
+                if tx.send(Ok(first)).await.is_err() {
+                    return;
+                }
+                let mut every = tokio::time::interval(step);
+                every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                every.tick().await;
+                loop {
+                    every.tick().await;
+                    let frame = api.live_frame(&req.module, viewer, &req.views).await;
+                    let end = frame.is_err();
+                    if tx.send(frame).await.is_err() || end {
+                        break;
+                    }
+                }
+            })
+        })))
     }
 
     type WatchAlertsStream = BoxStream<pb::Alert>;
@@ -1404,5 +1481,41 @@ impl ApiServer {
             task.abort();
             let _ = task.await;
         }
+    }
+}
+
+/// Live viewer ids, unique for the daemon's lifetime.
+static NEXT_VIEWER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Tells the module a live viewer left when the stream's task ends (client gone, daemon stopping,
+/// or an error).
+struct LiveLeave {
+    commands: mpsc::Sender<Command>,
+    module: String,
+    viewer: u64,
+}
+
+impl Drop for LiveLeave {
+    fn drop(&mut self) {
+        let _ = self.commands.try_send(Command::LiveLeave {
+            module: std::mem::take(&mut self.module),
+            viewer: self.viewer,
+        });
+    }
+}
+
+fn live_frame_message(ts: SystemTime, frame: scribe_module_api::LiveFrame) -> pb::LiveFrame {
+    pb::LiveFrame {
+        ts_ms: epoch_ms(ts),
+        samples: frame
+            .samples
+            .into_iter()
+            .map(|s| pb::LiveSample {
+                name: s.name.into_owned(),
+                labels: s.labels.into_iter().collect(),
+                value: s.value,
+            })
+            .collect(),
+        notes: frame.notes,
     }
 }

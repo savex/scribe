@@ -309,6 +309,17 @@ pub enum Command {
         caller: String,
         reply: tokio::sync::oneshot::Sender<Result<ReloadReport, String>>,
     },
+    /// One frame of a module's live view (`WatchModule`).
+    Live {
+        module: String,
+        viewer: u64,
+        views: Vec<String>,
+        reply: tokio::sync::oneshot::Sender<
+            Result<(std::time::SystemTime, scribe_module_api::LiveFrame), modules::LiveError>,
+        >,
+    },
+    /// A live viewer went away.
+    LiveLeave { module: String, viewer: u64 },
     /// Everything the API reports from the loop: status, sensor, config and rates.
     Describe {
         reply: tokio::sync::oneshot::Sender<Box<Snapshot>>,
@@ -969,6 +980,14 @@ pub async fn serve_full(
                         continue;
                     }
                     Command::Status { reply } => reply,
+                    Command::Live { module, viewer, views, reply } => {
+                        let _ = reply.send(pipeline.modules_mut().live_frame(&module, viewer, &views));
+                        continue;
+                    }
+                    Command::LiveLeave { module, viewer } => {
+                        pipeline.modules_mut().live_leave(&module, viewer);
+                        continue;
+                    }
                     Command::Reload { caller, reply } => {
                         let result = reload(&mut running, &mut pipeline, &storage, &clock, &caller).await;
                         let result = match result {

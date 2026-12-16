@@ -185,6 +185,14 @@ again every 10 intervals. These need scribed to start as root (it keeps `CAP_PER
 older Ubuntu kernels with `kernel.perf_event_paranoid` above 2, the counters are refused:
 `scribe daemon health` names the setting; lower it to 2 yourself if you want them.
 
+`scribe kperf live [net] [sched] [cpu] [--every 1s]` shows the same counters as they change, a
+frame every step (250ms to 10s) until Ctrl-C, and stores nothing. It shows any section that is
+`demand` or `log` (all of those without arguments; `off` ones are refused), with rates since its
+own last frame. With `perf = true` the perf counters and drop probe a viewer needs are opened for
+it, also when nothing is logged, and closed 10 s after the last viewer leaves; at most 8 viewers
+at a time. Per-host values and run-queue latency stay per `interval`; `mem`, `disk`, `fs`,
+`syscalls` and `tracepoints` come in a later version.
+
 kperf also checks the computer's health. `scribe daemon health` shows a check that failed for
 `for_intervals` intervals in a row as `degraded: kperf.<check> (value)`; it clears after as many
 clean ones. 0 turns a check off:

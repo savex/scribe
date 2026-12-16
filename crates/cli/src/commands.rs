@@ -86,6 +86,15 @@ pub async fn run(command: &Command, socket: &Path) -> Outcome {
             json: as_json,
         } => watch_alerts(socket, *as_json).await,
         Command::Notify(args) => notify(socket, args).await,
+        Command::Kperf {
+            command:
+                KperfCommand::Live {
+                    sections,
+                    every,
+                    frames,
+                    json: as_json,
+                },
+        } => kperf_live(socket, sections, *every, *frames, *as_json).await,
         Command::Version => unreachable!("handled before connecting"),
         other => data(other, socket).await,
     }
@@ -114,6 +123,62 @@ async fn watch_alerts(socket: &Path, as_json: bool) -> Outcome {
                 }),
                 Some(Err(status)) => return Err(call_failure(status)),
                 None => return Err(Failure::new("scribed stopped; the alert stream ended")),
+            },
+        }
+    }
+}
+
+/// `scribe kperf live`: a frame every step until Ctrl-C (or `--frames`). On a terminal each frame
+/// replaces the last; otherwise frames follow each other.
+async fn kperf_live(
+    socket: &Path,
+    sections: &[String],
+    every: Duration,
+    frames: Option<u64>,
+    as_json: bool,
+) -> Outcome {
+    let mut client = connect(socket, CALL_TIMEOUT).await?;
+    let every_ms = u32::try_from(every.as_millis()).unwrap_or(u32::MAX);
+    let mut stream = client
+        .watch_module(pb::WatchModuleRequest {
+            module: "kperf".into(),
+            views: sections.to_vec(),
+            every_ms,
+        })
+        .await
+        .map_err(|s| match s.code() {
+            tonic::Code::NotFound => {
+                Failure::new("kperf is not enabled in scribed: add it to [modules] enabled")
+            }
+            _ => call_failure(s),
+        })?
+        .into_inner();
+    let redraw = !as_json && std::io::IsTerminal::is_terminal(&std::io::stdout());
+    let stop = tokio::signal::ctrl_c();
+    tokio::pin!(stop);
+    let mut shown = 0u64;
+    loop {
+        if frames.is_some_and(|n| shown >= n) {
+            return Ok(ExitCode::SUCCESS);
+        }
+        tokio::select! {
+            _ = &mut stop => return Ok(ExitCode::SUCCESS),
+            item = stream.next() => match item {
+                Some(Ok(frame)) => {
+                    shown += 1;
+                    print(&if as_json {
+                        serde_json::to_string(&frame)
+                            .map_err(|e| Failure::new(format!("cannot print JSON: {e}")))?
+                            + "\n"
+                    } else if redraw {
+                        // Home, clear, then the frame.
+                        format!("\x1b[H\x1b[2J{}", output::kperf_live(&frame, every))
+                    } else {
+                        output::kperf_live(&frame, every) + "\n"
+                    });
+                }
+                Some(Err(status)) => return Err(call_failure(status)),
+                None => return Ok(ExitCode::SUCCESS),
             },
         }
     }
@@ -490,6 +555,9 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
         | Command::Daemon { .. }
         | Command::Audit { .. }
         | Command::Notify(_)
+        | Command::Kperf {
+            command: KperfCommand::Live { .. },
+        }
         | Command::Version => {
             unreachable!("dispatched by run")
         }

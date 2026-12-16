@@ -84,6 +84,15 @@ impl Scribe for Mock {
         unimplemented()
     }
 
+    type WatchModuleStream = BoxStream<scribe_api::pb::LiveFrame>;
+
+    async fn watch_module(
+        &self,
+        _: Request<scribe_api::pb::WatchModuleRequest>,
+    ) -> Reply<Self::WatchModuleStream> {
+        unimplemented()
+    }
+
     async fn query_metrics(
         &self,
         _: Request<scribe_api::pb::QueryMetricsRequest>,

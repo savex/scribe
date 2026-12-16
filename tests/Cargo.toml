@@ -44,7 +44,8 @@ name = "scenario"
 path = "scenario/main.rs"
 
 [dependencies]
-scribe-daemon.workspace = true
+# kperf: the live view test (kperf is not a default module yet).
+scribe-daemon = { workspace = true, features = ["kperf"] }
 scribe-cli.workspace = true
 scribe-storage-api.workspace = true
 scribe-storage-sqlite.workspace = true

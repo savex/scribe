@@ -199,6 +199,40 @@ pub trait Source: Send {
     fn tick(&mut self, now: SystemTime);
 }
 
+/// Shortest and longest step of a live view, and the default (kperf spec 12.2).
+pub const LIVE_MIN_STEP: Duration = Duration::from_millis(250);
+pub const LIVE_MAX_STEP: Duration = Duration::from_secs(10);
+pub const LIVE_DEFAULT_STEP: Duration = Duration::from_secs(1);
+/// What a module keeps open after its last viewer left, in case one comes back.
+pub const LIVE_LINGER: Duration = Duration::from_secs(10);
+
+/// One frame of a live view: samples named as the logged ones, nothing stored.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LiveFrame {
+    pub samples: Vec<scribe_core::MetricSample>,
+    /// What is missing and why (a probe that couldn't open, rates from the next frame).
+    pub notes: Vec<String>,
+}
+
+/// A view of a module's own counters on request (`scribe <module> live`), opened by the first
+/// viewer and closed [`LIVE_LINGER`] after the last. Each viewer has its own id and step, so rates
+/// are per viewer.
+pub trait Live: Send {
+    /// One frame for `viewer` showing `views` (empty: the module's default). A view that is
+    /// unknown, switched off or not offered is an error (the stream ends with it).
+    fn frame(
+        &mut self,
+        viewer: u64,
+        views: &[String],
+        now: SystemTime,
+    ) -> Result<LiveFrame, String>;
+    /// `viewer` went away.
+    fn leave(&mut self, viewer: u64, now: SystemTime);
+    /// Called about every second while the module runs: close what no viewer has used for
+    /// [`LIVE_LINGER`].
+    fn idle(&mut self, now: SystemTime);
+}
+
 /// A scribed module. Lifecycle: `configure` → `start` → (`pause` ↔ `resume`, `configure`)* → `stop`;
 /// `start` may follow `stop` again.
 pub trait Module: Send + Sync {
@@ -229,6 +263,10 @@ pub trait Module: Send + Sync {
         None
     }
     fn source(&mut self) -> Option<&mut dyn Source> {
+        None
+    }
+    /// A live view ([`Live`]); `None` (the default): the module has none.
+    fn live(&mut self) -> Option<&mut dyn Live> {
         None
     }
 }

@@ -3,6 +3,7 @@
 mod conformance;
 mod health;
 mod linux;
+mod live;
 mod macos;
 mod module;
 mod perf;

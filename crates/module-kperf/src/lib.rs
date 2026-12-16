@@ -39,6 +39,7 @@
 
 pub mod health;
 pub mod linux;
+pub mod live;
 pub mod macos;
 pub mod perf;
 pub mod probes;
@@ -55,8 +56,9 @@ use std::time::{Duration, SystemTime};
 
 use scribe_core::{FlowKind, HumanDuration, MetricSample, Protocol};
 use scribe_module_api::{
-    ConfigDoc, DnsTiming, FlowContext, FlowHook, HookOutput, Manifest, Module, ModuleContext,
-    ModuleError, ModuleHealth, Privilege, ProbeOptions, Reload, Retransmit, SectionError, Source,
+    ConfigDoc, DnsTiming, FlowContext, FlowHook, HookOutput, Live, LiveFrame, Manifest, Module,
+    ModuleContext, ModuleError, ModuleHealth, Privilege, ProbeOptions, Reload, Retransmit,
+    SectionError, Source, LIVE_LINGER, LIVE_MAX_STEP,
 };
 use serde::Deserialize;
 
@@ -271,6 +273,8 @@ pub struct KperfModule {
     perf_hardware: PerfHardware,
     perf_cgroups: Vec<String>,
     perf_state: Mutex<PerfState>,
+    /// Live views (step 7), behind a lock for the same reason as `reader`.
+    live: Mutex<live::LiveState>,
 }
 
 /// What one tick emitted.
@@ -349,13 +353,20 @@ impl KperfModule {
             perf_hardware: section.perf_hardware,
             perf_cgroups: Vec::new(),
             perf_state: Mutex::new(PerfState::default()),
+            live: Mutex::new(live::LiveState::default()),
         }
     }
 
-    fn read(&mut self) -> Snapshot {
+    /// The system's counters, without touching health (live views read between ticks).
+    fn read_counters(&mut self) -> Snapshot {
         let mut snap = (self.reader.get_mut().unwrap_or_else(|p| p.into_inner()))();
         snap.interfaces =
             select_interfaces(std::mem::take(&mut snap.interfaces), self.max_interfaces);
+        snap
+    }
+
+    fn read(&mut self) -> Snapshot {
+        let snap = self.read_counters();
         self.counters_read = snap != Snapshot::default();
         self.health = if snap == Snapshot::default() {
             ModuleHealth::Degraded("no counters could be read on this system".into())
@@ -395,6 +406,17 @@ impl KperfModule {
             ),
             perf::drop_options(s.net == Mode::Log),
         )
+    }
+
+    fn live_state(&mut self) -> &mut live::LiveState {
+        self.live.get_mut().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Whether a live view may open perf counters or the drop probe (then kperf needs the probe
+    /// host even with nothing logged).
+    fn live_perf(&self) -> bool {
+        let s = &self.sections;
+        self.perf && [s.net, s.sched, s.cpu].iter().any(|m| *m != Mode::Off)
     }
 
     fn perf_state(&mut self) -> &mut PerfState {
@@ -662,12 +684,16 @@ impl Module for KperfModule {
         self.perf_cgroups = cgroups;
         let (runq, retrans) = self.wanted_probes();
         let (want_perf, want_drops) = self.wanted_perf();
-        self.manifest.needs.privileges =
-            if runq.is_some() || retrans || want_perf.is_some() || want_drops.is_some() {
-                vec![Privilege::Bpf]
-            } else {
-                Vec::new()
-            };
+        self.manifest.needs.privileges = if runq.is_some()
+            || retrans
+            || want_perf.is_some()
+            || want_drops.is_some()
+            || self.live_perf()
+        {
+            vec![Privilege::Bpf]
+        } else {
+            Vec::new()
+        };
         self.sync_probes();
         Ok(Reload::Live)
     }
@@ -685,6 +711,7 @@ impl Module for KperfModule {
         self.prev = None;
         self.probes().close();
         self.close_perf();
+        self.live_state().close();
         self.quality().clear();
         self.sockets().clear();
     }
@@ -702,6 +729,7 @@ impl Module for KperfModule {
         self.checks.clear();
         self.probes().close();
         self.close_perf();
+        self.live_state().close();
         self.quality().clear();
         self.sockets().clear();
     }
@@ -720,6 +748,7 @@ impl Module for KperfModule {
         let probes = self.probes.lock().unwrap_or_else(|p| p.into_inner());
         let (runq, retrans_probe) = probes.states();
         let perf_state = self.perf_state.lock().unwrap_or_else(|p| p.into_inner());
+        let live = self.live.lock().unwrap_or_else(|p| p.into_inner());
         let sections: serde_json::Map<String, serde_json::Value> = self
             .sections
             .all()
@@ -768,6 +797,11 @@ impl Module for KperfModule {
                 &perf_state.perf,
                 self.perf && self.sections.cpu == Mode::Log && self.perf_hardware == PerfHardware::Auto,
             ),
+        });
+        out["live"] = serde_json::json!({
+            "viewers": live.viewers.len(),
+            "perf": live.perf.state.describe(),
+            "skb_drop": live.drops.state.describe(),
         });
         if let Some((at, counts)) = self.last_tick {
             out["last_tick_ms"] = at
@@ -842,6 +876,10 @@ impl Module for KperfModule {
     }
 
     fn source(&mut self) -> Option<&mut dyn Source> {
+        Some(self)
+    }
+
+    fn live(&mut self) -> Option<&mut dyn Live> {
         Some(self)
     }
 
@@ -983,19 +1021,161 @@ impl Source for KperfModule {
                 .chain(perf_samples)
                 .chain(hosts)
             {
-                ctx.emitter.metric(MetricSample {
-                    ts: now,
-                    module: ID.into(),
-                    name: s.name.into(),
-                    labels: s
-                        .labels
-                        .into_iter()
-                        .map(|(k, v)| (k.to_owned(), v))
-                        .collect::<BTreeMap<_, _>>(),
-                    value: s.value,
-                });
+                ctx.emitter.metric(metric(s, now));
             }
         }
         self.prev = Some((now, cur));
+    }
+}
+
+fn metric(s: Sample, now: SystemTime) -> MetricSample {
+    MetricSample {
+        ts: now,
+        module: ID.into(),
+        name: s.name.into(),
+        labels: s
+            .labels
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), v))
+            .collect::<BTreeMap<_, _>>(),
+        value: s.value,
+    }
+}
+
+impl Live for KperfModule {
+    fn frame(
+        &mut self,
+        viewer: u64,
+        views: &[String],
+        now: SystemTime,
+    ) -> Result<LiveFrame, String> {
+        let shown = live::chosen(views, &self.sections.all())?;
+        if self.paused || self.ctx.is_none() {
+            return Ok(LiveFrame {
+                samples: Vec::new(),
+                notes: vec!["kperf is paused (scribed is hibernating)".into()],
+            });
+        }
+        let host = self.ctx.as_ref().and_then(|c| c.probes.clone());
+        let perf_on = self.perf;
+        let hardware = self.perf_hardware == PerfHardware::Auto;
+        let cgroups = self.perf_cgroups.clone();
+        let cur = self.read_counters();
+        let state = self.live_state();
+        if !state.viewers.contains_key(&viewer) && state.viewers.len() >= live::MAX_VIEWERS {
+            return Err(format!(
+                "kperf: at most {} live viewers at a time",
+                live::MAX_VIEWERS
+            ));
+        }
+        state
+            .viewers
+            .entry(viewer)
+            .and_modify(|v| v.shown = shown)
+            .or_insert_with(|| live::Viewer::new(shown, now))
+            .last = now;
+        state.empty_since = None;
+        let all = state.union();
+        let mut notes = Vec::new();
+        let (mut cur_perf, mut cur_drops) = (None, None);
+        if perf_on {
+            let want = perf::perf_options(all.sched, all.cpu, hardware, &cgroups);
+            let was = state.perf.options().cloned();
+            state
+                .perf
+                .sync(host.as_deref(), scribe_module_api::probe::PERF, want, now);
+            if state.perf.options() != was.as_ref() {
+                state.viewers.values_mut().for_each(|v| v.perf = None);
+            } else {
+                let _ = state.perf.take(scribe_module_api::probe::PERF, now);
+            }
+            cur_perf = state.perf.last().cloned();
+            let want = perf::drop_options(all.net);
+            let was = state.drops.options().cloned();
+            state.drops.sync(
+                host.as_deref(),
+                scribe_module_api::probe::SKB_DROP,
+                want,
+                now,
+            );
+            if state.drops.options() != was.as_ref() {
+                state.viewers.values_mut().for_each(|v| v.drops = None);
+            } else {
+                let _ = state.drops.take(scribe_module_api::probe::SKB_DROP, now);
+            }
+            cur_drops = state.drops.last().cloned();
+            notes.extend(state.perf.warnings());
+            notes.extend(state.drops.warnings());
+            notes.extend(
+                perf::missing_cgroups(cur_perf.as_ref())
+                    .into_iter()
+                    .filter(|_| shown.cpu),
+            );
+        } else if shown.cpu || shown.sched || shown.net {
+            notes.push("perf counters and drops are off (perf = false in [modules.kperf])".into());
+        }
+        let v = state.viewers.get_mut(&viewer).expect("inserted above");
+        let mut out = Vec::new();
+        match &v.snap {
+            Some((then, prev)) => {
+                let elapsed = now.duration_since(*then).unwrap_or_default();
+                let wanted = Wanted {
+                    net: shown.net,
+                    sched: shown.sched,
+                };
+                out.extend(samples(prev, &cur, elapsed, wanted));
+            }
+            None => notes.push("first frame: rates from the next one".into()),
+        }
+        if let (Some((then, before)), Some(now_map)) = (&v.perf, &cur_perf) {
+            let elapsed = now.duration_since(*then).unwrap_or_default();
+            out.extend(perf::perf_samples(
+                before,
+                now_map,
+                elapsed,
+                shown.sched,
+                shown.cpu,
+            ));
+            if shown.cpu {
+                out.extend(perf::cgroup_samples(before, now_map, elapsed));
+            }
+        }
+        if let (Some((then, before)), Some(now_map), true) = (&v.drops, &cur_drops, shown.net) {
+            let elapsed = now.duration_since(*then).unwrap_or_default();
+            out.extend(perf::drop_samples(before, now_map, elapsed));
+        }
+        v.snap = Some((now, cur));
+        v.perf = cur_perf.map(|c| (now, c));
+        v.drops = cur_drops.map(|c| (now, c));
+        Ok(LiveFrame {
+            samples: out.into_iter().map(|s| metric(s, now)).collect(),
+            notes,
+        })
+    }
+
+    fn leave(&mut self, viewer: u64, now: SystemTime) {
+        let state = self.live_state();
+        if state.viewers.remove(&viewer).is_some() && state.viewers.is_empty() {
+            state.empty_since = Some(now);
+        }
+    }
+
+    fn idle(&mut self, now: SystemTime) {
+        let state = self.live_state();
+        // A viewer that stopped asking without leaving (it can't, through the daemon; a guard).
+        let before = state.viewers.len();
+        state.viewers.retain(|_, v| {
+            now.duration_since(v.last).unwrap_or_default() <= LIVE_MAX_STEP + LIVE_LINGER
+        });
+        if before > 0 && state.viewers.is_empty() && state.empty_since.is_none() {
+            state.empty_since = Some(now);
+        }
+        if let Some(since) = state.empty_since {
+            if state.viewers.is_empty()
+                && now.duration_since(since).unwrap_or_default() >= LIVE_LINGER
+            {
+                state.close();
+            }
+        }
     }
 }

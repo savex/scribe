@@ -4,7 +4,7 @@
 mod host;
 mod output;
 
-pub use host::{ModuleHost, ModuleStatus, RunState, HOOK_BUDGET};
+pub use host::{LiveError, ModuleHost, ModuleStatus, RunState, HOOK_BUDGET};
 pub use output::{Output, OutputQueue, QueueEmitter, QUEUE};
 
 use std::fmt;

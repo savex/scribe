@@ -376,6 +376,8 @@ pub enum Fault {
     Slow,
     /// Fails to start a second time.
     NoRestart,
+    /// Has a live view that panics on its first frame.
+    PanicsInLive,
 }
 
 /// [`TagModule`] with one [`Fault`] injected.
@@ -445,9 +447,28 @@ impl FlowHook for FaultyHook {
     }
 }
 
+impl scribe_module_api::Live for MisbehavingModule {
+    fn frame(
+        &mut self,
+        _viewer: u64,
+        _views: &[String],
+        _now: SystemTime,
+    ) -> Result<scribe_module_api::LiveFrame, String> {
+        panic!("live view broke")
+    }
+
+    fn leave(&mut self, _viewer: u64, _now: SystemTime) {}
+
+    fn idle(&mut self, _now: SystemTime) {}
+}
+
 impl Module for MisbehavingModule {
     fn manifest(&self) -> &Manifest {
         self.inner.manifest()
+    }
+
+    fn live(&mut self) -> Option<&mut dyn scribe_module_api::Live> {
+        (self.fault == Fault::PanicsInLive).then_some(self as &mut dyn scribe_module_api::Live)
     }
 
     fn configure(&mut self, doc: &ConfigDoc<'_>) -> Result<Reload, ModuleError> {

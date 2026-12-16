@@ -890,3 +890,46 @@ pub fn kperf_status(
     }
     out
 }
+
+/// One frame of `scribe kperf live`: the time and step, a row per sample (name without the
+/// `kperf.` prefix, labels, value), then the notes.
+pub fn kperf_live(frame: &pb::LiveFrame, every: std::time::Duration) -> String {
+    let mut out = format!(
+        "kperf live, every {} at {}\n",
+        step(every),
+        rfc3339_ms(frame.ts_ms)
+    );
+    let mut samples: Vec<&pb::LiveSample> = frame.samples.iter().collect();
+    samples.sort_by(|a, b| (&a.name, labels(&a.labels)).cmp(&(&b.name, labels(&b.labels))));
+    let rows: Vec<Vec<String>> = samples
+        .iter()
+        .map(|s| {
+            vec![
+                s.name.strip_prefix("kperf.").unwrap_or(&s.name).to_owned(),
+                labels(&s.labels),
+                number(s.value),
+            ]
+        })
+        .collect();
+    if rows.is_empty() {
+        out.push_str("(no samples yet)\n");
+    } else {
+        out.push_str(&table(&["METRIC", "LABELS", "VALUE"], &rows));
+    }
+    for note in &frame.notes {
+        let _ = writeln!(out, "note: {note}");
+    }
+    out
+}
+
+/// A live view's step: `250ms`, `1s`, `2.5s`.
+fn step(every: std::time::Duration) -> String {
+    let ms = every.as_millis();
+    if ms < 1000 {
+        format!("{ms}ms")
+    } else if ms.is_multiple_of(1000) {
+        format!("{}s", ms / 1000)
+    } else {
+        format!("{}s", ms as f64 / 1000.0)
+    }
+}

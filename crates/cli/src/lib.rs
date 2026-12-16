@@ -218,6 +218,20 @@ pub enum KperfCommand {
         #[arg(long)]
         json: bool,
     },
+    /// A live view of kperf's counters, refreshed every step until Ctrl-C; nothing is stored
+    Live {
+        /// Sections to show (net, sched, cpu); none: every one that isn't off
+        sections: Vec<String>,
+        /// Step between frames, 250ms to 10s
+        #[arg(long, value_name = "DURATION", default_value = "1s", value_parser = parse_step)]
+        every: Duration,
+        /// Stop after this many frames
+        #[arg(long, value_name = "N")]
+        frames: Option<u64>,
+        /// One JSON object per frame instead of the view
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
@@ -278,6 +292,22 @@ fn parse_label(s: &str) -> Result<(String, String), String> {
     }
 }
 
+/// A live view's step: `250ms` to `10s` (milliseconds, or a duration as elsewhere).
+fn parse_step(s: &str) -> Result<Duration, String> {
+    let step = match s.strip_suffix("ms") {
+        Some(ms) => Duration::from_millis(
+            ms.parse()
+                .map_err(|_| format!("invalid step {s:?}: e.g. 250ms, 1s or 10s"))?,
+        ),
+        None => parse_duration(s)?,
+    };
+    // `scribe_module_api::LIVE_MIN_STEP` and `LIVE_MAX_STEP`; scribed checks them too.
+    if !(Duration::from_millis(250)..=Duration::from_secs(10)).contains(&step) {
+        return Err(format!("the step must be between 250ms and 10s, not {s}"));
+    }
+    Ok(step)
+}
+
 fn parse_duration(s: &str) -> Result<Duration, String> {
     s.parse::<HumanDuration>()
         .map(Duration::from)
@@ -322,6 +352,9 @@ impl Command {
             Command::Kperf {
                 command: KperfCommand::Status { .. },
             } => "kperf status".into(),
+            Command::Kperf {
+                command: KperfCommand::Live { .. },
+            } => "kperf live".into(),
             Command::Daemon { command } => format!(
                 "daemon {}",
                 match command {
