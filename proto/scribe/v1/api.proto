@@ -128,7 +128,8 @@ message Counters {
 }
 
 message Critical {
-  // e.g. "drops", "sink_unhealthy", "sink_spooling", "fallback_sensor", "hibernating".
+  // e.g. "drops", "sink_unhealthy", "sink_spooling", "fallback_sensor", "hibernating", or a
+  // module condition's id ("kperf.retrans_high").
   string kind = 1;
   string detail = 2;
 }
@@ -327,6 +328,15 @@ message Module {
   uint64 drops = 7;
   // The module's own status (`Module::details`) as a JSON object; empty when it gives none.
   string details_json = 8;
+  // Conditions the module measured on the computer (kperf health checks), raised now.
+  repeated ModuleCondition conditions = 9;
+}
+
+message ModuleCondition {
+  // `<module>.<check>`, e.g. "kperf.retrans_high".
+  string id = 1;
+  string detail = 2;
+  int64 since_ms = 3;
 }
 
 // ----------------------------------------------------------------------------------------- metrics

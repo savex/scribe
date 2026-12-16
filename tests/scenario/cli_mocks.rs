@@ -254,6 +254,11 @@ async fn kperf_quality_and_metrics() {
             "probes": { "runqlat": "off", "tcp_retransmit": "not on this system" },
         })
         .to_string(),
+        conditions: vec![pb::ModuleCondition {
+            id: "kperf.retrans_high".into(),
+            detail: "7.5% of 12000 segments retransmitted".into(),
+            since_ms: 1_800_000_000_000,
+        }],
         ..Default::default()
     });
     let dir = tempfile::tempdir().unwrap();
@@ -313,6 +318,12 @@ async fn kperf_quality_and_metrics() {
         "{status}"
     );
     assert!(status.contains("last interval: none yet"), "{status}");
+    assert!(
+        status.contains(
+            "condition: kperf.retrans_high (7.5% of 12000 segments retransmitted) since 2027-01-15T08:00:00Z"
+        ),
+        "{status}"
+    );
     assert!(
         status.contains("stored: 4 kperf series in the last day"),
         "{status}"

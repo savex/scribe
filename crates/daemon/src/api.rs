@@ -260,6 +260,10 @@ pub fn critical(snap: &Snapshot, view: &StorageView, layout: &Layout) -> Vec<pb:
             add("module_failed", format!("{}: {why}", m.id));
         }
     }
+    // Conditions measured on the computer (kperf spec 8): degraded, never unhealthy.
+    for c in snap.status.modules.iter().flat_map(|m| &m.conditions) {
+        add(&c.id, format!("{} ({})", c.id, c.detail));
+    }
     if let DaemonState::Hibernating { since, until, .. } = &snap.status.state {
         let until = until.map_or_else(
             || "someone wakes it up".to_owned(),
@@ -401,6 +405,15 @@ pub fn modules(snap: &Snapshot) -> Vec<pb::Module> {
                         .as_ref()
                         .map(serde_json::Value::to_string)
                         .unwrap_or_default(),
+                    conditions: m
+                        .conditions
+                        .iter()
+                        .map(|c| pb::ModuleCondition {
+                            id: c.id.clone(),
+                            detail: c.detail.clone(),
+                            since_ms: epoch_ms(c.since),
+                        })
+                        .collect(),
                 },
                 None => pb::Module {
                     id: (*id).to_owned(),

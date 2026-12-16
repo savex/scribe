@@ -243,12 +243,15 @@ impl Module for TagModule {
 #[serde(default, deny_unknown_fields)]
 struct TicksConfig {
     every: HumanDuration,
+    /// Raise condition `ticks.busy` from this many ticks on (0: never), like a health check.
+    busy_after: u64,
 }
 
 impl Default for TicksConfig {
     fn default() -> Self {
         Self {
             every: "10s".parse().unwrap(),
+            busy_after: 0,
         }
     }
 }
@@ -262,6 +265,7 @@ pub struct TicksModule {
     ctx: Option<ModuleContext>,
     paused: bool,
     count: u64,
+    busy_since: Option<SystemTime>,
 }
 
 impl TicksModule {
@@ -315,6 +319,17 @@ impl Module for TicksModule {
         ModuleHealth::Healthy
     }
 
+    fn conditions(&self) -> Vec<scribe_module_api::Condition> {
+        self.busy_since
+            .map(|since| scribe_module_api::Condition {
+                id: "ticks.busy".into(),
+                detail: format!("{} ticks", self.count),
+                since,
+            })
+            .into_iter()
+            .collect()
+    }
+
     fn source(&mut self) -> Option<&mut dyn Source> {
         Some(self)
     }
@@ -331,6 +346,9 @@ impl Source for TicksModule {
         }
         let Some(ctx) = &self.ctx else { return };
         self.count += 1;
+        if self.config.busy_after > 0 && self.count >= self.config.busy_after {
+            self.busy_since.get_or_insert(now);
+        }
         ctx.emitter.metric(MetricSample {
             ts: now,
             module: "ticks".into(),

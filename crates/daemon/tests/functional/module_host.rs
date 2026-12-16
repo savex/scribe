@@ -297,3 +297,103 @@ fn only_modules_that_declare_bpf_get_the_probe_host() {
     assert!(asked.load(std::sync::atomic::Ordering::SeqCst));
     assert!(!other_got.load(std::sync::atomic::Ordering::SeqCst));
 }
+
+/// A module's conditions (kperf health checks, kperf spec 8) are in its status while it runs, and
+/// the API reports them as degraded health, critical metrics and on the module.
+#[test]
+fn conditions_show_in_status_health_and_the_module() {
+    use scribe_api::pb::health_reply::Level;
+    use scribe_daemon::api::{critical, health, modules, Layout, Snapshot, StorageView};
+    use scribe_daemon::pipeline::{DaemonState, RuntimeCounters, Status};
+    use scribe_storage_api::Health;
+
+    let mut host = host(
+        vec![Box::new(TicksModule::new())],
+        "[modules.ticks]\nevery = \"10s\"\nbusy_after = 2\n",
+    );
+    let clock = FakeClock::at_unix(1_800_000_000);
+    let queue = OutputQueue::new(100);
+    start(&mut host, &clock, &queue);
+    clock.advance(Duration::from_secs(10));
+    host.tick();
+    assert!(host.status()[0].conditions.is_empty());
+    clock.advance(Duration::from_secs(10));
+    host.tick();
+    let raised = clock.now();
+    let status = host.status();
+    assert_eq!(status[0].conditions.len(), 1);
+    assert_eq!(status[0].conditions[0].id, "ticks.busy");
+    assert_eq!(status[0].conditions[0].since, raised);
+
+    let now = clock.now();
+    let snap = Snapshot {
+        status: Status {
+            state: DaemonState::Running,
+            mode: scribe_core::Mode::Learn,
+            learn_until: None,
+            profile: "default".into(),
+            counters: RuntimeCounters {
+                since: now,
+                observations: 0,
+                flows: 0,
+                payloads: 0,
+                dns_responses: 0,
+                alerts: 0,
+                baseline_added: 0,
+                quic_unfinished: 0,
+                dropped_hibernating: 0,
+            },
+            held_quic: 0,
+            dns_entries: 0,
+            modules: status,
+        },
+        sensor: scribe_daemon::api::SensorInfo {
+            name: "fake".into(),
+            process_info: true,
+            capturing: true,
+            fallback: false,
+            attribution: None,
+        },
+        started: now,
+        now,
+        config_path: String::new(),
+        config_loaded: now,
+        flows_per_s: 0.0,
+        events_per_s: 0.0,
+        module_drops: BTreeMap::new(),
+        modules_built: vec![("ticks", 1)],
+        sealed_seq: 0,
+    };
+    let view = StorageView {
+        health: scribe_storage_manager::StorageHealth {
+            overall: Health::Ok,
+            state: Health::Ok,
+            sinks: Vec::new(),
+        },
+        sinks: Vec::new(),
+        state: Default::default(),
+    };
+    let layout = Layout {
+        state_kind: "sqlite".into(),
+        sink_kinds: Vec::new(),
+        spool_max_size: 0,
+        buffer_events: 0,
+    };
+    let items = critical(&snap, &view, &layout);
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert_eq!(items[0].kind, "ticks.busy");
+    assert_eq!(items[0].detail, "ticks.busy (2 ticks)");
+    let reply = health(Some(&snap), &view, &layout);
+    assert_eq!(reply.level, Level::Degraded as i32);
+    assert_eq!(reply.reasons, ["ticks.busy (2 ticks)"]);
+    let module = &modules(&snap)[0];
+    assert_eq!(module.conditions.len(), 1);
+    assert_eq!(module.conditions[0].detail, "2 ticks");
+    assert_eq!(module.conditions[0].since_ms, 1_800_000_020_000);
+
+    host.pause();
+    assert!(
+        host.status()[0].conditions.is_empty(),
+        "none while paused (hibernation)"
+    );
+}

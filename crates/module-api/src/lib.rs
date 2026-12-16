@@ -56,6 +56,20 @@ pub enum ModuleHealth {
     Unhealthy(String),
 }
 
+/// A condition a module measured on the computer (kperf: "the network is lossy"), kept apart from
+/// the module's own [`ModuleHealth`]: `scribe daemon health` shows it as degraded, `scribe daemon
+/// status` among the critical metrics. Never an alert.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Condition {
+    /// `<module>.<check>`, e.g. `kperf.retrans_high`; the same id may appear more than once with
+    /// different details (one per interface).
+    pub id: String,
+    /// What was measured, e.g. `7.2% of segments retransmitted`.
+    pub detail: String,
+    /// When it was raised.
+    pub since: SystemTime,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ModuleError {
     #[error(transparent)]
@@ -197,6 +211,11 @@ pub trait Module: Send + Sync {
     fn resume(&mut self);
     fn stop(&mut self);
     fn health(&self) -> ModuleHealth;
+    /// Conditions raised now ([`Condition`]); read with the status, so keep it cheap. Ids start
+    /// with the module's id and a dot. Default: none.
+    fn conditions(&self) -> Vec<Condition> {
+        Vec::new()
+    }
     /// The module's own status for `GetModule` (e.g. `scribe kperf status`): a small JSON object
     /// read from the daemon's status snapshot, so keep it cheap. `None` (the default): nothing.
     fn details(&self) -> Option<serde_json::Value> {

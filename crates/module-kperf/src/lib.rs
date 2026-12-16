@@ -34,6 +34,7 @@
 //! Nothing is kept across restarts: after a start or a wake-up the first reading is only the
 //! baseline for the next interval.
 
+pub mod health;
 pub mod linux;
 pub mod macos;
 pub mod probes;
@@ -167,6 +168,7 @@ struct Section {
     by_process: bool,
     runq_scope: RunqScope,
     sections: Sections,
+    health: health::HealthConfig,
 }
 
 impl Default for Section {
@@ -179,6 +181,7 @@ impl Default for Section {
             by_process: false,
             runq_scope: RunqScope::Scribed,
             sections: Sections::default(),
+            health: health::HealthConfig::default(),
         }
     }
 }
@@ -219,6 +222,9 @@ pub struct KperfModule {
     last_tick: Option<(SystemTime, TickCounts)>,
     counters_read: bool,
     socket_error: Option<String>,
+    /// Health checks (spec 8).
+    health_config: health::HealthConfig,
+    checks: health::Checks,
 }
 
 /// What one tick emitted.
@@ -290,6 +296,8 @@ impl KperfModule {
             last_tick: None,
             counters_read: false,
             socket_error: None,
+            health_config: section.health.clone(),
+            checks: health::Checks::default(),
         }
     }
 
@@ -464,6 +472,13 @@ impl Module for KperfModule {
             )
             .into());
         }
+        if let Err((key, message)) = section.health.check() {
+            return Err(
+                SectionError::new(message, doc.span_of(&["modules", ID, "health", key])).into(),
+            );
+        }
+        self.checks.configure(section.health.clone());
+        self.health_config = section.health;
         self.interval = interval;
         self.max_interfaces = section.max_interfaces;
         self.hosts = section.hosts && section.sections.net == Mode::Log;
@@ -514,6 +529,7 @@ impl Module for KperfModule {
     fn stop(&mut self) {
         self.ctx = None;
         self.prev = None;
+        self.checks.clear();
         self.probes().close();
         self.quality().clear();
         self.sockets().clear();
@@ -521,6 +537,10 @@ impl Module for KperfModule {
 
     fn health(&self) -> ModuleHealth {
         self.health.clone()
+    }
+
+    fn conditions(&self) -> Vec<scribe_module_api::Condition> {
+        self.checks.conditions()
     }
 
     /// For `scribe kperf status`: the sections and settings in effect, where each per-host measure
@@ -607,6 +627,23 @@ impl Module for KperfModule {
             toml::Value::String(self.runq_scope.as_str().into()),
         );
         table.insert("sections".into(), toml::Value::Table(sections));
+        let h = &self.health_config;
+        let mut health = toml::Table::new();
+        health.insert("enabled".into(), toml::Value::Boolean(h.enabled));
+        for (key, value) in [
+            ("retrans_ratio", h.retrans_ratio),
+            ("if_errors_per_s", h.if_errors_per_s),
+            ("dns_p90_ms", h.dns_p90_ms),
+            ("cpu_pressure", h.cpu_pressure),
+            ("runq_p99_ms", h.runq_p99_ms),
+        ] {
+            health.insert(key.into(), toml::Value::Float(value));
+        }
+        health.insert(
+            "for_intervals".into(),
+            toml::Value::Integer(i64::from(h.for_intervals)),
+        );
+        table.insert("health".into(), toml::Value::Table(health));
         Some(table)
     }
 
@@ -695,12 +732,30 @@ impl Source for KperfModule {
             }
         }
         self.probe_health();
+        let dns = self.hosts.then(|| self.quality().dns_overall()).flatten();
         let hosts = if self.hosts {
             let top = self.top_hosts;
             self.quality().drain(top)
         } else {
             Vec::new()
         };
+        if let Some((then, prev)) = &self.prev {
+            let elapsed = now.duration_since(*then).unwrap_or_default();
+            let mut inputs = health::Inputs::from_counters(prev, &cur, elapsed);
+            if self.sections.net == Mode::Off {
+                inputs.segments = None;
+                inputs.interfaces.clear();
+            }
+            if self.sections.sched == Mode::Off {
+                inputs.cpu_pressure = None;
+            }
+            inputs.dns = dns;
+            inputs.runq_p99_us = runq
+                .iter()
+                .find(|s| s.labels.iter().any(|(k, v)| *k == "stat" && v == "p99"))
+                .map(|s| s.value);
+            self.checks.observe(now, &inputs);
+        }
         if let Some(ctx) = &self.ctx {
             let counters = match &self.prev {
                 Some((then, prev)) => {

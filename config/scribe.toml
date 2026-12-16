@@ -145,6 +145,14 @@ query = "redact_values"
 # net = "log"             # TCP, UDP and interface counters
 # sched = "demand"        # load (and CPU pressure on Linux)
 # cpu, mem, disk = "demand"; fs, syscalls, tracepoints = "off": these can't be logged yet
+# [modules.kperf.health]  # conditions shown by `scribe daemon health` as degraded; 0 turns one off
+# enabled = true
+# retrans_ratio = 0.05    # kperf.retrans_high: share of TCP segments sent again (>= 1,000 sent)
+# if_errors_per_s = 10    # kperf.if_errors: errors and drops per second, per interface
+# dns_p90_ms = 500        # kperf.dns_slow: DNS answers p90 (>= 10 lookups)
+# cpu_pressure = 40       # kperf.cpu_pressure: % of time tasks waited for a CPU (Linux)
+# runq_p99_ms = 20        # kperf.runq_slow: run-queue latency p99 (Linux, sched = "log")
+# for_intervals = 5       # raised after this many bad intervals in a row, cleared after as many clean
 
 
 # ─── Sensor ──────────────────────────────────────────────────────────────────

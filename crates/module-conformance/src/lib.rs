@@ -139,6 +139,14 @@ pub fn run_module_suite(case: &ModuleCase) -> Result<(), Vec<String>> {
     if let scribe_module_api::ModuleHealth::Unhealthy(why) = module.health() {
         fail(format!("{id}: unhealthy after start: {why}"));
     }
+    for c in module.conditions() {
+        if !c.id.starts_with(&format!("{id}.")) || c.id.len() == id.len() + 1 {
+            fail(format!(
+                "{id}: condition id {:?} must be `{id}.<check>`",
+                c.id
+            ));
+        }
+    }
 
     // Reload while running.
     if let Some((text, expected)) = &case.reload {

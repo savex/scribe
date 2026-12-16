@@ -10,8 +10,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use scribe_core::{Clock, Notes, Observation};
 use scribe_module_api::{
-    ConfigDoc, DnsTiming, Emitter, FlowContext, Module, ModuleContext, ModuleError, ModuleHealth,
-    Privilege, ProbeHost, Reload, Retransmit, Signal,
+    Condition, ConfigDoc, DnsTiming, Emitter, FlowContext, Module, ModuleContext, ModuleError,
+    ModuleHealth, Privilege, ProbeHost, Reload, Retransmit, Signal,
 };
 use serde_json::Value;
 
@@ -39,6 +39,8 @@ pub struct ModuleStatus {
     pub over_budget: u64,
     /// `Module::details`.
     pub details: Option<serde_json::Value>,
+    /// `Module::conditions` (none while the module is not running).
+    pub conditions: Vec<Condition>,
 }
 
 struct Slot {
@@ -48,6 +50,8 @@ struct Slot {
     failure: std::sync::Mutex<Option<String>>,
     over_budget: AtomicU64,
     next_tick: Option<SystemTime>,
+    /// Conditions as of the last tick (id, since), to log raises and clears.
+    conditions: Vec<(String, SystemTime)>,
 }
 
 impl Slot {
@@ -81,6 +85,7 @@ impl ModuleHost {
                 failure: std::sync::Mutex::new(None),
                 over_budget: AtomicU64::new(0),
                 next_tick: None,
+                conditions: Vec::new(),
             });
         }
         Ok(Self {
@@ -250,6 +255,7 @@ impl ModuleHost {
                 *slot.failure.lock().unwrap() = Some(format!("source panicked: {why}"));
             }
             slot.next_tick = Some(now + interval);
+            log_conditions(slot);
         }
     }
 
@@ -322,6 +328,11 @@ impl ModuleHost {
                     health,
                     over_budget: slot.over_budget.load(Ordering::Relaxed),
                     details: guarded(|| slot.module.details()).ok().flatten(),
+                    conditions: if slot.active() {
+                        guarded(|| slot.module.conditions()).unwrap_or_default()
+                    } else {
+                        Vec::new()
+                    },
                 }
             })
             .collect()
@@ -329,6 +340,28 @@ impl ModuleHost {
 }
 
 /// Run `f`, turning a panic into its message (printed once through tracing, not stderr).
+/// One log line for each condition raised and each cleared since the last tick (kperf spec 8).
+fn log_conditions(slot: &mut Slot) {
+    let now = if slot.active() {
+        guarded(|| slot.module.conditions()).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let module = slot.module.manifest().id;
+    let key = |c: &Condition| (c.id.clone(), c.since);
+    for c in &now {
+        if !slot.conditions.contains(&key(c)) {
+            tracing::warn!(module, condition = %c.id, "condition raised: {} ({})", c.id, c.detail);
+        }
+    }
+    for (id, since) in &slot.conditions {
+        if !now.iter().any(|c| &c.id == id && c.since == *since) {
+            tracing::info!(module, condition = %id, "condition cleared: {id}");
+        }
+    }
+    slot.conditions = now.iter().map(key).collect();
+}
+
 fn guarded<T>(f: impl FnOnce() -> T) -> Result<T, String> {
     panic::catch_unwind(AssertUnwindSafe(f)).map_err(|p| {
         p.downcast_ref::<&str>()

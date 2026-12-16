@@ -573,6 +573,7 @@ mod metrics {
              sources: counters ok · srtt sock_diag · retransmits tcp_retransmit probe\n\
              probes: runqlat off · tcp_retransmit loaded\n\
              last interval: 2023-11-14T22:13:20Z, 124 samples, 8 hosts\n\
+             conditions: none\n\
              stored: 3 kperf series in the last day\n"
         );
         let text = output::kperf_status(&module, &serde_json::Value::Null, &Err("x".into()));

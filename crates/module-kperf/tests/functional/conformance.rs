@@ -32,6 +32,21 @@ fn kperf_module_conforms() {
             contains: "unknown variant",
         },
         BadConfig {
+            text: "[modules.kperf.health]\nretrans_ratio = 5\n",
+            line: 2,
+            contains: "retrans_ratio must be between 0 and 1",
+        },
+        BadConfig {
+            text: "[modules.kperf.health]\nenabled = true\nfor_intervals = 0\n",
+            line: 3,
+            contains: "for_intervals must be between 1 and 1000",
+        },
+        BadConfig {
+            text: "[modules.kperf.health]\ncpu_pressure = -1\n",
+            line: 2,
+            contains: "cpu_pressure must be between 0 and 100",
+        },
+        BadConfig {
             text: "[modules.kperf]\ncounters = true\n",
             line: 2,
             contains: "unknown field `counters`",

@@ -352,6 +352,11 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
                     "state": module.state,
                     "health": module.health,
                     "details": details,
+                    "conditions": module.conditions.iter().map(|c| serde_json::json!({
+                        "id": c.id,
+                        "detail": c.detail,
+                        "since_ms": c.since_ms,
+                    })).collect::<Vec<_>>(),
                     "stored_series": stored.as_ref().ok().map(|l| l.items.len()),
                 }))? + "\n"
             } else {

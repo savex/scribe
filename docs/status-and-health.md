@@ -65,6 +65,7 @@ ask scribed directly.
 | `fallback_sensor` | The native sensor couldn't start, so packet capture is used instead. Programs come from the socket table, or are unknown. | Look at the log for why the native sensor failed: an old kernel (Linux needs 5.8 or newer), missing rights, or ETW access on Windows. |
 | `attribution_low` | Fewer than half of the new connections (out of at least 100) got their program. | See [below](#why-connections-have-no-program). |
 | `module_failed` | A module stopped with an error. | The detail names the module and the error; check its settings in `[modules.<name>]`. |
+| `kperf.retrans_high`, `kperf.if_errors`, `kperf.dns_slow`, `kperf.cpu_pressure`, `kperf.runq_slow` | The kernel metrics module measured a problem on this computer for 5 intervals in a row: many TCP segments sent again (a lossy network), interface errors or drops, slow DNS answers, programs waiting for a CPU, or a long run queue. It clears after 5 clean intervals. scribed itself is fine. | Look at the network, resolver or load named in the detail; `scribe metrics show` gives the values over time. Thresholds are in `[modules.kperf.health]`. |
 | `hibernating` | Someone paused processing with `scribe daemon hibernate`. | `scribe daemon wakeup`, or wait: it wakes up on its own (at most `[daemon] max_hibernate`, 4 hours by default). |
 
 ## Why connections have no program

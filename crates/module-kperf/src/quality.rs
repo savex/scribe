@@ -107,6 +107,8 @@ impl<K: std::hash::Hash + Eq + Ord + Clone> Table<K> {
 pub struct Quality {
     connects: Table<HostKey>,
     dns: Table<String>,
+    /// Every DNS answer of the interval, for the `kperf.dns_slow` check.
+    dns_all: Values,
     srtt: Table<HostKey>,
     retrans: Table<HostKey>,
 }
@@ -122,6 +124,13 @@ impl Quality {
 
     pub fn dns(&mut self, resolver: String, rtt: Duration) {
         self.dns.add(resolver, ms(rtt));
+        self.dns_all.add(ms(rtt));
+    }
+
+    /// This interval's DNS answers over all resolvers: count and p90 in ms.
+    pub fn dns_overall(&self) -> Option<(u64, f64)> {
+        let all = &self.dns_all;
+        (all.count > 0).then(|| (all.count, all.clone().stats()[2].1))
     }
 
     /// One tick's open connections ([`crate::sockets`]): smoothed RTT and retransmits.
@@ -139,6 +148,7 @@ impl Quality {
     pub fn clear(&mut self) {
         self.connects.clear();
         self.dns.clear();
+        self.dns_all = Values::default();
         self.srtt.clear();
         self.retrans.clear();
     }
@@ -163,6 +173,7 @@ impl Quality {
                 push_stats(&mut out, name, vec![("host", OTHER.into())], values);
             }
         }
+        self.dns_all = Values::default();
         let (resolvers, other) = self.dns.drain(top);
         for (resolver, values) in resolvers {
             push_stats(&mut out, DNS, vec![("resolver", resolver)], values);

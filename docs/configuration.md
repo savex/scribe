@@ -167,6 +167,24 @@ net = "log"               # off, demand or log
 sched = "demand"          # "log" adds the load and, on Linux, run-queue latency
 ```
 
+kperf also checks the computer's health. `scribe daemon health` shows a check that failed for
+`for_intervals` intervals in a row as `degraded: kperf.<check> (value)`; it clears after as many
+clean ones. 0 turns a check off:
+
+```toml
+[modules.kperf.health]
+enabled = true
+retrans_ratio = 0.05      # kperf.retrans_high: share of TCP segments sent again (≥ 1,000 sent)
+if_errors_per_s = 10      # kperf.if_errors: errors and drops per second, per interface
+dns_p90_ms = 500          # kperf.dns_slow: DNS answers p90 (≥ 10 lookups)
+cpu_pressure = 40         # kperf.cpu_pressure: % of time tasks waited for a CPU (Linux)
+runq_p99_ms = 20          # kperf.runq_slow: run-queue latency p99 (Linux, sched = "log")
+for_intervals = 5
+```
+
+The checks read the counters even when `net` or `sched` is only `demand`; `off` turns their checks
+off too.
+
 Each sample is one row in the history. How many depends on what is on:
 
 | Part | Series per interval | Typical laptop | At the caps |

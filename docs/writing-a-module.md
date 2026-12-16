@@ -48,7 +48,10 @@ A module never touches storage, the network or the sensor directly. It only uses
    - `configure` reads `[modules.mymod]` with `ConfigDoc::section::<YourConfig>("mymod")` (serde;
      errors keep their line in the file) and says if a change needs a restart;
    - `start`, `pause`, `resume`, `stop`, `health`;
-   - `flow_hook` if it looks at connections, `source` if it works on a timer.
+   - `flow_hook` if it looks at connections, `source` if it works on a timer;
+   - optionally `details` (its own status as JSON, returned by `GetModule`) and `conditions`
+     (problems it measured on the computer, ids `mymod.<check>`: `scribe daemon health` shows them
+     as degraded, apart from the module's own `health`).
 4. **Keep the hook fast and safe.** It runs for every connection, within a time budget, and gets
    untrusted bytes (`FlowContext::head`). It must never panic: a panic turns the module off. Read
    time only through `ModuleContext::clock`, never the system clock. `FlowContext::handshake` has

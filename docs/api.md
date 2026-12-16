@@ -48,7 +48,7 @@ Every control call is stored as an audit event, refused ones too.
 | `GetBaseline(profile)` | Known hosts, each `learned` or `manual` | `scribe baseline` |
 | `Export` | Stream of all hosts and baseline entries | `scribe export` |
 | `VerifyAudit` | Checks the audit chain; lists gaps and changed records | `scribe audit verify` |
-| `ListModules`, `GetModule(id)` | Module state, health, drops, and the module's own status as JSON (`details_json`, e.g. kperf's) | `scribe modules`, `scribe kperf status` |
+| `ListModules`, `GetModule(id)` | Module state, health, drops, the module's own status as JSON (`details_json`, e.g. kperf's) and the conditions it raised (`conditions`: kperf's health checks, also in `Health` and `GetStatus`) | `scribe modules`, `scribe kperf status` |
 | `QueryMetrics(name, labels, since_ms, until_ms, limit)` | Samples of one metric matching every label given, the newest `limit` (at most 20,000) oldest first, with the `total` that match (default: last hour) | `scribe metrics show`, `scribe hosts --quality` |
 | `ListMetricSeries(prefix, since_ms)` | Stored series, one per name and label set, with sample count and time span (default: last day, at most 5,000) | `scribe metrics list` |
 | `Url.List(host, limit, since_ms)` | Stored plaintext HTTP requests (URL module only) | `scribe url list` |

@@ -863,6 +863,18 @@ pub fn kperf_status(
             let _ = writeln!(out, "last interval: none yet");
         }
     }
+    if module.conditions.is_empty() {
+        let _ = writeln!(out, "conditions: none");
+    }
+    for c in &module.conditions {
+        let _ = writeln!(
+            out,
+            "condition: {} ({}) since {}",
+            c.id,
+            c.detail,
+            rfc3339_ms(c.since_ms)
+        );
+    }
     match stored {
         Ok(list) => {
             let more = if list.truncated { " or more" } else { "" };

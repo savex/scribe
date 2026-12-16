@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper; step 5 (reading metrics back) implemented 2026-12-16, step 4b not started (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) implemented 2026-12-16, step 4b not started (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -591,6 +591,32 @@ and after tell "no retransmit was forced" from "no event for it".
   skips on such kernels, except where `SCRIBE_REQUIRE_SOCK_DIAG` is set (the Tests workflow on
   Linux), so CI proves the real dump: passed on `ubuntu-latest` in Tests run `49648722506`
   (2026-12-15).
+
+**Step 6 (2026-12-16):** health checks.
+
+- **Interface (additive):** `Module::conditions() -> Vec<Condition { id, detail, since }>`
+  (default empty, `Eq`); the module host reads it into `ModuleStatus.conditions` only while the
+  module runs (none while paused or failed) and logs one `warn` line when a condition is raised and
+  one `info` line when it clears, compared after each tick by (id, since). The API adds each to the
+  critical metrics (`kind` = its id, `detail` = `<id> (<detail>)`), so `Health` is degraded, never
+  unhealthy, and to `Module.conditions` (`ModuleCondition { id, detail, since_ms }`, field 9).
+  Module conformance checks ids are `<module>.<check>`.
+- **kperf** (`health.rs`): the five checks of section 8 with the defaults there. Inputs per
+  interval: segments sent and resent and per-interface errors + drops (in and out) from the two
+  counter readings, PSI from the reading, DNS p90 over every answer of the interval (all
+  resolvers; a new aggregate beside the per-resolver tables), runq p99 from the `runqlat` samples
+  (the bucket's upper bound). A guard not met, a counter reset or an interface missing from either
+  reading is no data. The checks read the counters even when `net` / `sched` is `demand` (the
+  reader reads everything anyway); a section `off` drops its checks' inputs. `if_errors` keeps one
+  state per interface (one condition each, same id). Raised after `for_intervals` bad intervals in
+  a row, detail updated while raised, cleared after as many clean ones; a clean interval resets
+  the bad count and vice versa. States neither raised nor counting are dropped. Reload applies
+  thresholds from the next interval and drops a check turned off at once; `stop` clears all;
+  `pause` keeps them (gap) and the host hides them.
+- **Config:** `[modules.kperf.health]` as section 8; `retrans_ratio` 0–1, `cpu_pressure` 0–100,
+  others ≥ 0, `for_intervals` 1–1000, errors with their line; `effective_config` lists it.
+- **CLI:** `scribe kperf status` lists the conditions (`conditions: none` or one line each);
+  `scribe daemon health` / `status` show them as reasons and `!` lines without changes.
 
 **Step 5 (2026-12-16):** metric query, `scribe metrics`, `scribe kperf status`, `hosts --quality`, docs.
 

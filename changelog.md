@@ -11,6 +11,11 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- kperf health checks (plan phase 15, step 6): `kperf.retrans_high`, `kperf.if_errors`,
+  `kperf.dns_slow`, `kperf.cpu_pressure` and `kperf.runq_slow`, raised after 5 bad intervals in a
+  row and cleared after 5 clean ones, shown by `scribe daemon health` as degraded, by `scribe daemon
+  status` and `scribe kperf status`; thresholds in `[modules.kperf.health]`. Modules can report
+  such conditions through a new optional `Module::conditions()`; `GetModule` returns them.
 - Reading metric samples back (plan phase 15, step 5): `scribe metrics list` and `scribe metrics
   show <name> [--host] [--label k=v] [--since]` (values over time with a sparkline), API calls
   `QueryMetrics` and `ListMetricSeries`, and `EventSink::metrics` / `metric_series` in the storage
