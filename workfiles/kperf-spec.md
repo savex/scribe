@@ -968,6 +968,10 @@ check came with step 1; this step adds the live stream and opening on demand.
   buckets reported up to 2^24 µs and 2^14 KiB.
 - **Estimates:** frames: `syscalls` 19, `fs` 8 + 2, `disk` 40 more, `sched` 20 more, one per
   tracepoint; `--check-config` rows a day add the same for logged sections on Linux.
+- **Verifier:** Ubuntu's clang 18 on CI dropped `slot & 63` in `proc_signal` once it could prove
+  `slot < 64`, then indexed with the raw signal number: "R0 unbounded memory access" on every
+  kernel (Sensor tests `49898926600`; the container's build loaded). Indexes taken from a
+  tracepoint argument go through `bounded()`, an empty `asm volatile` before the mask.
 - **Checked:** map decoding on any system, sample arithmetic, the module opening probes for logged
   and watched sections; the probes on kernel 6.18 arm64 in the privileged container (with tracefs
   mounted; without it `opens` fails to attach and a tracepoint reads as missing, both reported).

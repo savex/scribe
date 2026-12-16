@@ -321,6 +321,15 @@ static __always_inline void count_comm(void *map)
 	t->other += 1;
 }
 
+/* `v & (n - 1)` for a power of two `n`, kept even where clang can prove `v < n` already: it would
+ * drop the mask and index with the unbounded original register, which the verifier refuses
+ * ("R0 unbounded memory access"; seen with Ubuntu's clang on CI, 2026-12-16). */
+static __always_inline __u32 bounded(__u32 v, __u32 n)
+{
+	asm volatile("" : "+r"(v));
+	return v & (n - 1);
+}
+
 static __always_inline void *this_cpu(void *map)
 {
 	__u32 cpu = bpf_get_smp_processor_id();
@@ -352,7 +361,7 @@ int BPF_PROG(syscall_enter, struct pt_regs *regs, long id)
 	if (!c)
 		return 0;
 	__u32 slot = id < 0 || id >= KPERF_SYSCALL_OTHER ? KPERF_SYSCALL_OTHER : (__u32)id;
-	c->calls[slot & (KPERF_SYSCALL_SLOTS - 1)] += 1;
+	c->calls[bounded(slot, KPERF_SYSCALL_SLOTS)] += 1;
 	count_comm(&syscall_comms);
 	return 0;
 }
@@ -535,6 +544,6 @@ int BPF_PROG(proc_signal, int sig)
 	if (!c)
 		return 0;
 	__u32 slot = sig > 0 && sig < KPERF_SIGNALS ? (__u32)sig : 0;
-	c->signals[slot & (KPERF_SIGNALS - 1)] += 1;
+	c->signals[bounded(slot, KPERF_SIGNALS)] += 1;
 	return 0;
 }

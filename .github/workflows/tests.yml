@@ -6,10 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       os:
-        description: "Operating systems for the test matrix"
+        description: "Operating systems for the test matrix (macOS and Windows are tested locally and on the remote Windows host; pick them to run here too)"
         type: choice
-        options: [all, ubuntu, macos, windows]
-        default: all
+        options: [ubuntu, all, macos, windows]
+        default: ubuntu
 
 permissions:
   contents: read

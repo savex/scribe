@@ -10,10 +10,10 @@ on:
         required: true
         type: string
       os:
-        description: "Operating systems"
+        description: "Operating systems (macOS and Windows are tested locally and on the remote Windows host; pick them to run here too)"
         type: choice
-        options: [all, ubuntu, macos, windows]
-        default: all
+        options: [ubuntu, all, macos, windows]
+        default: ubuntu
 
 permissions:
   contents: read

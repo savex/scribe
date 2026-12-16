@@ -335,6 +335,7 @@ Notes:
 - Bump version pushes straight to `main`; it fails if `main` requires pull requests.
 - Every job that compiles the workspace on Linux (Bump version's `cargo check` too) uses `.github/actions/linux-build-deps` (clang, libelf, zlib for the eBPF sensor); Bump version lacked it until 2026-11-29 (run `46086733681` failed on `libelf.h`).
 - End-to-end checks its `tag` input before checkout: spaces trimmed, a missing `v` added, then the tag and its release must exist. It needs a release with `.deb` / `.pkg` / `.msi` assets; `v0.3.0-alpha.2` predates packaging (the `.pkg` exists since 2026-11-29; a release has one only once the Apple secrets and `packaging/macos/team-id` are set).
+- Where each system is tested (decided 2026-12-16): Linux on CI (Tests, Sensor tests and its kernel matrix); macOS on the local Mac (`cargo nextest run --workspace --all-features`, or `scripts/ci/local.sh --os macos`); Windows on the remote Windows host (`scripts/remote/windows.sh check-all`, privileged parts with `service-test`). The `os` input of Tests, Sensor tests and End-to-end defaults to `ubuntu`; `macos`, `windows` or `all` still run them on GitHub when asked (e.g. before a release).
 - No scheduled (nightly) runs; the user chose manual triggers. That also rules out Dependabot schedules: Action pins are updated by hand.
 
 ## 12. Testing

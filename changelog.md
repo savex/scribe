@@ -255,6 +255,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- Tests, Sensor tests and End-to-end run on Ubuntu only by default (`os` input `ubuntu`): macOS is
+  tested on the local Mac and Windows on the remote Windows host; `all`, `macos` or `windows`
+  still run them on GitHub.
 - `workfiles/windows-remote-host.md`: run `windows-host.ps1` in the same session (`& .\windows-host.ps1`),
   not through `powershell -File`, which can mangle the key; first real run recorded.
 - Security review: the macOS privilege split passed the sensor conformance suite as root on a Mac
