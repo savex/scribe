@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use scribe_sensor_linux::perf::{
     add_group, attr, decode_group, denied, drop_counters, parse_cpu_list, reason_name, scaled,
     sum_drops, GroupRead, ATTR_SIZE, DROPS_SIZE, DROP_OTHER, DROP_UNKNOWN, HARDWARE, SOFTWARE,
+    STALLS,
 };
 
 fn word(b: &[u8], at: usize) -> u64 {
@@ -150,4 +151,22 @@ fn cgroup_paths_and_keys() {
         "task_clock@a.service"
     );
     assert_eq!(counter_key("cycles", None), "cycles");
+}
+
+/// The optional stall pairs read as their own keys: each counts its own cycles, so a PMU that has
+/// one pair and not the other still gives a ratio, and no key repeats another group's.
+#[test]
+fn stall_pairs_have_their_own_cycles_and_unique_names() {
+    let mut names: Vec<&str> = SOFTWARE.iter().map(|e| e.0).collect();
+    names.extend(HARDWARE.iter().flat_map(|g| g.iter().map(|e| e.0)));
+    for pair in STALLS {
+        assert_eq!(pair.len(), 2);
+        assert_eq!((pair[0].1, pair[0].2), (0, 0), "cycles lead: {pair:?}");
+        names.extend(pair.iter().map(|e| e.0));
+    }
+    let mut unique = names.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), names.len(), "{names:?}");
+    assert!(names.contains(&"stalled_frontend") && names.contains(&"stalled_backend"));
 }

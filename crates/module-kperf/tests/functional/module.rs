@@ -144,6 +144,25 @@ fn this_systems_counters_can_be_read() {
     if cfg!(not(windows)) {
         assert!(s.load.is_some(), "{s:?}");
     }
+    // Sections cpu, mem and disk (step 9).
+    let cpu = s.cpu.expect("CPU time");
+    assert!(cpu.total > 0 && cpu.busy <= cpu.total, "{cpu:?}");
+    assert!(s.mem.available.is_some_and(|a| a > 0), "{:?}", s.mem);
+    assert!(s.mem.minor_faults.is_some_and(|f| f > 0), "{:?}", s.mem);
+    assert!(s.mem.major_faults.is_some(), "{:?}", s.mem);
+    if cfg!(not(windows)) {
+        assert!(
+            s.mem.swap_in.is_some() && s.mem.swap_out.is_some(),
+            "{:?}",
+            s.mem
+        );
+    }
+    assert!(
+        s.disks.iter().any(|d| d.reads > 0 && d.read_bytes > 0),
+        "a disk that was read: {:?}",
+        s.disks
+    );
+    eprintln!("cpu {cpu:?}\nmem {:?}\ndisks {:?}", s.mem, s.disks);
 }
 
 mod hosts {
@@ -302,5 +321,102 @@ mod hosts {
             let err = m.configure(&ConfigDoc::new(&text)).unwrap_err().to_string();
             assert!(err.contains("top_hosts must be between 1 and 200"), "{err}");
         }
+    }
+}
+
+/// Step 9: `cpu`, `mem` and `disk` are logged when their section says `log` (no perf needed for
+/// CPU %), and shown live when it says `demand`.
+mod system_sections {
+    use super::*;
+    use scribe_module_api::Live;
+    use scribe_module_kperf::{CpuTimes, Disk, Memory};
+
+    fn system(step: u64) -> Snapshot {
+        Snapshot {
+            cpu: Some(CpuTimes {
+                busy: 1_000 * step,
+                total: 4_000 * step,
+            }),
+            mem: Memory {
+                major_faults: Some(60 * step),
+                available: Some(1 << 30),
+                ..Memory::default()
+            },
+            disks: vec![Disk {
+                name: "nvme0n1".into(),
+                reads: 600 * step,
+                writes: 60 * step,
+                ..Disk::default()
+            }],
+            ..Snapshot::default()
+        }
+    }
+
+    fn ticked(config: &str) -> Vec<scribe_core::MetricSample> {
+        let readings = Arc::new(Mutex::new(vec![system(1), system(2)]));
+        let mut m = scripted(readings);
+        configure(&mut m, config);
+        let clock = FakeClock::at_unix(1_800_000_000);
+        let (ctx, emitter) = module_context(&clock);
+        m.start(ctx).unwrap();
+        clock.advance(Duration::from_secs(60));
+        m.tick(scribe_core::Clock::now(&clock));
+        emitter.metrics()
+    }
+
+    #[test]
+    fn logged_sections_are_written_each_interval() {
+        let metrics = ticked(
+            "[modules.kperf.sections]\nnet = \"off\"\ncpu = \"log\"\nmem = \"log\"\ndisk = \"log\"\n",
+        );
+        let get = |n: &str, label: Option<(&str, &str)>| {
+            metrics
+                .iter()
+                .find(|s| {
+                    s.name == n
+                        && label.is_none_or(|(k, v)| s.labels.get(k).map(String::as_str) == Some(v))
+                })
+                .map(|s| s.value)
+        };
+        assert_eq!(get("kperf.cpu_util", None), Some(25.0));
+        assert_eq!(get("kperf.page_faults", Some(("kind", "major"))), Some(1.0));
+        assert_eq!(get("kperf.mem_available_mb", None), Some(1_024.0));
+        assert_eq!(get("kperf.disk_iops", Some(("dir", "read"))), Some(10.0));
+        assert_eq!(
+            get("kperf.disk_iops", Some(("disk", "nvme0n1"))),
+            Some(10.0)
+        );
+        assert!(get("kperf.tcp_out_segs", None).is_none(), "net is off");
+    }
+
+    #[test]
+    fn demand_sections_are_shown_live_but_not_logged() {
+        assert!(ticked("[modules.kperf.sections]\nnet = \"off\"\n").is_empty());
+        let readings = Arc::new(Mutex::new(vec![system(1), system(2), system(3)]));
+        let mut m = scripted(readings);
+        configure(&mut m, "");
+        let clock = FakeClock::at_unix(1_800_000_000);
+        let (ctx, _emitter) = module_context(&clock);
+        m.start(ctx).unwrap(); // reads system(1)
+        let views = ["mem".to_owned(), "disk".to_owned()];
+        let now = scribe_core::Clock::now(&clock);
+        assert!(
+            m.frame(1, &views, now).unwrap().samples.is_empty(),
+            "first frame"
+        );
+        clock.advance(Duration::from_secs(1));
+        let frame = m.frame(1, &views, scribe_core::Clock::now(&clock)).unwrap();
+        let names: std::collections::BTreeSet<&str> =
+            frame.samples.iter().map(|s| &*s.name).collect();
+        assert!(names.contains("kperf.disk_iops") && names.contains("kperf.mem_available_mb"));
+        assert!(
+            !names.contains("kperf.cpu_util"),
+            "cpu not asked for: {names:?}"
+        );
+        assert!(
+            !frame.notes.iter().any(|n| n.contains("perf = false")),
+            "mem and disk need no perf: {:?}",
+            frame.notes
+        );
     }
 }

@@ -6,16 +6,16 @@
 //! full buffers and, per interface (`{iface}`, `{dir}`), bytes, errors and drops, all as rates per
 //! second over the interval; the load average and Linux CPU pressure as read.
 //!
-//! The metrics are grouped in sections (spec 12): `net` (the counters) and `sched` (load and
-//! pressure) can be logged in this version; each section is `off`, `demand` (live views and
-//! captures, which come later in the phase, so nothing yet) or `log`. Other sections are accepted
-//! as `off` or `demand` only.
+//! The metrics are grouped in sections (spec 12): `net` (the counters), `sched` (load and
+//! pressure), `cpu` (CPU use), `mem` (paging, swap, free memory) and `disk` (I/O per disk) can be
+//! logged in this version; each section is `off`, `demand` (live views and captures) or `log`.
+//! Other sections are accepted as `off` or `demand` only.
 //!
 //! | System | Source |
 //! |---|---|
-//! | Linux | `/proc/net/snmp`, `/proc/net/netstat`, `/proc/net/dev`, `/proc/loadavg`, `/proc/pressure/cpu` |
-//! | macOS | `sysctl` `net.inet.tcp.stats`, `net.inet.udp.stats`, `NET_RT_IFLIST2`; `getloadavg` |
-//! | Windows | IP Helper `GetTcpStatisticsEx2`, `GetUdpStatisticsEx2`, `GetIfTable2`; PDH processor queue |
+//! | Linux | `/proc/net/snmp`, `/proc/net/netstat`, `/proc/net/dev`, `/proc/loadavg`, `/proc/pressure/cpu`; `/proc/stat`, `/proc/vmstat`, `/proc/meminfo`, `/proc/pressure/memory`, `/proc/diskstats` |
+//! | macOS | `sysctl` `net.inet.tcp.stats`, `net.inet.udp.stats`, `NET_RT_IFLIST2`; `getloadavg`; `host_statistics` (CPU), `host_statistics64` (memory); IOKit block storage statistics |
+//! | Windows | IP Helper `GetTcpStatisticsEx2`, `GetUdpStatisticsEx2`, `GetIfTable2`; PDH processor queue, `Memory` and `PhysicalDisk` counters; `GetSystemTimes`, `GlobalMemoryStatusEx` |
 //!
 //! With `hosts` on (default), the `net` section also reports connection quality per remote host
 //! (spec 2.2, [`quality`]): handshake times (`kperf.connect_rtt_ms`) and DNS answer times per
@@ -47,7 +47,6 @@ pub mod quality;
 pub mod snapshot;
 pub mod sockdiag;
 pub mod sockets;
-#[cfg(windows)]
 pub mod windows;
 
 use std::collections::BTreeMap;
@@ -62,7 +61,10 @@ use scribe_module_api::{
 };
 use serde::Deserialize;
 
-pub use snapshot::{samples, select_interfaces, Interface, Sample, Snapshot, Wanted, METRICS};
+pub use snapshot::{
+    samples, select_disks, select_interfaces, CpuTimes, Disk, Interface, Memory, Sample, Snapshot,
+    Wanted, MAX_DISKS, METRICS,
+};
 
 pub const ID: &str = "kperf";
 pub const MIN_INTERVAL: Duration = Duration::from_secs(10);
@@ -140,6 +142,9 @@ impl Sections {
         Wanted {
             net: self.net == Mode::Log,
             sched: self.sched == Mode::Log,
+            cpu: self.cpu == Mode::Log,
+            mem: self.mem == Mode::Log,
+            disk: self.disk == Mode::Log,
         }
     }
 }
@@ -163,8 +168,8 @@ impl RunqScope {
     }
 }
 
-/// Sections this version can log; `cpu` only with `perf = true`.
-const LOGGABLE: [&str; 3] = ["net", "sched", "cpu"];
+/// Sections this version can log.
+const LOGGABLE: [&str; 5] = ["net", "sched", "cpu", "mem", "disk"];
 
 /// `perf_hardware` (spec 2.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -312,8 +317,8 @@ pub fn os_reader() -> Reader {
     return Box::new(macos::read);
     #[cfg(windows)]
     {
-        let mut load = windows::Load::open();
-        return Box::new(move || windows::read(load.as_mut()));
+        let mut pdh = windows::Pdh::open();
+        return Box::new(move || windows::read(pdh.as_mut()));
     }
     #[allow(unreachable_code)]
     Box::new(Snapshot::default)
@@ -368,6 +373,7 @@ impl KperfModule {
         let mut snap = (self.reader.get_mut().unwrap_or_else(|p| p.into_inner()))();
         snap.interfaces =
             select_interfaces(std::mem::take(&mut snap.interfaces), self.max_interfaces);
+        snap.disks = select_disks(std::mem::take(&mut snap.disks), MAX_DISKS);
         snap
     }
 
@@ -632,16 +638,9 @@ impl Module for KperfModule {
             return Err(SectionError::new(
                 format!(
                     "[modules.kperf.sections] {name} = \"log\": this version can log only {}; use \"demand\" or \"off\"",
-                    LOGGABLE.join(" and ")
+                    LOGGABLE.join(", ")
                 ),
                 doc.span_of(&["modules", ID, "sections", name]),
-            )
-            .into());
-        }
-        if section.sections.cpu == Mode::Log && !section.perf {
-            return Err(SectionError::new(
-                "[modules.kperf.sections] cpu = \"log\" needs perf = true in [modules.kperf]",
-                doc.span_of(&["modules", ID, "sections", "cpu"]),
             )
             .into());
         }
@@ -1139,11 +1138,7 @@ impl Live for KperfModule {
         match &v.snap {
             Some((then, prev)) => {
                 let elapsed = now.duration_since(*then).unwrap_or_default();
-                let wanted = Wanted {
-                    net: shown.net,
-                    sched: shown.sched,
-                };
-                out.extend(samples(prev, &cur, elapsed, wanted));
+                out.extend(samples(prev, &cur, elapsed, shown));
             }
             None => notes.push("first frame: rates from the next one".into()),
         }
@@ -1179,13 +1174,16 @@ impl Live for KperfModule {
 
     fn series(&self, views: &[String]) -> Result<u64, String> {
         let shown = live::chosen(views, &self.sections.all())?;
-        let interfaces = self
+        let (interfaces, disks) = self
             .prev
             .as_ref()
-            .map_or(self.max_interfaces, |(_, s)| s.interfaces.len());
+            .map_or((self.max_interfaces, MAX_DISKS), |(_, s)| {
+                (s.interfaces.len(), s.disks.len())
+            });
         Ok(live::series(
             shown,
             interfaces,
+            disks,
             self.perf,
             self.perf_cgroups.len(),
         ))

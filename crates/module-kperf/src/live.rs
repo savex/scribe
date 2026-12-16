@@ -4,8 +4,8 @@
 //! ones, so a live view never disturbs an interval) and closed [`LIVE_LINGER`] after the last
 //! viewer left.
 //!
-//! This version serves `net`, `sched` and `cpu`: tier 1 counters, perf counters and drops by
-//! reason. Per-host values (tier 2) and `runqlat` stay per interval.
+//! This version serves `net`, `sched`, `cpu`, `mem` and `disk`: the system's counters, perf
+//! counters and drops by reason. Per-host values (tier 2) and `runqlat` stay per interval.
 //!
 //! [`LIVE_LINGER`]: scribe_module_api::LIVE_LINGER
 
@@ -17,32 +17,12 @@ use crate::snapshot::Snapshot;
 use crate::Mode;
 
 /// Sections a live view can show in this version.
-pub const LIVE_SECTIONS: [&str; 3] = ["net", "sched", "cpu"];
+pub const LIVE_SECTIONS: [&str; 5] = ["net", "sched", "cpu", "mem", "disk"];
 /// Viewers at a time.
 pub const MAX_VIEWERS: usize = 8;
 
 /// The sections one viewer shows.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Shown {
-    pub net: bool,
-    pub sched: bool,
-    pub cpu: bool,
-}
-
-impl Shown {
-    fn add(&mut self, name: &str) {
-        match name {
-            "net" => self.net = true,
-            "sched" => self.sched = true,
-            "cpu" => self.cpu = true,
-            _ => {}
-        }
-    }
-
-    fn any(self) -> bool {
-        self.net || self.sched || self.cpu
-    }
-}
+pub use crate::snapshot::Wanted as Shown;
 
 /// Which sections to show for `requested` (empty: every section a live view can show that is
 /// not `off`), with `modes` from the config. Unknown, `off` and not yet offered sections are
@@ -89,9 +69,9 @@ pub fn chosen(requested: &[String], modes: &[(&'static str, Mode)]) -> Result<Sh
 }
 
 /// About how many samples one frame of `shown` holds: `net` 7 system counters, 6 per interface
-/// and with perf the drops (total, top 10, other); `sched` 2, with perf 2 more; `cpu` with perf
-/// the 3 ratios and 3 per cgroup.
-pub fn series(shown: Shown, interfaces: usize, perf: bool, cgroups: usize) -> u64 {
+/// and with perf the drops (total, top 10, other); `sched` 2, with perf 2 more; `cpu` 1, with perf
+/// the 5 ratios and 3 per cgroup; `mem` 6; `disk` 6 per disk.
+pub fn series(shown: Shown, interfaces: usize, disks: usize, perf: bool, cgroups: usize) -> u64 {
     let mut n = 0;
     if shown.net {
         n += 7 + 6 * interfaces as u64 + if perf { 12 } else { 0 };
@@ -99,8 +79,14 @@ pub fn series(shown: Shown, interfaces: usize, perf: bool, cgroups: usize) -> u6
     if shown.sched {
         n += 2 + if perf { 2 } else { 0 };
     }
-    if shown.cpu && perf {
-        n += 3 + 3 * cgroups as u64;
+    if shown.cpu {
+        n += 1 + if perf { 5 + 3 * cgroups as u64 } else { 0 };
+    }
+    if shown.mem {
+        n += 6;
+    }
+    if shown.disk {
+        n += 6 * disks as u64;
     }
     n
 }
@@ -143,11 +129,9 @@ pub(crate) struct LiveState {
 impl LiveState {
     /// The sections any viewer shows.
     pub fn union(&self) -> Shown {
-        self.viewers.values().fold(Shown::default(), |a, v| Shown {
-            net: a.net || v.shown.net,
-            sched: a.sched || v.shown.sched,
-            cpu: a.cpu || v.shown.cpu,
-        })
+        self.viewers
+            .values()
+            .fold(Shown::default(), |a, v| a.or(v.shown))
     }
 
     pub fn close(&mut self) {

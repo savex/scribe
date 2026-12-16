@@ -147,8 +147,9 @@ the host name; scribed never decrypts anything.
 
 `[modules.kperf]` measures how well connections work: the handshake time, smoothed round-trip time
 and retransmits per host, DNS answer times per resolver, and system-wide TCP, UDP and interface
-counters. On Linux it can also measure run-queue latency (how long programs wait for a CPU). It
-writes metric samples every `interval`, read back with `scribe metrics show`, `scribe hosts
+counters. It can also log CPU use, memory (page faults, swap, memory available) and disk I/O, and
+on Linux run-queue latency (how long programs wait for a CPU). It writes metric samples every
+`interval`, read back with `scribe metrics show`, `scribe hosts
 --quality` and `scribe kperf status`.
 
 ```toml
@@ -169,13 +170,34 @@ capture_max = "10m"       # the longest `scribe kperf capture`, at most 1h
 [modules.kperf.sections]
 net = "log"               # off, demand or log
 sched = "demand"          # "log" adds the load and, on Linux, run-queue latency
-cpu = "demand"            # "log" (needs perf = true): IPC, cache and branch misses, scribed's own cost
+cpu = "demand"            # "log" adds CPU %; with perf = true IPC, misses, stalls, scribed's own cost
+mem = "demand"            # "log" adds page faults, swap, memory available (and pressure on Linux)
+disk = "demand"           # "log" adds I/O per disk: operations, MB, average time (and % busy on Linux)
 ```
+
+The `cpu`, `mem` and `disk` sections read the system's own tables and need no privileges:
+
+| Metric | Linux | macOS | Windows |
+|---|---|---|---|
+| `kperf.cpu_util` (% of all CPUs busy; I/O wait counts as idle) | `/proc/stat` | `host_statistics` | `GetSystemTimes` |
+| `kperf.page_faults {kind = minor, major}` per second | `/proc/vmstat` | page-ins are the major ones | `\Memory\Page Reads/sec` are the major ones |
+| `kperf.swap_in`, `kperf.swap_out` (pages per second) | `pswpin` / `pswpout` | swap-ins / swap-outs | pages in / out (paging file and mapped files) |
+| `kperf.mem_pressure` (% of time tasks waited for memory) | `/proc/pressure/memory` | — | — |
+| `kperf.mem_available_mb` | `MemAvailable` | memory less what programs, the kernel and the compressor hold | available physical memory |
+| `kperf.disk_iops`, `kperf.disk_mb {disk, dir = read, write}` (MB of 2^20 bytes) | `/proc/diskstats` | IOKit block storage statistics | PDH `PhysicalDisk` |
+| `kperf.io_latency_ms {disk, stat = avg}` | yes | yes | yes |
+| `kperf.disk_util {disk}` (% of time busy) | yes | — | — |
+
+Disks are whole devices with some I/O (on Linux the ones `/sys/block/<name>/device` shows; not
+partitions, loop or device-mapper volumes), at most 16, by name. Each logged section adds rows:
+`cpu` 1 an interval, `mem` 6, `disk` 6 per disk.
 
 With `perf = true`, Linux adds system-wide context switches and CPU migrations per second
 (`sched = "log"`), packets the kernel dropped per second with the 10 most frequent reasons
 (`kperf.skb_drops`, with `net = "log"`; one count, reason `unknown`, before Linux 5.17), and with
-`cpu = "log"` instructions per cycle, cache and branch miss ratios (only on a machine with a
+`cpu = "log"` instructions per cycle, cache and branch miss ratios, and the share of cycles
+stalled in the front end and the back end where the CPU counts them (many Intel CPUs don't)
+(only on a machine with a
 performance-monitoring unit: bare metal or a VM with a virtual PMU; `scribe kperf status` says
 `no PMU` otherwise) and scribed's own CPU time, context switches and page faults (also on macOS).
 `perf_cgroups` (Linux, up to 16) adds the CPU time, context switches and, with a PMU,
@@ -186,13 +208,13 @@ again every 10 intervals. These need scribed to start as root (it keeps `CAP_PER
 older Ubuntu kernels with `kernel.perf_event_paranoid` above 2, the counters are refused:
 `scribe daemon health` names the setting; lower it to 2 yourself if you want them.
 
-`scribe kperf live [net] [sched] [cpu] [--every 1s]` shows the same counters as they change, a
+`scribe kperf live [net] [sched] [cpu] [mem] [disk] [--every 1s]` shows the same counters as they change, a
 frame every step (250ms to 10s) until Ctrl-C, and stores nothing. It shows any section that is
 `demand` or `log` (all of those without arguments; `off` ones are refused), with rates since its
 own last frame. With `perf = true` the perf counters and drop probe a viewer needs are opened for
 it, also when nothing is logged, and closed 10 s after the last viewer leaves; at most 8 viewers
-at a time. Per-host values and run-queue latency stay per `interval`; `mem`, `disk`, `fs`,
-`syscalls` and `tracepoints` come in a later version.
+at a time. Per-host values and run-queue latency stay per `interval`; `fs`, `syscalls` and
+`tracepoints` come in a later version.
 
 `scribe kperf capture [section …] --every 1s --for 60s` stores the same frames for a while, a
 sample per series every step (250ms to 60s), labelled `capture=<id>`, then stops by itself

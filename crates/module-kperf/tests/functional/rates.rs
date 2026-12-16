@@ -7,6 +7,9 @@ use scribe_module_kperf::{samples, select_interfaces, Interface, Sample, Snapsho
 const ALL: Wanted = Wanted {
     net: true,
     sched: true,
+    cpu: true,
+    mem: true,
+    disk: true,
 };
 
 fn iface(name: &str, bytes_in: u64, bytes_out: u64) -> Interface {
@@ -39,7 +42,7 @@ fn before() -> Snapshot {
         udp_rcvbuf_errors: Some(0),
         interfaces: vec![iface("en0", 1_000, 2_000)],
         load: Some(0.4),
-        cpu_pressure: None,
+        ..Snapshot::default()
     }
 }
 
@@ -98,14 +101,14 @@ fn no_segments_sent_gives_no_ratio_and_a_new_interface_waits_a_turn() {
 fn sections_choose_what_is_reported() {
     let net_only = Wanted {
         net: true,
-        sched: false,
+        ..Wanted::default()
     };
     let s = samples(&before(), &before(), Duration::from_secs(60), net_only);
     assert!(find(&s, "kperf.load", &[]).is_none());
     assert!(find(&s, "kperf.tcp_out_segs", &[]).is_some());
     let sched_only = Wanted {
-        net: false,
         sched: true,
+        ..Wanted::default()
     };
     let s = samples(&before(), &before(), Duration::from_secs(60), sched_only);
     assert_eq!(s.len(), 1);
@@ -133,4 +136,164 @@ fn interfaces_are_capped_by_name_and_idle_ones_left_out() {
         .map(|i| i.name)
         .collect();
     assert_eq!(names, ["en0", "en1"]);
+}
+
+mod system {
+    use super::*;
+    use scribe_module_kperf::{select_disks, CpuTimes, Disk, Memory};
+
+    fn disk(name: &str, reads: u64, writes: u64) -> Disk {
+        Disk {
+            name: name.into(),
+            reads,
+            writes,
+            read_bytes: reads * 4_096,
+            write_bytes: writes * 8_192,
+            busy_ms: Some(reads + writes),
+            io_time_us: Some((reads + writes) * 500),
+        }
+    }
+
+    fn reading(busy: u64, faults: u64, reads: u64) -> Snapshot {
+        Snapshot {
+            cpu: Some(CpuTimes {
+                busy,
+                total: 10_000 + busy,
+            }),
+            mem: Memory {
+                minor_faults: Some(faults),
+                major_faults: Some(faults / 100),
+                swap_in: Some(10),
+                swap_out: Some(20),
+                pressure: Some(1.5),
+                available: Some(2 << 30),
+            },
+            disks: vec![disk("sda", reads, reads / 2)],
+            ..Snapshot::default()
+        }
+    }
+
+    #[test]
+    fn cpu_memory_and_disks_become_rates_and_shares() {
+        let s = samples(
+            &reading(1_000, 60_000, 1_000),
+            &reading(4_000, 120_000, 7_000),
+            Duration::from_secs(60),
+            ALL,
+        );
+        // 3,000 busy ticks of 3,000 more in all.
+        assert_eq!(find(&s, "kperf.cpu_util", &[]).unwrap().value, 100.0);
+        assert_eq!(
+            find(&s, "kperf.page_faults", &[("kind", "minor")])
+                .unwrap()
+                .value,
+            1_000.0
+        );
+        assert_eq!(
+            find(&s, "kperf.page_faults", &[("kind", "major")])
+                .unwrap()
+                .value,
+            10.0
+        );
+        assert_eq!(find(&s, "kperf.swap_in", &[]).unwrap().value, 0.0);
+        assert_eq!(find(&s, "kperf.mem_pressure", &[]).unwrap().value, 1.5);
+        assert_eq!(
+            find(&s, "kperf.mem_available_mb", &[]).unwrap().value,
+            2_048.0
+        );
+        let sda = |name, labels: &[(&str, &str)]| {
+            let mut l = vec![("disk", "sda")];
+            l.extend_from_slice(labels);
+            find(&s, name, &l).unwrap().value
+        };
+        // 6,000 reads and 3,000 writes in 60 s.
+        assert_eq!(sda("kperf.disk_iops", &[("dir", "read")]), 100.0);
+        assert_eq!(sda("kperf.disk_iops", &[("dir", "write")]), 50.0);
+        let mb = sda("kperf.disk_mb", &[("dir", "read")]);
+        assert!(
+            (mb - 6_000.0 * 4_096.0 / 1_048_576.0 / 60.0).abs() < 1e-9,
+            "{mb}"
+        );
+        // 9,000 ms busy in 60 s.
+        assert_eq!(sda("kperf.disk_util", &[]), 15.0);
+        assert_eq!(sda("kperf.io_latency_ms", &[("stat", "avg")]), 0.5);
+    }
+
+    #[test]
+    fn each_section_brings_its_own() {
+        let (a, b) = (reading(1_000, 60_000, 10), reading(2_000, 61_000, 20));
+        let names = |w: Wanted| -> Vec<&'static str> {
+            let mut n: Vec<_> = samples(&a, &b, Duration::from_secs(10), w)
+                .iter()
+                .map(|s| s.name)
+                .collect();
+            n.dedup();
+            n
+        };
+        let only = |f: fn(&mut Wanted)| {
+            let mut w = Wanted::default();
+            f(&mut w);
+            w
+        };
+        assert_eq!(names(only(|w| w.cpu = true)), ["kperf.cpu_util"]);
+        assert!(names(only(|w| w.mem = true)).iter().all(|n| [
+            "kperf.page_faults",
+            "kperf.swap_in",
+            "kperf.swap_out",
+            "kperf.mem_pressure",
+            "kperf.mem_available_mb"
+        ]
+        .contains(n)));
+        assert!(names(only(|w| w.disk = true))
+            .iter()
+            .all(|n| n.starts_with("kperf.disk_") || *n == "kperf.io_latency_ms"));
+        assert!(names(Wanted::default()).is_empty());
+    }
+
+    #[test]
+    fn a_disk_counter_going_back_or_a_new_disk_gives_nothing_for_it() {
+        let a = reading(0, 0, 100);
+        let mut b = reading(0, 0, 50);
+        b.disks.push(disk("sdb", 10, 10));
+        let s = samples(&a, &b, Duration::from_secs(10), ALL);
+        assert!(
+            find(&s, "kperf.disk_iops", &[("disk", "sdb"), ("dir", "read")]).is_none(),
+            "first seen"
+        );
+        assert!(
+            find(&s, "kperf.disk_iops", &[("disk", "sda"), ("dir", "read")]).is_none(),
+            "went back"
+        );
+        // No operations: no average time, still the rates.
+        let idle = samples(&a, &a, Duration::from_secs(10), ALL);
+        assert!(find(
+            &idle,
+            "kperf.io_latency_ms",
+            &[("disk", "sda"), ("stat", "avg")]
+        )
+        .is_none());
+        assert_eq!(
+            find(
+                &idle,
+                "kperf.disk_iops",
+                &[("disk", "sda"), ("dir", "read")]
+            )
+            .unwrap()
+            .value,
+            0.0
+        );
+    }
+
+    #[test]
+    fn disks_are_capped_by_name_and_unused_ones_left_out() {
+        let disks = vec![
+            disk("sdc", 1, 0),
+            disk("sda", 1, 0),
+            disk("sdb", 0, 0),
+            disk("sda", 2, 0),
+        ];
+        let kept = select_disks(disks, 2);
+        let names: Vec<&str> = kept.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["sda", "sdc"]);
+    }
 }

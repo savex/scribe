@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) done 2026-12-16 (CI green), its cgroup counters done 2026-12-16 (CI green), step 7's live view done 2026-12-16 (CI green), step 8's captures implemented 2026-12-16 (sections and `off` / `demand` / `log` were already there from step 1) (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) done 2026-12-16 (CI green), its cgroup counters done 2026-12-16 (CI green), step 7's live view done 2026-12-16 (CI green), step 8's captures done 2026-12-16 (CI green), step 9's `cpu`, `mem` and `disk` implemented 2026-12-16 (sections and `off` / `demand` / `log` were already there from step 1) (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -890,3 +890,52 @@ check came with step 1; this step adds the live stream and opening on demand.
   and `capture_max` check; an integration test against a real scribed (250 ms for 1 s, rows equal
   to the samples stored, the summary stored, busy and stop errors); CLI scenario on the mock API
   (estimate line, the 100,000-row rule, list, stop, `metrics show --capture`).
+
+**Step 9 (2026-12-16):** `cpu`, `mem` and `disk` from the OS tables.
+
+- **Loggable now:** `net`, `sched`, `cpu`, `mem`, `disk`; `cpu = "log"` no longer needs `perf =
+  true` (the config error is gone): without perf it logs `kperf.cpu_util`, with perf also the PMU
+  ratios and scribed's own cost as before. Live views and captures serve all five.
+- **Snapshot:** `cpu: Option<CpuTimes { busy, total }>` (any unit; I/O wait is idle), `mem:
+  Memory { minor_faults, major_faults, swap_in, swap_out, pressure, available }`, `disks:
+  Vec<Disk { name, reads, writes, read_bytes, write_bytes, busy_ms, io_time_us }>`, all
+  cumulative except pressure and available; disks with some I/O, at most `MAX_DISKS` 16 by name,
+  like interfaces (no config key).
+- **Series:** `kperf.cpu_util` (%), `kperf.page_faults {kind}`, `kperf.swap_in`, `kperf.swap_out`
+  (pages/s), `kperf.mem_pressure` (Linux PSI `memory some avg10`), `kperf.mem_available_mb`,
+  `kperf.disk_iops` / `kperf.disk_mb {disk, dir}` (MB = 2^20), `kperf.disk_util {disk}` (Linux
+  `io_ticks`), `kperf.io_latency_ms {disk, stat = avg}` (total time / operations; step 10 adds
+  `p50` / `p99` from the block probes under the same name).
+- **Linux:** `/proc/stat` `cpu` line; `/proc/vmstat` `pgfault` (includes major) − `pgmajfault`,
+  `pswpin`, `pswpout`; `/proc/meminfo` `MemAvailable`; `/proc/pressure/memory`; `/proc/diskstats`
+  for devices with `/sys/block/<name>/device` (partitions, dm and md volumes have none, so their
+  I/O isn't counted twice) except loop / ram / zram.
+- **macOS:** `host_statistics(HOST_CPU_LOAD_INFO)` (32-bit ticks); `host_statistics64(HOST_VM_INFO64)`:
+  major = `pageins`, minor = `faults − pageins`, swap = `swapins` / `swapouts`, available =
+  `hw.memsize` − pages × (internal − purgeable + wired + compressor), as Activity Monitor's
+  "Memory Used"; no memory pressure (`kern.memorystatus_level` is a different measure). Disks from
+  IOKit: each `IOBlockStorageDriver`'s `Statistics` (operations, bytes, total time in ns), named
+  by its child media's `BSD Name`; raw IOKit / CoreFoundation FFI, no crate. Mounted disk images
+  appear as disks too.
+- **Windows:** `GetSystemTimes` (kernel includes idle), `GlobalMemoryStatusEx`; the PDH query that
+  had the processor queue now also holds `\Memory\Page Faults/sec`, `Page Reads/sec`, `Pages
+  Input/sec`, `Pages Output/sec` and `\PhysicalDisk(*)\` reads, writes, bytes each way and `Avg.
+  Disk sec/Transfer`, all read **raw** (`PdhGetRawCounterValue` / `PdhGetRawCounterArrayW`: the
+  first value is the count since boot; the average timer's first value is total time in
+  `PdhGetCounterTimeBase` units), so live views reading between ticks don't disturb an interval.
+  Major faults = page reads (read operations for hard faults), minor = the other faults; swap =
+  pages in / out (paging file and mapped files alike). `_Total` is left out.
+- **Stalls:** with a PMU the `perf` probe also tries two optional pairs, (`frontend_cycles`,
+  `stalled_frontend`) and (`backend_cycles`, `stalled_backend`) (`PERF_COUNT_HW_STALLED_CYCLES_*`,
+  each with its own cycles so a PMU with one gets its ratio); a pair that fails to open is left out
+  without a warning (most Intel CPUs have neither). Series `kperf.stalled_frontend_ratio`,
+  `kperf.stalled_backend_ratio`. Not checked on hardware here: the container and runners have no
+  PMU.
+- **Estimates:** a frame's series: `cpu` 1 (+5 ratios and 3 per cgroup with perf), `mem` 6,
+  `disk` 6 per disk; `--check-config`'s rows a day add 1 / 6 / 12 (two disks) per logged section
+  and 22 instead of 20 with perf.
+- **Checked:** parsers on fixtures for each system (the Windows arithmetic runs everywhere; the
+  module is no longer `cfg(windows)`, only its calls are), rates (shares, a disk going back, a new
+  disk, the cap), the module logging the three sections and showing `mem` / `disk` live without
+  perf, the stall ratios with a PMU that has one pair, and the real readers: macOS (disk0, 9.8 GB
+  available), the Linux container (`vda`–`vdc`; no PSI there), Windows on the CI runner.

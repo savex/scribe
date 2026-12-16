@@ -5,7 +5,10 @@
 //! Groups: software (`ctx_switches`, `cpu_migrations`), and with hardware wanted and a PMU
 //! present, three pairs (`cycles` / `instructions`, `cache_references` / `cache_misses`,
 //! `branches` / `branch_misses`): pairs rather than one group of six, so each fits the PMU's
-//! counters and its ratio is measured over the same time. Values are scaled by
+//! counters and its ratio is measured over the same time. Two more pairs count the cycles stalled
+//! in the front end and the back end (`stalled_frontend` / `stalled_backend`, each with its own
+//! `cycles`); many PMUs have no such events (most Intel CPUs), so each opens only where it can and
+//! its absence changes nothing else. Values are scaled by
 //! `time_enabled / time_running`; a group that ran under 10 % of the time on any CPU gives no
 //! values in that reading.
 //!
@@ -41,6 +44,17 @@ pub const HARDWARE: &[&[(&str, u32, u64)]] = &[
     &[
         ("branches", TYPE_HARDWARE, 4),
         ("branch_misses", TYPE_HARDWARE, 5),
+    ],
+];
+/// Hardware pairs opened where the PMU has them, each on its own: stalled cycles against cycles.
+pub const STALLS: &[&[(&str, u32, u64)]] = &[
+    &[
+        ("frontend_cycles", TYPE_HARDWARE, 0),
+        ("stalled_frontend", TYPE_HARDWARE, 7), // PERF_COUNT_HW_STALLED_CYCLES_FRONTEND
+    ],
+    &[
+        ("backend_cycles", TYPE_HARDWARE, 0),
+        ("stalled_backend", TYPE_HARDWARE, 8), // PERF_COUNT_HW_STALLED_CYCLES_BACKEND
     ],
 ];
 /// Per cgroup: CPU time (ns) and context switches; with a PMU also [`HARDWARE`]'s first pair.
@@ -377,6 +391,16 @@ mod linux {
             pmu = Some(match opened {
                 Ok(hw) => {
                     sets.extend(hw);
+                    // Optional: a PMU without stall events still counts the rest.
+                    for group in STALLS {
+                        if let Ok(per_cpu) = open_everywhere(group, Target::System, &cpus) {
+                            sets.push(Set {
+                                events: group,
+                                cgroup: None,
+                                per_cpu,
+                            });
+                        }
+                    }
                     true
                 }
                 Err(_) => false,

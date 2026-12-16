@@ -13,7 +13,7 @@ use scribe_module_api::{
 use scribe_module_kperf::perf::{
     drop_samples, self_samples, self_usage, SelfUsage, BRANCH_MISS_RATIO, CACHE_MISS_RATIO,
     CPU_MIGRATIONS, CTX_SWITCHES, IPC, SELF_CTX_SWITCHES, SELF_PAGE_FAULTS, SELF_TASK_CLOCK,
-    SKB_DROPS,
+    SKB_DROPS, STALLED_BACKEND_RATIO, STALLED_FRONTEND_RATIO,
 };
 use scribe_module_kperf::{KperfModule, Snapshot};
 use scribe_test_support::{module_context, FakeClock, FakeProbeHost, RecordingEmitter};
@@ -69,6 +69,9 @@ fn perf_counters_give_rates_and_ratios_per_interval() {
             ("cache_misses", 100),
             ("branches", 5_000),
             ("branch_misses", 50),
+            // This PMU counts front-end stalls only.
+            ("frontend_cycles", 1_000_000),
+            ("stalled_frontend", 200_000),
         ]),
     );
     probes.queue(
@@ -83,6 +86,8 @@ fn perf_counters_give_rates_and_ratios_per_interval() {
             ("cache_misses", 300),
             ("branches", 9_000),
             ("branch_misses", 90),
+            ("frontend_cycles", 2_000_000),
+            ("stalled_frontend", 450_000),
         ]),
     );
     let (mut m, clock, emitter) = started(ALL, &probes);
@@ -102,6 +107,12 @@ fn perf_counters_give_rates_and_ratios_per_interval() {
     assert_eq!(value(&metrics, IPC), Some(2.0));
     assert_eq!(value(&metrics, CACHE_MISS_RATIO), Some(0.1));
     assert_eq!(value(&metrics, BRANCH_MISS_RATIO), Some(0.01));
+    assert_eq!(value(&metrics, STALLED_FRONTEND_RATIO), Some(0.25));
+    assert_eq!(
+        value(&metrics, STALLED_BACKEND_RATIO),
+        None,
+        "no back-end stall events"
+    );
     let details = m.details().unwrap();
     assert_eq!(details["probes"]["perf"], "loaded");
     assert_eq!(details["pmu"], "yes");

@@ -67,13 +67,14 @@ fn sections_are_checked_against_the_config() {
         Shown {
             net: true,
             sched: true,
-            cpu: false
+            mem: true,
+            ..Shown::default()
         }
     );
     assert!(chosen(&views(&["cpu"]), &modes)
         .unwrap_err()
         .contains("cpu is off"));
-    assert!(chosen(&views(&["mem"]), &modes)
+    assert!(chosen(&views(&["fs"]), &[("fs", Mode::Demand)])
         .unwrap_err()
         .contains("no live view in this version"));
     assert!(chosen(&views(&["gpu"]), &modes)
@@ -235,11 +236,13 @@ fn captures_are_estimated_per_section_and_capped_by_capture_max() {
     );
     assert_eq!(m.capture_max(), Some(Duration::from_secs(1_800)));
     // net: 7 counters + 12 drops (no interfaces in the fake reading); sched: 2 + 2 perf;
-    // cpu: 3 ratios + 3 per cgroup.
+    // cpu: CPU % + 5 ratios + 3 per cgroup; mem: 6; disk: 6 per disk (none in the reading).
     assert_eq!(m.series(&views(&["net"])), Ok(19));
     assert_eq!(m.series(&views(&["sched"])), Ok(4));
-    assert_eq!(m.series(&views(&["cpu"])), Ok(9));
-    assert_eq!(m.series(&[]), Ok(32), "every section that isn't off");
+    assert_eq!(m.series(&views(&["cpu"])), Ok(12));
+    assert_eq!(m.series(&views(&["mem"])), Ok(6));
+    assert_eq!(m.series(&views(&["disk"])), Ok(0));
+    assert_eq!(m.series(&[]), Ok(41), "every section that isn't off");
     assert!(m.series(&views(&["fs"])).unwrap_err().contains("fs is off"));
 
     let (plain, _) = started("[modules.kperf]\n", &probes);

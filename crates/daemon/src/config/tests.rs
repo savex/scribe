@@ -867,9 +867,19 @@ mod functional {
              [[storage.sinks]]\nname = \"history\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/events.db\"\nretention = \"\"\n"
         ));
         assert!(
-            with_perf.warnings[0].contains("about 208800 metric rows a day"),
+            with_perf.warnings[0].contains("about 211680 metric rows a day"),
             "{:?}",
             with_perf.warnings
+        );
+        // cpu, mem and disk logged: 1 + 6 + 12 more a minute.
+        let sections = resolve_text(&format!(
+            "{kperf}[modules.kperf.sections]\ncpu = \"log\"\nmem = \"log\"\ndisk = \"log\"\n\
+             [[storage.sinks]]\nname = \"history\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/events.db\"\nretention = \"\"\n"
+        ));
+        assert!(
+            sections.warnings[0].contains("about 207360 metric rows a day"),
+            "{:?}",
+            sections.warnings
         );
         let without = resolve_text(
             "[[storage.sinks]]\nname = \"history\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/events.db\"\nretention = \"\"\n",

@@ -102,3 +102,74 @@ fn a_truncated_interface_list_stops_cleanly() {
     let list = parse_iflist2(&buf, |i| Some(format!("en{i}")));
     assert_eq!(list.len(), 1);
 }
+
+mod system {
+    use scribe_module_kperf::macos::{cpu_from, disk_from, memory_from, VmCounts};
+    use scribe_module_kperf::CpuTimes;
+
+    #[test]
+    fn cpu_ticks_count_nice_as_busy() {
+        // user, system, idle, nice
+        assert_eq!(
+            cpu_from([300, 100, 1_500, 100]),
+            CpuTimes {
+                busy: 500,
+                total: 2_000
+            }
+        );
+    }
+
+    #[test]
+    fn available_memory_is_what_programs_and_the_kernel_do_not_hold() {
+        let vm = VmCounts {
+            faults: 10_000,
+            pageins: 300,
+            swapins: 4,
+            swapouts: 9,
+            internal: 200_000,
+            purgeable: 20_000,
+            wired: 50_000,
+            compressed: 30_000,
+        };
+        let page = 16_384;
+        let m = memory_from(vm, page, Some(8 << 30));
+        assert_eq!(m.minor_faults, Some(9_700));
+        assert_eq!(m.major_faults, Some(300));
+        assert_eq!((m.swap_in, m.swap_out), (Some(4), Some(9)));
+        assert_eq!(m.pressure, None, "no PSI on macOS");
+        // 8 GiB less (180,000 + 50,000 + 30,000) pages of 16 KiB.
+        assert_eq!(m.available, Some((8 << 30) - 260_000 * page));
+        assert_eq!(memory_from(vm, page, None).available, None);
+        let full = memory_from(vm, page, Some(1 << 30));
+        assert_eq!(full.available, Some(0), "never below zero");
+    }
+
+    #[test]
+    fn a_disk_needs_its_four_counters_and_times_are_optional() {
+        let stats = |key: &str| match key {
+            "Operations (Read)" => Some(100),
+            "Operations (Write)" => Some(50),
+            "Bytes (Read)" => Some(409_600),
+            "Bytes (Write)" => Some(204_800),
+            "Total Time (Read)" => Some(3_000_000),
+            "Total Time (Write)" => Some(1_500_000),
+            _ => None,
+        };
+        let d = disk_from("disk0".into(), stats).unwrap();
+        assert_eq!(
+            (d.reads, d.writes, d.read_bytes, d.write_bytes),
+            (100, 50, 409_600, 204_800)
+        );
+        assert_eq!(d.io_time_us, Some(4_500), "ns to µs");
+        assert_eq!(d.busy_ms, None);
+        let untimed = disk_from("disk1".into(), |k| {
+            (!k.starts_with("Total Time")).then(|| stats(k)).flatten()
+        })
+        .unwrap();
+        assert_eq!(untimed.io_time_us, None);
+        assert!(disk_from("disk2".into(), |k| (k != "Bytes (Write)")
+            .then(|| stats(k))
+            .flatten())
+        .is_none());
+    }
+}

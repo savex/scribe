@@ -551,9 +551,12 @@ fn describe_options(options: &BackendOptions) -> String {
 /// with per-host values, and without.
 const KPERF_SAMPLES_WITH_HOSTS: u64 = 125;
 const KPERF_SAMPLES_WITHOUT_HOSTS: u64 = 21;
-/// Added by `perf = true` (step 4b): context switches, migrations, three hardware ratios, scribed's
+/// Added by `perf = true` (step 4b): context switches, migrations, five hardware ratios, scribed's
 /// own three, and drops with up to 11 reasons, at most.
-const KPERF_PERF_SAMPLES: u64 = 20;
+const KPERF_PERF_SAMPLES: u64 = 22;
+/// Added by logging `cpu` (CPU %), `mem` (faults, swap, pressure, available) and `disk` (six per
+/// disk, two disks) (step 9).
+const KPERF_SECTION_SAMPLES: [(&str, u64); 3] = [("cpu", 1), ("mem", 6), ("disk", 12)];
 /// Bytes per metric row on SQLite, index included (kperf spec 7).
 const METRIC_ROW_BYTES: u64 = 60;
 /// Longest retention for metrics before `--check-config` suggests a separate sink.
@@ -577,10 +580,17 @@ pub(crate) fn kperf_retention_warnings(config: &Config) -> Vec<String> {
         .and_then(toml::Value::as_str)
         .and_then(|s| s.parse::<HumanDuration>().ok())
         .map_or(60, |d| d.get().as_secs().max(1));
-    let net_logged = value("sections")
-        .and_then(|s| s.get("net"))
-        .and_then(toml::Value::as_str)
-        .is_none_or(|mode| mode == "log");
+    let mode = |name: &str| {
+        value("sections")
+            .and_then(|s| s.get(name))
+            .and_then(toml::Value::as_str)
+    };
+    let net_logged = mode("net").is_none_or(|m| m == "log");
+    let sections: u64 = KPERF_SECTION_SAMPLES
+        .iter()
+        .filter(|(name, _)| mode(name) == Some("log"))
+        .map(|(_, n)| n)
+        .sum();
     let hosts = net_logged
         && value("hosts")
             .and_then(toml::Value::as_bool)
@@ -600,7 +610,7 @@ pub(crate) fn kperf_retention_warnings(config: &Config) -> Vec<String> {
         KPERF_PERF_SAMPLES + 3 * cgroups
     } else {
         0
-    };
+    } + sections;
     let rows = per_tick * 86_400 / interval;
     let mb = rows * METRIC_ROW_BYTES / 1_000_000;
     config

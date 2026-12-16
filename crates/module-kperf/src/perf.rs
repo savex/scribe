@@ -2,7 +2,8 @@
 //!
 //! - the `perf` probe (Linux, opened by the probe host with `CAP_PERFMON`): system-wide context
 //!   switches and CPU migrations per second (section `sched`), and with a PMU (`perf_hardware =
-//!   "auto"`, section `cpu`) instructions per cycle and the cache and branch miss ratios;
+//!   "auto"`, section `cpu`) instructions per cycle, the cache and branch miss ratios and, where the
+//!   PMU counts them, the shares of cycles stalled in the front end and the back end;
 //! - the `skb_drop` eBPF probe (Linux, section `net`): packets the kernel dropped per second,
 //!   `kperf.skb_drops` in total and `{reason}` for the 10 most frequent reasons of the interval,
 //!   the rest as `(other)`; kernels before 5.17 give one count, reason `unknown`;
@@ -32,6 +33,8 @@ pub const CPU_MIGRATIONS: &str = "kperf.cpu_migrations";
 pub const IPC: &str = "kperf.ipc";
 pub const CACHE_MISS_RATIO: &str = "kperf.cache_miss_ratio";
 pub const BRANCH_MISS_RATIO: &str = "kperf.branch_miss_ratio";
+pub const STALLED_FRONTEND_RATIO: &str = "kperf.stalled_frontend_ratio";
+pub const STALLED_BACKEND_RATIO: &str = "kperf.stalled_backend_ratio";
 pub const SKB_DROPS: &str = "kperf.skb_drops";
 pub const SELF_TASK_CLOCK: &str = "kperf.self_task_clock_ms";
 pub const SELF_CTX_SWITCHES: &str = "kperf.self_ctx_switches";
@@ -43,7 +46,9 @@ pub const CGROUP_IPC: &str = "kperf.cgroup_ipc";
 pub const MAX_CGROUPS: usize = 16;
 /// Intervals between tries to open cgroups that were missing.
 pub const CGROUP_RETRY_TICKS: u32 = 10;
-pub const METRICS: [&str; 12] = [
+pub const METRICS: [&str; 14] = [
+    STALLED_FRONTEND_RATIO,
+    STALLED_BACKEND_RATIO,
     CGROUP_CPU,
     CGROUP_CTX_SWITCHES,
     CGROUP_IPC,
@@ -297,6 +302,12 @@ pub fn perf_samples(
             (IPC, "instructions", "cycles"),
             (CACHE_MISS_RATIO, "cache_misses", "cache_references"),
             (BRANCH_MISS_RATIO, "branch_misses", "branches"),
+            (
+                STALLED_FRONTEND_RATIO,
+                "stalled_frontend",
+                "frontend_cycles",
+            ),
+            (STALLED_BACKEND_RATIO, "stalled_backend", "backend_cycles"),
         ] {
             if let (Some(p), Some(w)) = (delta(before, now, part), delta(before, now, whole)) {
                 if w > 0 {

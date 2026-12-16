@@ -11,6 +11,11 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- kperf sections `cpu`, `mem` and `disk` from the system's own tables on Linux, macOS and Windows:
+  CPU % (`cpu = "log"` no longer needs `perf = true`), page faults, swap, memory available (and
+  pressure on Linux), and per disk operations and MB per second each way, average time per
+  operation (and % busy on Linux); live views and captures of `mem` and `disk`; with a PMU the
+  share of cycles stalled in the front end and back end.
 - `scripts/remote/windows.sh watch`: follow every remote command's output live from any terminal;
   each command's output is also kept in `target/remote/<host>.log`.
 - `scribe kperf capture [section …] --every 1s --for 60s`: stores kperf's counters every step for a

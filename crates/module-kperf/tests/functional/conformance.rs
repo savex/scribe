@@ -22,9 +22,9 @@ fn kperf_module_conforms() {
             contains: "between 1 and 64",
         },
         BadConfig {
-            text: "[modules.kperf.sections]\nnet = \"log\"\ndisk = \"log\"\n",
+            text: "[modules.kperf.sections]\nnet = \"log\"\nfs = \"log\"\n",
             line: 3,
-            contains: "can log only net and sched",
+            contains: "can log only net, sched, cpu, mem, disk",
         },
         BadConfig {
             text: "[modules.kperf.sections]\nnet = \"sometimes\"\n",
@@ -45,11 +45,6 @@ fn kperf_module_conforms() {
             text: "[modules.kperf.health]\ncpu_pressure = -1\n",
             line: 2,
             contains: "cpu_pressure must be between 0 and 100",
-        },
-        BadConfig {
-            text: "[modules.kperf.sections]\ncpu = \"log\"\n",
-            line: 2,
-            contains: "cpu = \"log\" needs perf = true",
         },
         BadConfig {
             text: "[modules.kperf]\nperf = true\nperf_hardware = \"sometimes\"\n",
