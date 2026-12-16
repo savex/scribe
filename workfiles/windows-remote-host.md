@@ -34,8 +34,15 @@ In an **Administrator** PowerShell, signed in as the account SSH will use:
 
 ```powershell
 irm https://raw.githubusercontent.com/savex/scribe/main/scripts/remote/windows-host.ps1 -OutFile windows-host.ps1
-powershell -ExecutionPolicy Bypass -File .\windows-host.ps1 -NoSleep -Toolchain -PublicKey 'ssh-ed25519 AAAA… scribe-remote'
+Set-ExecutionPolicy -Scope Process Bypass -Force
+& .\windows-host.ps1 -NoSleep -Toolchain -PublicKey 'ssh-ed25519 AAAA… scribe-remote'
 ```
+
+Paste the key line `scripts/remote/windows.sh key` printed. Run the script in the same session (`&`)
+rather than through `powershell -File`: a key handed to a second `powershell.exe` on its command line
+can arrive mangled, and the script then refuses it as "not an OpenSSH public key line". The `Process`
+scope lifts "running scripts is disabled" for this window only (`Unblock-File .\windows-host.ps1` also
+helps when the downloaded file is blocked).
 
 Options: `-AllowFrom 192.168.4.0/24` (accept SSH only from that subnet), `-Port 2222`,
 `-KeepPasswords` (leave password login on), `-Check` (report only). Safe to run again.
@@ -111,7 +118,11 @@ Windows PowerShell 5.1, sent as `-EncodedCommand` so quotes survive. Several PCs
 - Undo: `Stop-Service sshd; Set-Service sshd -StartupType Disabled; Remove-NetFirewallRule -Name scribe-remote-sshd`;
   remove the key line from the key file; restore `sshd_config.scribe-backup` if wanted.
 
-## 7. Not checked yet
+## 7. Runs on real PCs
 
-Written on macOS without a Windows PC at hand (2026-12-15): `windows-host.ps1` hasn't run yet,
-and `windows.sh` was only checked for syntax and for how it encodes commands. Record the first real run here.
+Written on macOS without a Windows PC at hand (2026-12-15). Record each real run here.
+
+- 2026-12-16: `windows-host.ps1` ran on a Windows PC, run in the same session (step 3).
+  `powershell -File … -PublicKey (irm …)` was refused as not a public key line. Password SSH login is
+  off by design; log in with the key (`ssh scribe-win` after `windows.sh add`). `windows.sh check`,
+  `doctor` and `test` against the PC: not recorded yet.

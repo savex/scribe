@@ -235,6 +235,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- `workfiles/windows-remote-host.md`: run `windows-host.ps1` in the same session (`& .\windows-host.ps1`),
+  not through `powershell -File`, which can mangle the key; first real run recorded.
 - Security review: the macOS privilege split passed the sensor conformance suite as root on a Mac
   (read-only BPF descriptor) and in Sensors run 49617998961, with the install-script and `.pkg`
   checks (scribed as `_scribe`, the helper as root).
