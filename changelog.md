@@ -11,6 +11,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- `scripts/remote/windows.sh watch`: follow every remote command's output live from any terminal;
+  each command's output is also kept in `target/remote/<host>.log`.
 - `scribe kperf capture [section …] --every 1s --for 60s`: stores kperf's counters every step for a
   while (labelled `capture=<id>`), then stops by itself; `--stop`, `scribe kperf captures`,
   `scribe metrics show --capture <id>`, kperf option `capture_max` (default 10m). API
@@ -366,6 +368,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
 
 ### Fixed
+- Windows build warnings and a clippy error with Rust 1.100 (`let_unit_value` for the hangup signal,
+  an unused test import, `scribe-sensor-pcap` as a Linux-only dependency of the Linux sensor, an unused
+  workspace entry for `scribe-sensor-conformance`). `windows.sh`: the remote exit code comes through
+  (it was 1 for any failure) and PowerShell's CLIXML error records show as plain text.
 - kperf's eBPF probes load on Linux 5.8: no atomic instructions, which its verifier refuses
   (per-CPU counters instead).
 - The `scribe notify` restart test no longer fails on Windows when the old pipe instance is still

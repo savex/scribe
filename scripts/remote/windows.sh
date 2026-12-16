@@ -14,6 +14,13 @@
 #   scripts/remote/windows.sh doctor|build|test|check-all|service-test
 #                                                       sync, then scripts\build\windows.ps1 doctor / build /
 #                                                       test / check / service-test there
+#   scripts/remote/windows.sh watch [lines]             follow the output of every remote command, live, from
+#                                                       any terminal (also what a Claude session runs there);
+#                                                       Ctrl-C stops watching, not the command
+#
+# Every remote command's output (stdout and stderr) is also appended to target/remote/<host>.log,
+# between '=== <time> <command>' and '=== exit <status>' lines. PowerShell's CLIXML error records are
+# turned back into plain text on the way.
 #
 # Settings (environment):
 #   SCRIBE_WINDOWS_HOST  ssh host name (default scribe-win)
@@ -30,11 +37,33 @@ KEY=${SCRIBE_WINDOWS_KEY:-$HOME/.ssh/scribe_windows}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 SYNC_REF=refs/remote-sync/head
 RAW_URL=https://raw.githubusercontent.com/savex/scribe/main/scripts/remote/windows-host.ps1
+LOG_DIR=$ROOT/target/remote
+LOG=$LOG_DIR/$HOST.log
+LABEL=remote
 
 say() { printf '==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 [[ $DIR == *"'"* ]] && die "SCRIBE_WINDOWS_DIR must not contain a quote"
+
+# Windows PowerShell writes its error, warning and Write-Host records to a redirected stderr as CLIXML
+# (one '#< CLIXML' line, then XML). Write-Host text reaches stdout as well, so keep only the error
+# and warning text, decoded. Everything else passes through, line by line.
+clixml_text() {
+  perl -ne 'BEGIN { $| = 1 }
+    next if /^#< CLIXML/;
+    if (/^<Objs /) {
+      while (/<S S="(?:Error|Warning)">(.*?)<\/S>/gi) {
+        my $t = $1;
+        $t =~ s/_x000D__x000A_/\n/g;
+        $t =~ s/_x([0-9A-Fa-f]{4})_/chr(hex($1))/ge;
+        $t =~ s/&lt;/</g; $t =~ s/&gt;/>/g; $t =~ s/&quot;/"/g; $t =~ s/&apos;/\x27/g; $t =~ s/&amp;/&/g;
+        print $t;
+      }
+      next;
+    }
+    print'
+}
 
 # Run a PowerShell script on the PC. It goes as -EncodedCommand (UTF-16LE, base64) because Windows
 # OpenSSH hands commands to the login shell on a command line, which mangles quotes. Windows
@@ -49,8 +78,17 @@ remote() {
 function Must { if (\$LASTEXITCODE) { exit \$LASTEXITCODE } }
 $1"
   encoded=$(printf '%s' "$script" | iconv -f UTF-8 -t UTF-16LE | base64 | tr -d '\n')
-  ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" \
-    "powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded"
+  mkdir -p "$LOG_DIR"
+  printf '\n=== %s %s\n' "$(date '+%F %T')" "$LABEL" >>"$LOG"
+  # stdout and stderr stay apart (callers capture stdout); both are copied to the log. With pipefail
+  # the status is ssh's; 'exit $LASTEXITCODE' makes the login shell (PowerShell) pass on the script's
+  # own exit code instead of 1 for any failure.
+  local status=0
+  { { ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" \
+      "powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded; exit \$LASTEXITCODE" \
+      2>&1 1>&3 3>&-; } | clixml_text | tee -a "$LOG" >&2; } 3>&1 | tee -a "$LOG" || status=$?
+  printf '=== exit %s\n' "$status" >>"$LOG"
+  return "$status"
 }
 
 cmd_key() {
@@ -98,6 +136,7 @@ EOF
 }
 
 cmd_check() {
+  LABEL=check
   say "ssh $HOST"
   if ! ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" exit; then
     die "cannot log in to $HOST without a prompt: connect once with 'ssh $HOST' (new host key?) and check the key"
@@ -130,7 +169,15 @@ $svc = Get-Service scribed -ErrorAction SilentlyContinue
 } | Format-List'
 }
 
+cmd_watch() {
+  mkdir -p "$LOG_DIR"
+  touch "$LOG"
+  say "following $LOG (Ctrl-C stops watching; the remote command keeps running)"
+  tail -n "${1:-40}" -F "$LOG"
+}
+
 cmd_sync() {
+  LABEL=sync
   cd "$ROOT"
   local rev have bundle tmp
   # A commit of the working tree with uncommitted changes to tracked files, or HEAD when there are none;
@@ -172,6 +219,7 @@ git -C $Checkout clean -fdq; Must'
 
 cmd_run() {
   [[ $# -gt 0 ]] || die "usage: windows.sh run <PowerShell command>"
+  LABEL="run $*"
   remote "Set-Location \$Checkout
 $*
 exit \$LASTEXITCODE"
@@ -179,6 +227,7 @@ exit \$LASTEXITCODE"
 
 build_script() {
   cmd_sync
+  LABEL="windows.ps1 $1"
   remote "Set-Location \$Checkout
 & .\\scripts\\build\\windows.ps1 $1
 exit 0"
@@ -190,6 +239,7 @@ case ${1:-help} in
   check) cmd_check ;;
   sync) cmd_sync ;;
   run) shift; cmd_run "$@" ;;
+  watch) shift; cmd_watch "$@" ;;
   doctor | build | test | service-test) build_script "$1" ;;
   check-all) build_script check ;;
   help | -h | --help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//' ;;

@@ -103,6 +103,19 @@ scripts/remote/windows.sh check-all
 scripts/remote/windows.sh run 'cargo run -p scribe-cli -- status'
 ```
 
+To see what runs on the PC while it runs (your own commands, or a Claude session's), keep this
+open in a terminal tab:
+
+```bash
+scripts/remote/windows.sh watch
+```
+
+Every remote command's output is appended to `target/remote/scribe-win.log`, between
+`=== <time> <command>` and `=== exit <status>` lines, and `watch` follows that file (`watch 200`
+starts with the last 200 lines). Ctrl-C stops watching, not the command. It shows only what was
+started through `windows.sh` on this Mac. A command stops when its SSH connection closes: Windows
+OpenSSH ends every process a session started, so a job can't be left running on the PC.
+
 Each build command first runs `sync`: this checkout, with uncommitted changes to tracked files,
 goes over as a git bundle (only the new commits after the first time) into `~\reps\scribe` on the PC,
 checked out detached at `refs/remotes/mac/head`. Untracked files are not sent. Changes made on the PC

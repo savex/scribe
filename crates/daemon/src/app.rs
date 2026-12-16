@@ -370,8 +370,9 @@ struct Reloaded {
 
 #[cfg(unix)]
 type Hangup = Option<tokio::signal::unix::Signal>;
+/// No hangup signal outside Unix (a type of its own rather than `()`, so binding it is not a unit `let`).
 #[cfg(not(unix))]
-type Hangup = ();
+struct Hangup;
 
 #[cfg(unix)]
 fn hangup_signal() -> Hangup {
@@ -380,7 +381,9 @@ fn hangup_signal() -> Hangup {
 }
 
 #[cfg(not(unix))]
-fn hangup_signal() -> Hangup {}
+fn hangup_signal() -> Hangup {
+    Hangup
+}
 
 /// Completes on SIGHUP (Unix only).
 #[cfg(unix)]

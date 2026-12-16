@@ -2,7 +2,7 @@
 
 use std::time::{Duration, UNIX_EPOCH};
 
-use scribe_daemon::chain::{verify, Chain, ChainProblem, KEY_FILE};
+use scribe_daemon::chain::{verify, Chain, ChainProblem};
 use scribe_storage_api::{AlertRecord, AuditRecord, StoredEvent};
 
 fn audit(n: u64, message: &str) -> StoredEvent {
@@ -48,7 +48,7 @@ fn sealed_records_verify_and_continue_across_restarts() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(dir.path().join(KEY_FILE))
+        let mode = std::fs::metadata(dir.path().join(scribe_daemon::chain::KEY_FILE))
             .unwrap()
             .permissions()
             .mode();
