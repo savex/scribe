@@ -862,6 +862,15 @@ mod functional {
              [[storage.sinks]]\nname = \"metrics\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/metrics.db\"\nevents = [\"metric\"]\nretention = \"7d\"\n"
         ));
         assert!(apart.warnings.is_empty(), "{:?}", apart.warnings);
+        let with_perf = resolve_text(&format!(
+            "{kperf}[modules.kperf]\nperf = true\n\
+             [[storage.sinks]]\nname = \"history\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/events.db\"\nretention = \"\"\n"
+        ));
+        assert!(
+            with_perf.warnings[0].contains("about 208800 metric rows a day"),
+            "{:?}",
+            with_perf.warnings
+        );
         let without = resolve_text(
             "[[storage.sinks]]\nname = \"history\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/events.db\"\nretention = \"\"\n",
         );

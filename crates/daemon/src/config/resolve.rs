@@ -551,6 +551,9 @@ fn describe_options(options: &BackendOptions) -> String {
 /// with per-host values, and without.
 const KPERF_SAMPLES_WITH_HOSTS: u64 = 125;
 const KPERF_SAMPLES_WITHOUT_HOSTS: u64 = 21;
+/// Added by `perf = true` (step 4b): context switches, migrations, three hardware ratios, scribed's
+/// own three, and drops with up to 11 reasons, at most.
+const KPERF_PERF_SAMPLES: u64 = 20;
 /// Bytes per metric row on SQLite, index included (kperf spec 7).
 const METRIC_ROW_BYTES: u64 = 60;
 /// Longest retention for metrics before `--check-config` suggests a separate sink.
@@ -582,11 +585,14 @@ pub(crate) fn kperf_retention_warnings(config: &Config) -> Vec<String> {
         && value("hosts")
             .and_then(toml::Value::as_bool)
             .unwrap_or(true);
+    let perf = value("perf")
+        .and_then(toml::Value::as_bool)
+        .unwrap_or(false);
     let per_tick = if hosts {
         KPERF_SAMPLES_WITH_HOSTS
     } else {
         KPERF_SAMPLES_WITHOUT_HOSTS
-    };
+    } + if perf { KPERF_PERF_SAMPLES } else { 0 };
     let rows = per_tick * 86_400 / interval;
     let mb = rows * METRIC_ROW_BYTES / 1_000_000;
     config

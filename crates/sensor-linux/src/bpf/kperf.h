@@ -24,4 +24,15 @@ struct kperf_retransmit {
 	__u8 daddr[16];
 }; /* 40 bytes */
 
+/* skb_drop: packets the kernel dropped, per drop reason (5.17+), one array per CPU. Reasons at or
+ * past KPERF_DROP_OTHER count there; kernels without reasons count everything in
+ * KPERF_DROP_UNKNOWN. */
+#define KPERF_DROP_SLOTS 256
+#define KPERF_DROP_OTHER 254
+#define KPERF_DROP_UNKNOWN 255
+
+struct kperf_drops {
+	__u64 reasons[KPERF_DROP_SLOTS];
+}; /* 2048 bytes */
+
 #endif

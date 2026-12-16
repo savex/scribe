@@ -5,6 +5,7 @@ mod health;
 mod linux;
 mod macos;
 mod module;
+mod perf;
 mod probes;
 mod quality;
 mod rates;

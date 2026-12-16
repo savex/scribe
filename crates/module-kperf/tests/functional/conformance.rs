@@ -47,6 +47,16 @@ fn kperf_module_conforms() {
             contains: "cpu_pressure must be between 0 and 100",
         },
         BadConfig {
+            text: "[modules.kperf.sections]\ncpu = \"log\"\n",
+            line: 2,
+            contains: "cpu = \"log\" needs perf = true",
+        },
+        BadConfig {
+            text: "[modules.kperf]\nperf = true\nperf_hardware = \"sometimes\"\n",
+            line: 3,
+            contains: "unknown variant",
+        },
+        BadConfig {
             text: "[modules.kperf]\ncounters = true\n",
             line: 2,
             contains: "unknown field `counters`",

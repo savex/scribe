@@ -7,6 +7,7 @@
 //! The daemon offers a host only to modules whose manifest declares [`Privilege::Bpf`]
 //! ([`crate::Privilege`]), and only on systems with one (Linux).
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use crate::Retransmit;
@@ -15,8 +16,18 @@ use crate::Retransmit;
 pub const RUNQLAT: &str = "runqlat";
 /// Every TCP segment the kernel sends again (`tcp:tcp_retransmit_skb`), with its addresses.
 pub const TCP_RETRANSMIT: &str = "tcp_retransmit";
+/// Packets the kernel dropped (`kfree_skb`), counted per drop reason (5.17+; earlier kernels give
+/// one count, [`DROP_UNKNOWN`]).
+pub const SKB_DROP: &str = "skb_drop";
+/// System-wide perf counters (`perf_event_open`, counting only), one group per CPU: software
+/// (`ctx_switches`, `cpu_migrations`) and, with [`ProbeOptions::hardware`] on a machine with a
+/// PMU, `cycles`, `instructions`, `cache_references`, `cache_misses`, `branches`,
+/// `branch_misses`.
+pub const PERF: &str = "perf";
 /// The probes a host knows.
-pub const PROBES: [&str; 2] = [RUNQLAT, TCP_RETRANSMIT];
+pub const PROBES: [&str; 4] = [RUNQLAT, TCP_RETRANSMIT, SKB_DROP, PERF];
+/// [`SKB_DROP`]'s key on kernels without drop reasons.
+pub const DROP_UNKNOWN: &str = "unknown";
 
 /// Buckets of [`ProbeReading::Histogram`]: bucket `k` counts values below `2^(k+1)` µs and at
 /// least `2^k` (bucket 0: below 2 µs); the last also takes everything longer.
@@ -27,6 +38,8 @@ pub const HISTOGRAM_BUCKETS: usize = 27;
 pub struct ProbeOptions {
     /// `runqlat`: only the threads of this process (`runq_scope = "scribed"`); `None`: all.
     pub tgid: Option<u32>,
+    /// `perf`: also the hardware counters, where the machine has a PMU.
+    pub hardware: bool,
 }
 
 /// What one read of a probe gives.
@@ -37,6 +50,10 @@ pub enum ProbeReading {
     /// Retransmitted segments since the last read, and how many the kernel couldn't hand over
     /// since the probe was attached (ring buffer full).
     Retransmits { events: Vec<Retransmit>, lost: u64 },
+    /// Named counts since the probe was attached (cumulative): drop reasons for [`SKB_DROP`],
+    /// events for [`PERF`]. A count missing from one reading has no value this time (a perf group
+    /// that ran under 10 % of the time).
+    Counters(BTreeMap<String, u64>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

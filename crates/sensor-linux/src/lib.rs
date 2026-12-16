@@ -16,6 +16,7 @@
 
 use std::time::Duration;
 
+pub mod perf;
 pub mod probes;
 pub mod record;
 

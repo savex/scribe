@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) implemented 2026-12-16, step 4b not started (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) implemented 2026-12-16 without cgroup counters (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -591,6 +591,47 @@ and after tell "no retransmit was forced" from "no event for it".
   skips on such kernels, except where `SCRIBE_REQUIRE_SOCK_DIAG` is set (the Tests workflow on
   Linux), so CI proves the real dump: passed on `ubuntu-latest` in Tests run `49648722506`
   (2026-12-15).
+
+**Step 4b (2026-12-16):** perf counters, drops by reason, scribed's own cost.
+
+- **Probe host (additive):** two more probes by name. `perf`: `perf_event_open` in counting mode,
+  system-wide, one group per online CPU, opened on the privileged side (the keeper's
+  `CAP_PERFMON`, like the eBPF probes) with no thread to hold them; groups: software
+  (`ctx_switches`, `cpu_migrations`) and with `ProbeOptions.hardware` three hardware pairs
+  (cycles / instructions, cache references / misses, branches / misses), pairs so each fits the PMU
+  and its ratio is measured over the same time. Values scaled by enabled / running; a group that
+  ran under 10 % on any CPU, or misses a CPU, gives no values that read. `ProbeReading::Counters`
+  (cumulative, by name) plus key `pmu` (1 / 0) with hardware wanted. `EACCES` / `EPERM` on the
+  first software counter gives the section 11.1 message (with the paranoid level when above 2).
+  The `perf_event_attr` is written by hand (72 bytes, `PERF_ATTR_SIZE_VER1`), no
+  `perf-event-open-sys`: no new dependency and no MSRV question. CPUs coming online later are
+  counted from the next open (reload or wake-up), not the next tick.
+- **`skb_drop` (eBPF, not a tracepoint count):** `tp_btf/kfree_skb` counts per CPU into
+  `skb_drops[reason]` (256 slots, reasons ≥ 254 as `other`); the loader tries the program that reads
+  the reason argument and falls back to `skb_drop_any` (reason `unknown`) where the verifier
+  refuses it (before 5.17). Names from the kernel BTF `enum skb_drop_reason`
+  (`SKB_DROP_REASON_NO_SOCKET` → `no_socket`), read on the module side. The tracepoint count of
+  section 2.4 would need tracefs ids read as root; the eBPF probe gives the total and the reasons
+  in one. `consume_skb` (normal frees, `SKB_CONSUMED`) isn't seen.
+- **Self counters from `getrusage(RUSAGE_SELF)`**, not perf: one call covers every thread of
+  scribed (a perf counter on the process counts one thread unless opened per thread), needs nothing
+  and works on macOS too. `kperf.self_task_clock_ms` is CPU ms per second (user + system),
+  `self_ctx_switches` and `self_page_faults` per second.
+- **Config and sections:** `perf = false`, `perf_hardware = "auto" | "off"`; `cpu` can now be
+  logged and needs `perf = true` (config error otherwise). `perf` probe with `sched` or `cpu` logged
+  (hardware with `cpu` and `auto`); `skb_drop` with `net` logged; self cost with `cpu`. Series:
+  `kperf.ctx_switches`, `kperf.cpu_migrations` (sched), `kperf.ipc`, `kperf.cache_miss_ratio`,
+  `kperf.branch_miss_ratio`, `kperf.self_*` (cpu), `kperf.skb_drops` total and `{reason}` top 10 per
+  interval plus `(other)` (net); `--check-config` counts 20 more samples per interval.
+- **Refused counters are a health warning**, not a refused option (section 11.1 said refuse
+  `perf = true` at start and on reload): `configure` runs before the probe host is reachable, and
+  the rest of `perf` (drops, own cost) still works. `scribe kperf status` shows `perf failed: …`
+  and `pmu` (`yes`, `no PMU`, `off`).
+- **Not in this step:** `perf_cgroups` (per-service counters), and the manual PMU check of question
+  6 (needs bare metal).
+- **Checked:** decoding and scaling tests on every system; the module with a fake host; in the
+  Linux container (6.18, arm64 VM, paranoid 2, root): software counters move, `pmu` 0 and no
+  hardware values, 20 UDP datagrams to a closed port counted as 20 `no_socket` drops.
 
 **Step 6 (2026-12-16):** health checks.
 

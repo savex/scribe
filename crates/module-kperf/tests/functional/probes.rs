@@ -113,7 +113,8 @@ mod runqlat {
         assert!(opened.contains(&(
             RUNQLAT.into(),
             ProbeOptions {
-                tgid: Some(std::process::id())
+                tgid: Some(std::process::id()),
+                hardware: false,
             }
         )));
         tick(&mut m, &clock);
@@ -139,7 +140,13 @@ mod runqlat {
             .filter(|(n, _)| n == RUNQLAT)
             .collect();
         assert_eq!(runqs.len(), 2);
-        assert_eq!(runqs[1].1, ProbeOptions { tgid: None });
+        assert_eq!(
+            runqs[1].1,
+            ProbeOptions {
+                tgid: None,
+                hardware: false
+            }
+        );
         assert_eq!(
             m.effective_config().unwrap()["runq_scope"].as_str(),
             Some("all")

@@ -9,6 +9,10 @@
  * tcp_retransmit: tp_btf/tcp_retransmit_skb writes the socket's addresses to the `retransmits`
  *                 ring buffer for every segment sent again (data and SYN); `retrans_lost` counts
  *                 records the full ring buffer couldn't take, per CPU.
+ * skb_drop:       tp_btf/kfree_skb counts dropped packets per drop reason into a per-CPU array
+ *                 (`skb_drops`, mmapable). `skb_drop` reads the reason argument (5.17+); kernels
+ *                 before it get `skb_drop_any`, which counts every drop as unknown. Normal frees
+ *                 go through consume_skb and aren't seen.
  *
  * No atomic instructions: each CPU writes only its own entries (kernel 5.8 refuses the atomics
  * clang emits for -mcpu=v3).
@@ -210,4 +214,44 @@ int BPF_PROG(tcp_retransmit, const struct sock *sk, const struct sk_buff *skb)
 			*lost += 1;
 	}
 	return 0;
+}
+
+/* ---- skb_drop ---- */
+
+struct {
+	__uint(type, BPF_MAP_TYPE_ARRAY);
+	__uint(max_entries, KPERF_MAX_CPUS);
+	__uint(map_flags, BPF_F_MMAPABLE);
+	__type(key, __u32);
+	__type(value, struct kperf_drops);
+} skb_drops SEC(".maps");
+
+static __always_inline int count_drop(__u32 slot)
+{
+	__u32 cpu = bpf_get_smp_processor_id();
+	if (cpu >= KPERF_MAX_CPUS)
+		return 0;
+	struct kperf_drops *drops = bpf_map_lookup_elem(&skb_drops, &cpu);
+	if (!drops)
+		return 0;
+	if (slot >= KPERF_DROP_SLOTS)
+		slot = KPERF_DROP_UNKNOWN;
+	/* This CPU's own array: no atomic needed (see runqlat). */
+	drops->reasons[slot] += 1;
+	return 0;
+}
+
+SEC("tp_btf/kfree_skb")
+int BPF_PROG(skb_drop, struct sk_buff *skb, void *location, int reason)
+{
+	__u32 slot = reason;
+	if (slot >= KPERF_DROP_OTHER)
+		slot = KPERF_DROP_OTHER;
+	return count_drop(slot);
+}
+
+SEC("tp_btf/kfree_skb")
+int BPF_PROG(skb_drop_any, struct sk_buff *skb, void *location)
+{
+	return count_drop(KPERF_DROP_UNKNOWN);
 }

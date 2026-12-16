@@ -41,7 +41,7 @@ pub struct Sample {
 }
 
 impl Sample {
-    fn new(name: &'static str, value: f64) -> Self {
+    pub(crate) fn new(name: &'static str, value: f64) -> Self {
         Self {
             name,
             labels: Vec::new(),
@@ -49,7 +49,7 @@ impl Sample {
         }
     }
 
-    fn with(mut self, key: &'static str, value: &str) -> Self {
+    pub(crate) fn with(mut self, key: &'static str, value: &str) -> Self {
         self.labels.push((key, value.to_owned()));
         self
     }

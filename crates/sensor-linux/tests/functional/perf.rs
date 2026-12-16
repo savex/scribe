@@ -1,0 +1,134 @@
+//! kperf's perf counters and drop reasons (kperf spec 2.4): the attr layout, group reads and
+//! their scaling, the CPU list, drop-reason names and the per-CPU drop arrays.
+
+use std::collections::BTreeMap;
+
+use scribe_sensor_linux::perf::{
+    add_group, attr, decode_group, denied, drop_counters, parse_cpu_list, reason_name, scaled,
+    sum_drops, GroupRead, ATTR_SIZE, DROPS_SIZE, DROP_OTHER, DROP_UNKNOWN, HARDWARE, SOFTWARE,
+};
+
+fn word(b: &[u8], at: usize) -> u64 {
+    u64::from_ne_bytes(b[at..at + 8].try_into().unwrap())
+}
+
+#[test]
+fn the_attr_counts_one_event_with_group_reads_and_no_sampling() {
+    let a = attr(1, 3);
+    assert_eq!(u32::from_ne_bytes(a[0..4].try_into().unwrap()), 1);
+    assert_eq!(
+        u32::from_ne_bytes(a[4..8].try_into().unwrap()),
+        ATTR_SIZE as u32
+    );
+    assert_eq!(word(&a, 8), 3, "config");
+    assert_eq!(word(&a, 16), 0, "no sample period");
+    assert_eq!(word(&a, 24), 0, "no sample type");
+    assert_eq!(word(&a, 32), 1 | 2 | 8, "enabled, running, group");
+    assert_eq!(
+        word(&a, 40),
+        1 << 6,
+        "only exclude_hv; enabled from the start"
+    );
+}
+
+fn group_bytes(enabled: u64, running: u64, values: &[u64]) -> Vec<u8> {
+    let mut b = Vec::new();
+    for w in [values.len() as u64, enabled, running]
+        .into_iter()
+        .chain(values.iter().copied())
+    {
+        b.extend_from_slice(&w.to_ne_bytes());
+    }
+    b
+}
+
+#[test]
+fn group_reads_decode_and_scale_to_the_enabled_time() {
+    let read = decode_group(&group_bytes(1_000, 500, &[10, 20])).unwrap();
+    assert_eq!(
+        read,
+        GroupRead {
+            enabled: 1_000,
+            running: 500,
+            values: vec![10, 20]
+        }
+    );
+    assert_eq!(scaled(&read), Some(vec![20, 40]));
+    assert!(
+        decode_group(&group_bytes(1, 1, &[1, 2])[..30]).is_none(),
+        "short"
+    );
+    let rarely = GroupRead {
+        enabled: 1_000,
+        running: 99,
+        values: vec![5],
+    };
+    assert_eq!(scaled(&rarely), None, "ran under 10 % of the time");
+    let never_enabled = GroupRead {
+        enabled: 0,
+        running: 0,
+        values: vec![0],
+    };
+    assert_eq!(scaled(&never_enabled), Some(vec![0]));
+}
+
+#[test]
+fn groups_sum_over_cpus_or_give_nothing() {
+    let read = |a, b| {
+        Some(GroupRead {
+            enabled: 10,
+            running: 10,
+            values: vec![a, b],
+        })
+    };
+    let mut out = BTreeMap::new();
+    add_group(&mut out, SOFTWARE, &[read(5, 1), read(7, 2)]);
+    assert_eq!(out["ctx_switches"], 12);
+    assert_eq!(out["cpu_migrations"], 3);
+    let mut partial = BTreeMap::new();
+    add_group(&mut partial, HARDWARE[0], &[read(5, 1), None]);
+    assert!(
+        partial.is_empty(),
+        "a CPU without a reading leaves the whole group out"
+    );
+}
+
+#[test]
+fn cpu_lists_and_refusals() {
+    assert_eq!(parse_cpu_list("0-3,6,8-9\n"), [0, 1, 2, 3, 6, 8, 9]);
+    assert_eq!(parse_cpu_list("0"), [0]);
+    assert!(parse_cpu_list("").is_empty());
+    assert!(parse_cpu_list("x-y").is_empty());
+    assert!(denied(Some(3)).contains("kernel.perf_event_paranoid = 3"));
+    assert!(denied(Some(3)).contains("sysctl kernel.perf_event_paranoid=2"));
+    assert!(denied(Some(2)).contains("CAP_PERFMON"));
+}
+
+#[test]
+fn drop_reasons_are_named_and_summed_over_cpus() {
+    assert_eq!(reason_name("SKB_DROP_REASON_NO_SOCKET"), "no_socket");
+    assert_eq!(reason_name("SKB_CONSUMED"), "skb_consumed");
+    let mut region = vec![0u8; 2 * DROPS_SIZE];
+    let mut put = |cpu: usize, slot: usize, n: u64| {
+        let at = cpu * DROPS_SIZE + slot * 8;
+        region[at..at + 8].copy_from_slice(&n.to_ne_bytes());
+    };
+    put(0, 2, 5);
+    put(1, 2, 1);
+    put(1, 77, 3);
+    put(0, DROP_OTHER, 4);
+    put(1, DROP_UNKNOWN, 9);
+    let slots = sum_drops(&region);
+    assert_eq!(slots[2], 6);
+    let names = BTreeMap::from([(2, "no_socket".to_owned())]);
+    let counters = drop_counters(&slots, &names);
+    assert_eq!(
+        counters,
+        BTreeMap::from([
+            ("no_socket".to_owned(), 6),
+            ("other".to_owned(), 4),
+            ("reason_77".to_owned(), 3),
+            ("unknown".to_owned(), 9),
+        ])
+    );
+}

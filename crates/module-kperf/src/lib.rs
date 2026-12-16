@@ -31,12 +31,16 @@
 //! from every retransmitted segment instead of the sockets' counters. The module reads them
 //! without privileges; it declares `Privilege::Bpf` for the host to load them.
 //!
+//! With `perf = true` ([`perf`]): Linux perf counters (context switches, migrations, IPC and miss
+//! ratios with a PMU), packet drops by reason and scribed's own cost.
+//!
 //! Nothing is kept across restarts: after a start or a wake-up the first reading is only the
 //! baseline for the next interval.
 
 pub mod health;
 pub mod linux;
 pub mod macos;
+pub mod perf;
 pub mod probes;
 pub mod quality;
 pub mod snapshot;
@@ -155,8 +159,35 @@ impl RunqScope {
     }
 }
 
-/// Sections this version can log.
-const LOGGABLE: [&str; 2] = ["net", "sched"];
+/// Sections this version can log; `cpu` only with `perf = true`.
+const LOGGABLE: [&str; 3] = ["net", "sched", "cpu"];
+
+/// `perf_hardware` (spec 2.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PerfHardware {
+    /// Hardware counters where the machine has a PMU.
+    Auto,
+    Off,
+}
+
+impl PerfHardware {
+    fn as_str(self) -> &'static str {
+        match self {
+            PerfHardware::Auto => "auto",
+            PerfHardware::Off => "off",
+        }
+    }
+}
+
+/// The perf and drop probes and scribed's own usage (step 4b), behind one lock.
+#[derive(Default)]
+struct PerfState {
+    perf: perf::Counted,
+    drops: perf::Counted,
+    /// The last `getrusage` and when.
+    usage: Option<(SystemTime, perf::SelfUsage)>,
+}
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -169,6 +200,8 @@ struct Section {
     runq_scope: RunqScope,
     sections: Sections,
     health: health::HealthConfig,
+    perf: bool,
+    perf_hardware: PerfHardware,
 }
 
 impl Default for Section {
@@ -182,6 +215,8 @@ impl Default for Section {
             runq_scope: RunqScope::Scribed,
             sections: Sections::default(),
             health: health::HealthConfig::default(),
+            perf: false,
+            perf_hardware: PerfHardware::Auto,
         }
     }
 }
@@ -225,6 +260,10 @@ pub struct KperfModule {
     /// Health checks (spec 8).
     health_config: health::HealthConfig,
     checks: health::Checks,
+    /// `perf` and `perf_hardware` (step 4b).
+    perf: bool,
+    perf_hardware: PerfHardware,
+    perf_state: Mutex<PerfState>,
 }
 
 /// What one tick emitted.
@@ -274,6 +313,7 @@ impl KperfModule {
         let mut manifest = Manifest::new(ID, 1, "system network counters and load");
         manifest.metrics.extend(METRICS);
         manifest.metrics.extend(quality::METRICS);
+        manifest.metrics.extend(perf::METRICS);
         let section = Section::default();
         Self {
             manifest,
@@ -298,6 +338,9 @@ impl KperfModule {
             socket_error: None,
             health_config: section.health.clone(),
             checks: health::Checks::default(),
+            perf: section.perf,
+            perf_hardware: section.perf_hardware,
+            perf_state: Mutex::new(PerfState::default()),
         }
     }
 
@@ -323,8 +366,29 @@ impl KperfModule {
     fn wanted_probes(&self) -> (Option<ProbeOptions>, bool) {
         let runq = (self.sections.sched == Mode::Log).then(|| ProbeOptions {
             tgid: (self.runq_scope == RunqScope::Scribed).then(std::process::id),
+            hardware: false,
         });
         (runq, self.hosts)
+    }
+
+    /// The perf and drop probes the configuration wants (step 4b).
+    fn wanted_perf(&self) -> (Option<ProbeOptions>, Option<ProbeOptions>) {
+        if !self.perf {
+            return (None, None);
+        }
+        let s = &self.sections;
+        (
+            perf::perf_options(
+                s.sched == Mode::Log,
+                s.cpu == Mode::Log,
+                self.perf_hardware == PerfHardware::Auto,
+            ),
+            perf::drop_options(s.net == Mode::Log),
+        )
+    }
+
+    fn perf_state(&mut self) -> &mut PerfState {
+        self.perf_state.get_mut().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Opens and closes probes to match the configuration (while running).
@@ -332,11 +396,60 @@ impl KperfModule {
         if self.paused {
             return;
         }
-        let Some(host) = self.ctx.as_ref().map(|c| c.probes.clone()) else {
+        let Some((host, now)) = self.ctx.as_ref().map(|c| (c.probes.clone(), c.now())) else {
             return;
         };
         let (runq, retrans) = self.wanted_probes();
         self.probes().sync(host.as_deref(), runq, retrans);
+        let (want_perf, want_drops) = self.wanted_perf();
+        let self_cost = self.perf && self.sections.cpu == Mode::Log;
+        let state = self.perf_state();
+        state.perf.sync(
+            host.as_deref(),
+            scribe_module_api::probe::PERF,
+            want_perf,
+            now,
+        );
+        state.drops.sync(
+            host.as_deref(),
+            scribe_module_api::probe::SKB_DROP,
+            want_drops,
+            now,
+        );
+        if !self_cost {
+            state.usage = None;
+        } else if state.usage.is_none() {
+            state.usage = perf::self_usage().map(|u| (now, u));
+        }
+    }
+
+    fn close_perf(&mut self) {
+        let state = self.perf_state();
+        state.perf.close();
+        state.drops.close();
+        state.usage = None;
+    }
+
+    /// This interval's perf, drop and self samples (step 4b).
+    fn perf_samples(&mut self, now: SystemTime) -> Vec<Sample> {
+        let sched = self.sections.sched == Mode::Log;
+        let cpu = self.sections.cpu == Mode::Log;
+        let state = self.perf_state();
+        let mut out = Vec::new();
+        if let Some(c) = state.perf.take(scribe_module_api::probe::PERF, now) {
+            out.extend(perf::perf_samples(&c.before, &c.now, c.elapsed, sched, cpu));
+        }
+        if let Some(c) = state.drops.take(scribe_module_api::probe::SKB_DROP, now) {
+            out.extend(perf::drop_samples(&c.before, &c.now, c.elapsed));
+        }
+        if let Some((then, before)) = state.usage {
+            if let Some(cur) = perf::self_usage() {
+                let elapsed = now.duration_since(then).unwrap_or_default();
+                out.extend(perf::self_samples(&before, &cur, elapsed));
+                state.usage = Some((now, cur));
+            }
+        }
+        out
     }
 
     /// Hands the `tcp_retransmit` probe's events to the per-connection counts; whether the probe
@@ -354,7 +467,10 @@ impl KperfModule {
 
     /// Adds probe warnings to a healthy state.
     fn probe_health(&mut self) {
-        let warnings = self.probes().warnings();
+        let mut warnings = self.probes().warnings();
+        let state = self.perf_state();
+        warnings.extend(state.perf.warnings());
+        warnings.extend(state.drops.warnings());
         if !warnings.is_empty() && self.health == ModuleHealth::Healthy {
             self.health = ModuleHealth::Degraded(warnings.join("; "));
         }
@@ -472,6 +588,13 @@ impl Module for KperfModule {
             )
             .into());
         }
+        if section.sections.cpu == Mode::Log && !section.perf {
+            return Err(SectionError::new(
+                "[modules.kperf.sections] cpu = \"log\" needs perf = true in [modules.kperf]",
+                doc.span_of(&["modules", ID, "sections", "cpu"]),
+            )
+            .into());
+        }
         if let Err((key, message)) = section.health.check() {
             return Err(
                 SectionError::new(message, doc.span_of(&["modules", ID, "health", key])).into(),
@@ -493,12 +616,16 @@ impl Module for KperfModule {
         self.by_process = section.by_process;
         self.runq_scope = section.runq_scope;
         self.sections = section.sections;
+        self.perf = section.perf;
+        self.perf_hardware = section.perf_hardware;
         let (runq, retrans) = self.wanted_probes();
-        self.manifest.needs.privileges = if runq.is_some() || retrans {
-            vec![Privilege::Bpf]
-        } else {
-            Vec::new()
-        };
+        let (want_perf, want_drops) = self.wanted_perf();
+        self.manifest.needs.privileges =
+            if runq.is_some() || retrans || want_perf.is_some() || want_drops.is_some() {
+                vec![Privilege::Bpf]
+            } else {
+                Vec::new()
+            };
         self.sync_probes();
         Ok(Reload::Live)
     }
@@ -515,6 +642,7 @@ impl Module for KperfModule {
         self.paused = true;
         self.prev = None;
         self.probes().close();
+        self.close_perf();
         self.quality().clear();
         self.sockets().clear();
     }
@@ -531,6 +659,7 @@ impl Module for KperfModule {
         self.prev = None;
         self.checks.clear();
         self.probes().close();
+        self.close_perf();
         self.quality().clear();
         self.sockets().clear();
     }
@@ -548,6 +677,7 @@ impl Module for KperfModule {
     fn details(&self) -> Option<serde_json::Value> {
         let probes = self.probes.lock().unwrap_or_else(|p| p.into_inner());
         let (runq, retrans_probe) = probes.states();
+        let perf_state = self.perf_state.lock().unwrap_or_else(|p| p.into_inner());
         let sections: serde_json::Map<String, serde_json::Value> = self
             .sections
             .all()
@@ -587,7 +717,14 @@ impl Module for KperfModule {
             "probes": {
                 "runqlat": runq.describe(),
                 "tcp_retransmit": retrans_probe.describe(),
+                "perf": perf_state.perf.state.describe(),
+                "skb_drop": perf_state.drops.state.describe(),
             },
+            "perf": self.perf,
+            "pmu": perf::pmu_state(
+                &perf_state.perf,
+                self.perf && self.sections.cpu == Mode::Log && self.perf_hardware == PerfHardware::Auto,
+            ),
         });
         if let Some((at, counts)) = self.last_tick {
             out["last_tick_ms"] = at
@@ -622,6 +759,11 @@ impl Module for KperfModule {
             toml::Value::Integer(i64::try_from(self.top_hosts).unwrap_or(i64::MAX)),
         );
         table.insert("by_process".into(), toml::Value::Boolean(self.by_process));
+        table.insert("perf".into(), toml::Value::Boolean(self.perf));
+        table.insert(
+            "perf_hardware".into(),
+            toml::Value::String(self.perf_hardware.as_str().into()),
+        );
         table.insert(
             "runq_scope".into(),
             toml::Value::String(self.runq_scope.as_str().into()),
@@ -724,6 +866,7 @@ impl Source for KperfModule {
         } else {
             Vec::new()
         };
+        let perf_samples = self.perf_samples(now);
         if self.hosts {
             if let Some(warning) = self.read_sockets(false) {
                 if self.health == ModuleHealth::Healthy {
@@ -771,11 +914,16 @@ impl Source for KperfModule {
                 .map(|(_, v)| v.as_str())
                 .collect();
             let counts = TickCounts {
-                samples: counters.len() + runq.len() + hosts.len(),
+                samples: counters.len() + runq.len() + hosts.len() + perf_samples.len(),
                 hosts: hosts_seen.len(),
             };
             self.last_tick = Some((now, counts));
-            for s in counters.into_iter().chain(runq).chain(hosts) {
+            for s in counters
+                .into_iter()
+                .chain(runq)
+                .chain(perf_samples)
+                .chain(hosts)
+            {
                 ctx.emitter.metric(MetricSample {
                     ts: now,
                     module: ID.into(),

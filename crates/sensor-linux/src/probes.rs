@@ -156,7 +156,9 @@ mod host {
 
     use libbpf_rs::skel::{OpenSkel, SkelBuilder};
     use libbpf_rs::Link;
-    use scribe_module_api::probe::{RUNQLAT, TCP_RETRANSMIT};
+    use std::collections::BTreeMap;
+
+    use scribe_module_api::probe::{PERF, RUNQLAT, SKB_DROP, TCP_RETRANSMIT};
     use scribe_module_api::{Probe, ProbeError, ProbeHost, ProbeOptions, ProbeReading};
 
     use super::*;
@@ -186,7 +188,10 @@ mod host {
 
     impl ProbeHost for LinuxProbeHost {
         fn open(&self, name: &str, options: &ProbeOptions) -> Result<Box<dyn Probe>, ProbeError> {
-            if name != RUNQLAT && name != TCP_RETRANSMIT {
+            if name == PERF {
+                return self.open_perf(options.hardware);
+            }
+            if ![RUNQLAT, TCP_RETRANSMIT, SKB_DROP].contains(&name) {
                 return Err(ProbeError::Unknown(name.to_owned()));
             }
             let (tx, rx) = mpsc::sync_channel::<Result<Loaded, String>>(1);
@@ -217,11 +222,37 @@ mod host {
                 stop: Some(stop),
                 thread: Some(thread),
             };
-            Ok(if name == RUNQLAT {
-                Box::new(RunqProbe::new(&fds[0], keep).map_err(read_error)?)
-            } else {
-                Box::new(RetransmitProbe::new(&fds[0], &fds[1], keep).map_err(read_error)?)
+            Ok(match name {
+                RUNQLAT => Box::new(RunqProbe::new(&fds[0], keep).map_err(read_error)?),
+                SKB_DROP => Box::new(DropProbe::new(&fds[0], keep).map_err(read_error)?),
+                _ => Box::new(RetransmitProbe::new(&fds[0], &fds[1], keep).map_err(read_error)?),
             })
+        }
+    }
+
+    impl LinuxProbeHost {
+        /// Perf counters need no thread: the privileged side opens them and the descriptors
+        /// count until dropped.
+        fn open_perf(&self, hardware: bool) -> Result<Box<dyn Probe>, ProbeError> {
+            let (tx, rx) = mpsc::sync_channel(1);
+            (self.runner)(Box::new(move || {
+                let _ = tx.send(crate::perf::open_counters(hardware));
+            }));
+            let counters = rx
+                .recv()
+                .map_err(|_| ProbeError::Unavailable("the privileged side is gone".into()))?
+                .map_err(ProbeError::Unavailable)?;
+            Ok(Box::new(PerfProbe { counters }))
+        }
+    }
+
+    struct PerfProbe {
+        counters: crate::perf::PerfCounters,
+    }
+
+    impl Probe for PerfProbe {
+        fn read(&mut self) -> Result<ProbeReading, ProbeError> {
+            Ok(ProbeReading::Counters(self.counters.read()))
         }
     }
 
@@ -233,7 +264,13 @@ mod host {
     /// probe is dropped.
     fn hold(name: &str, options: &ProbeOptions, tx: mpsc::SyncSender<Result<Loaded, String>>) {
         let mut object = MaybeUninit::uninit();
-        let attached = attach(name, options, &mut object);
+        let mut fallback = MaybeUninit::uninit();
+        let attached = match attach(name, options, true, &mut object) {
+            // Kernels before 5.17 have no drop reason argument: count drops without it.
+            Err(first) if name == SKB_DROP => attach(name, options, false, &mut fallback)
+                .map_err(|second| format!("{first}; without reasons: {second}")),
+            other => other,
+        };
         let (links, fds) = match attached {
             Ok(a) => a,
             Err(e) => {
@@ -253,6 +290,7 @@ mod host {
     fn attach(
         name: &str,
         options: &ProbeOptions,
+        reasons: bool,
         object: &mut MaybeUninit<libbpf_rs::OpenObject>,
     ) -> Result<(Vec<Link>, Vec<OwnedFd>), String> {
         let fail = |what: &str, e: libbpf_rs::Error| format!("{name}: {what}: {e}");
@@ -260,14 +298,19 @@ mod host {
             .open(object)
             .map_err(|e| fail("open", e))?;
         let runq = name == RUNQLAT;
+        let retrans = name == TCP_RETRANSMIT;
+        let drop = name == SKB_DROP;
         open.progs.runq_wakeup.set_autoload(runq);
         open.progs.runq_wakeup_new.set_autoload(runq);
         open.progs.runq_switch.set_autoload(runq);
-        open.progs.tcp_retransmit.set_autoload(!runq);
+        open.progs.tcp_retransmit.set_autoload(retrans);
+        open.progs.skb_drop.set_autoload(drop && reasons);
+        open.progs.skb_drop_any.set_autoload(drop && !reasons);
         let _ = open.maps.runq_hist.set_autocreate(runq);
         let _ = open.maps.runq_start.set_autocreate(runq);
-        let _ = open.maps.retransmits.set_autocreate(!runq);
-        let _ = open.maps.retrans_lost.set_autocreate(!runq);
+        let _ = open.maps.retransmits.set_autocreate(retrans);
+        let _ = open.maps.retrans_lost.set_autocreate(retrans);
+        let _ = open.maps.skb_drops.set_autocreate(drop);
         if let Some(rodata) = open.maps.rodata_data.as_deref_mut() {
             rodata.targ_tgid = options.tgid.unwrap_or(0);
         }
@@ -292,6 +335,14 @@ mod host {
                     .map_err(|e| fail("attach sched_switch", e))?,
             ];
             (links, vec![dup(skel.maps.runq_hist.as_fd())?])
+        } else if drop {
+            let prog = if reasons {
+                &skel.progs.skb_drop
+            } else {
+                &skel.progs.skb_drop_any
+            };
+            let links = vec![prog.attach().map_err(|e| fail("attach kfree_skb", e))?];
+            (links, vec![dup(skel.maps.skb_drops.as_fd())?])
         } else {
             let links = vec![skel
                 .progs
@@ -402,6 +453,34 @@ mod host {
         fn read(&mut self) -> Result<ProbeReading, ProbeError> {
             let region = &self.hist.bytes()[..MAX_CPUS * RUNQ_HIST_SIZE];
             Ok(ProbeReading::Histogram(sum_histograms(region)))
+        }
+    }
+
+    struct DropProbe {
+        drops: Mapping,
+        names: BTreeMap<u32, String>,
+        _keep: Keep,
+    }
+
+    impl DropProbe {
+        fn new(fd: &OwnedFd, keep: Keep) -> std::io::Result<Self> {
+            let len = round_up(MAX_CPUS * crate::perf::DROPS_SIZE, page());
+            Ok(Self {
+                drops: Mapping::new(fd, len, 0, false)?,
+                names: crate::perf::drop_reason_names(),
+                _keep: keep,
+            })
+        }
+    }
+
+    impl Probe for DropProbe {
+        fn read(&mut self) -> Result<ProbeReading, ProbeError> {
+            let region = &self.drops.bytes()[..MAX_CPUS * crate::perf::DROPS_SIZE];
+            let slots = crate::perf::sum_drops(region);
+            Ok(ProbeReading::Counters(crate::perf::drop_counters(
+                &slots,
+                &self.names,
+            )))
         }
     }
 

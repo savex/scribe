@@ -141,10 +141,15 @@ query = "redact_values"
 #                         # max per interval; measured from packets, so not with ETW without Npcap
 # top_hosts = 20          # 1 to 200; hosts (and resolvers) past this are reported as "(other)"
 # by_process = false      # also label host times with the program
+# perf = false            # Linux: perf counters (context switches, migrations; with cpu = "log"
+#                         # IPC and miss ratios where there is a PMU) and packet drops by reason
+#                         # (net = "log"); scribed's own CPU time, switches and faults (cpu = "log")
+# perf_hardware = "auto"  # "auto" (with a PMU) or "off"
 # [modules.kperf.sections]  # "off", "demand" (live views, later) or "log"
 # net = "log"             # TCP, UDP and interface counters
 # sched = "demand"        # load (and CPU pressure on Linux)
-# cpu, mem, disk = "demand"; fs, syscalls, tracepoints = "off": these can't be logged yet
+# cpu = "demand"          # "log" needs perf = true
+# mem, disk = "demand"; fs, syscalls, tracepoints = "off": these can't be logged yet
 # [modules.kperf.health]  # conditions shown by `scribe daemon health` as degraded; 0 turns one off
 # enabled = true
 # retrans_ratio = 0.05    # kperf.retrans_high: share of TCP segments sent again (>= 1,000 sent)

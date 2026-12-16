@@ -151,6 +151,7 @@ fn kperf_probes_load_and_read() {
             RUNQLAT,
             &ProbeOptions {
                 tgid: Some(u32::MAX),
+                hardware: false,
             },
         )
         .expect("runqlat for one process");
@@ -159,6 +160,91 @@ fn kperf_probes_load_and_read() {
         panic!("runqlat gave no histogram");
     };
     assert_eq!(h.iter().sum::<u64>(), 0, "{h:?}");
+}
+
+/// kperf's step-4b probes (kperf spec 2.4): system-wide software counters move; hardware ones are
+/// there with a PMU and absent without (`pmu` says which; no PMU in containers, VMs without a
+/// virtual PMU and, assumed, on CI); `skb_drop` loads (with reasons on 5.17+) and reads.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs root, or CAP_BPF and CAP_PERFMON; kernel 5.8+ (6.0+ on arm64)"]
+fn kperf_perf_counters_and_drops() {
+    use std::sync::Arc;
+
+    use scribe_module_api::probe::{PERF, SKB_DROP};
+    use scribe_module_api::{ProbeHost, ProbeOptions, ProbeReading};
+    use scribe_sensor_linux::probes::LinuxProbeHost;
+
+    let host = LinuxProbeHost::new(Arc::new(|job| job()));
+    let options = ProbeOptions {
+        tgid: None,
+        hardware: true,
+    };
+    let mut perf = match host.open(PERF, &options) {
+        Ok(p) => p,
+        Err(e) => panic!(
+            "perf counters (perf_event_paranoid {:?}): {e}",
+            std::fs::read_to_string("/proc/sys/kernel/perf_event_paranoid")
+        ),
+    };
+    let read = |p: &mut Box<dyn scribe_module_api::Probe>| match p.read().expect("read perf") {
+        ProbeReading::Counters(c) => c,
+        other => panic!("perf gave {other:?}"),
+    };
+    let first = read(&mut perf);
+    let sleepers: Vec<_> = (0..4)
+        .map(|_| {
+            std::thread::spawn(|| {
+                for _ in 0..50 {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            })
+        })
+        .collect();
+    for t in sleepers {
+        t.join().unwrap();
+    }
+    let second = read(&mut perf);
+    assert!(
+        second["ctx_switches"] > first["ctx_switches"],
+        "context switches don't move: {first:?} → {second:?}"
+    );
+    eprintln!("perf counters: {second:?}");
+    match second.get("pmu") {
+        Some(1) => assert!(
+            second.contains_key("cycles") || second.contains_key("instructions"),
+            "a PMU without hardware values: {second:?}"
+        ),
+        Some(0) => assert!(!second.contains_key("cycles"), "{second:?}"),
+        other => panic!("pmu key {other:?} in {second:?}"),
+    }
+    drop(perf);
+
+    let mut drops = host
+        .open(SKB_DROP, &ProbeOptions::default())
+        .unwrap_or_else(|e| panic!("skb_drop: {e}"));
+    // A UDP datagram to a closed local port is dropped (no socket).
+    let (Ok(socket), Ok(closed)) = (
+        std::net::UdpSocket::bind("127.0.0.1:0"),
+        std::net::UdpSocket::bind("127.0.0.1:0"),
+    ) else {
+        eprintln!("no loopback: skb_drop loaded, drops not checked");
+        return;
+    };
+    let port = closed.local_addr().unwrap().port();
+    drop(closed);
+    for _ in 0..20 {
+        let _ = socket.send_to(b"x", ("127.0.0.1", port));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let ProbeReading::Counters(counts) = drops.read().expect("read skb_drop") else {
+        panic!("skb_drop gave no counters");
+    };
+    eprintln!("drops: {counts:?}");
+    assert!(
+        counts.values().sum::<u64>() > 0,
+        "no drops counted: {counts:?}"
+    );
 }
 
 #[cfg(windows)]

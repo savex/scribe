@@ -1,0 +1,365 @@
+//! kperf's perf counters (kperf spec 2.4) and drop-reason names: `perf_event_open` in counting
+//! mode only (no sampling, no ring buffers), system-wide, one group per CPU, opened on the
+//! privileged side (it needs `CAP_PERFMON`) and read by the module without privileges.
+//!
+//! Groups: software (`ctx_switches`, `cpu_migrations`), and with hardware wanted and a PMU
+//! present, three pairs (`cycles` / `instructions`, `cache_references` / `cache_misses`,
+//! `branches` / `branch_misses`): pairs rather than one group of six, so each fits the PMU's
+//! counters and its ratio is measured over the same time. Values are scaled by
+//! `time_enabled / time_running`; a group that ran under 10 % of the time on any CPU gives no
+//! values in that reading.
+//!
+//! Decoding, scaling and the CPU list build on every system, so their tests run anywhere; the
+//! syscalls are Linux only.
+
+use std::collections::BTreeMap;
+
+/// `PERF_TYPE_HARDWARE`, `PERF_TYPE_SOFTWARE`.
+pub const TYPE_HARDWARE: u32 = 0;
+pub const TYPE_SOFTWARE: u32 = 1;
+/// `PERF_ATTR_SIZE_VER1`: up to `config2`.
+pub const ATTR_SIZE: usize = 72;
+/// `PERF_FORMAT_TOTAL_TIME_ENABLED | PERF_FORMAT_TOTAL_TIME_RUNNING | PERF_FORMAT_GROUP`.
+pub const READ_FORMAT: u64 = 1 | 2 | 8;
+/// A group that ran less than this share of the time it was enabled gives no values.
+pub const MIN_RUNNING: f64 = 0.1;
+
+/// The groups: each a list of (name, type, config); the first is the leader.
+pub const SOFTWARE: &[(&str, u32, u64)] = &[
+    ("ctx_switches", TYPE_SOFTWARE, 3), // PERF_COUNT_SW_CONTEXT_SWITCHES
+    ("cpu_migrations", TYPE_SOFTWARE, 4), // PERF_COUNT_SW_CPU_MIGRATIONS
+];
+pub const HARDWARE: &[&[(&str, u32, u64)]] = &[
+    &[
+        ("cycles", TYPE_HARDWARE, 0),       // PERF_COUNT_HW_CPU_CYCLES
+        ("instructions", TYPE_HARDWARE, 1), // PERF_COUNT_HW_INSTRUCTIONS
+    ],
+    &[
+        ("cache_references", TYPE_HARDWARE, 2),
+        ("cache_misses", TYPE_HARDWARE, 3),
+    ],
+    &[
+        ("branches", TYPE_HARDWARE, 4),
+        ("branch_misses", TYPE_HARDWARE, 5),
+    ],
+];
+/// The key telling whether hardware counters run (1) or the machine has no PMU (0); only in
+/// readings of a probe opened with hardware wanted.
+pub const PMU: &str = "pmu";
+
+/// `struct perf_event_attr` (first [`ATTR_SIZE`] bytes) counting one event; `exclude_hv`.
+pub fn attr(kind: u32, config: u64) -> [u8; ATTR_SIZE] {
+    let mut a = [0u8; ATTR_SIZE];
+    a[0..4].copy_from_slice(&kind.to_ne_bytes());
+    a[4..8].copy_from_slice(&(ATTR_SIZE as u32).to_ne_bytes());
+    a[8..16].copy_from_slice(&config.to_ne_bytes());
+    // sample_period (16), sample_type (24): 0, counting only.
+    a[32..40].copy_from_slice(&READ_FORMAT.to_ne_bytes());
+    let exclude_hv: u64 = 1 << 6;
+    a[40..48].copy_from_slice(&exclude_hv.to_ne_bytes());
+    a
+}
+
+/// One `read` of a group leader with [`READ_FORMAT`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GroupRead {
+    pub enabled: u64,
+    pub running: u64,
+    pub values: Vec<u64>,
+}
+
+/// `{ nr, time_enabled, time_running, values[nr] }`; `None` when short.
+pub fn decode_group(bytes: &[u8]) -> Option<GroupRead> {
+    let (words, _) = bytes.as_chunks::<8>();
+    let word = |i: usize| words.get(i).map(|w| u64::from_ne_bytes(*w));
+    let nr = usize::try_from(word(0)?).ok()?;
+    let values = (0..nr).map(|i| word(3 + i)).collect::<Option<Vec<_>>>()?;
+    Some(GroupRead {
+        enabled: word(1)?,
+        running: word(2)?,
+        values,
+    })
+}
+
+/// The group's values scaled to the time it was enabled; `None` when it ran under
+/// [`MIN_RUNNING`] of it (or not at all). A group never enabled yet counts zeros.
+pub fn scaled(read: &GroupRead) -> Option<Vec<u64>> {
+    if read.enabled == 0 {
+        return Some(read.values.clone());
+    }
+    if read.running == 0 || (read.running as f64) < MIN_RUNNING * read.enabled as f64 {
+        return None;
+    }
+    let factor = read.enabled as f64 / read.running as f64;
+    Some(
+        read.values
+            .iter()
+            .map(|v| (*v as f64 * factor).round() as u64)
+            .collect(),
+    )
+}
+
+/// Adds one reading per CPU of `group` into `out`: nothing for the whole group when any CPU's
+/// reading is missing or ran too little, so a cumulative sum never mixes CPUs in and out.
+pub fn add_group(
+    out: &mut BTreeMap<String, u64>,
+    group: &[(&str, u32, u64)],
+    per_cpu: &[Option<GroupRead>],
+) {
+    let mut sums = vec![0u64; group.len()];
+    for read in per_cpu {
+        let Some(values) = read.as_ref().and_then(scaled) else {
+            return;
+        };
+        if values.len() != group.len() {
+            return;
+        }
+        for (sum, v) in sums.iter_mut().zip(values) {
+            *sum = sum.saturating_add(v);
+        }
+    }
+    for ((name, _, _), sum) in group.iter().zip(sums) {
+        out.insert((*name).to_owned(), sum);
+    }
+}
+
+/// CPUs in a `/sys/devices/system/cpu/online` list such as `0-3,6,8-9`.
+pub fn parse_cpu_list(text: &str) -> Vec<u32> {
+    let mut cpus = Vec::new();
+    for part in text.trim().split(',').filter(|p| !p.is_empty()) {
+        let (from, to) = part.split_once('-').unwrap_or((part, part));
+        if let (Ok(from), Ok(to)) = (from.trim().parse::<u32>(), to.trim().parse::<u32>()) {
+            if to >= from && to - from < 4096 {
+                cpus.extend(from..=to);
+            }
+        }
+    }
+    cpus
+}
+
+/// The refusal when `perf_event_open` is denied (kperf spec 11.1).
+pub fn denied(paranoid: Option<i32>) -> String {
+    match paranoid {
+        Some(level) if level > 2 => format!(
+            "perf counters are blocked by `kernel.perf_event_paranoid = {level}` on this kernel; \
+             set it to 2 (`sysctl kernel.perf_event_paranoid=2`, persistent in /etc/sysctl.d/) or \
+             leave perf = false"
+        ),
+        _ => "perf counters were refused: scribed needs CAP_PERFMON for them (kept by the \
+              capability keeper when scribed starts as root)"
+            .to_owned(),
+    }
+}
+
+/// A drop reason's name as the kernel spells it, made short: `SKB_DROP_REASON_NO_SOCKET` →
+/// `no_socket`.
+pub fn reason_name(raw: &str) -> String {
+    raw.strip_prefix("SKB_DROP_REASON_")
+        .unwrap_or(raw)
+        .to_ascii_lowercase()
+}
+
+/// The drop counts by name: `names[i]` for slot `i` (from the kernel's BTF), else `reason_<i>`;
+/// the last two slots are `other` and [`scribe_module_api::probe::DROP_UNKNOWN`]. Zero counts are
+/// left out.
+pub fn drop_counters(slots: &[u64], names: &BTreeMap<u32, String>) -> BTreeMap<String, u64> {
+    let mut out = BTreeMap::new();
+    for (i, n) in slots.iter().enumerate() {
+        if *n == 0 {
+            continue;
+        }
+        let name = match i {
+            DROP_OTHER => "other".to_owned(),
+            DROP_UNKNOWN => scribe_module_api::probe::DROP_UNKNOWN.to_owned(),
+            _ => names
+                .get(&(i as u32))
+                .cloned()
+                .unwrap_or_else(|| format!("reason_{i}")),
+        };
+        *out.entry(name).or_insert(0) += n;
+    }
+    out
+}
+
+/// `KPERF_DROP_SLOTS`, `KPERF_DROP_OTHER`, `KPERF_DROP_UNKNOWN`.
+pub const DROP_SLOTS: usize = 256;
+pub const DROP_OTHER: usize = 254;
+pub const DROP_UNKNOWN: usize = 255;
+/// `sizeof(struct kperf_drops)`.
+pub const DROPS_SIZE: usize = DROP_SLOTS * 8;
+
+/// The per-CPU arrays of `skb_drops` summed over CPUs.
+pub fn sum_drops(region: &[u8]) -> Vec<u64> {
+    let mut total = vec![0u64; DROP_SLOTS];
+    let (cpus, _) = region.as_chunks::<DROPS_SIZE>();
+    for cpu in cpus {
+        let (words, _) = cpu.as_chunks::<8>();
+        for (slot, bytes) in total.iter_mut().zip(words) {
+            *slot += u64::from_ne_bytes(*bytes);
+        }
+    }
+    total
+}
+
+#[cfg(target_os = "linux")]
+pub use linux::{drop_reason_names, open_counters, PerfCounters};
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+    use super::*;
+
+    const PERF_FLAG_FD_CLOEXEC: libc::c_ulong = 8;
+
+    fn open(kind: u32, config: u64, cpu: u32, group: Option<&OwnedFd>) -> std::io::Result<OwnedFd> {
+        let a = attr(kind, config);
+        let group_fd = group.map_or(-1, |g| g.as_raw_fd());
+        // SAFETY: `a` is a valid perf_event_attr of the size it states; the kernel only reads it.
+        let fd = unsafe {
+            libc::syscall(
+                libc::SYS_perf_event_open,
+                a.as_ptr(),
+                -1 as libc::pid_t,
+                cpu as libc::c_int,
+                group_fd as libc::c_int,
+                PERF_FLAG_FD_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: a fresh descriptor the kernel just returned.
+        Ok(unsafe { OwnedFd::from_raw_fd(fd as libc::c_int) })
+    }
+
+    /// One group on one CPU: the leader first.
+    fn open_group(group: &[(&str, u32, u64)], cpu: u32) -> std::io::Result<Vec<OwnedFd>> {
+        let mut fds: Vec<OwnedFd> = Vec::new();
+        for (_, kind, config) in group {
+            let fd = open(*kind, *config, cpu, fds.first())?;
+            fds.push(fd);
+        }
+        Ok(fds)
+    }
+
+    fn paranoid() -> Option<i32> {
+        std::fs::read_to_string("/proc/sys/kernel/perf_event_paranoid")
+            .ok()?
+            .trim()
+            .parse()
+            .ok()
+    }
+
+    /// The counters of every online CPU; each group's descriptors, leader first.
+    pub struct PerfCounters {
+        /// (group index in [`SOFTWARE`] + [`HARDWARE`], CPU, fds).
+        groups: Vec<(usize, Vec<OwnedFd>)>,
+        cpus: usize,
+        hardware: Option<bool>,
+    }
+
+    /// Opens the counters (privileged side). Software counters must open, else the reason;
+    /// hardware ones only where the machine has a PMU (`hardware` wanted).
+    pub fn open_counters(hardware: bool) -> Result<PerfCounters, String> {
+        let cpus = std::fs::read_to_string("/sys/devices/system/cpu/online")
+            .map(|t| parse_cpu_list(&t))
+            .unwrap_or_default();
+        if cpus.is_empty() {
+            return Err("perf: no online CPUs listed in /sys/devices/system/cpu/online".into());
+        }
+        let mut groups = Vec::new();
+        for &cpu in &cpus {
+            match open_group(SOFTWARE, cpu) {
+                Ok(fds) => groups.push((0, fds)),
+                Err(e)
+                    if e.raw_os_error() == Some(libc::EACCES)
+                        || e.raw_os_error() == Some(libc::EPERM) =>
+                {
+                    return Err(denied(paranoid()));
+                }
+                Err(e) => return Err(format!("perf: software counters on CPU {cpu}: {e}")),
+            }
+        }
+        let mut pmu = None;
+        if hardware {
+            let mut opened = Vec::new();
+            let mut ok = true;
+            'cpus: for &cpu in &cpus {
+                for (i, group) in HARDWARE.iter().enumerate() {
+                    match open_group(group, cpu) {
+                        Ok(fds) => opened.push((1 + i, fds)),
+                        Err(_) => {
+                            // No PMU (ENOENT, EOPNOTSUPP), or a PMU too small for the pair.
+                            ok = false;
+                            break 'cpus;
+                        }
+                    }
+                }
+            }
+            if ok {
+                groups.extend(opened);
+            }
+            pmu = Some(ok);
+        }
+        Ok(PerfCounters {
+            groups,
+            cpus: cpus.len(),
+            hardware: pmu,
+        })
+    }
+
+    impl PerfCounters {
+        /// Every group's scaled sums over the CPUs (plus [`PMU`] with hardware wanted).
+        pub fn read(&self) -> BTreeMap<String, u64> {
+            let mut out = BTreeMap::new();
+            let all: Vec<&[(&str, u32, u64)]> = std::iter::once(SOFTWARE)
+                .chain(HARDWARE.iter().copied())
+                .collect();
+            for (index, group) in all.iter().enumerate() {
+                let reads: Vec<Option<GroupRead>> = self
+                    .groups
+                    .iter()
+                    .filter(|(g, _)| *g == index)
+                    .map(|(_, fds)| read_group(&fds[0], group.len()))
+                    .collect();
+                if reads.len() == self.cpus {
+                    add_group(&mut out, group, &reads);
+                }
+            }
+            if let Some(pmu) = self.hardware {
+                out.insert(PMU.to_owned(), u64::from(pmu));
+            }
+            out
+        }
+    }
+
+    fn read_group(leader: &OwnedFd, n: usize) -> Option<GroupRead> {
+        let mut buf = vec![0u8; 8 * (3 + n)];
+        // SAFETY: reading into a buffer of the given length from a descriptor this owns.
+        let got = unsafe { libc::read(leader.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) };
+        if got < 0 {
+            return None; // ENODEV: the CPU went offline
+        }
+        decode_group(&buf[..got as usize])
+    }
+
+    /// The kernel's `enum skb_drop_reason` (from its BTF): value → short name. Empty on kernels
+    /// without drop reasons or BTF.
+    pub fn drop_reason_names() -> BTreeMap<u32, String> {
+        use libbpf_rs::btf::{types::Enum, Btf};
+        let Ok(btf) = Btf::from_vmlinux() else {
+            return BTreeMap::new();
+        };
+        let Some(reasons) = btf.type_by_name::<Enum<'_>>("skb_drop_reason") else {
+            return BTreeMap::new();
+        };
+        reasons
+            .iter()
+            .filter_map(|m| {
+                let value = u32::try_from(m.value).ok()?;
+                Some((value, reason_name(&m.name?.to_string_lossy())))
+            })
+            .collect()
+    }
+}

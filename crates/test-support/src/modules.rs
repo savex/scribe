@@ -502,8 +502,8 @@ struct ProbeState {
 }
 
 impl FakeProbeHost {
-    /// The next read of probe `name` gives `reading`; with none queued a probe gives the last
-    /// histogram again (runqlat) or no retransmits.
+    /// The next read of probe `name` gives `reading`; with none queued a probe gives its last
+    /// cumulative reading again (histogram, counters; zeros at first) or no retransmits.
     pub fn queue(&self, name: &str, reading: ProbeReading) {
         let mut s = self.state.lock().unwrap();
         s.queued
@@ -550,7 +550,7 @@ impl ProbeHost for FakeProbeHost {
 
 struct FakeProbe {
     name: String,
-    last: Option<Vec<u64>>,
+    last: Option<ProbeReading>,
     state: Arc<Mutex<ProbeState>>,
 }
 
@@ -563,22 +563,25 @@ impl Probe for FakeProbe {
             .queued
             .get_mut(&self.name)
             .and_then(std::collections::VecDeque::pop_front);
+        use scribe_module_api::probe::{HISTOGRAM_BUCKETS, RUNQLAT, TCP_RETRANSMIT};
         Ok(match next {
             Some(r) => {
-                if let ProbeReading::Histogram(h) = &r {
-                    self.last = Some(h.clone());
+                if !matches!(r, ProbeReading::Retransmits { .. }) {
+                    self.last = Some(r.clone()); // cumulative readings repeat when idle
                 }
                 r
             }
-            None if self.name == scribe_module_api::probe::RUNQLAT => ProbeReading::Histogram(
-                self.last
-                    .clone()
-                    .unwrap_or_else(|| vec![0; scribe_module_api::probe::HISTOGRAM_BUCKETS]),
-            ),
-            None => ProbeReading::Retransmits {
+            None if self.name == TCP_RETRANSMIT => ProbeReading::Retransmits {
                 events: Vec::new(),
                 lost: 0,
             },
+            None => self.last.clone().unwrap_or_else(|| {
+                if self.name == RUNQLAT {
+                    ProbeReading::Histogram(vec![0; HISTOGRAM_BUCKETS])
+                } else {
+                    ProbeReading::Counters(Default::default())
+                }
+            }),
         })
     }
 }

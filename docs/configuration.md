@@ -161,11 +161,24 @@ hosts = true              # per-host quality
 top_hosts = 20            # busiest hosts per metric; the rest as "(other)"
 by_process = false        # per host and program
 runq_scope = "scribed"    # run-queue latency for scribed's threads, or "all"
+perf = false              # Linux perf counters and packet drops; scribed's own cost
+perf_hardware = "auto"    # with cpu = "log": hardware counters where the CPU has them, or "off"
 
 [modules.kperf.sections]
 net = "log"               # off, demand or log
 sched = "demand"          # "log" adds the load and, on Linux, run-queue latency
+cpu = "demand"            # "log" (needs perf = true): IPC, cache and branch misses, scribed's own cost
 ```
+
+With `perf = true`, Linux adds system-wide context switches and CPU migrations per second
+(`sched = "log"`), packets the kernel dropped per second with the 10 most frequent reasons
+(`kperf.skb_drops`, with `net = "log"`; one count, reason `unknown`, before Linux 5.17), and with
+`cpu = "log"` instructions per cycle, cache and branch miss ratios (only on a machine with a
+performance-monitoring unit: bare metal or a VM with a virtual PMU; `scribe kperf status` says
+`no PMU` otherwise) and scribed's own CPU time, context switches and page faults (also on macOS).
+These need scribed to start as root (it keeps `CAP_PERFMON` and `CAP_BPF` for them). On Debian and
+older Ubuntu kernels with `kernel.perf_event_paranoid` above 2, the counters are refused:
+`scribe daemon health` names the setting; lower it to 2 yourself if you want them.
 
 kperf also checks the computer's health. `scribe daemon health` shows a check that failed for
 `for_intervals` intervals in a row as `degraded: kperf.<check> (value)`; it clears after as many
@@ -195,6 +208,7 @@ Each sample is one row in the history. How many depends on what is on:
 | Per resolver | 4 | ~8 | 16 |
 | **Default** | | **~125** | **~375** |
 | Run-queue latency (Linux, `sched = "log"`) | 19 | +19 | +19 |
+| `perf = true` (drops, counters, own cost) | up to 20 | +~10 | +20 |
 
 | `interval` | Rows a day (typical / caps) | SQLite a day | Suited for |
 |---|---|---|---|

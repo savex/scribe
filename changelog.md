@@ -11,6 +11,11 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- kperf perf counters (plan phase 15, step 4b) with `perf = true`: on Linux, context switches and
+  CPU migrations per second, instructions per cycle and cache and branch miss ratios where the CPU
+  has a PMU (`perf_hardware`), and packets dropped per second by reason (`kperf.skb_drops`); on
+  Linux and macOS scribed's own CPU time, context switches and page faults. The `cpu` section can
+  now be logged. Probes `perf` and `skb_drop` in the probe host.
 - kperf health checks (plan phase 15, step 6): `kperf.retrans_high`, `kperf.if_errors`,
   `kperf.dns_slow`, `kperf.cpu_pressure` and `kperf.runq_slow`, raised after 5 bad intervals in a
   row and cleared after 5 clean ones, shown by `scribe daemon health` as degraded, by `scribe daemon
