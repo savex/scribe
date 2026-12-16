@@ -77,7 +77,9 @@ Modules are built-in features that you can switch on or off.
 **Encrypted DNS detection** (off by default) shows which programs look up names over DNS over
 HTTPS, TLS or QUIC instead of the system's resolver.
 **Heartbeats** (off by default) let a central database notice a computer that stops reporting.
-**Kernel metrics** (`kperf`, planned) will add connection quality per host and system counters.
+**Kernel metrics** (`kperf`, off by default and not yet in default builds) adds connection quality per
+host and system counters: about 10–30 MB a day at the default interval (see
+[configuration](docs/configuration.md#modules-modules)).
 
 ### 4. The policy decides if it is normal
 
@@ -156,6 +158,9 @@ scribe notify                       # desktop notifications (see packaging/READM
 scribe baseline add example.com     # mark a host as known
 scribe url list --host example.com  # plaintext requests the URL module stored
 scribe encdns list                  # programs using encrypted DNS (encdns module)
+scribe hosts --quality              # add round-trip time and retransmits per host (kperf)
+scribe metrics show kperf.srtt_ms --host example.com   # a metric over time
+scribe kperf status                 # what kperf collects and from where
 scribe daemon hibernate --for 30m   # pause processing for a while
 scribe daemon health                # healthy / degraded / unhealthy, for scripts
 scribe audit verify                 # check the tamper-evident audit trail

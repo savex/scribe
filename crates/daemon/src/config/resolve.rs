@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use scribe_core::platform::{self, DefaultPaths};
 use scribe_core::units::human_bytes;
-use scribe_core::{Mode, SizeLimit};
+use scribe_core::{HumanDuration, Mode, SizeLimit};
 use scribe_module_api::ConfigDoc;
 use scribe_policy::{PolicyConfig, Scores, ThreatFormat, UsualPorts};
 use scribe_storage_api::{BackendOptions, EventKind};
@@ -273,6 +273,8 @@ pub fn resolve(
             "privacy.url_query is deprecated: write `[modules.url] query = \"{value}\"` instead (the old key is read for one more minor version)"
         ));
     }
+
+    warnings.extend(kperf_retention_warnings(&config));
 
     let api_socket = match config.api.socket.get_ref().as_str() {
         "" => PathBuf::from(scribe_api::default_socket()),
@@ -543,4 +545,69 @@ fn describe_options(options: &BackendOptions) -> String {
         .collect();
     parts.sort();
     parts.join(" ")
+}
+
+/// Metric samples kperf writes per interval with its defaults, typical laptop (kperf spec 7.1):
+/// with per-host values, and without.
+const KPERF_SAMPLES_WITH_HOSTS: u64 = 125;
+const KPERF_SAMPLES_WITHOUT_HOSTS: u64 = 21;
+/// Bytes per metric row on SQLite, index included (kperf spec 7).
+const METRIC_ROW_BYTES: u64 = 60;
+/// Longest retention for metrics before `--check-config` suggests a separate sink.
+const KPERF_RETENTION_LIMIT: std::time::Duration = std::time::Duration::from_secs(30 * 86_400);
+
+/// With kperf enabled: a warning for each sink that takes metric samples and keeps them forever
+/// or longer than 30 days, naming the rows a day to expect (kperf spec 7).
+pub(crate) fn kperf_retention_warnings(config: &Config) -> Vec<String> {
+    if !config
+        .modules
+        .enabled
+        .get_ref()
+        .iter()
+        .any(|id| id == "kperf")
+    {
+        return Vec::new();
+    }
+    let section = config.modules.sections.get("kperf").map(|s| s.get_ref());
+    let value = |key: &str| section.and_then(|s| s.get(key));
+    let interval = value("interval")
+        .and_then(toml::Value::as_str)
+        .and_then(|s| s.parse::<HumanDuration>().ok())
+        .map_or(60, |d| d.get().as_secs().max(1));
+    let net_logged = value("sections")
+        .and_then(|s| s.get("net"))
+        .and_then(toml::Value::as_str)
+        .is_none_or(|mode| mode == "log");
+    let hosts = net_logged
+        && value("hosts")
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(true);
+    let per_tick = if hosts {
+        KPERF_SAMPLES_WITH_HOSTS
+    } else {
+        KPERF_SAMPLES_WITHOUT_HOSTS
+    };
+    let rows = per_tick * 86_400 / interval;
+    let mb = rows * METRIC_ROW_BYTES / 1_000_000;
+    config
+        .storage
+        .sinks
+        .iter()
+        .map(|s| s.get_ref())
+        .filter(|s| s.events.is_empty() || s.events.iter().any(|e| e.get_ref() == "metric"))
+        .filter_map(|s| {
+            let kept = match s.retention {
+                None => "forever".to_owned(),
+                Some(d) if d.get() > KPERF_RETENTION_LIMIT => format!("for {d}"),
+                Some(_) => return None,
+            };
+            Some(format!(
+                "kperf writes about {rows} metric rows a day at interval {interval}s (~{mb} MB a \
+                 day on SQLite) and sink '{}' keeps them {kept}: give metrics a sink of their \
+                 own with events = [\"metric\"] and retention = \"7d\", and list this sink's \
+                 other events (docs/configuration.md, kperf)",
+                s.name
+            ))
+        })
+        .collect()
 }

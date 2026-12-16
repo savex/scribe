@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper; step 5 (reading metrics back) implemented 2026-12-16, step 4b not started (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -215,7 +215,7 @@ have a table since schema v2).
 - `scribe metrics list` — series names with labels seen in the last day.
 - `scribe metrics show <name> [--host H] [--since 1h] [--json]` — values over time (text sparkline,
   table with `--json`).
-- `scribe kperf status` (module service) — which tiers run, which sources failed, series count
+- `scribe kperf status` (from `GetModule` details, step 5) — which tiers run, which sources failed, series count
   after the cap, probes loaded.
 - `scribe hosts` gains an optional `rtt` / `retrans` column when kperf is enabled (`--quality`).
 - `scribe daemon status` per-module section: interval, last tick, samples per tick.
@@ -591,6 +591,44 @@ and after tell "no retransmit was forced" from "no event for it".
   skips on such kernels, except where `SCRIBE_REQUIRE_SOCK_DIAG` is set (the Tests workflow on
   Linux), so CI proves the real dump: passed on `ubuntu-latest` in Tests run `49648722506`
   (2026-12-15).
+
+**Step 5 (2026-12-16):** metric query, `scribe metrics`, `scribe kperf status`, `hosts --quality`, docs.
+
+- **Storage API (additive, conformance cases):** `EventSink::metrics(&MetricQuery { name, labels,
+  since, until, limit })` gives the newest `limit` samples of one metric (whole name; every label
+  given must match; `since` inclusive, `until` exclusive), oldest first, with the total that
+  match; `EventSink::metric_series(prefix, since, limit)` the distinct (name, labels) with sample
+  count and first / last time, ordered by name then labels. Defaults `Unsupported`. SQLite filters
+  labels with `json_extract`, Postgres with `labels @> $4::jsonb`; a Postgres sink reads only rows
+  of its own `machine` (scribed always sets it), so one computer's `scribe metrics` never mixes in
+  the fleet's. The storage manager asks the first queryable sink that takes `metric`. Schema
+  unchanged.
+- **API (additive, `API_VERSION` 1):** `QueryMetrics(name, labels, since_ms, until_ms, limit)`
+  (default last hour; at most 20,000 samples, under the 4 MiB message limit) and
+  `ListMetricSeries(prefix, since_ms)` (default last day; at most 5,000, `truncated`), read
+  access. `Module.details_json` carries a new `Module::details()` (default `None`), read from the
+  daemon's status snapshot and guarded against panics.
+- **`scribe kperf status` is not a module service** (section 6 said one): `GetModule("kperf")`'s
+  details give the settings in effect, the sources (`counters ok / none`; srtt `sock_diag` or its
+  error; retransmits from the `tcp_retransmit` probe, `sock_diag`, Kernel-Network events or none),
+  each probe's state (`off`, `loaded`, `not on this system`, `failed: …`) and the last interval
+  (time, samples, hosts); `ListMetricSeries("kperf.")` adds the series stored in the last day. No
+  kperf proto, so the CLI needs no `kperf` feature.
+- **CLI:** `scribe metrics list [--prefix] [--since 1d] [--json]`; `scribe metrics show <name>
+  [--host H] [--label k=v]… [--since 1h] [--json]` prints a line per label set (N, min, max, last,
+  a 40-character sparkline, oldest to newest) and says when the newest 20,000 cut the window;
+  `scribe hosts --quality [--json]` adds RTT (the newest `kperf.srtt_ms` p50 of the last hour, else
+  the handshake p50, marked `*`) and RETRANS (`kperf.retrans` `count` summed over the hour:
+  connections that retransmitted).
+- **`--check-config`:** with kperf enabled, a warning per sink that takes metrics and keeps them
+  forever or over 30 days, with the rows and SQLite MB a day expected (125 samples per interval
+  with `hosts`, 21 without, 60 bytes a row). The default sink (30 days) gets none. Sinks have no
+  catch-all module kind, so a main sink without metrics lists `url.request` etc. by name.
+- **Docs:** `docs/configuration.md` has `[modules.kperf]` with the row tables of 7.1 in short form
+  and a two-sink example; the readme names the size and the commands; `docs/api.md` the calls.
+- **Checked:** conformance on the reference sink, SQLite and Postgres 16 (local container; plus a
+  Postgres test that reads keep to the machine); daemon integration test of both calls; the real
+  `scribe` against the mock API (scenario test); printers; kperf details.
 
 **Step 4 (2026-12-15):** `ProbeHost`, `kperf.bpf.c`, run-queue latency, retransmit events.
 

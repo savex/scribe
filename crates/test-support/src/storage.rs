@@ -374,6 +374,74 @@ impl EventSink for MemorySink {
         })
     }
 
+    fn metrics<'a>(
+        &'a self,
+        q: &'a scribe_storage_api::MetricQuery,
+    ) -> BoxFuture<'a, Result<Page<scribe_core::MetricSample>>> {
+        Box::pin(async move {
+            let mut found: Vec<scribe_core::MetricSample> = self
+                .events
+                .lock()
+                .unwrap()
+                .iter()
+                .filter_map(|e| match e {
+                    StoredEvent::Metric(m) => Some(m),
+                    _ => None,
+                })
+                .filter(|m| m.name == q.name)
+                .filter(|m| q.since.is_none_or(|t| m.ts >= t))
+                .filter(|m| q.until.is_none_or(|t| m.ts < t))
+                .filter(|m| q.labels.iter().all(|(k, v)| m.labels.get(k) == Some(v)))
+                .cloned()
+                .collect();
+            found.sort_by_key(|m| m.ts); // stable: insertion order within a time
+            let total = found.len();
+            let skip = total.saturating_sub(q.limit.unwrap_or(usize::MAX));
+            Ok(Page {
+                items: found.split_off(skip),
+                total: Some(total as u64),
+            })
+        })
+    }
+
+    fn metric_series<'a>(
+        &'a self,
+        prefix: &'a str,
+        since: Option<std::time::SystemTime>,
+        limit: usize,
+    ) -> BoxFuture<'a, Result<Vec<scribe_storage_api::MetricSeries>>> {
+        Box::pin(async move {
+            let mut series: std::collections::BTreeMap<
+                (String, String),
+                scribe_storage_api::MetricSeries,
+            > = Default::default();
+            for e in self.events.lock().unwrap().iter() {
+                let StoredEvent::Metric(m) = e else { continue };
+                if !m.name.starts_with(prefix) || since.is_some_and(|t| m.ts < t) {
+                    continue;
+                }
+                // Labels compare as their JSON text, as the SQL backends order them.
+                let key = (
+                    m.name.to_string(),
+                    serde_json::to_string(&m.labels).expect("string map"),
+                );
+                let s = series
+                    .entry(key)
+                    .or_insert_with(|| scribe_storage_api::MetricSeries {
+                        name: m.name.to_string(),
+                        labels: m.labels.clone(),
+                        samples: 0,
+                        first: m.ts,
+                        last: m.ts,
+                    });
+                s.samples += 1;
+                s.first = s.first.min(m.ts);
+                s.last = s.last.max(m.ts);
+            }
+            Ok(series.into_values().take(limit).collect())
+        })
+    }
+
     fn flush(&self) -> BoxFuture<'_, Result<()>> {
         Box::pin(async { Ok(()) })
     }

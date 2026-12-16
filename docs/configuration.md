@@ -91,8 +91,8 @@ used.
 
 ## Modules: `[modules]`
 
-Extra features that can be turned on or off: `url` (on by default), `heartbeat` (off) and
-`encdns` (off).
+Extra features that can be turned on or off: `url` (on by default), `heartbeat` (off),
+`encdns` (off) and `kperf` (off, and only in builds with the `kperf` feature).
 
 ```toml
 [modules]
@@ -144,6 +144,71 @@ hold private data, `query` chooses how much is kept, shown for
 
 Passwords in addresses (`user:password@`) are always removed. Encrypted (https) traffic shows only
 the host name; scribed never decrypts anything.
+
+`[modules.kperf]` measures how well connections work: the handshake time, smoothed round-trip time
+and retransmits per host, DNS answer times per resolver, and system-wide TCP, UDP and interface
+counters. On Linux it can also measure run-queue latency (how long programs wait for a CPU). It
+writes metric samples every `interval`, read back with `scribe metrics show`, `scribe hosts
+--quality` and `scribe kperf status`.
+
+```toml
+[modules]
+enabled = ["url", "kperf"]
+
+[modules.kperf]
+interval = "60s"          # 10s to 1h
+hosts = true              # per-host quality
+top_hosts = 20            # busiest hosts per metric; the rest as "(other)"
+by_process = false        # per host and program
+runq_scope = "scribed"    # run-queue latency for scribed's threads, or "all"
+
+[modules.kperf.sections]
+net = "log"               # off, demand or log
+sched = "demand"          # "log" adds the load and, on Linux, run-queue latency
+```
+
+Each sample is one row in the history. How many depends on what is on:
+
+| Part | Series per interval | Typical laptop | At the caps |
+|---|---|---|---|
+| System counters | 9 | 9 | 9 |
+| Per interface | 6 | 12 (2 interfaces) | 96 (`max_interfaces` 16) |
+| Per host | 12 | ~96 (~8 hosts) | 252 (`top_hosts` 20 + other) |
+| Per resolver | 4 | ~8 | 16 |
+| **Default** | | **~125** | **~375** |
+| Run-queue latency (Linux, `sched = "log"`) | 19 | +19 | +19 |
+
+| `interval` | Rows a day (typical / caps) | SQLite a day | Suited for |
+|---|---|---|---|
+| `10s` | 1.08 M / 3.24 M | 65 / 195 MB | chasing a problem for an hour or two |
+| `30s` | 360,000 / 1.08 M | 22 / 65 MB | servers watched closely, short retention |
+| `60s` (default) | 180,000 / 540,000 | 11 / 32 MB | desktops and laptops with `retention = "7d"` |
+| `5m` | 36,000 / 108,000 | 2 / 6.5 MB | 30 days of history, fleets on Postgres |
+| `15m` | 12,000 / 36,000 | 0.7 / 2 MB | trends only |
+| `1h` | 3,000 / 9,000 | 0.2 / 0.5 MB | daily patterns only |
+
+`top_hosts` has the largest effect (12 series per host); `hosts = false` leaves about 21 series.
+Metrics go to every sink that takes `metric` events (`events = []` takes everything), so with kperf
+on, keep them in a sink of their own with a short retention and list the other kinds for the main
+sink: `flow`, `alert`, `audit` and the record kinds of the modules you use (`url.request`,
+`encdns.use`, `heartbeat.beat`). `scribed --check-config` warns about a sink that keeps metrics
+forever or longer than 30 days:
+
+```toml
+[[storage.sinks]]
+name = "local-history"
+kind = "sqlite"
+path = "/var/lib/scribe/events.db"
+events = ["flow", "alert", "audit", "url.request"]
+retention = "30d"
+
+[[storage.sinks]]
+name = "metrics"
+kind = "sqlite"
+path = "/var/lib/scribe/metrics.db"
+events = ["metric"]
+retention = "7d"
+```
 
 ## Capture: `[sensor]`
 

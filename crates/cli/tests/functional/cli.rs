@@ -21,6 +21,7 @@ fn parses_every_command() {
         Command::Hosts {
             filter: Some("example".into()),
             hourly: None,
+            quality: false,
             since: None,
             json: true
         }
@@ -30,8 +31,58 @@ fn parses_every_command() {
         Command::Hosts {
             filter: None,
             hourly: Some("api.example.com".into()),
+            quality: false,
             since: Some(Duration::from_secs(7 * 86_400)),
             json: false
+        }
+    );
+    assert_eq!(
+        parse(&["hosts", "--quality"]),
+        Command::Hosts {
+            filter: None,
+            hourly: None,
+            quality: true,
+            since: None,
+            json: false
+        }
+    );
+    assert_eq!(
+        parse(&["metrics", "list", "--prefix", "kperf."]),
+        Command::Metrics {
+            command: MetricsCommand::List {
+                prefix: Some("kperf.".into()),
+                since: Duration::from_secs(86_400),
+                json: false
+            }
+        }
+    );
+    assert_eq!(
+        parse(&[
+            "metrics",
+            "show",
+            "kperf.srtt_ms",
+            "--host",
+            "api.example.com",
+            "--label",
+            "stat=p50",
+            "--since",
+            "6h",
+            "--json"
+        ]),
+        Command::Metrics {
+            command: MetricsCommand::Show {
+                name: "kperf.srtt_ms".into(),
+                host: Some("api.example.com".into()),
+                labels: vec![("stat".into(), "p50".into())],
+                since: Duration::from_secs(6 * 3600),
+                json: true
+            }
+        }
+    );
+    assert_eq!(
+        parse(&["kperf", "status"]),
+        Command::Kperf {
+            command: KperfCommand::Status { json: false }
         }
     );
     assert_eq!(

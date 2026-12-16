@@ -540,3 +540,341 @@ pub fn host_hours(h: &pb::HostHours) -> String {
     );
     out
 }
+
+/// kperf's last hour per host for `scribe hosts --quality`.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Quality {
+    /// Host → newest smoothed RTT p50 in ms (else handshake p50) and whether it is the handshake.
+    pub rtt: std::collections::HashMap<String, (f64, bool)>,
+    /// Host → connections that retransmitted, summed over the hour's intervals.
+    pub retrans: std::collections::HashMap<String, f64>,
+}
+
+impl Quality {
+    /// From `QueryMetrics` answers (oldest first): later samples replace earlier ones.
+    pub fn from_points(
+        srtt: &[pb::MetricPoint],
+        handshake: &[pb::MetricPoint],
+        retrans: &[pb::MetricPoint],
+    ) -> Self {
+        let mut q = Quality::default();
+        for (points, is_handshake) in [(handshake, true), (srtt, false)] {
+            for p in points {
+                if let Some(host) = p.labels.get("host") {
+                    q.rtt.insert(host.clone(), (p.value, is_handshake));
+                }
+            }
+        }
+        for p in retrans {
+            if let Some(host) = p.labels.get("host") {
+                *q.retrans.entry(host.clone()).or_default() += p.value;
+            }
+        }
+        q
+    }
+
+    fn rtt_text(&self, host: &str) -> String {
+        match self.rtt.get(host) {
+            Some((ms, false)) => format!("{} ms", number(*ms)),
+            Some((ms, true)) => format!("{} ms*", number(*ms)),
+            None => "-".into(),
+        }
+    }
+
+    fn retrans_text(&self, host: &str) -> String {
+        self.retrans
+            .get(host)
+            .map_or_else(|| "-".into(), |n| number(*n))
+    }
+}
+
+/// `scribe hosts --quality`: the host list with RTT and RETRANS columns.
+pub fn hosts_with_quality(page: &pb::HostPage, quality: &Quality) -> String {
+    let rows: Vec<Vec<String>> = page
+        .items
+        .iter()
+        .map(|h| {
+            vec![
+                h.name.clone(),
+                h.conn_count.to_string(),
+                bytes(h.bytes_out),
+                quality.rtt_text(&h.name),
+                quality.retrans_text(&h.name),
+                rfc3339_ms(h.last_seen_ms),
+                or_dash(Some(&h.processes.join(", "))),
+            ]
+        })
+        .collect();
+    let mut out = table(
+        &[
+            "HOST",
+            "CONNS",
+            "SENT",
+            "RTT",
+            "RETRANS",
+            "LAST SEEN",
+            "PROCESSES",
+        ],
+        &rows,
+    );
+    let total = page.total.unwrap_or(page.items.len() as u64);
+    let _ = writeln!(out, "{}", plural(total, "host", "hosts"));
+    let _ = writeln!(
+        out,
+        "RTT: newest smoothed RTT p50 of the last hour (* the handshake time where there is none); \
+         RETRANS: connections that retransmitted in the last hour (kperf)"
+    );
+    out
+}
+
+/// `scribe hosts --quality --json`: each host with `rtt_ms`, `rtt_from` and `retrans`.
+pub fn hosts_quality_json(page: &pb::HostPage, quality: &Quality) -> serde_json::Value {
+    let items: Vec<serde_json::Value> = page
+        .items
+        .iter()
+        .map(|h| {
+            let mut v = serde_json::to_value(h).unwrap_or_default();
+            if let Some((ms, handshake)) = quality.rtt.get(&h.name) {
+                v["rtt_ms"] = (*ms).into();
+                v["rtt_from"] = if *handshake { "handshake" } else { "srtt" }.into();
+            }
+            if let Some(n) = quality.retrans.get(&h.name) {
+                v["retrans"] = (*n).into();
+            }
+            v
+        })
+        .collect();
+    serde_json::json!({ "items": items, "total": page.total })
+}
+
+/// A sample value: whole numbers without decimals, others with up to three significant ones.
+pub fn number(v: f64) -> String {
+    if !v.is_finite() {
+        return v.to_string();
+    }
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        return format!("{v:.0}");
+    }
+    let digits = if v.abs() >= 100.0 {
+        0
+    } else if v.abs() >= 10.0 {
+        1
+    } else if v.abs() >= 1.0 {
+        2
+    } else {
+        3
+    };
+    format!("{v:.digits$}")
+}
+
+/// Labels as `k=v,k=v` (sorted), `-` for none.
+pub fn labels(map: &std::collections::HashMap<String, String>) -> String {
+    let sorted: std::collections::BTreeMap<_, _> = map.iter().collect();
+    let text: Vec<String> = sorted.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    or_dash(Some(&text.join(",")))
+}
+
+/// Up to `width` block characters for `values` scaled between their minimum and maximum; more
+/// values than that are averaged in equal runs.
+pub fn sparkline(values: &[f64], width: usize) -> String {
+    const BARS: [char; 8] = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    if values.is_empty() || width == 0 {
+        return String::new();
+    }
+    let points: Vec<f64> = if values.len() <= width {
+        values.to_vec()
+    } else {
+        (0..width)
+            .map(|i| {
+                let a = i * values.len() / width;
+                let b = ((i + 1) * values.len() / width).max(a + 1);
+                values[a..b].iter().sum::<f64>() / (b - a) as f64
+            })
+            .collect()
+    };
+    let (lo, hi) = points
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+            (lo.min(*v), hi.max(*v))
+        });
+    points
+        .iter()
+        .map(|v| {
+            if hi > lo {
+                BARS[(((v - lo) / (hi - lo)) * 7.0).round() as usize]
+            } else {
+                BARS[0]
+            }
+        })
+        .collect()
+}
+
+/// `scribe metrics list`.
+pub fn metric_series(list: &pb::MetricSeriesList) -> String {
+    if list.items.is_empty() {
+        return "no metric samples stored in that time (is a module that writes them enabled, and \
+                does a queryable sink keep metrics?)\n"
+            .into();
+    }
+    let rows: Vec<Vec<String>> = list
+        .items
+        .iter()
+        .map(|s| {
+            vec![
+                s.name.clone(),
+                s.samples.to_string(),
+                rfc3339_ms(s.last_ms),
+                labels(&s.labels),
+            ]
+        })
+        .collect();
+    let mut out = table(&["NAME", "SAMPLES", "LAST", "LABELS"], &rows);
+    let _ = writeln!(
+        out,
+        "{}",
+        plural(list.items.len() as u64, "series", "series")
+    );
+    if list.truncated {
+        let _ = writeln!(out, "(the list stops here; use --prefix to narrow it)");
+    }
+    out
+}
+
+/// `scribe metrics show`: one line per label set with count, minimum, maximum, newest value and
+/// a sparkline, oldest to newest.
+pub fn metric_samples(name: &str, page: &pb::MetricPage) -> String {
+    if page.items.is_empty() {
+        return format!("no samples of {name} in that time\n");
+    }
+    let mut series: std::collections::BTreeMap<String, Vec<&pb::MetricPoint>> = Default::default();
+    for p in &page.items {
+        series.entry(labels(&p.labels)).or_default().push(p);
+    }
+    let rows: Vec<Vec<String>> = series
+        .iter()
+        .map(|(key, points)| {
+            let values: Vec<f64> = points.iter().map(|p| p.value).collect();
+            let (lo, hi) = values
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+                    (lo.min(*v), hi.max(*v))
+                });
+            vec![
+                key.clone(),
+                values.len().to_string(),
+                number(lo),
+                number(hi),
+                number(*values.last().expect("not empty")),
+                sparkline(&values, 40),
+            ]
+        })
+        .collect();
+    let mut out = format!("{name}\n");
+    out.push_str(&table(
+        &["LABELS", "N", "MIN", "MAX", "LAST", "OVER TIME"],
+        &rows,
+    ));
+    let first = page.items.first().map_or(0, |p| p.ts_ms);
+    let last = page.items.last().map_or(0, |p| p.ts_ms);
+    let _ = writeln!(
+        out,
+        "{} from {} to {}",
+        plural(page.items.len() as u64, "sample", "samples"),
+        rfc3339_ms(first),
+        rfc3339_ms(last)
+    );
+    if page.total > page.items.len() as u64 {
+        let _ = writeln!(
+            out,
+            "(the newest {} of {}; use --since or --label to narrow it)",
+            page.items.len(),
+            page.total
+        );
+    }
+    out
+}
+
+/// `scribe kperf status`, from `GetModule` and its `details_json`.
+pub fn kperf_status(
+    module: &pb::Module,
+    details: &serde_json::Value,
+    stored: &Result<pb::MetricSeriesList, String>,
+) -> String {
+    let text = |v: &serde_json::Value| match v {
+        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::Null => "-".into(),
+        other => other.to_string(),
+    };
+    let on_off = |v: &serde_json::Value| {
+        if v.as_bool() == Some(true) {
+            "on"
+        } else {
+            "off"
+        }
+    };
+    let mut out = String::new();
+    let _ = writeln!(out, "kperf: {}, {}", module.state, module.health);
+    if details.is_null() {
+        let _ = writeln!(out, "(this scribed reports no details for kperf)");
+        return out;
+    }
+    let _ = writeln!(
+        out,
+        "interval {}s · hosts {} (top {}) · by process {} · run-queue scope {}",
+        text(&details["interval_s"]),
+        on_off(&details["hosts"]),
+        text(&details["top_hosts"]),
+        on_off(&details["by_process"]),
+        text(&details["runq_scope"]),
+    );
+    if let Some(sections) = details["sections"].as_object() {
+        let list: Vec<String> = sections
+            .iter()
+            .map(|(name, mode)| format!("{name} {}", text(mode)))
+            .collect();
+        let _ = writeln!(out, "sections: {}", list.join(", "));
+    }
+    let sources = &details["sources"];
+    let _ = writeln!(
+        out,
+        "sources: counters {} · srtt {} · retransmits {}",
+        text(&sources["counters"]),
+        text(&sources["srtt"]),
+        text(&sources["retrans"]),
+    );
+    let probes = &details["probes"];
+    let _ = writeln!(
+        out,
+        "probes: runqlat {} · tcp_retransmit {}",
+        text(&probes["runqlat"]),
+        text(&probes["tcp_retransmit"]),
+    );
+    match details["last_tick_ms"].as_i64() {
+        Some(ms) => {
+            let _ = writeln!(
+                out,
+                "last interval: {}, {} samples, {} hosts",
+                rfc3339_ms(ms),
+                text(&details["samples_last_tick"]),
+                text(&details["hosts_last_tick"]),
+            );
+        }
+        None => {
+            let _ = writeln!(out, "last interval: none yet");
+        }
+    }
+    match stored {
+        Ok(list) => {
+            let more = if list.truncated { " or more" } else { "" };
+            let _ = writeln!(
+                out,
+                "stored: {} kperf series{more} in the last day",
+                list.items.len()
+            );
+        }
+        Err(why) => {
+            let _ = writeln!(out, "stored: unknown ({why})");
+        }
+    }
+    out
+}

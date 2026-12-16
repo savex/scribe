@@ -11,6 +11,16 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Reading metric samples back (plan phase 15, step 5): `scribe metrics list` and `scribe metrics
+  show <name> [--host] [--label k=v] [--since]` (values over time with a sparkline), API calls
+  `QueryMetrics` and `ListMetricSeries`, and `EventSink::metrics` / `metric_series` in the storage
+  API (SQLite and Postgres; a Postgres sink reads only its own computer's rows).
+- `scribe kperf status`: kperf's settings, sources, probes and last interval, from a new optional
+  `Module::details()` that `GetModule` returns as `details_json`.
+- `scribe hosts --quality`: round-trip time and retransmits per host from kperf's last hour.
+- `scribed --check-config` warns when kperf is enabled and a sink keeps metric samples forever or
+  longer than 30 days, with the rows a day to expect; `docs/configuration.md` documents
+  `[modules.kperf]` with its rows and sizes per interval.
 - Kernel probes for modules (plan phase 15, step 4): `ProbeHost` in the module API
   (`scribe_module_api::probe`, `ModuleContext::probes`), given only to modules that declare
   `Privilege::Bpf`. On Linux, scribed loads fixed probes from `kperf.bpf.c` (`runqlat`,

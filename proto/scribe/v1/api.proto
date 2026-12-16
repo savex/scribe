@@ -33,6 +33,11 @@ service Scribe {
   rpc ListModules(ListModulesRequest) returns (ModuleList);
   rpc GetModule(GetModuleRequest) returns (Module);
 
+  // Samples of one metric, the newest `limit` oldest first (`scribe metrics show`).
+  rpc QueryMetrics(QueryMetricsRequest) returns (MetricPage);
+  // Stored series, one per name and label set (`scribe metrics list`).
+  rpc ListMetricSeries(ListMetricSeriesRequest) returns (MetricSeriesList);
+
   // Control calls.
   rpc AckAlert(AckAlertRequest) returns (AckAlertReply);
   rpc SetMode(SetModeRequest) returns (SetModeReply);
@@ -320,6 +325,51 @@ message Module {
   string health = 5;
   uint64 over_budget = 6;
   uint64 drops = 7;
+  // The module's own status (`Module::details`) as a JSON object; empty when it gives none.
+  string details_json = 8;
+}
+
+// ----------------------------------------------------------------------------------------- metrics
+message QueryMetricsRequest {
+  // The metric's full name, e.g. `kperf.srtt_ms`.
+  string name = 1;
+  // Only samples with each of these labels at this value.
+  map<string, string> labels = 2;
+  // Absent: the last hour.
+  optional int64 since_ms = 3;
+  optional int64 until_ms = 4;
+  // 0 or more than the server's limit (20,000): the server's limit.
+  uint64 limit = 5;
+}
+message MetricPage {
+  // Oldest first.
+  repeated MetricPoint items = 1;
+  // All samples that match, of which `items` are the newest.
+  uint64 total = 2;
+}
+message MetricPoint {
+  int64 ts_ms = 1;
+  map<string, string> labels = 2;
+  double value = 3;
+}
+message ListMetricSeriesRequest {
+  // Names starting with this (e.g. `kperf.`); empty for all.
+  string prefix = 1;
+  // Absent: the last day.
+  optional int64 since_ms = 2;
+}
+message MetricSeriesList {
+  // By name, then labels; at most 5,000.
+  repeated MetricSeries items = 1;
+  // True when the list stopped at the limit.
+  bool truncated = 2;
+}
+message MetricSeries {
+  string name = 1;
+  map<string, string> labels = 2;
+  uint64 samples = 3;
+  int64 first_ms = 4;
+  int64 last_ms = 5;
 }
 
 // --------------------------------------------------------------------------------- daemon controls

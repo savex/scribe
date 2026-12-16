@@ -6,9 +6,10 @@ use std::time::{Duration, SystemTime};
 
 use crate::{
     AlertState, Baseline, BaselineEntry, EventQuery, Health, Host, HostDelta, HostHour, HostId,
-    HostQuery, ModuleState, Page, ProcessHost, Result, SinkCaps, StorageError, StoreCaps,
-    StoredEvent,
+    HostQuery, MetricQuery, MetricSeries, ModuleState, Page, ProcessHost, Result, SinkCaps,
+    StorageError, StoreCaps, StoredEvent,
 };
+use scribe_core::MetricSample;
 
 /// Boxed future so the traits stay object-safe without extra crates.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -109,6 +110,23 @@ pub trait EventSink: Send + Sync {
     /// Write-only sinks keep this default.
     fn query<'a>(&'a self, _query: &'a EventQuery) -> BoxFuture<'a, Result<Page<StoredEvent>>> {
         Box::pin(async { Err(StorageError::Unsupported("query")) })
+    }
+
+    /// Samples of one metric matching `query`: the newest `limit`, oldest first, with the number
+    /// of all matching samples as the total. Write-only sinks keep this default.
+    fn metrics<'a>(&'a self, _query: &'a MetricQuery) -> BoxFuture<'a, Result<Page<MetricSample>>> {
+        Box::pin(async { Err(StorageError::Unsupported("metrics")) })
+    }
+
+    /// The distinct series (name and labels) with samples from `since` on whose name starts with
+    /// `prefix` (all for ""), ordered by name then labels, at most `limit`.
+    fn metric_series<'a>(
+        &'a self,
+        _prefix: &'a str,
+        _since: Option<SystemTime>,
+        _limit: usize,
+    ) -> BoxFuture<'a, Result<Vec<MetricSeries>>> {
+        Box::pin(async { Err(StorageError::Unsupported("metric_series")) })
     }
 
     fn flush(&self) -> BoxFuture<'_, Result<()>>;

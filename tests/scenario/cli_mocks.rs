@@ -199,3 +199,123 @@ async fn control_commands_change_the_mock() {
     );
     server.stop().await;
 }
+
+/// kperf's read side (kperf spec 6): `metrics list` / `show`, `hosts --quality` and
+/// `kperf status` over samples and a module status the mock serves.
+#[tokio::test(flavor = "multi_thread")]
+async fn kperf_quality_and_metrics() {
+    use scribe_api::pb;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let point = |ago_s: i64, host: &str, stat: &str, value: f64| pb::MetricPoint {
+        ts_ms: now - ago_s * 1000,
+        labels: [
+            ("host".to_owned(), host.to_owned()),
+            ("stat".to_owned(), stat.to_owned()),
+        ]
+        .into(),
+        value,
+    };
+    let mut s = scenario("typical");
+    s.metrics = vec![
+        (
+            "kperf.srtt_ms".into(),
+            point(120, "api.example.com", "p50", 41.0),
+        ),
+        (
+            "kperf.srtt_ms".into(),
+            point(60, "api.example.com", "p50", 38.5),
+        ),
+        (
+            "kperf.srtt_ms".into(),
+            point(60, "api.example.com", "max", 95.0),
+        ),
+        (
+            "kperf.retrans".into(),
+            point(60, "api.example.com", "count", 2.0),
+        ),
+        (
+            "kperf.connect_rtt_ms".into(),
+            point(60, "docs.example.com", "p50", 12.0),
+        ),
+    ];
+    s.status.modules.push(pb::Module {
+        id: "kperf".into(),
+        version: 1,
+        enabled: true,
+        state: "running".into(),
+        health: "ok".into(),
+        details_json: serde_json::json!({
+            "interval_s": 60, "hosts": true, "top_hosts": 20, "by_process": false,
+            "runq_scope": "scribed", "sections": { "net": "log" },
+            "sources": { "counters": "ok", "srtt": "sock_diag", "retrans": "sock_diag" },
+            "probes": { "runqlat": "off", "tcp_retransmit": "not on this system" },
+        })
+        .to_string(),
+        ..Default::default()
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("api.sock");
+    let server = MockApiServer::start(s, &socket).unwrap();
+
+    let (list, _) = out(
+        &scribe(&socket, &["metrics", "list", "--prefix", "kperf.srtt"]).await,
+        0,
+    );
+    assert!(list.contains("kperf.srtt_ms  2 "), "{list}");
+    assert!(list.contains("2 series"), "{list}");
+
+    let (show, _) = out(
+        &scribe(
+            &socket,
+            &[
+                "metrics",
+                "show",
+                "kperf.srtt_ms",
+                "--host",
+                "API.example.com.",
+                "--label",
+                "stat=p50",
+            ],
+        )
+        .await,
+        0,
+    );
+    assert!(
+        show.contains("host=api.example.com,stat=p50  2  38.5  41   38.5"),
+        "{show}"
+    );
+    let (json, _) = out(
+        &scribe(&socket, &["metrics", "show", "kperf.srtt_ms", "--json"]).await,
+        0,
+    );
+    let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(v["items"].as_array().unwrap().len(), 3, "{json}");
+
+    let (hosts, _) = out(&scribe(&socket, &["hosts", "--quality"]).await, 0);
+    let api = hosts
+        .lines()
+        .find(|l| l.starts_with("api.example.com"))
+        .unwrap();
+    assert!(api.contains("38.5 ms") && api.contains(" 2 "), "{hosts}");
+    let docs = hosts
+        .lines()
+        .find(|l| l.starts_with("docs.example.com"))
+        .unwrap();
+    assert!(docs.contains("12 ms*"), "{hosts}");
+
+    let (status, _) = out(&scribe(&socket, &["kperf", "status"]).await, 0);
+    assert!(status.starts_with("kperf: running, ok\n"), "{status}");
+    assert!(
+        status.contains("probes: runqlat off · tcp_retransmit not on this system"),
+        "{status}"
+    );
+    assert!(status.contains("last interval: none yet"), "{status}");
+    assert!(
+        status.contains("stored: 4 kperf series in the last day"),
+        "{status}"
+    );
+    server.stop().await;
+}

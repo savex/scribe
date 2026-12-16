@@ -18,7 +18,7 @@ use std::time::{Duration, SystemTime};
 use scribe_core::{FlowEvent, FlowKind, MetricSample, ModuleRecord, Protocol, Security};
 use scribe_storage_api::{
     AlertState, AuditRecord, BaselineEntry, EntrySource, EventKind, EventQuery, EventSink,
-    HostDelta, HostQuery, StateStore, StoredEvent,
+    HostDelta, HostQuery, MetricQuery, StateStore, StoredEvent,
 };
 use serde_json::json;
 
@@ -151,9 +151,168 @@ pub async fn event_sink_suite(sink: &dyn EventSink) {
         .expect("query limited");
     assert_eq!(limited.items.len(), 1, "limit");
 
+    metric_queries(sink).await;
+
     if !sink.capabilities().native_retention {
         retention_removes_old_events(sink).await;
     }
+}
+
+fn sample(at: SystemTime, host: &str, stat: &str, value: f64) -> StoredEvent {
+    StoredEvent::Metric(MetricSample {
+        ts: at,
+        module: "kperf".into(),
+        name: "kperf.srtt_ms".into(),
+        labels: [
+            ("host".to_owned(), host.to_owned()),
+            ("stat".to_owned(), stat.to_owned()),
+        ]
+        .into(),
+        value,
+    })
+}
+
+fn ms(t: SystemTime) -> u128 {
+    t.duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+}
+
+/// `metrics` filters one metric by labels and time and keeps the newest `limit`, oldest first;
+/// `metric_series` lists each name and label set once with its count and time span.
+async fn metric_queries(sink: &dyn EventSink) {
+    let t = now();
+    let ago = |s: u64| t - Duration::from_secs(s);
+    let (a, b) = ("a.example.com", "b.example.com");
+    sink.write_batch(&[
+        sample(ago(180), a, "p50", 10.0),
+        sample(ago(120), a, "p50", 20.0),
+        sample(ago(60), a, "p50", 30.0),
+        sample(ago(120), b, "p50", 40.0),
+        sample(ago(60), a, "max", 50.0),
+    ])
+    .await
+    .expect("write samples");
+    sink.flush().await.expect("flush");
+
+    let query = |labels: &[(&str, &str)]| MetricQuery {
+        name: "kperf.srtt_ms".into(),
+        labels: labels
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
+        ..Default::default()
+    };
+    let values = |page: &scribe_storage_api::Page<MetricSample>| -> Vec<f64> {
+        page.items.iter().map(|m| m.value).collect()
+    };
+    let a_p50 = query(&[("host", a), ("stat", "p50")]);
+
+    let page = sink.metrics(&a_p50).await.expect("metrics");
+    assert_eq!(
+        values(&page),
+        [10.0, 20.0, 30.0],
+        "label filter, oldest first"
+    );
+    assert_eq!(page.total, Some(3));
+    let first = &page.items[0];
+    assert_eq!(
+        (first.module.as_ref(), ms(first.ts)),
+        ("kperf", ms(ago(180)))
+    );
+    assert_eq!(first.labels.get("host").map(String::as_str), Some(a));
+
+    let newest = MetricQuery {
+        limit: Some(2),
+        ..a_p50.clone()
+    };
+    let page = sink.metrics(&newest).await.expect("metrics with limit");
+    assert_eq!(values(&page), [20.0, 30.0], "limit keeps the newest");
+    assert_eq!(page.total, Some(3), "the total counts all matches");
+
+    let window = MetricQuery {
+        since: Some(ago(150)),
+        until: Some(ago(90)),
+        ..a_p50.clone()
+    };
+    let page = sink.metrics(&window).await.expect("metrics in a window");
+    assert_eq!(values(&page), [20.0], "since is inclusive, until exclusive");
+
+    let page = sink
+        .metrics(&query(&[]))
+        .await
+        .expect("metrics, any labels");
+    assert_eq!(page.items.len(), 5, "no label filter");
+    let page = sink
+        .metrics(&query(&[("stat", "p50")]))
+        .await
+        .expect("metrics by one label");
+    assert_eq!(values(&page).len(), 4, "a subset of the labels");
+    let page = sink
+        .metrics(&query(&[("host", "c.example.com")]))
+        .await
+        .expect("metrics, no match");
+    assert!(page.items.is_empty() && page.total == Some(0), "no match");
+    let page = sink
+        .metrics(&MetricQuery {
+            name: "kperf.srtt".into(),
+            ..Default::default()
+        })
+        .await
+        .expect("metrics by a partial name");
+    assert!(page.items.is_empty(), "the name must match whole");
+
+    let series = sink
+        .metric_series("kperf.srtt", None, 100)
+        .await
+        .expect("metric_series");
+    let found: Vec<(String, String, u64)> = series
+        .iter()
+        .map(|s| {
+            (
+                s.labels["host"].clone(),
+                s.labels["stat"].clone(),
+                s.samples,
+            )
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (a.to_owned(), "max".to_owned(), 1),
+            (a.to_owned(), "p50".to_owned(), 3),
+            (b.to_owned(), "p50".to_owned(), 1),
+        ],
+        "one entry per label set, ordered"
+    );
+    let a50 = &series[1];
+    assert_eq!(
+        (ms(a50.first), ms(a50.last)),
+        (ms(ago(180)), ms(ago(60))),
+        "time span"
+    );
+    let all = sink.metric_series("", None, 100).await.expect("all series");
+    assert!(
+        all.iter().any(|s| s.name == "kperf.tcp_retrans"),
+        "empty prefix lists all"
+    );
+    let recent = sink
+        .metric_series("kperf.srtt_ms", Some(ago(150)), 100)
+        .await
+        .expect("recent series");
+    let a50 = recent
+        .iter()
+        .find(|s| s.labels["host"] == a && s.labels["stat"] == "p50")
+        .expect("a p50");
+    assert_eq!(a50.samples, 2, "only samples since");
+    assert_eq!(
+        sink.metric_series("kperf.", None, 1)
+            .await
+            .expect("limited series")
+            .len(),
+        1,
+        "limit"
+    );
 }
 
 /// Events and metric samples older than the cutoff go; newer ones stay.

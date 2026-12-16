@@ -290,6 +290,27 @@ impl EventSink for SqliteSink {
         Box::pin(self.db.run(move |c| sink::query(c, &query)))
     }
 
+    fn metrics<'a>(
+        &'a self,
+        query: &'a scribe_storage_api::MetricQuery,
+    ) -> BoxFuture<'a, Result<Page<scribe_core::MetricSample>>> {
+        let query = query.clone();
+        Box::pin(self.db.run(move |c| sink::metrics(c, &query)))
+    }
+
+    fn metric_series<'a>(
+        &'a self,
+        prefix: &'a str,
+        since: Option<std::time::SystemTime>,
+        limit: usize,
+    ) -> BoxFuture<'a, Result<Vec<scribe_storage_api::MetricSeries>>> {
+        let prefix = prefix.to_owned();
+        Box::pin(
+            self.db
+                .run(move |c| sink::metric_series(c, &prefix, since, limit)),
+        )
+    }
+
     fn delete_before(&self, cutoff: std::time::SystemTime) -> BoxFuture<'_, Result<u64>> {
         let cutoff = scribe_storage_api::codec::to_millis(cutoff);
         Box::pin(self.db.with(move |c| sink::delete_before(c, cutoff)))

@@ -34,6 +34,32 @@ pub struct Probes {
     open_warnings: Vec<String>,
     /// From reading, until the next [`Probes::begin_tick`].
     read_warnings: Vec<String>,
+    /// What became of the last attempt to open each probe, for `scribe kperf status`.
+    runq_state: ProbeState,
+    retrans_state: ProbeState,
+}
+
+/// One probe's state for `scribe kperf status`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum ProbeState {
+    /// Not wanted, or closed (hibernation).
+    #[default]
+    Off,
+    Loaded,
+    /// This system has no probe host (macOS, Windows).
+    NoHost,
+    Failed(String),
+}
+
+impl ProbeState {
+    pub fn describe(&self) -> String {
+        match self {
+            ProbeState::Off => "off".into(),
+            ProbeState::Loaded => "loaded".into(),
+            ProbeState::NoHost => "not on this system".into(),
+            ProbeState::Failed(why) => format!("failed: {why}"),
+        }
+    }
 }
 
 impl Probes {
@@ -53,33 +79,54 @@ impl Probes {
         }
         let Some(host) = host else {
             self.close();
+            let state = |wanted: bool| {
+                if wanted {
+                    ProbeState::NoHost
+                } else {
+                    ProbeState::Off
+                }
+            };
+            self.runq_state = state(runq.is_some());
+            self.retrans_state = state(retrans);
             return;
         };
         match runq {
-            Some(options) if self.runq.is_none() => {
-                match host.open(RUNQLAT, &options) {
-                    Ok(p) => {
-                        self.runq = Some(p);
-                        self.runq_options = Some(options);
-                        self.runq_samples(); // the baseline
-                    }
-                    Err(e) => self.open_warnings.push(format!("{RUNQLAT}: {e}")),
+            Some(options) if self.runq.is_none() => match host.open(RUNQLAT, &options) {
+                Ok(p) => {
+                    self.runq = Some(p);
+                    self.runq_options = Some(options);
+                    self.runq_state = ProbeState::Loaded;
+                    self.runq_samples(); // the baseline
                 }
-            }
+                Err(e) => {
+                    self.open_warnings.push(format!("{RUNQLAT}: {e}"));
+                    self.runq_state = ProbeState::Failed(e.to_string());
+                }
+            },
             None => self.close_runq(),
             Some(_) => {}
         }
         match (retrans, self.retrans.is_some()) {
-            (true, false) => {
-                if let Ok(p) = host.open(TCP_RETRANSMIT, &ProbeOptions::default()) {
+            (true, false) => match host.open(TCP_RETRANSMIT, &ProbeOptions::default()) {
+                Ok(p) => {
                     self.retrans = Some(p);
                     self.retrans_lost = 0;
+                    self.retrans_state = ProbeState::Loaded;
                     let _ = self.retransmits(); // nothing from before
                 }
+                Err(e) => self.retrans_state = ProbeState::Failed(e.to_string()),
+            },
+            (false, true) => {
+                self.retrans = None;
+                self.retrans_state = ProbeState::Off;
             }
-            (false, true) => self.retrans = None,
             _ => {}
         }
+    }
+
+    /// Each probe's state: (`runqlat`, `tcp_retransmit`).
+    pub fn states(&self) -> (&ProbeState, &ProbeState) {
+        (&self.runq_state, &self.retrans_state)
     }
 
     pub fn has_runq(&self) -> bool {
@@ -91,11 +138,13 @@ impl Probes {
         self.runq = None;
         self.runq_prev = None;
         self.runq_options = None;
+        self.runq_state = ProbeState::Off;
     }
 
     pub fn close(&mut self) {
         self.close_runq();
         self.retrans = None;
+        self.retrans_state = ProbeState::Off;
         self.open_warnings.clear();
         self.read_warnings.clear();
     }

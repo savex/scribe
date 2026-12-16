@@ -396,6 +396,11 @@ pub fn modules(snap: &Snapshot) -> Vec<pb::Module> {
                     },
                     over_budget: m.over_budget,
                     drops: snap.module_drops.get(m.id).copied().unwrap_or(0),
+                    details_json: m
+                        .details
+                        .as_ref()
+                        .map(serde_json::Value::to_string)
+                        .unwrap_or_default(),
                 },
                 None => pb::Module {
                     id: (*id).to_owned(),
@@ -697,6 +702,12 @@ impl Api {
 
 /// How far back `ListHostHours` looks without `since_ms`.
 const DEFAULT_HOURS: Duration = Duration::from_secs(24 * 3600);
+/// `QueryMetrics` without `since_ms`: the last hour.
+const DEFAULT_METRIC_WINDOW: Duration = Duration::from_secs(3600);
+/// Most samples one `QueryMetrics` returns (well under the message limit with labels).
+pub const MAX_METRIC_SAMPLES: usize = 20_000;
+/// Most series one `ListMetricSeries` returns.
+pub const MAX_METRIC_SERIES: usize = 5_000;
 
 /// Audit and alert records read per page while verifying the chain.
 const VERIFY_PAGE: usize = 10_000;
@@ -1035,6 +1046,88 @@ impl Scribe for Api {
             .ok_or_else(|| {
                 RpcStatus::not_found(format!("module {id} is not built into this scribed"))
             })
+    }
+
+    async fn query_metrics(
+        &self,
+        request: Request<pb::QueryMetricsRequest>,
+    ) -> Reply<pb::MetricPage> {
+        self.policy.check(&request, Access::Read)?;
+        let r = request.into_inner();
+        if r.name.trim().is_empty() {
+            return Err(RpcStatus::invalid_argument("a metric name is needed"));
+        }
+        let limit = match r.limit {
+            0 => MAX_METRIC_SAMPLES,
+            n => usize::try_from(n)
+                .unwrap_or(usize::MAX)
+                .min(MAX_METRIC_SAMPLES),
+        };
+        let since = match r.since_ms {
+            Some(ms) => from_ms(ms),
+            None => SystemTime::now()
+                .checked_sub(DEFAULT_METRIC_WINDOW)
+                .unwrap_or(UNIX_EPOCH),
+        };
+        let query = scribe_storage_api::MetricQuery {
+            name: r.name.trim().to_owned(),
+            labels: r.labels.into_iter().collect(),
+            since: Some(since),
+            until: r.until_ms.map(from_ms),
+            limit: Some(limit),
+        };
+        let page = self
+            .storage
+            .metrics(&query)
+            .await
+            .map_err(|e| storage_error("metric samples", e))?;
+        Ok(Response::new(pb::MetricPage {
+            total: page.total.unwrap_or(page.items.len() as u64),
+            items: page
+                .items
+                .into_iter()
+                .map(|m| pb::MetricPoint {
+                    ts_ms: epoch_ms(m.ts),
+                    labels: m.labels.into_iter().collect(),
+                    value: m.value,
+                })
+                .collect(),
+        }))
+    }
+
+    async fn list_metric_series(
+        &self,
+        request: Request<pb::ListMetricSeriesRequest>,
+    ) -> Reply<pb::MetricSeriesList> {
+        self.policy.check(&request, Access::Read)?;
+        let r = request.into_inner();
+        let since = match r.since_ms {
+            Some(ms) => from_ms(ms),
+            None => SystemTime::now()
+                .checked_sub(DEFAULT_HOURS)
+                .unwrap_or(UNIX_EPOCH),
+        };
+        // One more than the limit tells whether the list was cut.
+        let mut series = self
+            .storage
+            .metric_series(r.prefix.trim(), Some(since), MAX_METRIC_SERIES + 1)
+            .await
+            .map_err(|e| storage_error("metric series", e))?;
+        let truncated = series.len() > MAX_METRIC_SERIES;
+        series.truncate(MAX_METRIC_SERIES);
+        Ok(Response::new(pb::MetricSeriesList {
+            items: series
+                .into_iter()
+                .map(|s| pb::MetricSeries {
+                    name: s.name,
+                    labels: s.labels.into_iter().collect(),
+                    samples: s.samples,
+                    first_ms: epoch_ms(s.first),
+                    last_ms: epoch_ms(s.last),
+                })
+                .collect(),
+            truncated,
+        }))
     }
 
     async fn ack_alert(&self, request: Request<pb::AckAlertRequest>) -> Reply<pb::AckAlertReply> {

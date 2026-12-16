@@ -10,7 +10,8 @@ use tokio_stream::StreamExt;
 
 use crate::client::{call_failure, connect, Failure, CALL_TIMEOUT};
 use crate::{
-    output, AlertsAction, AuditCommand, BaselineAction, Command, DaemonCommand, StatusArgs,
+    output, AlertsAction, AuditCommand, BaselineAction, Command, DaemonCommand, KperfCommand,
+    MetricsCommand, StatusArgs,
 };
 
 type Outcome = Result<ExitCode, Failure>;
@@ -167,6 +168,42 @@ async fn notify(socket: &Path, args: &crate::NotifyArgs) -> Outcome {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Epoch milliseconds `d` ago.
+fn ms_ago(d: Duration) -> i64 {
+    std::time::SystemTime::now()
+        .checked_sub(d)
+        .unwrap_or(std::time::UNIX_EPOCH)
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+/// The last hour of kperf's per-host values for `scribe hosts --quality`: the newest srtt p50
+/// (else handshake p50) and how many connections retransmitted, by host.
+async fn host_quality(
+    client: &pb::scribe_client::ScribeClient<tonic::transport::Channel>,
+) -> Result<output::Quality, Failure> {
+    let query = |name: &str, stat: &str| {
+        let request = pb::QueryMetricsRequest {
+            name: name.into(),
+            labels: [("stat".to_owned(), stat.to_owned())].into(),
+            since_ms: Some(ms_ago(Duration::from_secs(3600))),
+            ..Default::default()
+        };
+        let mut client = client.clone();
+        async move {
+            client
+                .query_metrics(request)
+                .await
+                .map(|r| r.into_inner().items)
+                .map_err(call_failure)
+        }
+    };
+    let srtt = query("kperf.srtt_ms", "p50").await?;
+    let handshake = query("kperf.connect_rtt_ms", "p50").await?;
+    let retrans = query("kperf.retrans", "count").await?;
+    Ok(output::Quality::from_points(&srtt, &handshake, &retrans))
+}
+
 /// Commands about the data scribed collected.
 async fn data(command: &Command, socket: &Path) -> Outcome {
     let mut client = connect(socket, CALL_TIMEOUT).await?;
@@ -200,6 +237,7 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
         }
         Command::Hosts {
             filter,
+            quality,
             json: as_json,
             ..
         } => {
@@ -211,10 +249,113 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
                 .await
                 .map_err(call_failure)?
                 .into_inner();
+            if *quality {
+                let quality = host_quality(&client).await?;
+                print(&if *as_json {
+                    json(&output::hosts_quality_json(&page, &quality))? + "\n"
+                } else {
+                    output::hosts_with_quality(&page, &quality)
+                });
+            } else {
+                print(&if *as_json {
+                    json(&page)? + "\n"
+                } else {
+                    output::hosts(&page)
+                });
+            }
+        }
+        Command::Metrics {
+            command:
+                MetricsCommand::List {
+                    prefix,
+                    since,
+                    json: as_json,
+                },
+        } => {
+            let list = client
+                .list_metric_series(pb::ListMetricSeriesRequest {
+                    prefix: prefix.clone().unwrap_or_default(),
+                    since_ms: Some(ms_ago(*since)),
+                })
+                .await
+                .map_err(call_failure)?
+                .into_inner();
+            print(&if *as_json {
+                json(&list)? + "\n"
+            } else {
+                output::metric_series(&list)
+            });
+        }
+        Command::Metrics {
+            command:
+                MetricsCommand::Show {
+                    name,
+                    host,
+                    labels,
+                    since,
+                    json: as_json,
+                },
+        } => {
+            let mut wanted: std::collections::HashMap<String, String> =
+                labels.iter().cloned().collect();
+            if let Some(h) = host {
+                wanted.insert(
+                    "host".into(),
+                    h.trim().trim_end_matches('.').to_ascii_lowercase(),
+                );
+            }
+            let page = client
+                .query_metrics(pb::QueryMetricsRequest {
+                    name: name.clone(),
+                    labels: wanted,
+                    since_ms: Some(ms_ago(*since)),
+                    ..Default::default()
+                })
+                .await
+                .map_err(call_failure)?
+                .into_inner();
             print(&if *as_json {
                 json(&page)? + "\n"
             } else {
-                output::hosts(&page)
+                output::metric_samples(name, &page)
+            });
+        }
+        Command::Kperf {
+            command: KperfCommand::Status { json: as_json },
+        } => {
+            let module = client
+                .get_module(pb::GetModuleRequest { id: "kperf".into() })
+                .await
+                .map_err(call_failure)?
+                .into_inner();
+            if !module.enabled {
+                return Err(Failure::new(
+                    "kperf is not enabled in scribed: add it to [modules] enabled",
+                ));
+            }
+            let stored = client
+                .list_metric_series(pb::ListMetricSeriesRequest {
+                    prefix: "kperf.".into(),
+                    since_ms: Some(ms_ago(Duration::from_secs(86_400))),
+                })
+                .await
+                .map(|r| r.into_inner())
+                .map_err(|s| s.message().to_owned());
+            let details: serde_json::Value = if module.details_json.is_empty() {
+                serde_json::Value::Null
+            } else {
+                serde_json::from_str(&module.details_json)
+                    .map_err(|e| Failure::new(format!("kperf's status isn't JSON: {e}")))?
+            };
+            print(&if *as_json {
+                json(&serde_json::json!({
+                    "state": module.state,
+                    "health": module.health,
+                    "details": details,
+                    "stored_series": stored.as_ref().ok().map(|l| l.items.len()),
+                }))? + "\n"
+            } else {
+                output::kperf_status(&module, &details, &stored)
             });
         }
         Command::Mode { mode } => {

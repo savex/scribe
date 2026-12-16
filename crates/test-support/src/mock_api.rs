@@ -33,6 +33,8 @@ pub struct Scenario {
     pub baseline: pb::Baseline,
     /// The scenario expects connections to be refused (`daemon-down`).
     pub refuses_connections: bool,
+    /// Stored metric samples as (name, point), oldest first; tests set them.
+    pub metrics: Vec<(String, pb::MetricPoint)>,
 }
 
 fn merge(base: &mut Value, over: Value) {
@@ -128,6 +130,7 @@ impl Scenario {
             alerts: alerts.items,
             baseline: section(&doc, "baseline")?,
             refuses_connections: doc.get("connect").is_some(),
+            metrics: Vec::new(),
         })
     }
 
@@ -303,6 +306,60 @@ impl Scribe for MockApi {
             .ok_or_else(|| {
                 RpcStatus::not_found(format!("module {id} is not built into this scribed"))
             })
+    }
+
+    async fn query_metrics(&self, r: Request<pb::QueryMetricsRequest>) -> Reply<pb::MetricPage> {
+        let r = r.into_inner();
+        Ok(Response::new(self.with(|s| {
+            let items: Vec<pb::MetricPoint> = s
+                .metrics
+                .iter()
+                .filter(|(name, p)| {
+                    *name == r.name
+                        && r.since_ms.is_none_or(|t| p.ts_ms >= t)
+                        && r.until_ms.is_none_or(|t| p.ts_ms < t)
+                        && r.labels.iter().all(|(k, v)| p.labels.get(k) == Some(v))
+                })
+                .map(|(_, p)| p.clone())
+                .collect();
+            pb::MetricPage {
+                total: items.len() as u64,
+                items,
+            }
+        })))
+    }
+
+    async fn list_metric_series(
+        &self,
+        r: Request<pb::ListMetricSeriesRequest>,
+    ) -> Reply<pb::MetricSeriesList> {
+        let r = r.into_inner();
+        Ok(Response::new(self.with(|s| {
+            let mut series: std::collections::BTreeMap<String, pb::MetricSeries> =
+                Default::default();
+            for (name, p) in &s.metrics {
+                if !name.starts_with(&r.prefix) || r.since_ms.is_some_and(|t| p.ts_ms < t) {
+                    continue;
+                }
+                let labels: std::collections::BTreeMap<_, _> = p.labels.iter().collect();
+                let e = series
+                    .entry(format!("{name} {labels:?}"))
+                    .or_insert_with(|| pb::MetricSeries {
+                        name: name.clone(),
+                        labels: p.labels.clone(),
+                        samples: 0,
+                        first_ms: p.ts_ms,
+                        last_ms: p.ts_ms,
+                    });
+                e.samples += 1;
+                e.first_ms = e.first_ms.min(p.ts_ms);
+                e.last_ms = e.last_ms.max(p.ts_ms);
+            }
+            pb::MetricSeriesList {
+                items: series.into_values().collect(),
+                truncated: false,
+            }
+        })))
     }
 
     async fn ack_alert(&self, r: Request<pb::AckAlertRequest>) -> Reply<pb::AckAlertReply> {

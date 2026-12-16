@@ -285,3 +285,52 @@ mod retransmits {
         assert!(m.manifest().needs.privileges.is_empty());
     }
 }
+
+mod details {
+    use super::*;
+
+    #[test]
+    fn details_name_sources_probes_and_the_last_tick() {
+        let probes = FakeProbeHost::default();
+        probes.refuse(RUNQLAT, ProbeError::Unavailable("no BTF".into()));
+        let (mut m, clock, emitter) = started(SCHED_LOG, &probes);
+        let before = m.details().unwrap();
+        assert!(before.get("last_tick_ms").is_none(), "{before}");
+        assert_eq!(before["running"], true);
+        assert_eq!(before["sections"]["sched"], "log");
+        assert_eq!(before["runq_scope"], "scribed");
+        assert_eq!(
+            before["probes"]["runqlat"],
+            "failed: probe unavailable: no BTF"
+        );
+        assert_eq!(before["probes"]["tcp_retransmit"], "loaded");
+        assert_eq!(before["sources"]["retrans"], "tcp_retransmit probe");
+
+        tick(&mut m, &clock);
+        let after = m.details().unwrap();
+        assert_eq!(
+            after["samples_last_tick"],
+            emitter.metrics().len() as u64,
+            "{after}"
+        );
+        assert_eq!(after["hosts_last_tick"], 0);
+        assert!(after["last_tick_ms"].as_u64().unwrap() > 0);
+
+        m.pause();
+        let paused = m.details().unwrap();
+        assert_eq!(paused["running"], false);
+        assert_eq!(paused["probes"]["tcp_retransmit"], "off");
+    }
+
+    #[test]
+    fn without_a_probe_host_the_probes_are_not_on_this_system() {
+        let mut m = module();
+        m.configure(&ConfigDoc::new(SCHED_LOG)).unwrap();
+        let clock = FakeClock::at_unix(1_800_000_000);
+        let (ctx, _emitter) = module_context(&clock);
+        m.start(ctx).unwrap();
+        let d = m.details().unwrap();
+        assert_eq!(d["probes"]["runqlat"], "not on this system");
+        assert_eq!(d["sources"]["counters"], "ok");
+    }
+}

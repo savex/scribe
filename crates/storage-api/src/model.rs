@@ -289,6 +289,30 @@ pub struct EventQuery {
     pub limit: Option<usize>,
 }
 
+/// Samples of one metric (`scribe metrics show`, kperf spec 5.3).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MetricQuery {
+    /// The metric's full name, e.g. `kperf.srtt_ms`.
+    pub name: String,
+    /// Only samples whose labels include each of these with the same value.
+    pub labels: std::collections::BTreeMap<String, String>,
+    pub since: Option<SystemTime>,
+    pub until: Option<SystemTime>,
+    /// The newest this many (all when `None`); returned oldest first either way.
+    pub limit: Option<usize>,
+}
+
+/// One stored series: a metric name with one set of labels (`scribe metrics list`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MetricSeries {
+    pub name: String,
+    pub labels: std::collections::BTreeMap<String, String>,
+    /// Samples in the window asked for.
+    pub samples: u64,
+    pub first: SystemTime,
+    pub last: SystemTime,
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct StoreCaps {
     pub transactions: bool,

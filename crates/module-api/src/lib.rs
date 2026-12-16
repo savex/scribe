@@ -197,6 +197,11 @@ pub trait Module: Send + Sync {
     fn resume(&mut self);
     fn stop(&mut self);
     fn health(&self) -> ModuleHealth;
+    /// The module's own status for `GetModule` (e.g. `scribe kperf status`): a small JSON object
+    /// read from the daemon's status snapshot, so keep it cheap. `None` (the default): nothing.
+    fn details(&self) -> Option<serde_json::Value> {
+        None
+    }
     /// The settings in use, as the `[modules.<id>]` table `scribed --check-config` prints.
     fn effective_config(&self) -> Option<toml::Table> {
         None

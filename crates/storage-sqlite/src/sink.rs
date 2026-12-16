@@ -4,7 +4,13 @@
 use rusqlite::types::ToSql;
 use rusqlite::{params, params_from_iter, Connection};
 use scribe_storage_api::codec::{decode, encode, from_millis, to_millis, Row};
-use scribe_storage_api::{EventKind, EventQuery, Page, StorageError, StoredEvent, SCHEMA_VERSION};
+use std::time::SystemTime;
+
+use scribe_core::MetricSample;
+use scribe_storage_api::{
+    EventKind, EventQuery, MetricQuery, MetricSeries, Page, StorageError, StoredEvent,
+    SCHEMA_VERSION,
+};
 use serde_json::Value;
 
 /// Delete events and metric samples older than `cutoff` (epoch ms) in one transaction.
@@ -180,4 +186,128 @@ fn where_clause(parts: &[String]) -> String {
     } else {
         format!(" WHERE {}", parts.join(" AND "))
     }
+}
+
+/// A label key as a JSON path (`$."key"`); keys with quotes or backslashes match nothing.
+pub(crate) fn label_path(key: &str) -> Option<String> {
+    (!key.contains(['"', '\\'])).then(|| format!("$.\"{key}\""))
+}
+
+/// Samples of one metric, the newest `limit` oldest first, with the count of all that match.
+pub(crate) fn metrics(c: &Connection, q: &MetricQuery) -> Result<Page<MetricSample>, StorageError> {
+    let mut args: Vec<Box<dyn ToSql>> = vec![Box::new(q.name.clone())];
+    let mut filter = vec!["name = ?1".to_owned()];
+    if let Some(t) = q.since {
+        args.push(Box::new(to_millis(t)));
+        filter.push(format!("ts >= ?{}", args.len()));
+    }
+    if let Some(t) = q.until {
+        args.push(Box::new(to_millis(t)));
+        filter.push(format!("ts < ?{}", args.len()));
+    }
+    for (k, v) in &q.labels {
+        let Some(path) = label_path(k) else {
+            return Ok(Page {
+                items: Vec::new(),
+                total: Some(0),
+            });
+        };
+        args.push(Box::new(path));
+        args.push(Box::new(v.clone()));
+        filter.push(format!(
+            "json_extract(labels, ?{}) = ?{}",
+            args.len() - 1,
+            args.len()
+        ));
+    }
+    let filter = where_clause(&filter);
+    let backend = StorageError::backend;
+    let total: i64 = c
+        .query_row(
+            &format!("SELECT count(*) FROM metrics{filter}"),
+            params_from_iter(args.iter()),
+            |r| r.get(0),
+        )
+        .map_err(backend)?;
+    args.push(Box::new(
+        q.limit.map_or(-1, |n| i64::try_from(n).unwrap_or(i64::MAX)),
+    ));
+    let sql = format!(
+        "SELECT ts, module, name, labels, value FROM
+           (SELECT id, ts, module, name, labels, value FROM metrics{filter}
+            ORDER BY ts DESC, id DESC LIMIT ?{})
+         ORDER BY ts, id",
+        args.len()
+    );
+    let mut stmt = c.prepare(&sql).map_err(backend)?;
+    let rows = stmt
+        .query_map(params_from_iter(args.iter()), |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, f64>(4)?,
+            ))
+        })
+        .map_err(backend)?;
+    let mut items = Vec::new();
+    for row in rows {
+        let (ts, module, name, labels, value) = row.map_err(backend)?;
+        items.push(MetricSample {
+            ts: from_millis(ts),
+            module: module.into(),
+            name: name.into(),
+            labels: serde_json::from_str(&labels)
+                .map_err(|e| StorageError::Data(format!("metric labels: {e}")))?,
+            value,
+        });
+    }
+    Ok(Page {
+        items,
+        total: u64::try_from(total).ok(),
+    })
+}
+
+/// The distinct series with samples from `since` on whose name starts with `prefix`.
+pub(crate) fn metric_series(
+    c: &Connection,
+    prefix: &str,
+    since: Option<SystemTime>,
+    limit: usize,
+) -> Result<Vec<MetricSeries>, StorageError> {
+    let backend = StorageError::backend;
+    let mut stmt = c
+        .prepare(
+            "SELECT name, labels, count(*), min(ts), max(ts) FROM metrics
+             WHERE substr(name, 1, length(?1)) = ?1 AND (?2 IS NULL OR ts >= ?2)
+             GROUP BY name, labels ORDER BY name, labels LIMIT ?3",
+        )
+        .map_err(backend)?;
+    let since = since.map(to_millis);
+    let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+    let rows = stmt
+        .query_map(params![prefix, since, limit], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, i64>(4)?,
+            ))
+        })
+        .map_err(backend)?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (name, labels, samples, first, last) = row.map_err(backend)?;
+        out.push(MetricSeries {
+            name,
+            labels: serde_json::from_str(&labels)
+                .map_err(|e| StorageError::Data(format!("metric labels: {e}")))?,
+            samples: u64::try_from(samples).unwrap_or(0),
+            first: from_millis(first),
+            last: from_millis(last),
+        });
+    }
+    Ok(out)
 }

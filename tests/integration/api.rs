@@ -1110,3 +1110,104 @@ async fn heartbeats_are_stored_and_numbered_across_restarts() {
         .collect();
     assert_eq!(beats, [(1, true), (2, true)]);
 }
+
+/// `QueryMetrics` and `ListMetricSeries` read the samples back from the event history; a module
+/// without details has an empty `details_json`.
+#[tokio::test(flavor = "multi_thread")]
+async fn metric_samples_are_read_back_through_the_api() {
+    use scribe_core::MetricSample;
+    use scribe_storage_api::{EventSink, StoredEvent};
+    let config = "[modules]\nenabled = [\"heartbeat\"]";
+    let daemon = Daemon::start_with("learn", config, vec![]).await;
+    let dir = daemon.stop().await;
+    let now = std::time::SystemTime::now();
+    let sample = |ago: u64, host: &str, value: f64| {
+        StoredEvent::Metric(MetricSample {
+            ts: now - Duration::from_secs(ago),
+            module: "kperf".into(),
+            name: "kperf.srtt_ms".into(),
+            labels: [
+                ("host".to_owned(), host.to_owned()),
+                ("stat".to_owned(), "p50".to_owned()),
+            ]
+            .into(),
+            value,
+        })
+    };
+    let sink = scribe_tests::sqlite_sink("local-history", &dir.path().join("events.db"));
+    sink.write_batch(&[
+        sample(7_200, "api.example.com", 50.0), // older than the default hour
+        sample(120, "api.example.com", 41.0),
+        sample(60, "api.example.com", 38.5),
+        sample(60, "docs.example.com", 12.0),
+    ])
+    .await
+    .unwrap();
+    drop(sink);
+
+    let daemon = Daemon::start_in(dir, "learn", config, vec![]).await;
+    let mut client = daemon.client().await;
+    let page = client
+        .query_metrics(pb::QueryMetricsRequest {
+            name: "kperf.srtt_ms".into(),
+            labels: [("host".to_owned(), "api.example.com".to_owned())].into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    let values: Vec<f64> = page.items.iter().map(|p| p.value).collect();
+    assert_eq!(values, [41.0, 38.5], "the last hour, oldest first");
+    assert_eq!(page.total, 2);
+
+    let newest = client
+        .query_metrics(pb::QueryMetricsRequest {
+            name: "kperf.srtt_ms".into(),
+            since_ms: Some(0),
+            limit: 1,
+            ..Default::default()
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(newest.items.len(), 1);
+    assert_eq!(newest.total, 4);
+
+    let series = client
+        .list_metric_series(pb::ListMetricSeriesRequest {
+            prefix: "kperf.".into(),
+            since_ms: None,
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    let found: Vec<(String, u64)> = series
+        .items
+        .iter()
+        .map(|s| (s.labels["host"].clone(), s.samples))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("api.example.com".into(), 3),
+            ("docs.example.com".into(), 1)
+        ]
+    );
+    assert!(!series.truncated);
+
+    let refused = client
+        .query_metrics(pb::QueryMetricsRequest::default())
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::InvalidArgument);
+
+    let heartbeat = client
+        .get_module(pb::GetModuleRequest {
+            id: "heartbeat".into(),
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(heartbeat.details_json, "");
+    daemon.stop().await;
+}

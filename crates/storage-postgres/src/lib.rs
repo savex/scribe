@@ -288,6 +288,22 @@ impl EventSink for PostgresSink {
         Box::pin(self.conn.query(query.clone()))
     }
 
+    fn metrics<'a>(
+        &'a self,
+        query: &'a scribe_storage_api::MetricQuery,
+    ) -> BoxFuture<'a, Result<Page<scribe_core::MetricSample>>> {
+        Box::pin(self.conn.metrics(query.clone()))
+    }
+
+    fn metric_series<'a>(
+        &'a self,
+        prefix: &'a str,
+        since: Option<std::time::SystemTime>,
+        limit: usize,
+    ) -> BoxFuture<'a, Result<Vec<scribe_storage_api::MetricSeries>>> {
+        Box::pin(self.conn.metric_series(prefix.to_owned(), since, limit))
+    }
+
     fn flush(&self) -> BoxFuture<'_, Result<()>> {
         // Every write is committed when it returns.
         Box::pin(async { Ok(()) })

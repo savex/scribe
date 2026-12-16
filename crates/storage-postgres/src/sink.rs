@@ -13,9 +13,11 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
+use scribe_core::MetricSample;
 use scribe_storage_api::codec::{decode, encode, from_millis, to_millis, Row};
 use scribe_storage_api::{
-    EventKind, EventQuery, Health, Page, Result, StorageError, StoredEvent, SCHEMA_VERSION,
+    EventKind, EventQuery, Health, MetricQuery, MetricSeries, Page, Result, StorageError,
+    StoredEvent, SCHEMA_VERSION,
 };
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
@@ -530,6 +532,114 @@ impl Connection {
             Request::Health,
             Health::Down(format!("{KIND}: worker thread stopped")),
         )
+        .await
+    }
+}
+
+/// The refusal for an insert-only account.
+fn insert_only() -> StorageError {
+    StorageError::Unsupported(
+        "postgres: this account may only insert; history is read from another sink",
+    )
+}
+
+impl Connection {
+    /// Samples of one metric (this computer's rows when option `machine` is set), the newest
+    /// `limit` oldest first, with the count of all that match.
+    pub async fn metrics(&self, q: MetricQuery) -> Result<Page<MetricSample>> {
+        if !self.rights().read() {
+            return Err(insert_only());
+        }
+        let machine = self.settings().machine.clone().filter(|m| !m.is_empty());
+        self.call(move |client| async move {
+            let since = q.since.map(|t| from_millis(to_millis(t)));
+            let until = q.until.map(|t| from_millis(to_millis(t)));
+            let labels = serde_json::to_value(&q.labels).expect("string map");
+            let filter = "name = $1
+                AND ($2::timestamptz IS NULL OR ts >= $2) AND ($3::timestamptz IS NULL OR ts < $3)
+                AND labels @> $4::jsonb
+                AND ($5::text IS NULL OR machine = $5)";
+            let params: [&(dyn ToSql + Sync); 5] = [&q.name, &since, &until, &labels, &machine];
+            let total: i64 = client
+                .query_one(
+                    &format!("SELECT count(*) FROM metrics WHERE {filter}"),
+                    &params,
+                )
+                .await
+                .map_err(|e| backend("count metrics", e))?
+                .get(0);
+            let limit = q.limit.map(|n| i64::try_from(n).unwrap_or(i64::MAX));
+            let mut paged = params.to_vec();
+            paged.push(&limit);
+            let rows = client
+                .query(
+                    &format!(
+                        "SELECT ts, module, name, labels, value FROM
+                           (SELECT id, ts, module, name, labels, value FROM metrics
+                            WHERE {filter} ORDER BY ts DESC, id DESC LIMIT $6) m
+                         ORDER BY ts, id"
+                    ),
+                    &paged,
+                )
+                .await
+                .map_err(|e| backend("query metrics", e))?;
+            let mut items = Vec::with_capacity(rows.len());
+            for r in rows {
+                items.push(MetricSample {
+                    ts: r.get(0),
+                    module: r.get::<_, String>(1).into(),
+                    name: r.get::<_, String>(2).into(),
+                    labels: serde_json::from_value(r.get::<_, Value>(3))
+                        .map_err(|e| StorageError::Data(format!("metric labels: {e}")))?,
+                    value: r.get(4),
+                });
+            }
+            Ok(Page {
+                items,
+                total: u64::try_from(total).ok(),
+            })
+        })
+        .await
+    }
+
+    /// The distinct series with samples from `since` on whose name starts with `prefix`.
+    pub async fn metric_series(
+        &self,
+        prefix: String,
+        since: Option<SystemTime>,
+        limit: usize,
+    ) -> Result<Vec<MetricSeries>> {
+        if !self.rights().read() {
+            return Err(insert_only());
+        }
+        let machine = self.settings().machine.clone().filter(|m| !m.is_empty());
+        self.call(move |client| async move {
+            let since = since.map(|t| from_millis(to_millis(t)));
+            let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+            let rows = client
+                .query(
+                    "SELECT name, labels, count(*), min(ts), max(ts) FROM metrics
+                     WHERE left(name, length($1)) = $1
+                       AND ($2::timestamptz IS NULL OR ts >= $2)
+                       AND ($3::text IS NULL OR machine = $3)
+                     GROUP BY name, labels ORDER BY name, labels::text LIMIT $4",
+                    &[&prefix, &since, &machine, &limit],
+                )
+                .await
+                .map_err(|e| backend("list metric series", e))?;
+            let mut out = Vec::with_capacity(rows.len());
+            for r in rows {
+                out.push(MetricSeries {
+                    name: r.get(0),
+                    labels: serde_json::from_value(r.get::<_, Value>(1))
+                        .map_err(|e| StorageError::Data(format!("metric labels: {e}")))?,
+                    samples: u64::try_from(r.get::<_, i64>(2)).unwrap_or(0),
+                    first: r.get(3),
+                    last: r.get(4),
+                });
+            }
+            Ok(out)
+        })
         .await
     }
 }

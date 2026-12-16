@@ -396,3 +396,45 @@ fn a_state_role_sees_only_its_own_state() {
     let _ =
         runtime.block_on(admin.batch_execute(&format!("DROP OWNED BY {role}; DROP ROLE {role}")));
 }
+
+#[test]
+fn metric_reads_keep_to_this_machine() {
+    use scribe_core::MetricSample;
+    use scribe_storage_api::{EventSink, MetricQuery, StoredEvent};
+    let Some(opts) = options() else { return };
+    let sink_of = |machine: &str| {
+        let mut opts = opts.clone();
+        opts.insert("machine".to_owned(), machine.to_owned());
+        PostgresSink::from_options(machine, &opts).unwrap()
+    };
+    let (laptop, server) = (sink_of("laptop.example.com"), sink_of("server.example.net"));
+    block_on(laptop.migrate()).unwrap();
+    let sample = |value: f64| {
+        StoredEvent::Metric(MetricSample {
+            ts: std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000),
+            module: "kperf".into(),
+            name: "kperf.srtt_ms".into(),
+            labels: [("host".to_owned(), "api.example.com".to_owned())].into(),
+            value,
+        })
+    };
+    block_on(laptop.write_batch(&[sample(10.0)])).unwrap();
+    block_on(server.write_batch(&[sample(90.0), sample(91.0)])).unwrap();
+    let query = MetricQuery {
+        name: "kperf.srtt_ms".into(),
+        ..Default::default()
+    };
+    let mine = block_on(laptop.metrics(&query)).unwrap();
+    assert_eq!(
+        mine.items.iter().map(|m| m.value).collect::<Vec<_>>(),
+        [10.0]
+    );
+    let series = block_on(server.metric_series("kperf.", None, 10)).unwrap();
+    assert_eq!(series.len(), 1);
+    assert_eq!(series[0].samples, 2);
+    // Without a machine, the whole fleet's rows.
+    let mut fleet = opts.clone();
+    fleet.remove("machine");
+    let all = PostgresSink::from_options("fleet", &fleet).unwrap();
+    assert_eq!(block_on(all.metrics(&query)).unwrap().total, Some(3));
+}

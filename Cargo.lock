@@ -2375,6 +2375,7 @@ dependencies = [
  "scribe-module-conformance",
  "scribe-test-support",
  "serde",
+ "serde_json",
  "toml",
  "windows-sys 0.61.2",
 ]

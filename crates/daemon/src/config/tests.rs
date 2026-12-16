@@ -13,11 +13,17 @@ fn ctx() -> Context {
     Context {
         os: Os::Linux,
         storage_kinds: vec!["sqlite", "postgres"],
-        // The URL module is a dev-dependency, so these tests don't depend on the `url` feature.
-        modules: vec![crate::modules::ModuleSpec {
-            id: scribe_module_url::ID,
-            make: || Box::new(scribe_module_url::UrlModule::default()),
-        }],
+        // The URL and kperf modules are dev-dependencies, so these tests don't depend on features.
+        modules: vec![
+            crate::modules::ModuleSpec {
+                id: scribe_module_url::ID,
+                make: || Box::new(scribe_module_url::UrlModule::default()),
+            },
+            crate::modules::ModuleSpec {
+                id: scribe_module_kperf::ID,
+                make: || Box::new(scribe_module_kperf::KperfModule::default()),
+            },
+        ],
     }
 }
 
@@ -222,14 +228,14 @@ const BAD: &[(&str, &str, usize)] = &[
         4,
     ),
     (
-        "[modules]\nenabled = [\"url\", \"kperf\"]\n",
-        "module \"kperf\" is not built into this scribed (built: url); rebuild with `--features kperf`",
+        "[modules]\nenabled = [\"url\", \"encdns\"]\n",
+        "module \"encdns\" is not built into this scribed (built: url, kperf); rebuild with `--features encdns`",
         2,
     ),
     ("[modules]\nenabled = [\"url\", \"url\"]\n", "listed twice", 2),
     ("[modules]\nenabled = \"url\"\n", "must be a list of module ids", 1),
     ("[modules]\nurl = 3\n", "`modules.url` must be a table", 1),
-    ("\n[modules.kperf]\nx = 1\n", "[modules.kperf]: no module \"kperf\"", 2),
+    ("\n[modules.encdns]\nx = 1\n", "[modules.encdns]: no module \"encdns\"", 2),
     ("[modules.url]\nquery = \"everything\"\n", "module url: unknown variant `everything`", 2),
     ("[modules.url]\n\nqueries = 1\n", "module url: unknown field `queries`", 3),
     (
@@ -821,6 +827,45 @@ mod functional {
             let err = parse_err(&text).to_string();
             assert!(err.contains(says), "{text}\n→ {err}");
         }
+    }
+
+    #[test]
+    fn kperf_warns_about_sinks_that_keep_metrics_long() {
+        let kperf = "[modules]\nenabled = [\"kperf\"]\n";
+        assert!(
+            resolve_text(kperf).warnings.is_empty(),
+            "the default sink keeps 30 days"
+        );
+        let forever = resolve_text(&format!(
+            "{kperf}[[storage.sinks]]\nname = \"history\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/events.db\"\nretention = \"\"\n"
+        ));
+        assert_eq!(forever.warnings.len(), 1, "{:?}", forever.warnings);
+        let w = &forever.warnings[0];
+        assert!(
+            w.contains("about 180000 metric rows a day at interval 60s (~10 MB")
+                && w.contains("sink 'history' keeps them forever")
+                && w.contains("retention = \"7d\""),
+            "{w}"
+        );
+        let slow = resolve_text(&format!(
+            "{kperf}[modules.kperf]\ninterval = \"5m\"\nhosts = false\n\
+             [[storage.sinks]]\nname = \"history\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/events.db\"\nretention = \"90d\"\n"
+        ));
+        assert!(
+            slow.warnings[0].contains("about 6048 metric rows a day at interval 300s")
+                && slow.warnings[0].contains("keeps them for 90d"),
+            "{:?}",
+            slow.warnings
+        );
+        let apart = resolve_text(&format!(
+            "{kperf}[[storage.sinks]]\nname = \"flows\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/events.db\"\nevents = [\"flow\"]\nretention = \"\"\n\
+             [[storage.sinks]]\nname = \"metrics\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/metrics.db\"\nevents = [\"metric\"]\nretention = \"7d\"\n"
+        ));
+        assert!(apart.warnings.is_empty(), "{:?}", apart.warnings);
+        let without = resolve_text(
+            "[[storage.sinks]]\nname = \"history\"\nkind = \"sqlite\"\npath = \"/var/lib/scribe/events.db\"\nretention = \"\"\n",
+        );
+        assert!(without.warnings.is_empty(), "only with kperf enabled");
     }
 
     #[test]

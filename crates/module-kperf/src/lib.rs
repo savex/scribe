@@ -215,6 +215,17 @@ pub struct KperfModule {
     /// The last reading and when it was taken.
     prev: Option<(SystemTime, Snapshot)>,
     health: ModuleHealth,
+    /// For `details` (`scribe kperf status`): the last tick, what it emitted, and the sources.
+    last_tick: Option<(SystemTime, TickCounts)>,
+    counters_read: bool,
+    socket_error: Option<String>,
+}
+
+/// What one tick emitted.
+#[derive(Debug, Clone, Copy, Default)]
+struct TickCounts {
+    samples: usize,
+    hosts: usize,
 }
 
 impl Default for KperfModule {
@@ -276,6 +287,9 @@ impl KperfModule {
             paused: false,
             prev: None,
             health: ModuleHealth::Healthy,
+            last_tick: None,
+            counters_read: false,
+            socket_error: None,
         }
     }
 
@@ -283,6 +297,7 @@ impl KperfModule {
         let mut snap = (self.reader.get_mut().unwrap_or_else(|p| p.into_inner()))();
         snap.interfaces =
             select_interfaces(std::mem::take(&mut snap.interfaces), self.max_interfaces);
+        self.counters_read = snap != Snapshot::default();
         self.health = if snap == Snapshot::default() {
             ModuleHealth::Degraded("no counters could be read on this system".into())
         } else {
@@ -363,6 +378,7 @@ impl KperfModule {
             }
             return None;
         };
+        self.socket_error = result.as_ref().err().map(ToString::to_string);
         match result {
             Ok(list) => {
                 let readings = self.sockets().read(&list, counters);
@@ -507,6 +523,63 @@ impl Module for KperfModule {
         self.health.clone()
     }
 
+    /// For `scribe kperf status`: the sections and settings in effect, where each per-host measure
+    /// comes from, each probe's state and what the last tick wrote.
+    fn details(&self) -> Option<serde_json::Value> {
+        let probes = self.probes.lock().unwrap_or_else(|p| p.into_inner());
+        let (runq, retrans_probe) = probes.states();
+        let sections: serde_json::Map<String, serde_json::Value> = self
+            .sections
+            .all()
+            .into_iter()
+            .map(|(name, mode)| (name.to_owned(), mode.as_str().into()))
+            .collect();
+        let socket_source = if cfg!(target_os = "linux") {
+            match &self.socket_error {
+                Some(e) => format!("sock_diag failed: {e}"),
+                None => "sock_diag".into(),
+            }
+        } else {
+            "none".into()
+        };
+        let retrans_source = if !self.hosts {
+            "off".to_owned()
+        } else if probes.has_retransmits() {
+            "tcp_retransmit probe".into()
+        } else if cfg!(windows) {
+            "Kernel-Network events".into()
+        } else {
+            socket_source.clone()
+        };
+        let mut out = serde_json::json!({
+            "interval_s": self.interval.as_secs(),
+            "sections": sections,
+            "hosts": self.hosts,
+            "top_hosts": self.top_hosts,
+            "by_process": self.by_process,
+            "runq_scope": self.runq_scope.as_str(),
+            "running": self.ctx.is_some() && !self.paused,
+            "sources": {
+                "counters": if self.counters_read { "ok" } else { "none" },
+                "srtt": if self.hosts { socket_source } else { "off".into() },
+                "retrans": retrans_source,
+            },
+            "probes": {
+                "runqlat": runq.describe(),
+                "tcp_retransmit": retrans_probe.describe(),
+            },
+        });
+        if let Some((at, counts)) = self.last_tick {
+            out["last_tick_ms"] = at
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis() as u64)
+                .into();
+            out["samples_last_tick"] = counts.samples.into();
+            out["hosts_last_tick"] = counts.hosts.into();
+        }
+        Some(out)
+    }
+
     fn effective_config(&self) -> Option<toml::Table> {
         let mut table = toml::Table::new();
         table.insert(
@@ -636,6 +709,17 @@ impl Source for KperfModule {
                 }
                 None => Vec::new(),
             };
+            let hosts_seen: std::collections::BTreeSet<&str> = hosts
+                .iter()
+                .flat_map(|s| s.labels.iter())
+                .filter(|(k, _)| *k == "host")
+                .map(|(_, v)| v.as_str())
+                .collect();
+            let counts = TickCounts {
+                samples: counters.len() + runq.len() + hosts.len(),
+                hosts: hosts_seen.len(),
+            };
+            self.last_tick = Some((now, counts));
             for s in counters.into_iter().chain(runq).chain(hosts) {
                 ctx.emitter.metric(MetricSample {
                     ts: now,

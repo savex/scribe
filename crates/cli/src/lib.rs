@@ -48,6 +48,9 @@ pub enum Command {
         /// One host's counters per hour instead of the list
         #[arg(long, value_name = "HOST")]
         hourly: Option<String>,
+        /// Add each host's smoothed RTT and retransmits from the kperf module's last hour
+        #[arg(long, conflicts_with = "hourly")]
+        quality: bool,
         /// With --hourly: how far back, e.g. 7d (default 24h)
         #[arg(long, value_name = "DURATION", requires = "hourly", value_parser = parse_duration)]
         since: Option<Duration>,
@@ -93,6 +96,16 @@ pub enum Command {
         /// Print JSON
         #[arg(long)]
         json: bool,
+    },
+    /// Metric samples modules stored (e.g. kperf's connection quality and counters)
+    Metrics {
+        #[command(subcommand)]
+        command: MetricsCommand,
+    },
+    /// The kernel metrics module (kperf)
+    Kperf {
+        #[command(subcommand)]
+        command: KperfCommand,
     },
     /// Inspect and control the running scribed
     Daemon {
@@ -165,6 +178,49 @@ pub enum BaselineAction {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum MetricsCommand {
+    /// Stored series: each metric name with each set of labels
+    List {
+        /// Only names starting with this, e.g. kperf.
+        #[arg(long, value_name = "TEXT")]
+        prefix: Option<String>,
+        /// How far back
+        #[arg(long, value_name = "DURATION", default_value = "1d", value_parser = parse_duration)]
+        since: Duration,
+        /// Print JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// One metric's values over time, a line per series
+    Show {
+        /// The metric's name, e.g. kperf.srtt_ms
+        name: String,
+        /// Only this host (the `host` label)
+        #[arg(long, value_name = "HOST")]
+        host: Option<String>,
+        /// Only samples with this label value, e.g. stat=p50 (repeatable)
+        #[arg(long = "label", value_name = "KEY=VALUE", value_parser = parse_label)]
+        labels: Vec<(String, String)>,
+        /// How far back
+        #[arg(long, value_name = "DURATION", default_value = "1h", value_parser = parse_duration)]
+        since: Duration,
+        /// Print JSON
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum KperfCommand {
+    /// What kperf collects, from which sources, which probes are loaded, and its last interval
+    Status {
+        /// Print JSON
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
 pub enum AuditCommand {
     /// Check the chain of stored audit and alert records; exit 1 when it is broken
     Verify {
@@ -215,6 +271,13 @@ fn parse_mode(s: &str) -> Result<Mode, String> {
     s.parse()
 }
 
+fn parse_label(s: &str) -> Result<(String, String), String> {
+    match s.split_once('=') {
+        Some((k, v)) if !k.trim().is_empty() => Ok((k.trim().to_owned(), v.trim().to_owned())),
+        _ => Err(format!("expected KEY=VALUE, got {s:?}")),
+    }
+}
+
 fn parse_duration(s: &str) -> Result<Duration, String> {
     s.parse::<HumanDuration>()
         .map(Duration::from)
@@ -250,6 +313,15 @@ impl Command {
             } => format!("baseline rm {}", hosts.join(" ")),
             Command::Export { .. } => "export".into(),
             Command::Modules { .. } => "modules".into(),
+            Command::Metrics {
+                command: MetricsCommand::List { .. },
+            } => "metrics list".into(),
+            Command::Metrics {
+                command: MetricsCommand::Show { name, .. },
+            } => format!("metrics show {name}"),
+            Command::Kperf {
+                command: KperfCommand::Status { .. },
+            } => "kperf status".into(),
             Command::Daemon { command } => format!(
                 "daemon {}",
                 match command {

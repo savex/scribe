@@ -84,6 +84,20 @@ impl Scribe for Mock {
         unimplemented()
     }
 
+    async fn query_metrics(
+        &self,
+        _: Request<scribe_api::pb::QueryMetricsRequest>,
+    ) -> Reply<scribe_api::pb::MetricPage> {
+        unimplemented()
+    }
+
+    async fn list_metric_series(
+        &self,
+        _: Request<scribe_api::pb::ListMetricSeriesRequest>,
+    ) -> Reply<scribe_api::pb::MetricSeriesList> {
+        unimplemented()
+    }
+
     async fn ack_alert(&self, _: Request<AckAlertRequest>) -> Reply<AckAlertReply> {
         unimplemented()
     }

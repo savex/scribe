@@ -400,3 +400,182 @@ fn hourly_counters_end_with_totals() {
         "quiet.example: no traffic counted in this period\n"
     );
 }
+
+mod metrics {
+    use super::*;
+
+    fn point(ts_ms: i64, labels: &[(&str, &str)], value: f64) -> pb::MetricPoint {
+        pb::MetricPoint {
+            ts_ms,
+            labels: labels
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+            value,
+        }
+    }
+
+    #[test]
+    fn values_print_without_noise() {
+        assert_eq!(output::number(42.0), "42");
+        assert_eq!(output::number(1.23456), "1.23");
+        assert_eq!(output::number(12.345), "12.3");
+        assert_eq!(output::number(512.7), "513");
+        assert_eq!(output::number(0.0123), "0.012");
+    }
+
+    #[test]
+    fn sparklines_scale_between_the_extremes_and_average_long_runs() {
+        assert_eq!(output::sparkline(&[1.0, 2.0, 3.0, 8.0], 10), "▁▂▃█");
+        assert_eq!(output::sparkline(&[5.0, 5.0], 10), "▁▁");
+        assert_eq!(output::sparkline(&[0.0, 0.0, 10.0, 10.0], 2), "▁█");
+        assert_eq!(output::sparkline(&[], 10), "");
+    }
+
+    #[test]
+    fn samples_print_one_line_per_label_set() {
+        let page = pb::MetricPage {
+            items: vec![
+                point(T0, &[("host", "a.example.com"), ("stat", "p50")], 20.0),
+                point(T0, &[("host", "b.example.com"), ("stat", "p50")], 90.0),
+                point(
+                    T0 + 60_000,
+                    &[("host", "a.example.com"), ("stat", "p50")],
+                    30.5,
+                ),
+            ],
+            total: 7,
+        };
+        let text = output::metric_samples("kperf.srtt_ms", &page);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], "kperf.srtt_ms");
+        assert!(lines[1].starts_with("LABELS"), "{text}");
+        assert!(
+            lines[2].starts_with("host=a.example.com,stat=p50  2  20   30.5  30.5  ▁█"),
+            "{text}"
+        );
+        assert!(
+            lines[3].starts_with("host=b.example.com,stat=p50  1  90"),
+            "{text}"
+        );
+        assert!(
+            text.contains("3 samples from 2023-11-14T22:13:20Z to 2023-11-14T22:14:20Z"),
+            "{text}"
+        );
+        assert!(text.contains("(the newest 3 of 7;"), "{text}");
+        assert_eq!(
+            output::metric_samples("kperf.srtt_ms", &pb::MetricPage::default()),
+            "no samples of kperf.srtt_ms in that time\n"
+        );
+    }
+
+    #[test]
+    fn series_list_names_labels_and_counts() {
+        let list = pb::MetricSeriesList {
+            items: vec![pb::MetricSeries {
+                name: "kperf.tcp_out_segs".into(),
+                labels: HashMap::new(),
+                samples: 1440,
+                first_ms: T0,
+                last_ms: T0 + 60_000,
+            }],
+            truncated: true,
+        };
+        let text = output::metric_series(&list);
+        assert!(
+            text.contains("kperf.tcp_out_segs  1440     2023-11-14T22:14:20Z  -"),
+            "{text}"
+        );
+        assert!(text.contains("1 series\n"), "{text}");
+        assert!(text.contains("use --prefix"), "{text}");
+    }
+
+    #[test]
+    fn host_quality_takes_the_newest_rtt_and_sums_retransmits() {
+        let q = output::Quality::from_points(
+            &[
+                point(T0, &[("host", "a.example.com")], 40.0),
+                point(T0 + 60_000, &[("host", "a.example.com")], 25.0),
+            ],
+            &[
+                point(T0, &[("host", "a.example.com")], 80.0),
+                point(T0, &[("host", "b.example.com")], 12.0),
+            ],
+            &[
+                point(T0, &[("host", "a.example.com")], 2.0),
+                point(T0 + 60_000, &[("host", "a.example.com")], 1.0),
+            ],
+        );
+        assert_eq!(
+            q.rtt["a.example.com"],
+            (25.0, false),
+            "srtt wins over the handshake"
+        );
+        assert_eq!(q.rtt["b.example.com"], (12.0, true));
+        assert_eq!(q.retrans["a.example.com"], 3.0);
+        let page = pb::HostPage {
+            items: ["a.example.com", "b.example.com", "c.example.com"]
+                .iter()
+                .map(|n| pb::Host {
+                    name: (*n).into(),
+                    last_seen_ms: T0,
+                    ..Default::default()
+                })
+                .collect(),
+            total: Some(3),
+        };
+        let text = output::hosts_with_quality(&page, &q);
+        assert!(
+            text.contains("a.example.com  0      0 B   25 ms   3"),
+            "{text}"
+        );
+        assert!(
+            text.contains("b.example.com  0      0 B   12 ms*  -"),
+            "{text}"
+        );
+        assert!(
+            text.contains("c.example.com  0      0 B   -       -"),
+            "{text}"
+        );
+        let v = output::hosts_quality_json(&page, &q);
+        assert_eq!(v["items"][0]["rtt_ms"], 25.0);
+        assert_eq!(v["items"][1]["rtt_from"], "handshake");
+        assert!(v["items"][2].get("rtt_ms").is_none());
+    }
+
+    #[test]
+    fn kperf_status_reads_the_modules_details() {
+        let module = pb::Module {
+            id: "kperf".into(),
+            enabled: true,
+            state: "running".into(),
+            health: "ok".into(),
+            ..Default::default()
+        };
+        let details = serde_json::json!({
+            "interval_s": 60, "hosts": true, "top_hosts": 20, "by_process": false,
+            "runq_scope": "scribed",
+            "sections": { "net": "log", "sched": "demand" },
+            "sources": { "counters": "ok", "srtt": "sock_diag", "retrans": "tcp_retransmit probe" },
+            "probes": { "runqlat": "off", "tcp_retransmit": "loaded" },
+            "last_tick_ms": T0, "samples_last_tick": 124, "hosts_last_tick": 8,
+        });
+        let stored = Ok(pb::MetricSeriesList {
+            items: vec![pb::MetricSeries::default(); 3],
+            truncated: false,
+        });
+        let text = output::kperf_status(&module, &details, &stored);
+        assert_eq!(
+            text,
+            "kperf: running, ok\n\
+             interval 60s · hosts on (top 20) · by process off · run-queue scope scribed\n\
+             sections: net log, sched demand\n\
+             sources: counters ok · srtt sock_diag · retransmits tcp_retransmit probe\n\
+             probes: runqlat off · tcp_retransmit loaded\n\
+             last interval: 2023-11-14T22:13:20Z, 124 samples, 8 hosts\n\
+             stored: 3 kperf series in the last day\n"
+        );
+        let text = output::kperf_status(&module, &serde_json::Value::Null, &Err("x".into()));
+        assert!(text.contains("reports no details"), "{text}");
+    }
+}

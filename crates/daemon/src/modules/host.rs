@@ -37,6 +37,8 @@ pub struct ModuleStatus {
     pub health: ModuleHealth,
     /// Hook calls over the time budget.
     pub over_budget: u64,
+    /// `Module::details`.
+    pub details: Option<serde_json::Value>,
 }
 
 struct Slot {
@@ -319,6 +321,7 @@ impl ModuleHost {
                     state,
                     health,
                     over_budget: slot.over_budget.load(Ordering::Relaxed),
+                    details: guarded(|| slot.module.details()).ok().flatten(),
                 }
             })
             .collect()

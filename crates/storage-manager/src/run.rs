@@ -253,6 +253,41 @@ impl Storage {
         }
     }
 
+    /// The first queryable sink that keeps metric samples.
+    fn metric_sink(&self) -> scribe_storage_api::Result<&dyn scribe_storage_api::EventSink> {
+        self.sinks
+            .iter()
+            .find(|s| {
+                s.sink.capabilities().queryable
+                    && s.config.accepts(&scribe_storage_api::EventKind::Metric)
+            })
+            .map(|s| s.sink.as_ref())
+            .ok_or(StorageError::Unsupported(
+                "metrics: no sink that keeps metric samples can be queried",
+            ))
+    }
+
+    /// Samples of one metric (`scribe metrics show`), from the first queryable sink that keeps
+    /// metrics.
+    pub async fn metrics(
+        &self,
+        query: &scribe_storage_api::MetricQuery,
+    ) -> scribe_storage_api::Result<Page<scribe_core::MetricSample>> {
+        self.metric_sink()?.metrics(query).await
+    }
+
+    /// Stored series (`scribe metrics list`), from the same sink as [`Self::metrics`].
+    pub async fn metric_series(
+        &self,
+        prefix: &str,
+        since: Option<std::time::SystemTime>,
+        limit: usize,
+    ) -> scribe_storage_api::Result<Vec<scribe_storage_api::MetricSeries>> {
+        self.metric_sink()?
+            .metric_series(prefix, since, limit)
+            .await
+    }
+
     pub fn sink_status(&self) -> Vec<SinkStatus> {
         self.sinks
             .iter()
