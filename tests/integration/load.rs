@@ -111,3 +111,40 @@ fn a_squeezed_run_stores_virtual_time_and_writes_samples() {
     );
     assert!(rows.iter().all(|r| r.split(',').count() == 8));
 }
+
+/// `scribe-load --kperf` (kperf spec 12.5): kperf runs beside the load and logs only the sections
+/// asked for.
+#[test]
+fn a_load_run_with_kperf_logs_its_sections() {
+    let report = run(&Options {
+        rate: 5,
+        duration: Duration::from_secs(120),
+        hosts: 20,
+        time_scale: 60,
+        kperf: Some(vec!["net".into()]),
+        ..Options::default()
+    })
+    .unwrap();
+    assert_eq!(report.lost_new_flows, 0, "{}", report.text());
+    let kperf = report.kperf.as_ref().expect("kperf ran");
+    assert!(kperf.metric_rows > 0, "{}", report.text());
+    assert!(report.text().contains("kperf         net every 10 s: "));
+}
+
+#[test]
+fn kperf_sections_are_checked() {
+    use scribe_tests::load::kperf_config;
+    let every = Duration::from_secs(10);
+    let text = kperf_config(&["net".into(), "disk".into()], every).unwrap();
+    assert!(text.contains("interval = \"10s\""), "{text}");
+    assert!(text.contains("net = \"log\"") && text.contains("disk = \"log\""));
+    assert!(text.contains("sched = \"off\"") && text.contains("syscalls = \"off\""));
+    assert!(!kperf_config(&["default".into()], every)
+        .unwrap()
+        .contains("[modules.kperf.sections]"));
+    let err = kperf_config(&["nett".into()], every)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("unknown section \"nett\""), "{err}");
+    assert!(kperf_config(&["default".into(), "net".into()], every).is_err());
+}

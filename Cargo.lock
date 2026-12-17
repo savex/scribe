@@ -2615,6 +2615,7 @@ dependencies = [
  "scribe-enrich",
  "scribe-module-api",
  "scribe-module-encdns",
+ "scribe-module-kperf",
  "scribe-module-url",
  "scribe-net",
  "scribe-policy",

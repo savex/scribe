@@ -1,0 +1,13 @@
+{
+  "fixture": "kperf_three_hosts.pcap",
+  "description": "Three hosts looked up and connected to with real gaps (kperf scenario): DNS answers in 8, 20 and 12 ms; a.example.com twice (12 and 14 ms handshakes), b.example.com once (18 ms), slow.example.net once with a retried SYN (250 ms).",
+  "expected_flows": [
+    { "proto": "udp", "dst_ip": "192.0.2.53", "dst_port": 53, "hostname": null, "security": "plaintext", "notes": {}, "ech": false, "kind": "new_flow" },
+    { "proto": "udp", "dst_ip": "192.0.2.53", "dst_port": 53, "hostname": null, "security": "plaintext", "notes": {}, "ech": false, "kind": "new_flow" },
+    { "proto": "udp", "dst_ip": "192.0.2.53", "dst_port": 53, "hostname": null, "security": "plaintext", "notes": {}, "ech": false, "kind": "new_flow" },
+    { "proto": "tcp", "dst_ip": "192.0.2.61", "dst_port": 443, "hostname": "a.example.com", "security": "tls", "notes": {}, "ech": false, "kind": "new_flow" },
+    { "proto": "tcp", "dst_ip": "192.0.2.61", "dst_port": 443, "hostname": "a.example.com", "security": "tls", "notes": {}, "ech": false, "kind": "new_flow" },
+    { "proto": "tcp", "dst_ip": "192.0.2.62", "dst_port": 443, "hostname": "b.example.com", "security": "tls", "notes": {}, "ech": false, "kind": "new_flow" },
+    { "proto": "tcp", "dst_ip": "198.51.100.63", "dst_port": 443, "hostname": "slow.example.net", "security": "tls", "notes": {}, "ech": false, "kind": "new_flow" }
+  ]
+}

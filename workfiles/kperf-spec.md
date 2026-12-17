@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), the macOS root helper in step 12; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) done 2026-12-16 (CI green), its cgroup counters done 2026-12-16 (CI green), step 7's live view done 2026-12-16 (CI green), step 8's captures done 2026-12-16 (CI green), step 9's `cpu`, `mem` and `disk` done 2026-12-16 (CI green), step 10's kernel probes done 2026-12-16 (CI green on the kernel matrix), step 11's summary done 2026-12-16 (CI green; the TUI and desktop pages come with phase 16), step 12's macOS root helper for `tcpstat` done 2026-12-16 (root test passed locally) (sections and `off` / `demand` / `log` were already there from step 1) (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), the macOS root helper in step 12; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) done 2026-12-16 (CI green), its cgroup counters done 2026-12-16 (CI green), step 7's live view done 2026-12-16 (CI green), step 8's captures done 2026-12-16 (CI green), step 9's `cpu`, `mem` and `disk` done 2026-12-16 (CI green), step 10's kernel probes done 2026-12-16 (CI green on the kernel matrix), step 11's summary done 2026-12-16 (CI green; the TUI and desktop pages come with phase 16), step 12's macOS root helper for `tcpstat` done 2026-12-16 (root test passed locally) and step 13's tests (section 9's smoke and scenario tests, `scribe-load --kperf`) done 2026-12-17 (sections and `off` / `demand` / `log` were already there from step 1) (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -1030,3 +1030,32 @@ out of step 4).
   asked with `net = "off"` or off macOS, a refused helper keeps the rest logging); the real helper
   as root (`helper::the_root_helper_reads_tcp_statistics`, ignored; Sensor tests run it on macOS;
   passed locally with sudo on macOS 27.2, 2026-12-16).
+
+**Step 13 (2026-12-17):** section 9's remaining tests and `scribe-load --kperf` (12.5).
+
+- **Scenario** (`tests/scenario/kperf.rs`, SCN-28): a generated capture, `kperf_three_hosts`
+  (fixtures can now give each frame its own time, `Fixture::times_ms`, `write_pcap_at`): three
+  lookups of `a.example.com`, `b.example.com` and `slow.example.net` (answers in 8, 20, 12 ms),
+  then four TLS connections (12 and 14 ms; 18 ms; 250 ms after a retried SYN). Replayed through
+  the pcap flow tracker and the daemon's `Pipeline` into kperf; the retransmits are injected as
+  three `FlowKind::Retransmit` observations on the slow connection, as the Windows sensor reports
+  them (packet capture doesn't detect retransmits). One tick: exactly five series (handshakes per
+  host, DNS per resolver, retransmits for the slow host only) with their count / p50 / p90 / max,
+  and the interval's system rates. A Rust test rather than a `testdata/scenarios/` file: those
+  describe policy outcomes, and their format has no metrics.
+- **Smoke** (`tests/smoke/kperf.rs`, SMK-17, Unix): the real `scribed` with kperf enabled. Two
+  logged ticks would take at least 20 s (the 10 s interval floor) against the 6 s smoke limit, so
+  the test reads three frames of `scribe kperf live --every 250ms --json net` instead: the same
+  readers, first frame empty, then interface counters (every system has them without root) as
+  finite rates, no error in the log. Windows runs scribed's API over a named pipe and the other
+  scribed smoke tests are Unix-only as well; Windows' readers are checked by the functional test
+  of this system's own reader.
+- **Load** (`scribe-load --kperf <sections>`, `--kperf-interval`, default 10 s): kperf beside
+  the generated traffic, the sections named logged and every other one off (`default`: kperf's
+  own defaults); the report adds kperf's stored metric rows. A section's cost is the CPU
+  difference against a run without `--kperf`. INT-21b runs two virtual minutes of it.
+- **Measured** (macOS 27.2.1, M2 Max, release, 50 new flows/s, 10 s interval): 1.49 % with the
+  defaults, 1.48 % with every OS-table section logged, against 0.96–1.41 % without kperf: within
+  the spread, NFR-2 holds. The Linux probe sections still need a root run on Linux.
+- **Left:** the manual PMU check on hardware Linux (section 11); per-host srtt on macOS and
+  Windows (later, section 11).

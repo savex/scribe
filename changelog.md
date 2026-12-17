@@ -11,6 +11,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- kperf step 13: `scribe-load --kperf <sections>` runs kperf beside the load with only those
+  sections logged, to measure their CPU cost; tests: a replayed three-host capture through the
+  pipeline into kperf (`testdata/pcap/kperf_three_hosts.pcap`; fixtures can set each frame's
+  time) and a smoke test of scribed with kperf through `scribe kperf live --json`.
 - kperf step 12: on macOS, scribed running as `_scribe` gets the system TCP counters (shown to root
   only) from its root helper, so they are logged again; `scribe kperf status` shows the source
   under `tcp_stats`. Module API: probe `tcp_stats`, `ProbeReading::Raw`, `Privilege::RootCounters`.

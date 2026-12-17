@@ -4,6 +4,7 @@
 
 #[cfg(unix)]
 mod cli_mocks;
+mod kperf;
 mod runner;
 
 macro_rules! scenario {

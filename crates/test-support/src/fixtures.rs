@@ -11,12 +11,15 @@ use std::path::{Path, PathBuf};
 
 use crate::packets::dns::{self, Answer};
 use crate::packets::tls::{client_hello, client_hello_sni, ClientHelloOptions};
-use crate::packets::{http, quic, udp_frame, write_pcap, TcpFlow};
+use crate::packets::{http, quic, udp_frame, write_pcap, write_pcap_at, TcpFlow};
 
 pub struct Fixture {
     pub name: &'static str,
     pub description: &'static str,
     pub frames: Vec<Vec<u8>>,
+    /// Each frame's time in milliseconds after the capture start; empty: one frame per
+    /// millisecond.
+    pub times_ms: Vec<u32>,
     pub expected: Vec<ExpectedFlow>,
 }
 
@@ -78,7 +81,11 @@ impl ExpectedFlow {
 
 impl Fixture {
     pub fn pcap(&self) -> Vec<u8> {
-        write_pcap(&self.frames)
+        if self.times_ms.is_empty() {
+            write_pcap(&self.frames)
+        } else {
+            write_pcap_at(&self.frames, &self.times_ms)
+        }
     }
 
     pub fn golden_json(&self) -> String {
@@ -207,6 +214,65 @@ fn quic_session_alpn(
         .collect()
 }
 
+/// The kperf scenario's capture (spec 9): three lookups, then four TLS connections whose
+/// handshakes take the times in the fixture's description. Frames and their times in ms.
+fn kperf_three_hosts() -> (Vec<Vec<u8>>, Vec<u32>) {
+    let mut frames = Vec::new();
+    let mut times = Vec::new();
+    let mut at = |frame: Vec<u8>, ms: u32| {
+        frames.push(frame);
+        times.push(ms);
+    };
+    let lookups = [
+        (0x2001, "a.example.com", "192.0.2.61", 0, 8),
+        (0x2002, "b.example.com", "192.0.2.62", 10, 30),
+        (0x2003, "slow.example.net", "198.51.100.63", 40, 52),
+    ];
+    for (i, (id, name, ip, asked, answered)) in lookups.into_iter().enumerate() {
+        let client = format!("10.0.0.2:{}", 53_101 + i);
+        let mut exchange = dns_exchange(
+            &client,
+            "192.0.2.53:53",
+            id,
+            name,
+            dns::TYPE_A,
+            &[Answer::A(name, ip.parse().unwrap())],
+        );
+        let response = exchange.pop().unwrap();
+        at(exchange.pop().unwrap(), asked);
+        at(response, answered);
+    }
+    // (client port, server, name, SYN at, SYN retried at, SYN-ACK at)
+    let connections = [
+        (50_301, "192.0.2.61:443", "a.example.com", 100, None, 112),
+        (50_302, "192.0.2.61:443", "a.example.com", 200, None, 214),
+        (50_303, "192.0.2.62:443", "b.example.com", 300, None, 318),
+        (
+            50_304,
+            "198.51.100.63:443",
+            "slow.example.net",
+            400,
+            Some(600),
+            650,
+        ),
+    ];
+    for (port, server, name, syn, retry, syn_ack) in connections {
+        let mut flow = TcpFlow::new(addr(&format!("10.0.0.2:{port}")), addr(server));
+        let mut hs = flow.handshake().into_iter();
+        let first = hs.next().unwrap();
+        if let Some(retry) = retry {
+            at(first.clone(), syn);
+            at(first, retry);
+        } else {
+            at(first, syn);
+        }
+        at(hs.next().unwrap(), syn_ack);
+        at(hs.next().unwrap(), syn_ack + 1);
+        at(flow.client_data(&client_hello_sni(name)), syn_ack + 2);
+    }
+    (frames, times)
+}
+
 fn no_sni_hello() -> Vec<u8> {
     client_hello(&ClientHelloOptions {
         sni: None,
@@ -301,6 +367,7 @@ pub fn all() -> Vec<Fixture> {
             name: "tls13_sni_ipv4",
             description: "TLS 1.3 ClientHello with SNI over IPv4.",
             frames: tcp_session("10.0.0.2:50001", "192.0.2.10:443", &[&client_hello_sni("api.example.com")]),
+            times_ms: Vec::new(),
             expected: vec![ExpectedFlow::tcp("192.0.2.10:443", Some("api.example.com"), "tls")],
         },
         Fixture {
@@ -316,12 +383,14 @@ pub fn all() -> Vec<Fixture> {
                     ..Default::default()
                 })],
             ),
+            times_ms: Vec::new(),
             expected: vec![ExpectedFlow::tcp("[2001:db8::10]:443", Some("legacy.example.com"), "tls")],
         },
         Fixture {
             name: "tls_no_sni",
             description: "ClientHello without SNI and no prior DNS answer: hostname stays unknown.",
             frames: tcp_session("10.0.0.2:50003", "192.0.2.11:443", &[&no_sni_hello()]),
+            times_ms: Vec::new(),
             expected: vec![ExpectedFlow::tcp("192.0.2.11:443", None, "tls")],
         },
         Fixture {
@@ -337,6 +406,7 @@ pub fn all() -> Vec<Fixture> {
                     ..Default::default()
                 })],
             ),
+            times_ms: Vec::new(),
             expected: vec![ExpectedFlow {
                 ech: true,
                 ..ExpectedFlow::tcp("192.0.2.12:443", Some("public.example.com"), "tls")
@@ -350,6 +420,7 @@ pub fn all() -> Vec<Fixture> {
                 "192.0.2.20:80",
                 &[&http::get_request("plain.example.com", "/download?id=42")],
             ),
+            times_ms: Vec::new(),
             expected: vec![ExpectedFlow {
                 url: Some("http://plain.example.com/download?id=42"),
                 ..ExpectedFlow::tcp("192.0.2.20:80", Some("plain.example.com"), "plaintext")
@@ -366,6 +437,7 @@ pub fn all() -> Vec<Fixture> {
                     &http::get_request("plain.example.com", "/b"),
                 ],
             ),
+            times_ms: Vec::new(),
             expected: vec![
                 ExpectedFlow {
                     url: Some("http://plain.example.com/a?x=1"),
@@ -382,6 +454,7 @@ pub fn all() -> Vec<Fixture> {
             name: "dns_cname_then_tls",
             description: "DNS A query answered through a CNAME, then TLS without SNI to the answer IP: hostname is the name that was queried.",
             frames: dns_cname,
+            times_ms: Vec::new(),
             expected: vec![
                 ExpectedFlow::dns("192.0.2.53:53"),
                 ExpectedFlow::tcp("192.0.2.50:443", Some("cdn.example.com"), "tls"),
@@ -391,6 +464,7 @@ pub fn all() -> Vec<Fixture> {
             name: "dns_aaaa_then_tls",
             description: "DNS AAAA over IPv6, then TLS without SNI to the answer IP.",
             frames: dns_aaaa,
+            times_ms: Vec::new(),
             expected: vec![
                 ExpectedFlow::dns("[2001:db8::53]:53"),
                 ExpectedFlow::tcp("[2001:db8::50]:443", Some("v6.example.com"), "tls"),
@@ -400,30 +474,35 @@ pub fn all() -> Vec<Fixture> {
             name: "raw_ip_odd_port",
             description: "Binary plaintext to an IP with no DNS lookup, on an unusual port.",
             frames: tcp_session("10.0.0.2:50008", "198.51.100.7:8443", &[b"\x00\x01SCRIBE-BINARY"]),
+            times_ms: Vec::new(),
             expected: vec![ExpectedFlow::tcp("198.51.100.7:8443", None, "plaintext")],
         },
         Fixture {
             name: "tls_fragmented",
             description: "ClientHello split across two in-order TCP segments; SNI spans the split.",
             frames: tcp_session("10.0.0.2:50009", "192.0.2.30:443", &[frag_a, frag_b]),
+            times_ms: Vec::new(),
             expected: vec![ExpectedFlow::tcp("192.0.2.30:443", Some("split.example.com"), "tls")],
         },
         Fixture {
             name: "tls_out_of_order",
             description: "ClientHello split across two TCP segments that arrive in reverse order.",
             frames: ooo_frames,
+            times_ms: Vec::new(),
             expected: vec![ExpectedFlow::tcp("192.0.2.31:443", Some("ooo.example.com"), "tls")],
         },
         Fixture {
             name: "tls_truncated",
             description: "ClientHello cut off before the SNI extension: detected as TLS, hostname unknown.",
             frames: tcp_session("10.0.0.2:50011", "192.0.2.32:443", &[&truncated_hello[..60]]),
+            times_ms: Vec::new(),
             expected: vec![ExpectedFlow::tcp("192.0.2.32:443", None, "tls")],
         },
         Fixture {
             name: "malformed",
             description: "Short frames, bad IPv4 header length, bad total length, unknown ethertype, bad TCP data offset: no flows and no panic.",
             frames: malformed_frames(),
+            times_ms: Vec::new(),
             expected: vec![],
         },
         Fixture {
@@ -434,6 +513,7 @@ pub fn all() -> Vec<Fixture> {
                 "198.51.100.53:443",
                 &[&client_hello_sni("doh.example.net")],
             ),
+            times_ms: Vec::new(),
             expected: vec![ExpectedFlow {
                 encdns: Some("doh"),
                 ..ExpectedFlow::tcp("198.51.100.53:443", Some("doh.example.net"), "tls")
@@ -452,6 +532,7 @@ pub fn all() -> Vec<Fixture> {
                     ..Default::default()
                 })],
             ),
+            times_ms: Vec::new(),
             expected: vec![ExpectedFlow {
                 encdns: Some("dot"),
                 ..ExpectedFlow::tcp("198.51.100.54:853", Some("dns.example.net"), "tls")
@@ -461,22 +542,43 @@ pub fn all() -> Vec<Fixture> {
             name: "quic_initial",
             description: "QUIC v1 client Initial carrying the whole ClientHello (SNI, ALPN h3) in one 1200-byte datagram.",
             frames: quic_session("10.0.0.2:50020", "192.0.2.40:443", &[0x51; 8], "quic.example.com", 1000),
+            times_ms: Vec::new(),
             expected: vec![ExpectedFlow::quic("192.0.2.40:443", "quic.example.com")],
         },
         Fixture {
             name: "quic_split_hello",
             description: "QUIC v1 ClientHello spread over three Initial datagrams (as large post-quantum key shares do); one flow.",
             frames: quic_session("10.0.0.2:50021", "192.0.2.41:443", &[0x52; 8], "split.quic.example.com", 60),
+            times_ms: Vec::new(),
             expected: vec![ExpectedFlow::quic("192.0.2.41:443", "split.quic.example.com")],
         },
         Fixture {
             name: "doq",
             description: "DNS over QUIC: a QUIC v1 Initial to UDP port 853 with ALPN doq; the lookups inside are invisible.",
             frames: quic_session_alpn("10.0.0.2:50022", "198.51.100.54:853", &[0x53; 8], "dns.example.net", "doq", 1000),
+            times_ms: Vec::new(),
             expected: vec![ExpectedFlow {
                 encdns: Some("doq"),
                 ..ExpectedFlow::quic("198.51.100.54:853", "dns.example.net")
             }],
+        },
+        {
+            let (frames, times_ms) = kperf_three_hosts();
+            Fixture {
+                name: "kperf_three_hosts",
+                description: "Three hosts looked up and connected to with real gaps (kperf scenario): DNS answers in 8, 20 and 12 ms; a.example.com twice (12 and 14 ms handshakes), b.example.com once (18 ms), slow.example.net once with a retried SYN (250 ms).",
+                frames,
+                times_ms,
+                expected: vec![
+                    ExpectedFlow::dns("192.0.2.53:53"),
+                    ExpectedFlow::dns("192.0.2.53:53"),
+                    ExpectedFlow::dns("192.0.2.53:53"),
+                    ExpectedFlow::tcp("192.0.2.61:443", Some("a.example.com"), "tls"),
+                    ExpectedFlow::tcp("192.0.2.61:443", Some("a.example.com"), "tls"),
+                    ExpectedFlow::tcp("192.0.2.62:443", Some("b.example.com"), "tls"),
+                    ExpectedFlow::tcp("198.51.100.63:443", Some("slow.example.net"), "tls"),
+                ],
+            }
         },
     ]
 }

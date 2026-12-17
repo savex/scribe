@@ -66,6 +66,7 @@ scribe-enrich.workspace = true
 scribe-module-api.workspace = true
 scribe-module-url.workspace = true
 scribe-module-encdns.workspace = true
+scribe-module-kperf.workspace = true
 scribe-policy.workspace = true
 scribe-net.workspace = true
 scribe-secrets.workspace = true

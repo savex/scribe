@@ -11,8 +11,11 @@ cargo run --release -p scribe-tests --bin scribe-load -- --json --check   # exit
 ```
 
 Options: `--rate` (new connections/s), `--duration`, `--hosts` (known names), `--fresh` (share of
-TLS to never-seen hosts), `--mode`, `--data-dir` (keep the databases), `--seed`. A short version
-runs in the fast test run as INT-21.
+TLS to never-seen hosts), `--mode`, `--data-dir` (keep the databases), `--seed`; `--kperf <sections>`
+(kperf beside the load, those sections logged and every other one off, `default` for kperf's own
+defaults; `--kperf-interval`, default 10 s; the report adds kperf's metric rows; a section's cost is
+the CPU difference against a run without it, kperf spec 12.5). A short version runs in the fast test
+run as INT-21 (INT-21b with kperf).
 
 ## Traffic
 
@@ -181,7 +184,21 @@ policy and enrichment were each under 1 %. Two changes:
 Nothing lost, lag p99 251 – 269 ms, `--check` at 50/s passes on Linux. macOS hardly changes:
 wake-ups are cheap there; the VM paid for them.
 
-### Next
+### 2026-12-17 — kperf beside the load (macOS 27.2.1, Apple M2 Max, release build)
+
+`scribe-load --rate 50 --duration 60s`, kperf at its 10 s floor (the costliest interval), run as a
+user (no root helper, no probes: macOS has none for `syscalls`, `fs`, `tracepoints`):
+
+| Run | CPU (% of one core) | Peak memory | kperf rows |
+|---|---|---|---|
+| without kperf (three runs) | 0.96, 1.30, 1.41 | 21.2–21.4 MiB | — |
+| `--kperf default` (`net` logged, summary of the demand sections) | 1.49 | 22.7 MiB | 210 |
+| `--kperf net,sched,cpu,mem,disk` | 1.48 | 22.7 MiB | 280 |
+
+kperf's OS-table sections cost at most ~0.2 points, inside the run-to-run spread (0.96–1.41);
+NFR-2 (< 2 % at 50/s) holds with every section macOS can log. The Linux probe sections (`syscalls`,
+`fs`, `disk` probes) need a run as root on Linux, where the probes load.
+
 
 1. ~~Host-update batching~~ done (above).
 2. ~~Profile~~ done (above); what is left is mostly SQLite doing the writes the data model asks for.

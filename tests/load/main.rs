@@ -52,6 +52,14 @@ struct Args {
     /// Virtual time between sample rows
     #[arg(long, default_value = "5m", value_parser = duration)]
     sample_every: Duration,
+    /// Run kperf too, logging these sections (net, sched, cpu, mem, disk, fs, syscalls,
+    /// tracepoints; comma-separated) with every other one off, or `default` for kperf's own
+    /// defaults. Compare the CPU with a run without it for the sections' cost (NFR-2)
+    #[arg(long, value_name = "SECTIONS", value_delimiter = ',')]
+    kperf: Option<Vec<String>>,
+    /// kperf's interval (virtual time), 10s to 1h
+    #[arg(long, default_value = "10s", value_parser = duration)]
+    kperf_interval: Duration,
 }
 
 fn duration(s: &str) -> Result<Duration, String> {
@@ -76,6 +84,8 @@ fn main() -> ExitCode {
         time_scale: a.time_scale,
         samples: a.samples,
         sample_every: a.sample_every,
+        kperf: a.kperf,
+        kperf_interval: a.kperf_interval,
     };
     let report = match run(&opts) {
         Ok(r) => r,

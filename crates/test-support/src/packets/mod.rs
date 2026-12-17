@@ -9,4 +9,4 @@ pub mod quic;
 pub mod tls;
 
 pub use net::{tcp_frame, udp_frame, TcpFlow};
-pub use pcap::write_pcap;
+pub use pcap::{write_pcap, write_pcap_at};

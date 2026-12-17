@@ -49,6 +49,11 @@ pub struct Options {
     /// Write a sample row here every `sample_every` of virtual time (`soak.sh` reads it).
     pub samples: Option<PathBuf>,
     pub sample_every: Duration,
+    /// Run kperf too (kperf spec 12.5): `Some` with the sections to log, every other one off;
+    /// `["default"]` keeps kperf's own defaults. `None`: kperf is not enabled.
+    pub kperf: Option<Vec<String>>,
+    /// kperf's interval (virtual time).
+    pub kperf_interval: Duration,
 }
 
 impl Default for Options {
@@ -64,6 +69,8 @@ impl Default for Options {
             time_scale: 1,
             samples: None,
             sample_every: Duration::from_secs(300),
+            kperf: None,
+            kperf_interval: Duration::from_secs(10),
         }
     }
 }
@@ -127,6 +134,18 @@ pub struct Report {
     pub drain_ms: u64,
     pub events_db_mib: f64,
     pub state_db_mib: f64,
+    /// What kperf did, when it ran.
+    pub kperf: Option<KperfRun>,
+}
+
+/// kperf's part of a run (`--kperf`).
+#[derive(Debug, Clone, Serialize)]
+pub struct KperfRun {
+    /// The sections logged, as asked (`default`: kperf's own defaults).
+    pub sections: Vec<String>,
+    pub interval_s: u64,
+    /// kperf's metric rows in the events database at the end.
+    pub metric_rows: u64,
 }
 
 /// The rate of new connections NFR-2's CPU target applies to (specs, NFR-2).
@@ -188,6 +207,15 @@ impl Report {
             ),
             None => String::new(),
         };
+        let kperf = match &self.kperf {
+            Some(k) => format!(
+                "kperf         {} every {} s: {} metric rows\n",
+                k.sections.join(", "),
+                k.interval_s,
+                k.metric_rows
+            ),
+            None => String::new(),
+        };
         let squeeze = match self.time_scale {
             1 => String::new(),
             n => format!(
@@ -205,7 +233,8 @@ impl Report {
              memory        peak {}, first quarter {}, last quarter {} (generator pool {:.1} MiB)\n\
              {heap}\
              lag to db     p50 {}, p99 {}, max {}; drain {} ms\n\
-             disk          events.db {:.1} MiB, state.db {:.1} MiB\n",
+             disk          events.db {:.1} MiB, state.db {:.1} MiB\n\
+             {kperf}",
             self.rate,
             self.duration_s,
             self.achieved_rate,
@@ -251,7 +280,7 @@ pub fn run(opts: &Options) -> anyhow::Result<Report> {
             temp.path()
         }
     };
-    let settings = settings(dir, &opts.mode)?;
+    let settings = settings(dir, opts)?;
     let spool_dir = settings.limits.spool_dir.clone();
     let scale = opts.time_scale.max(1);
     let clock = Arc::new(ScaledClock::new(scale));
@@ -391,6 +420,18 @@ pub fn run(opts: &Options) -> anyhow::Result<Report> {
     )?;
     let stored_hosts =
         state.query_row("SELECT count(*) FROM hosts", [], |r| r.get::<_, i64>(0))? as u64;
+    let kperf = match &opts.kperf {
+        Some(sections) => Some(KperfRun {
+            sections: sections.clone(),
+            interval_s: opts.kperf_interval.as_secs(),
+            metric_rows: conn.query_row(
+                "SELECT count(*) FROM metrics WHERE module = 'kperf'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )? as u64,
+        }),
+        None => None,
+    };
 
     let cpu_percent = match (cpu0, cpu1, self_cpu0, self_cpu1, gen_cpu) {
         (Some(a), Some(b), Some(sa), Some(sb), Some(g)) => {
@@ -446,19 +487,75 @@ pub fn run(opts: &Options) -> anyhow::Result<Report> {
         drain_ms: drain.as_millis() as u64,
         events_db_mib: mib(dir.join("events.db")),
         state_db_mib: mib(dir.join("state.db")),
+        kperf,
     })
 }
 
-fn settings(dir: &Path, mode: &str) -> anyhow::Result<Settings> {
+/// kperf's sections (kperf spec 12.1).
+pub const KPERF_SECTIONS: [&str; 8] = [
+    "net",
+    "sched",
+    "cpu",
+    "mem",
+    "disk",
+    "fs",
+    "syscalls",
+    "tracepoints",
+];
+
+/// The `[modules.kperf]` text for `--kperf`: the sections asked for logged, every other one off;
+/// `default` alone keeps kperf's own. Refuses an unknown section.
+pub fn kperf_config(sections: &[String], interval: Duration) -> anyhow::Result<String> {
+    let mut text = format!("[modules.kperf]\ninterval = \"{}s\"\n", interval.as_secs());
+    if sections.iter().any(|s| s == "default") {
+        anyhow::ensure!(
+            sections.len() == 1,
+            "--kperf default can't be combined with sections"
+        );
+        return Ok(text);
+    }
+    for s in sections {
+        anyhow::ensure!(
+            KPERF_SECTIONS.contains(&s.as_str()),
+            "--kperf: unknown section {s:?} (one of {})",
+            KPERF_SECTIONS.join(", ")
+        );
+    }
+    text.push_str("[modules.kperf.sections]\n");
+    for s in KPERF_SECTIONS {
+        let mode = if sections.iter().any(|x| x == s) {
+            "log"
+        } else {
+            "off"
+        };
+        text.push_str(&format!("{s} = \"{mode}\"\n"));
+    }
+    Ok(text)
+}
+
+fn settings(dir: &Path, opts: &Options) -> anyhow::Result<Settings> {
+    let (modules, kperf) = match &opts.kperf {
+        Some(sections) => (
+            "['url', 'encdns', 'kperf']",
+            kperf_config(sections, opts.kperf_interval)?,
+        ),
+        None => ("['url', 'encdns']", String::new()),
+    };
     let text = format!(
-        "mode = '{mode}'\ndata_dir = '{}'\n[log]\nfile = ''\n[modules]\nenabled = ['url', 'encdns']\n",
+        "mode = '{}'\ndata_dir = '{}'\n[log]\nfile = ''\n[modules]\nenabled = {modules}\n{kperf}",
+        opts.mode,
         dir.display()
     );
     let source = Source::File("load.toml".into());
-    let config = parse(&text, &source, &context()).map_err(|e| anyhow::anyhow!("{e}"))?;
-    resolve(config, source, &DefaultPaths::current()?, &HostFacts)
+    let ctx = context();
+    let config = parse(&text, &source, &ctx).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let mut settings = resolve(config, source, &DefaultPaths::current()?, &HostFacts)
         .map_err(|e| anyhow::anyhow!("{e}"))
-        .context("load settings")
+        .context("load settings")?;
+    // As scribed's `load_settings`: modules read their sections from the text.
+    settings.modules = scribe_daemon::config::module_settings(&settings.config, &text, &ctx);
+    settings.text = text;
+    Ok(settings)
 }
 
 /// Flow rows after row id `after`: (last row id, newest flow ts in ms, new-flow rows). Reading

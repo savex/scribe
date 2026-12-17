@@ -4,6 +4,7 @@
 mod binaries;
 mod config;
 mod fixtures;
+mod kperf;
 mod pcap;
 mod schema;
 mod storage;

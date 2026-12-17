@@ -143,6 +143,7 @@ Columns: **ID**, **test** (current name, or planned name), **checks**, **isolati
 | SMK-14 | `policy_loads_default_scores` | Policy engine builds from the default config | In memory | < 10 ms | Phase 4 |
 | SMK-15 | `release_archive_layout` | A packed archive holds both binaries, readme and config | Temp dir | 0.5 s | Phase 13 |
 | SMK-16 | `ui_mocks::every_mock_scenario_matches_the_api_messages`, `the_check_catches_a_field_the_api_does_not_have` | Every UI mock scenario parses as the API messages (unknown fields refused), run states are `running` / `hibernating`, `extends` targets exist | Reads repo | < 10 ms | Exists |
+| SMK-17 | `kperf::scribed_with_kperf_shows_this_systems_counters` | The real `scribed` with kperf enabled starts it and shows this system's interface counters as rates through `scribe kperf live --frames 3 --json` (first frame a baseline), no error in the log (kperf spec 9: the live view stands in for two logged ticks, whose 10 s floor would pass the 6 s limit) | Temp dir and socket, child processes | 1 s | Exists (Unix, `tests/smoke/kperf.rs`) |
 
 **Live smoke** (crate `scribe-live-smoke`, phase 10; runs against a live daemon, read-only, ≤ 10 calls):
 
@@ -311,6 +312,7 @@ Grouped by area. Rows that cover many existing tests list the test names in the 
 | INT-19 | `commands_drive_the_run_states` | `Command`s → running daemon → storage | Hibernate, reset, wakeup, status; audit events and the `hibernated` alert stored | Temp dir | 50 ms | Exists |
 | INT-20 | `an_unclean_stop_is_audited_and_the_chain_verifies` | Two daemon runs → audit chain | Unclean stop audited; the chain of both runs verifies | Temp dir | 100 ms | Exists |
 | INT-21 | `load::a_short_load_run_stores_every_new_flow` | Load sensor → `serve_with` pipeline → SQLite, measured | 200 new flows in 1 s all stored; CPU and memory measured on Unix | Temp dir | 1.3 s | Exists (`tests/integration/load.rs`; full runs with `scribe-load`, [load-test.md](load-test.md)) |
+| INT-21b | `load::a_load_run_with_kperf_logs_its_sections`, `load::kperf_sections_are_checked` | `scribe-load --kperf`: kperf beside the load, only the sections asked for logged | Two virtual minutes at ×60: nothing lost, kperf metric rows stored; unknown sections and `default` with others refused | Temp dir | 2 s | Exists (`tests/integration/load.rs`, kperf spec 12.5) |
 | INT-18 | → INT-09 | The test-side frame reader was replaced by the pcap sensor's replay in phase 6 | — | — | — | Merged into INT-09 |
 
 ### 5.4 Scenario
@@ -350,6 +352,7 @@ from phase 5 it uses the real pipeline with `FakeSensor`, a temporary SQLite sta
 | SCN-25 | `profiles_are_isolated` (integration test) | A host learned in `work` is unlisted in `home` | 150 ms | Exists (`tests/integration/daemon.rs`) |
 | SCN-26 | `runner_rejects_bad_scenarios` | The runner refuses unknown keys and bad times with the line (or event index) | < 10 ms | Exists |
 | SCN-27 | `encdns-resolver-scored` | DoT by an unallowed program: scored `encdns.resolver` names the alert; repeat deduped; listed resolver quiet | 20 ms | Exists |
+| SCN-28 | `kperf::kperf_three_hosts_gives_the_captured_times` | The generated `kperf_three_hosts` capture through the pcap flow tracker, `Pipeline` and kperf, with three retransmits injected on the slow connection: exactly the per-host and per-resolver series, their count / p50 / p90 / max (handshakes 12 and 14 ms, 18 ms, 250 ms after a retried SYN; DNS 8, 12, 20 ms; 3 retransmits), and the interval's system rates | 20 ms | Exists (`tests/scenario/kperf.rs`, kperf spec 9) |
 | SCN-UI | `cli_mocks::*` (8) | The real `scribe` against `MockApiServer` playing the UI mock scenarios: typical day, first launch, hibernating, degraded / module failed, version mismatch, 10,000 hosts, daemon down, control commands changing the mock | 0.3 s | Exists (`tests/scenario/cli_mocks.rs`, Unix) |
 
 ## 6. Coverage of the test approach
