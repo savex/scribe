@@ -14,7 +14,11 @@
 //! (their own access lists leave the group out) and `TRACELOG_ACCESS_REALTIME` on
 //! [`SESSION_GUID`]. Paths come from Kernel-Process, so reading other processes needs no rights;
 //! `QueryFullProcessImageNameW` is only the fallback. Events arrive about once a second
-//! (`FlushTimer`), so packet observations wait up to [`HOLD`] for theirs.
+//! (`FlushTimer`) and reach the consumer 1.0–2.5 s after the connection (median 1.6 s, measured on
+//! Windows 11 26300 with Npcap 1.10.7, 2026-12-17), so packet observations wait up to [`HOLD`] for
+//! theirs; a new session's first events take 2–3.5 s, so for [`STARTUP`] after each start (scribed
+//! starting, waking from hibernation) they wait up to [`STARTUP_HOLD`]. An observation whose
+//! event comes sends as soon as it does.
 
 use std::mem::{offset_of, size_of};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -48,8 +52,13 @@ use crate::processes::{
 };
 use crate::{dns, DnsQuery, EtwFlows, NetEvent};
 
-/// Longest wait of a packet observation for its ETW event.
-pub const HOLD: Duration = Duration::from_millis(1500);
+/// Longest wait of a packet observation for its ETW event: above the slowest delivery measured
+/// (2.5 s); 1.5 s left about half the connections without their process.
+pub const HOLD: Duration = Duration::from_secs(3);
+/// The wait in a session's first [`STARTUP`], when its first events come later.
+pub const STARTUP_HOLD: Duration = Duration::from_secs(5);
+/// How long after a start [`STARTUP_HOLD`] applies.
+pub const STARTUP: Duration = Duration::from_secs(10);
 /// When the number of process paths known from Kernel-Process is logged.
 const PATHS_AFTER: Duration = Duration::from_secs(5);
 /// The ETW session's name (one per machine).
@@ -321,7 +330,8 @@ fn work(
     // Logged once, a few seconds in: how many paths the rundown and start events gave.
     let started = clock.now();
     let mut counted = false;
-    let mut joiner = Joiner::new(owners, clock.clone(), HOLD);
+    let mut joiner = Joiner::new(owners, clock.clone(), STARTUP_HOLD);
+    let mut warming = true;
     let mut flows = EtwFlows::new();
     let mut bad = 0u64;
     let send = |obs: Vec<Observation>| obs.into_iter().all(|o| out.send(o).is_ok());
@@ -385,6 +395,10 @@ fn work(
             Ok(Input::Packet(obs)) => ready.extend(joiner.push(vec![obs])),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
+        }
+        if warming && clock.now().duration_since(started).unwrap_or_default() >= STARTUP {
+            warming = false;
+            joiner.set_hold(HOLD);
         }
         if !counted && clock.now().duration_since(started).unwrap_or_default() >= PATHS_AFTER {
             counted = true;

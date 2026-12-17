@@ -248,6 +248,21 @@ fn without_a_record_an_observation_goes_out_after_the_hold() {
     assert_eq!((s.attributed, s.missed), (0, 1));
 }
 
+/// A longer hold while the source warms up (a new ETW session's first events come late), then
+/// the usual one, also for what is already held.
+#[test]
+fn the_hold_can_change_while_observations_wait() {
+    let (mut j, clock) = joiner();
+    j.set_hold(HOLD * 3);
+    assert!(j
+        .push(vec![new_flow("10.0.0.2:1", "192.0.2.10:443")])
+        .is_empty());
+    clock.advance(HOLD * 2);
+    assert!(j.ready().is_empty(), "still within the longer hold");
+    j.set_hold(HOLD);
+    assert_eq!(j.ready().len(), 1, "past the usual hold: out");
+}
+
 #[test]
 fn dns_answers_and_known_processes_pass_at_once_and_flush_empties_the_queue() {
     let (mut j, _) = joiner();

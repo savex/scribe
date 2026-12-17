@@ -228,6 +228,11 @@ impl Joiner {
         }
     }
 
+    /// Changes how long observations wait, from now on (also for those already held).
+    pub fn set_hold(&mut self, hold: Duration) {
+        self.hold = hold;
+    }
+
     /// A connection report from the sensor.
     pub fn record(&mut self, c: &Connection) {
         self.owners.record(c);

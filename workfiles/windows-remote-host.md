@@ -77,7 +77,19 @@ What it changes:
    rustup + stable MSVC with clippy and rustfmt, VS 2022 Build Tools (C++ workload), .NET 8 SDK (WiX for the MSI).
 
 At the end it prints the PC's addresses and the host key fingerprint. Optional by hand: Npcap from
-npcap.com (pcap fallback sensor, SNI and URLs).
+npcap.com (pcap fallback sensor, SNI and URLs), installed from the desktop with the installer's
+defaults (loopback support on; the free edition has no silent install). With it, an elevated SSH
+session runs the Npcap mode's conformance test:
+
+```bash
+scripts/remote/windows.sh run 'cmd /c "cargo test -p scribe-sensor-conformance --test functional -- --ignored --exact sensors::etw_sensor_with_npcap_conforms sensors::pcap_sensor_conforms sensors::etw_sensor_conforms --test-threads 1 2>&1"'
+```
+
+Through `cmd /c` because Windows PowerShell stops on cargo's build output on stderr.
+Green on the PC 2026-12-17 with Npcap 1.10.7, with `pcap_sensor_conforms` and `etw_sensor_conforms`.
+
+No Python is needed: `check-all` includes the test-tag check, which uses awk from Git Bash
+(green on the PC 2026-12-17: 755 tests, every check passed).
 
 The user name for SSH is the local profile name (`$env:USERNAME`), also for a Microsoft account.
 

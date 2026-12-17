@@ -426,4 +426,23 @@ fn etw_sensor_conforms() {
     }
 }
 
+/// The Npcap mode (plan phase 8A): ETW for the process, Npcap's loopback adapter for the packets,
+/// joined by connection. Needs Npcap installed with loopback support (its installer's default).
+#[cfg(windows)]
+#[test]
+#[ignore = "needs Administrator rights (an ETW session) and Npcap"]
+fn etw_sensor_with_npcap_conforms() {
+    let mut sensor = scribe_sensor_windows::EtwSensor::new(Some(loopback_interface().into()));
+    let opts = SuiteOptions {
+        expect_process_info: true,
+        // Names and security come from enrichment of the first bytes, as with pcap.
+        names_flows: false,
+        sees_payload: true,
+        timeout: std::time::Duration::from_secs(5),
+    };
+    if let Err(failures) = run_sensor_suite(&mut sensor, &opts) {
+        panic!("ETW sensor with Npcap failed:\n{}", failures.join("\n"));
+    }
+}
+
 // TODO: the macOS Network Extension bridge (option 9A) gets a test here once it exists.

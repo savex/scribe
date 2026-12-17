@@ -5,32 +5,33 @@
 #     contain another tag module.
 #   - Tests inside source files (unit tests that need private code) sit in exactly one tag module,
 #     e.g. `units::tests::functional::parses_sizes`.
-# Prints the count per tag. Needs cargo-nextest and python3. Doc examples are not listed.
+# Prints the count per tag. Needs cargo-nextest and awk (Git Bash has it on Windows). Doc examples
+# are not listed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-cargo nextest list --workspace --all-features --locked --message-format json 2>/dev/null | python3 -c '
-import json, sys
-TAGS = ("smoke", "functional", "integration", "scenario")
-suites = json.load(sys.stdin)["rust-suites"]
-count = dict.fromkeys(TAGS, 0)
-bad = []
-for binary_id, suite in suites.items():
-    binary = suite["binary-name"]
-    for name in suite["testcases"]:
-        in_path = [s for s in name.split("::")[:-1] if s in TAGS]
-        if binary in TAGS:
-            if in_path:
-                bad.append(f"{binary_id} {name}: tag module {in_path} inside the {binary} binary")
-                continue
-            count[binary] += 1
-        elif len(in_path) != 1:
-            bad.append(f"{binary_id} {name}: {len(in_path)} tag modules, expected exactly 1")
-        else:
-            count[in_path[0]] += 1
-for line in bad:
-    print("check-test-tags:", line, file=sys.stderr)
-for tag in TAGS:
-    print(f"{tag:<12} {count[tag]}")
-sys.exit(1 if bad else 0)
-'
+# One line per test, ignored ones too: `<binary id> <test name>`; a binary id is `<crate>::<binary>` for a test
+# binary and `<crate>` for a library's unit tests.
+list=$(cargo nextest list --workspace --all-features --locked --run-ignored all --message-format oneline 2>/dev/null)
+[ -n "$list" ] || { echo "check-test-tags: cargo nextest list printed nothing" >&2; exit 1; }
+printf '%s\n' "$list" | awk '
+BEGIN { n = split("smoke functional integration scenario", order, " ")
+        for (i = 1; i <= n; i++) { tag[order[i]] = 1; count[order[i]] = 0 } }
+NF == 0 { next }
+{
+    id = $1; name = $2
+    binary = id; sub(/^[^:]*::/, "", binary); if (binary == id) binary = ""
+    parts = split(name, seg, "::"); found = 0; which = ""; list = ""
+    for (i = 1; i < parts; i++) if (seg[i] in tag) { found++; which = seg[i]; list = list " " seg[i] }
+    if (binary in tag) {
+        if (found) { bad[++nbad] = id " " name ": tag module [" substr(list, 2) "] inside the " binary " binary"; next }
+        count[binary]++
+    } else if (found != 1) {
+        bad[++nbad] = id " " name ": " found " tag modules, expected exactly 1"
+    } else count[which]++
+}
+END {
+    for (i = 1; i <= nbad; i++) print "check-test-tags: " bad[i] > "/dev/stderr"
+    for (i = 1; i <= n; i++) printf "%-12s %d\n", order[i], count[order[i]]
+    exit nbad ? 1 : 0
+}'

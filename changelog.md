@@ -11,6 +11,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Sensor conformance: `etw_sensor_with_npcap_conforms` (Windows, ignored) checks the ETW sensor
+  with packets from Npcap's loopback adapter: process, first bytes, flows. `Joiner::set_hold`.
 - kperf step 13: `scribe-load --kperf <sections>` runs kperf beside the load with only those
   sections logged, to measure their CPU cost; tests: a replayed three-host capture through the
   pipeline into kperf (`testdata/pcap/kperf_three_hosts.pcap`; fixtures can set each frame's
@@ -265,6 +267,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- `scripts/check-test-tags.sh` reads nextest's one-line listing with awk instead of JSON with
+  Python, so it runs in Git Bash on Windows without Python; ignored tests still count.
 - `scripts/remote/windows-host.ps1 -NoSleep` keeps sshd reachable: also no network adapter power-off,
   sshd restarted on failure, a `scribe-sshd-wake` task starting it after every wake; runs alone on a
   PC already set up; `-Check` reports it. Adapters are kept powered through `PnPCapabilities`
@@ -395,6 +399,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
 
 ### Fixed
+- Windows ETW sensor with Npcap: about half the connections reached storage without their process,
+  because packets waited only 1.5 s for ETW events that come 1.0–2.5 s later; they now wait up to
+  3 s, and 5 s in the first 10 s after each start. Checked with Npcap 1.10.7 on Windows 11.
 - Windows build warnings and a clippy error with Rust 1.100 (`let_unit_value` for the hangup signal,
   an unused test import, `scribe-sensor-pcap` as a Linux-only dependency of the Linux sensor, an unused
   workspace entry for `scribe-sensor-conformance`). `windows.sh`: the remote exit code comes through
