@@ -54,6 +54,28 @@ pub enum Command {
         /// With --hourly: how far back, e.g. 7d (default 24h)
         #[arg(long, value_name = "DURATION", requires = "hourly", value_parser = parse_duration)]
         since: Option<Duration>,
+        /// Order: name (default), last_seen, connections or sent
+        #[arg(long, value_name = "ORDER", conflicts_with = "hourly",
+              value_parser = clap::builder::PossibleValuesParser::new(scribe_api::HOST_SORTS))]
+        sort: Option<String>,
+        /// Only new (not in the baseline), plaintext, unresolved or alerted hosts
+        #[arg(long, value_name = "KIND", conflicts_with = "hourly",
+              value_parser = clap::builder::PossibleValuesParser::new(scribe_api::HOST_FILTERS))]
+        only: Option<String>,
+        /// Only hosts this program reached (its path, as `scribe programs` shows it)
+        #[arg(long, value_name = "PATH", conflicts_with = "hourly")]
+        process: Option<String>,
+        /// Print JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Programs that made connections, with the hosts they reached and their counters
+    #[command(alias = "processes")]
+    Programs {
+        /// Order: connections (default), hosts, sent, new_hosts, last_seen or name
+        #[arg(long, value_name = "ORDER",
+              value_parser = clap::builder::PossibleValuesParser::new(scribe_api::PROCESS_SORTS))]
+        sort: Option<String>,
         /// Print JSON
         #[arg(long)]
         json: bool,
@@ -325,6 +347,12 @@ pub enum DaemonCommand {
     /// Resume processing
     #[command(alias = "wake")]
     Wakeup,
+    /// The configuration scribed runs with, secrets shown as <set>
+    Config {
+        /// Print JSON (the TOML, where it was read from and when)
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn parse_mode(s: &str) -> Result<Mode, String> {
@@ -380,6 +408,7 @@ impl Command {
         match self {
             Command::Status(_) => "status".into(),
             Command::Hosts { .. } => "hosts".into(),
+            Command::Programs { .. } => "programs".into(),
             Command::Mode { mode } => format!("mode {mode}"),
             Command::Alerts {
                 action: None,
@@ -432,6 +461,7 @@ impl Command {
                     DaemonCommand::Reset { .. } => "reset",
                     DaemonCommand::Hibernate { .. } => "hibernate",
                     DaemonCommand::Wakeup => "wakeup",
+                    DaemonCommand::Config { .. } => "config",
                 }
             ),
             Command::Audit {

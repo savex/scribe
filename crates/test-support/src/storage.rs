@@ -196,16 +196,36 @@ impl StateStore for MemoryStore {
 
     fn list_hosts<'a>(&'a self, q: &'a HostQuery) -> BoxFuture<'a, Result<Page<Host>>> {
         Box::pin(async move {
+            let listed: Vec<String> = q
+                .not_in_baseline
+                .as_ref()
+                .map(|p| {
+                    let b = self.baselines.lock().unwrap();
+                    b.get(p)
+                        .map(|e| e.iter().map(|e| e.host.clone()).collect())
+                        .unwrap_or_default()
+                })
+                .unwrap_or_default();
+            let reached: Option<Vec<String>> = q.process.as_ref().map(|p| {
+                self.process_hosts
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|r| r.process == *p)
+                    .map(|r| r.host.clone())
+                    .collect()
+            });
             let hosts = self.hosts.lock().unwrap();
-            let matching: Vec<Host> = hosts
+            let mut matching: Vec<Host> = hosts
                 .iter()
                 .filter(|h| {
-                    q.name_contains
-                        .as_deref()
-                        .is_none_or(|s| h.name.contains(s))
+                    q.matches(h)
+                        && !listed.contains(&h.name)
+                        && reached.as_ref().is_none_or(|r| r.contains(&h.name))
                 })
                 .cloned()
                 .collect();
+            q.sort_hosts(&mut matching);
             let total = matching.len() as u64;
             let items = matching
                 .into_iter()

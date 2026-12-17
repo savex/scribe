@@ -1,0 +1,406 @@
+//! The async side of an interface (ui-spec 2.3 *Connection* and *Data*): one task that keeps a
+//! connection to scribed, polls `GetStatus` at the refresh interval, follows `WatchAlerts`, runs
+//! what the UI asks for ([`Request`]) and reports [`Event`]s. A lost connection (scribed
+//! restarted) is opened again with the back-off, then the alerts are listed and followed again.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use scribe_api::pb;
+use scribe_api::pb::scribe_client::ScribeClient;
+use scribe_core::{Clock, SystemClock};
+use tokio::sync::mpsc;
+use tokio_stream::StreamExt;
+use tonic::transport::Channel;
+
+use crate::action::{self, Action, Outcome};
+use crate::conn::{self, Backoff, ConnState, OpenError, CALL_TIMEOUT};
+use crate::data::{Event, HostCounts, ALERTS_KEPT, HOST_COUNTS_EVERY};
+use crate::Message;
+
+/// What the UI asks the driver for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Request {
+    /// A page of the host list.
+    Hosts(pb::ListHostsRequest),
+    /// The summary's host counts now (they are also read every [`HOST_COUNTS_EVERY`]).
+    HostCounts,
+    Processes(pb::ListProcessesRequest),
+    /// One host's hourly counters.
+    HostHours(pb::ListHostHoursRequest),
+    Config,
+    /// Read the status now (after a key that changes what it shows).
+    Status,
+    /// Poll at this interval from now on.
+    SetRefresh(Duration),
+    Act(Action),
+}
+
+/// How the driver runs.
+#[derive(Clone)]
+pub struct Options {
+    pub socket: PathBuf,
+    pub refresh: Duration,
+    pub backoff: Backoff,
+    pub timeout: Duration,
+    /// Stamps statuses (rates are worked out between two of them).
+    pub clock: Arc<dyn Clock>,
+}
+
+impl Options {
+    pub fn new(socket: PathBuf) -> Self {
+        Self {
+            socket,
+            refresh: Duration::from_secs(2),
+            backoff: Backoff::default(),
+            timeout: CALL_TIMEOUT,
+            clock: Arc::new(SystemClock),
+        }
+    }
+}
+
+/// Where the UI sends requests; dropping it (and the event receiver) ends the driver.
+#[derive(Debug, Clone)]
+pub struct Handle {
+    requests: mpsc::UnboundedSender<Request>,
+}
+
+impl Handle {
+    /// Sends `request`; false when the driver has ended.
+    pub fn send(&self, request: Request) -> bool {
+        self.requests.send(request).is_ok()
+    }
+}
+
+/// Starts the driver on the current Tokio runtime.
+pub fn spawn(options: Options) -> (Handle, mpsc::UnboundedReceiver<Event>) {
+    let (requests, requests_rx) = mpsc::unbounded_channel();
+    let (events, events_rx) = mpsc::unbounded_channel();
+    tokio::spawn(run(options, requests_rx, events));
+    (Handle { requests }, events_rx)
+}
+
+/// Why a connected session ended.
+enum End {
+    /// The UI went away: stop.
+    Closed,
+    /// The connection broke: open it again.
+    Lost(String),
+}
+
+struct Driver {
+    options: Options,
+    requests: mpsc::UnboundedReceiver<Request>,
+    events: mpsc::UnboundedSender<Event>,
+}
+
+impl Driver {
+    fn emit(&self, event: Event) -> bool {
+        self.events.send(event).is_ok()
+    }
+
+    fn socket(&self) -> String {
+        self.options.socket.display().to_string()
+    }
+
+    /// Waits `wait` while answering requests: actions are refused (not connected), a new refresh
+    /// interval is kept, reads are dropped (they are asked again once connected). False when the
+    /// UI went away.
+    async fn wait_disconnected(&mut self, wait: Duration) -> bool {
+        let sleep = tokio::time::sleep(wait);
+        tokio::pin!(sleep);
+        loop {
+            tokio::select! {
+                _ = &mut sleep => return true,
+                request = self.requests.recv() => match request {
+                    None => return false,
+                    Some(Request::SetRefresh(every)) => self.options.refresh = every,
+                    Some(Request::Act(action)) => {
+                        let message = Message::warn(format!("{}: not connected to scribed", action.name()));
+                        if !self.emit(Event::Done(Box::new(Outcome { message, effect: Default::default() }))) {
+                            return false;
+                        }
+                    }
+                    Some(_) => {}
+                },
+            }
+        }
+    }
+
+    async fn run(mut self) {
+        let mut backoff = self.options.backoff.clone();
+        loop {
+            if !self.emit(Event::Conn(ConnState::Connecting {
+                socket: self.socket(),
+            })) {
+                return;
+            }
+            match conn::open(&self.options.socket, self.options.timeout).await {
+                Ok(session) => {
+                    backoff.reset();
+                    match self.connected(session.client, session.status).await {
+                        End::Closed => return,
+                        End::Lost(why) => {
+                            let wait = backoff.next_wait();
+                            let state =
+                                OpenError::Unreachable(why).state(&self.options.socket, wait);
+                            if !self.emit(Event::Conn(state)) || !self.wait_disconnected(wait).await
+                            {
+                                return;
+                            }
+                        }
+                    }
+                }
+                Err(e) => {
+                    let wait = match e {
+                        // Retrying soon won't help: wait the longest step.
+                        OpenError::Refused(_) | OpenError::VersionMismatch { .. } => {
+                            let mut longest = backoff.clone();
+                            (0..8)
+                                .map(|_| longest.next_wait())
+                                .last()
+                                .unwrap_or_default()
+                        }
+                        OpenError::Unreachable(_) => backoff.next_wait(),
+                    };
+                    if !self.emit(Event::Conn(e.state(&self.options.socket, wait)))
+                        || !self.wait_disconnected(wait).await
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Serves one connection until it breaks or the UI goes away.
+    async fn connected(&mut self, mut client: ScribeClient<Channel>, status: pb::Status) -> End {
+        let now = self.options.clock.now();
+        if !self.emit(Event::Conn(ConnState::Connected {
+            socket: self.socket(),
+        })) || !self.emit(Event::Status(Box::new(status), now))
+        {
+            return End::Closed;
+        }
+        // Subscribe first, then list, so no alert falls between the two.
+        let mut alerts = match client.watch_alerts(pb::WatchAlertsRequest {}).await {
+            Ok(stream) => stream.into_inner(),
+            Err(e) => return End::Lost(e.message().to_owned()),
+        };
+        match newest_alerts(&mut client).await {
+            Ok(page) => {
+                if !self.emit(Event::Alerts(page)) {
+                    return End::Closed;
+                }
+            }
+            Err(e) if is_lost(&e) => return End::Lost(e.message().to_owned()),
+            Err(_) => {}
+        }
+        if !self.read(&mut client, Request::Config).await
+            || !self.read(&mut client, Request::HostCounts).await
+        {
+            return End::Closed;
+        }
+        let mut poll = tokio::time::interval(self.options.refresh);
+        poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        poll.tick().await;
+        let mut counts = tokio::time::interval(HOST_COUNTS_EVERY);
+        counts.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        counts.tick().await;
+        loop {
+            tokio::select! {
+                _ = poll.tick() => {
+                    match self.poll(&mut client).await {
+                        Ok(true) => {}
+                        Ok(false) => return End::Closed,
+                        Err(why) => return End::Lost(why),
+                    }
+                }
+                _ = counts.tick() => {
+                    if !self.read(&mut client, Request::HostCounts).await {
+                        return End::Closed;
+                    }
+                }
+                item = alerts.next() => match item {
+                    Some(Ok(alert)) => {
+                        if !self.emit(Event::Alert(Box::new(alert))) {
+                            return End::Closed;
+                        }
+                    }
+                    Some(Err(e)) => return End::Lost(e.message().to_owned()),
+                    None => return End::Lost("scribed ended the alert stream".into()),
+                },
+                request = self.requests.recv() => match request {
+                    None => return End::Closed,
+                    Some(Request::SetRefresh(every)) => {
+                        self.options.refresh = every;
+                        poll = tokio::time::interval(every);
+                        poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                        poll.tick().await;
+                    }
+                    Some(Request::Status) => match self.poll(&mut client).await {
+                        Ok(true) => {}
+                        Ok(false) => return End::Closed,
+                        Err(why) => return End::Lost(why),
+                    },
+                    Some(Request::Act(action)) => {
+                        let outcome = action::run(&action, &mut client).await;
+                        if !self.emit(Event::Done(Box::new(outcome))) {
+                            return End::Closed;
+                        }
+                        match self.poll(&mut client).await {
+                            Ok(true) => {}
+                            Ok(false) => return End::Closed,
+                            Err(why) => return End::Lost(why),
+                        }
+                    }
+                    Some(read) => {
+                        if !self.read(&mut client, read).await {
+                            return End::Closed;
+                        }
+                    }
+                },
+            }
+        }
+    }
+
+    /// Reads the status: `Ok(false)` when the UI went away, `Err` when the connection broke.
+    async fn poll(&mut self, client: &mut ScribeClient<Channel>) -> Result<bool, String> {
+        match timed(
+            self.options.timeout,
+            client.get_status(pb::StatusRequest {}),
+        )
+        .await
+        {
+            Ok(status) => Ok(self.emit(Event::Status(Box::new(status), self.options.clock.now()))),
+            Err(e) if is_lost(&e) => Err(e.message().to_owned()),
+            Err(e) => Ok(self.say_failed("status", &e)),
+        }
+    }
+
+    /// Runs a read request and reports its answer; a failed read is a status-bar message.
+    /// False when the UI went away.
+    async fn read(&mut self, client: &mut ScribeClient<Channel>, request: Request) -> bool {
+        let timeout = self.options.timeout;
+        match request {
+            Request::Hosts(r) => match timed(timeout, client.list_hosts(r.clone())).await {
+                Ok(page) => self.emit(Event::Hosts(r, page)),
+                Err(e) => self.say_failed("hosts", &e),
+            },
+            Request::HostCounts => match host_counts(client, timeout).await {
+                Ok(counts) => self.emit(Event::HostCounts(counts)),
+                Err(e) => self.say_failed("host counts", &e),
+            },
+            Request::Processes(r) => match timed(timeout, client.list_processes(r)).await {
+                Ok(page) => self.emit(Event::Processes(page)),
+                Err(e) => self.say_failed("programs", &e),
+            },
+            Request::HostHours(r) => match timed(timeout, client.list_host_hours(r)).await {
+                Ok(hours) => self.emit(Event::HostHours(hours)),
+                Err(e) => self.say_failed("hourly counters", &e),
+            },
+            Request::Config => {
+                match timed(timeout, client.get_config(pb::GetConfigRequest {})).await {
+                    Ok(config) => self.emit(Event::Config(config)),
+                    // An older scribed has no GetConfig: the Settings page says so.
+                    Err(e) if e.code() == tonic::Code::Unimplemented => true,
+                    Err(e) => self.say_failed("config", &e),
+                }
+            }
+            Request::Status | Request::SetRefresh(_) | Request::Act(_) => true,
+        }
+    }
+
+    fn say_failed(&self, what: &str, e: &tonic::Status) -> bool {
+        let message = Message::error(format!("{what}: {}", e.message()));
+        self.emit(Event::Done(Box::new(Outcome {
+            message,
+            effect: Default::default(),
+        })))
+    }
+}
+
+async fn run(
+    options: Options,
+    requests: mpsc::UnboundedReceiver<Request>,
+    events: mpsc::UnboundedSender<Event>,
+) {
+    Driver {
+        options,
+        requests,
+        events,
+    }
+    .run()
+    .await;
+}
+
+/// Whether an error means the connection is gone.
+fn is_lost(e: &tonic::Status) -> bool {
+    matches!(
+        e.code(),
+        tonic::Code::Unavailable | tonic::Code::Cancelled | tonic::Code::Unknown
+    )
+}
+
+async fn timed<T>(
+    timeout: Duration,
+    call: impl std::future::Future<Output = Result<tonic::Response<T>, tonic::Status>>,
+) -> Result<T, tonic::Status> {
+    match tokio::time::timeout(timeout, call).await {
+        Ok(reply) => reply.map(tonic::Response::into_inner),
+        Err(_) => Err(tonic::Status::unavailable("scribed did not answer in time")),
+    }
+}
+
+/// The newest [`ALERTS_KEPT`] alerts (the list is oldest first).
+async fn newest_alerts(client: &mut ScribeClient<Channel>) -> Result<pb::AlertPage, tonic::Status> {
+    let first = client
+        .list_alerts(pb::ListAlertsRequest {
+            limit: 1,
+            ..Default::default()
+        })
+        .await?
+        .into_inner();
+    let offset = first
+        .total
+        .map_or(0, |t| t.saturating_sub(ALERTS_KEPT as u64));
+    let mut page = client
+        .list_alerts(pb::ListAlertsRequest {
+            offset,
+            limit: ALERTS_KEPT as u64,
+            ..Default::default()
+        })
+        .await?
+        .into_inner();
+    page.total = first.total.or(page.total);
+    Ok(page)
+}
+
+/// The summary's host counts: one `ListHosts` per filter, a single host each.
+async fn host_counts(
+    client: &mut ScribeClient<Channel>,
+    timeout: Duration,
+) -> Result<HostCounts, tonic::Status> {
+    let count = |filter: &'static str| {
+        let mut client = client.clone();
+        async move {
+            timed(
+                timeout,
+                client.list_hosts(pb::ListHostsRequest {
+                    limit: 1,
+                    filter: filter.into(),
+                    ..Default::default()
+                }),
+            )
+            .await
+            .map(|p| p.total.unwrap_or(p.items.len() as u64))
+        }
+    };
+    Ok(HostCounts {
+        total: count("all").await?,
+        new: count("new").await?,
+        plaintext: count("plaintext").await?,
+        unresolved: count("unresolved").await?,
+    })
+}

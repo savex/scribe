@@ -48,6 +48,14 @@ impl Scribe for Mock {
         unimplemented()
     }
 
+    async fn list_processes(&self, _: Request<ListProcessesRequest>) -> Reply<ProcessPage> {
+        unimplemented()
+    }
+
+    async fn get_config(&self, _: Request<GetConfigRequest>) -> Reply<ConfigReply> {
+        unimplemented()
+    }
+
     async fn list_host_hours(&self, _: Request<ListHostHoursRequest>) -> Reply<HostHours> {
         unimplemented()
     }

@@ -23,6 +23,9 @@ fn parses_every_command() {
             hourly: None,
             quality: false,
             since: None,
+            sort: None,
+            only: None,
+            process: None,
             json: true
         }
     );
@@ -33,6 +36,9 @@ fn parses_every_command() {
             hourly: Some("api.example.com".into()),
             quality: false,
             since: Some(Duration::from_secs(7 * 86_400)),
+            sort: None,
+            only: None,
+            process: None,
             json: false
         }
     );
@@ -43,7 +49,52 @@ fn parses_every_command() {
             hourly: None,
             quality: true,
             since: None,
+            sort: None,
+            only: None,
+            process: None,
             json: false
+        }
+    );
+    assert_eq!(
+        parse(&[
+            "hosts",
+            "--sort",
+            "last_seen",
+            "--only",
+            "new",
+            "--process",
+            "/usr/bin/curl"
+        ]),
+        Command::Hosts {
+            filter: None,
+            hourly: None,
+            quality: false,
+            since: None,
+            sort: Some("last_seen".into()),
+            only: Some("new".into()),
+            process: Some("/usr/bin/curl".into()),
+            json: false
+        }
+    );
+    assert!(Cli::try_parse_from(["scribe", "hosts", "--only", "everything"]).is_err());
+    assert_eq!(
+        parse(&["programs", "--sort", "hosts", "--json"]),
+        Command::Programs {
+            sort: Some("hosts".into()),
+            json: true
+        }
+    );
+    assert_eq!(
+        parse(&["processes"]),
+        Command::Programs {
+            sort: None,
+            json: false
+        }
+    );
+    assert_eq!(
+        parse(&["daemon", "config", "--json"]),
+        Command::Daemon {
+            command: DaemonCommand::Config { json: true }
         }
     );
     assert_eq!(

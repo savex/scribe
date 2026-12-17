@@ -1,0 +1,492 @@
+//! Actions (ui-spec 2.3): acknowledge, baseline add / remove, mode, hibernate, wake up, reset,
+//! export, module controls. [`check`] refuses up front, with the reason, what can't work (not
+//! connected, not allowed, nothing to change); [`run`] makes the call and says what happened in a
+//! status-bar [`Message`]. Export is written by the client as the user, as `scribe export` does.
+
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+use scribe_api::pb;
+use scribe_api::pb::scribe_client::ScribeClient;
+use serde::Serialize;
+use tokio_stream::StreamExt;
+use tonic::transport::Channel;
+
+use crate::access::Access;
+use crate::data::{alert_host, Model};
+use crate::Message;
+
+/// Something the user asked scribed to do.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum Action {
+    Acknowledge {
+        id: u64,
+    },
+    BaselineAdd {
+        hosts: Vec<String>,
+    },
+    BaselineRemove {
+        hosts: Vec<String>,
+    },
+    SetMode {
+        mode: String,
+    },
+    /// `None`: `daemon.max_hibernate`.
+    Hibernate {
+        for_s: Option<u64>,
+    },
+    Wakeup,
+    /// None set: all three.
+    Reset {
+        counters: bool,
+        caches: bool,
+        config: bool,
+    },
+    /// Hosts and baseline as one JSON document, written to `path` (created `0600`).
+    Export {
+        path: PathBuf,
+    },
+    StartCapture {
+        module: String,
+        views: Vec<String>,
+        every_ms: u32,
+        for_ms: u64,
+    },
+    StopCapture,
+    /// A module setting (kperf section modes): there is no API call for it yet.
+    SetModuleConfig {
+        module: String,
+        key: String,
+        value: String,
+    },
+}
+
+impl Action {
+    /// Whether scribed treats it as a control call (admin group, audited).
+    pub fn is_control(&self) -> bool {
+        !matches!(self, Action::Export { .. })
+    }
+
+    /// Its name in messages.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Action::Acknowledge { .. } => "acknowledge",
+            Action::BaselineAdd { .. } => "baseline add",
+            Action::BaselineRemove { .. } => "baseline remove",
+            Action::SetMode { .. } => "mode",
+            Action::Hibernate { .. } => "hibernate",
+            Action::Wakeup => "wake up",
+            Action::Reset { .. } => "reset",
+            Action::Export { .. } => "export",
+            Action::StartCapture { .. } => "capture",
+            Action::StopCapture => "stop capture",
+            Action::SetModuleConfig { .. } => "module setting",
+        }
+    }
+}
+
+/// What a finished action changes besides its message.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct Effect {
+    /// scribed refused a control call: refuse the next ones up front, with this reason.
+    pub refused: Option<String>,
+    pub acknowledged: Option<u64>,
+    /// Hosts now on (`true`) or off the baseline.
+    pub listed: Vec<(String, bool)>,
+    /// The status scribed answered with (hibernate, wake up, reset).
+    pub status: Option<pb::Status>,
+}
+
+/// An action's message and effect.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Outcome {
+    pub message: Message,
+    pub effect: Effect,
+}
+
+impl Outcome {
+    fn just(message: Message) -> Self {
+        Self {
+            message,
+            effect: Effect::default(),
+        }
+    }
+}
+
+/// Refuses up front what can't work: `Err` holds the status-bar message.
+pub fn check(action: &Action, model: &Model, access: &Access) -> Result<(), Message> {
+    let name = action.name();
+    if !model.conn.is_connected() {
+        return Err(Message::warn(format!("{name}: not connected to scribed")));
+    }
+    if action.is_control() {
+        if let Some(why) = access.refusal() {
+            return Err(Message::warn(format!("{name}: not allowed — {why}")));
+        }
+    }
+    let status = model.status();
+    let hibernating = status.is_some_and(|s| s.run_state == "hibernating");
+    match action {
+        Action::Acknowledge { id } => match model.alert(*id) {
+            Some(a) if a.acknowledged => Err(Message::info(format!(
+                "alert {id} is already acknowledged"
+            ))),
+            Some(_) => Ok(()),
+            None => Err(Message::warn(format!("no alert {id}"))),
+        },
+        Action::BaselineAdd { hosts } | Action::BaselineRemove { hosts } if hosts.is_empty() => {
+            Err(Message::info(format!("{name}: no host selected")))
+        }
+        Action::BaselineAdd { hosts } => {
+            let listed = |h: &String| known_listed(model, h) == Some(true);
+            if hosts.iter().all(listed) {
+                Err(Message::info(format!(
+                    "{} already on the baseline",
+                    names_are(hosts)
+                )))
+            } else {
+                Ok(())
+            }
+        }
+        Action::BaselineRemove { hosts } => {
+            let unlisted = |h: &String| known_listed(model, h) == Some(false);
+            if hosts.iter().all(unlisted) {
+                Err(Message::info(format!(
+                    "{} not on the baseline",
+                    names_are(hosts)
+                )))
+            } else {
+                Ok(())
+            }
+        }
+        Action::SetMode { mode } => {
+            if scribe_api::mode_from_api(mode).is_err() {
+                Err(Message::warn(format!("mode: no mode {mode}")))
+            } else if status.is_some_and(|s| s.mode == *mode) {
+                Err(Message::info(format!("mode: already {mode}")))
+            } else {
+                Ok(())
+            }
+        }
+        Action::Hibernate { for_s: Some(0) } => {
+            Err(Message::warn("hibernate: a time of 0 is refused"))
+        }
+        Action::Hibernate { .. } if hibernating => Err(Message::info(
+            "hibernate: already hibernating (h to off wakes it up)",
+        )),
+        Action::Wakeup if !hibernating => Err(Message::info("wake up: scribed is not hibernating")),
+        Action::StartCapture { module, .. } => {
+            match model.modules.iter().find(|m| m.id == *module) {
+                None => Err(Message::warn(format!(
+                    "capture: module {module} is not built into this scribed"
+                ))),
+                Some(m) if !m.enabled || m.state != "running" => Err(Message::warn(format!(
+                    "capture: module {module} is {}",
+                    if m.enabled { m.state.as_str() } else { "not enabled" }
+                ))),
+                Some(_) if hibernating => Err(Message::warn(
+                    "capture: scribed is hibernating; nothing would be recorded",
+                )),
+                Some(_) => Ok(()),
+            }
+        }
+        Action::SetModuleConfig { module, key, .. } => Err(Message::warn(format!(
+            "{module} {key}: this scribed has no call to change module settings yet (SetModuleConfig)"
+        ))),
+        _ => Ok(()),
+    }
+}
+
+/// Whether the model knows `host` to be on the baseline (from the loaded host pages).
+fn known_listed(model: &Model, host: &str) -> Option<bool> {
+    let total = model.hosts.total().unwrap_or(0);
+    (0..total)
+        .filter_map(|i| model.hosts.get(i))
+        .find(|h| h.name == host)
+        .map(|h| h.on_list)
+}
+
+fn names_are(hosts: &[String]) -> String {
+    match hosts {
+        [one] => format!("{one} is"),
+        many => format!("{} hosts are", many.len()),
+    }
+}
+
+/// The message for a refused or failed call, and whether it was a refusal of the caller.
+fn failure(action: &Action, e: &tonic::Status) -> Outcome {
+    let name = action.name();
+    let text = e.message();
+    match e.code() {
+        tonic::Code::PermissionDenied => Outcome {
+            message: Message::warn(format!("{name}: {text}")),
+            effect: Effect {
+                refused: Some(text.trim_start_matches("permission denied: ").to_owned()),
+                ..Default::default()
+            },
+        },
+        tonic::Code::Unimplemented => Outcome::just(Message::warn(format!(
+            "{name}: this scribed can't do that: {text}"
+        ))),
+        tonic::Code::Unavailable | tonic::Code::Cancelled | tonic::Code::DeadlineExceeded => {
+            Outcome::just(Message::error(format!(
+                "{name}: scribed did not answer ({text})"
+            )))
+        }
+        _ => Outcome::just(Message::error(format!("{name} failed: {text}"))),
+    }
+}
+
+/// Makes the call(s) for `action` and says what happened.
+pub async fn run(action: &Action, client: &mut ScribeClient<Channel>) -> Outcome {
+    match run_inner(action, client).await {
+        Ok(outcome) => outcome,
+        Err(e) => failure(action, &e),
+    }
+}
+
+async fn run_inner(
+    action: &Action,
+    client: &mut ScribeClient<Channel>,
+) -> Result<Outcome, tonic::Status> {
+    Ok(match action {
+        Action::Acknowledge { id } => {
+            let reply = client
+                .ack_alert(pb::AckAlertRequest { id: *id })
+                .await?
+                .into_inner();
+            Outcome {
+                message: if reply.changed {
+                    Message::ok(format!("acknowledged alert {id} (AckAlert, audited)"))
+                } else {
+                    Message::info(format!("alert {id} was already acknowledged"))
+                },
+                effect: Effect {
+                    acknowledged: Some(*id),
+                    ..Default::default()
+                },
+            }
+        }
+        Action::BaselineAdd { hosts } | Action::BaselineRemove { hosts } => {
+            let add = matches!(action, Action::BaselineAdd { .. });
+            let request = if add {
+                pb::EditBaselineRequest {
+                    add: hosts.clone(),
+                    remove: vec![],
+                }
+            } else {
+                pb::EditBaselineRequest {
+                    add: vec![],
+                    remove: hosts.clone(),
+                }
+            };
+            let reply = client.edit_baseline(request).await?.into_inner();
+            let changed = if add { &reply.added } else { &reply.removed };
+            let text = match (changed.as_slice(), add) {
+                ([], true) => format!("{} already on the baseline", names_are(&reply.unchanged)),
+                ([], false) => format!("{} not on the baseline", names_are(&reply.unchanged)),
+                ([one], true) => format!("added {one} to the baseline (EditBaseline, audited)"),
+                ([one], false) => {
+                    format!("removed {one} from the baseline (EditBaseline, audited)")
+                }
+                (many, true) => format!(
+                    "added {} hosts to the baseline (EditBaseline, audited)",
+                    many.len()
+                ),
+                (many, false) => format!(
+                    "removed {} hosts from the baseline (EditBaseline, audited)",
+                    many.len()
+                ),
+            };
+            Outcome {
+                message: if changed.is_empty() {
+                    Message::info(text)
+                } else {
+                    Message::ok(text)
+                },
+                effect: Effect {
+                    listed: reply
+                        .added
+                        .iter()
+                        .map(|h| (h.clone(), true))
+                        .chain(reply.removed.iter().map(|h| (h.clone(), false)))
+                        .collect(),
+                    ..Default::default()
+                },
+            }
+        }
+        Action::SetMode { mode } => {
+            let reply = client
+                .set_mode(pb::SetModeRequest { mode: mode.clone() })
+                .await?
+                .into_inner();
+            Outcome::just(Message::ok(format!(
+                "mode: {} → {} (SetMode, audited)",
+                reply.previous, reply.mode
+            )))
+        }
+        Action::Hibernate { for_s } => {
+            let status = client
+                .hibernate(pb::HibernateRequest { for_s: *for_s })
+                .await?
+                .into_inner();
+            let until = status
+                .hibernating_until_ms
+                .map(|ms| format!(" until {} UTC", crate::format::clock_utc(ms)))
+                .unwrap_or_default();
+            Outcome {
+                message: Message::ok(format!(
+                    "hibernating{until}: nothing is recorded (Hibernate, audited)"
+                )),
+                effect: Effect {
+                    status: Some(status),
+                    ..Default::default()
+                },
+            }
+        }
+        Action::Wakeup => {
+            let status = client.wakeup(pb::WakeupRequest {}).await?.into_inner();
+            Outcome {
+                message: Message::ok("woke up: recording again (Wakeup, audited)"),
+                effect: Effect {
+                    status: Some(status),
+                    ..Default::default()
+                },
+            }
+        }
+        Action::Reset {
+            counters,
+            caches,
+            config,
+        } => {
+            let reply = client
+                .reset(pb::ResetRequest {
+                    counters: *counters,
+                    caches: *caches,
+                    config: *config,
+                })
+                .await?
+                .into_inner();
+            let mut text = format!("reset {} (Reset, audited)", reply.done.join(", "));
+            if !reply.needs_restart.is_empty() {
+                text.push_str(&format!(
+                    "; after a restart: {}",
+                    reply.needs_restart.join(", ")
+                ));
+            }
+            Outcome {
+                message: Message::ok(text),
+                effect: Effect {
+                    status: reply.status,
+                    ..Default::default()
+                },
+            }
+        }
+        Action::Export { path } => match export(client, path).await {
+            Ok((hosts, entries)) => Outcome::just(Message::ok(format!(
+                "exported {hosts} hosts and {entries} baseline entries to {}",
+                path.display()
+            ))),
+            Err(ExportError::Call(e)) => return Err(e),
+            Err(ExportError::Write(e)) => Outcome::just(Message::error(format!(
+                "export: cannot write {}: {e}",
+                path.display()
+            ))),
+        },
+        Action::StartCapture {
+            module,
+            views,
+            every_ms,
+            for_ms,
+        } => {
+            let c = client
+                .start_capture(pb::StartCaptureRequest {
+                    module: module.clone(),
+                    views: views.clone(),
+                    every_ms: *every_ms,
+                    for_ms: *for_ms,
+                    dry_run: false,
+                })
+                .await?
+                .into_inner();
+            let what = if c.views.is_empty() {
+                "summary".to_owned()
+            } else {
+                c.views.join(", ")
+            };
+            Outcome::just(Message::ok(format!(
+                "capture {}: {what} every {} for {}, about {} rows",
+                c.id,
+                crate::format::age(u64::from(c.every_ms) / 1000),
+                crate::format::age(c.for_ms / 1000),
+                crate::format::number(c.expected_rows)
+            )))
+        }
+        Action::StopCapture => {
+            let c = client
+                .stop_capture(pb::StopCaptureRequest {})
+                .await?
+                .into_inner();
+            Outcome::just(Message::ok(format!(
+                "capture {} stopped: {} rows kept",
+                c.id,
+                crate::format::number(c.rows)
+            )))
+        }
+        Action::SetModuleConfig { module, key, .. } => Outcome::just(Message::warn(format!(
+            "{module} {key}: this scribed has no call to change module settings yet"
+        ))),
+    })
+}
+
+enum ExportError {
+    Call(tonic::Status),
+    Write(std::io::Error),
+}
+
+/// `{hosts, baseline}` as `scribe export` writes it, to `path` created `0600` by this user.
+/// Returns how many hosts and baseline entries were written.
+async fn export(
+    client: &mut ScribeClient<Channel>,
+    path: &Path,
+) -> Result<(usize, usize), ExportError> {
+    let mut items = client
+        .export(pb::ExportRequest {})
+        .await
+        .map_err(ExportError::Call)?
+        .into_inner();
+    let mut hosts = Vec::new();
+    let mut baseline = Vec::new();
+    while let Some(item) = items.next().await {
+        match item.map_err(ExportError::Call)?.item {
+            Some(pb::export_item::Item::Host(h)) => hosts.push(h),
+            Some(pb::export_item::Item::BaselineEntry(e)) => baseline.push(e),
+            None => {}
+        }
+    }
+    let doc = serde_json::json!({ "hosts": hosts, "baseline": baseline });
+    let text = serde_json::to_string_pretty(&doc).map_err(|e| ExportError::Write(e.into()))? + "\n";
+    write_private(path, &text).map_err(ExportError::Write)?;
+    Ok((hosts.len(), baseline.len()))
+}
+
+/// Writes `text` to `path`, created `0600` on Unix.
+pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)?.write_all(text.as_bytes())
+}
+
+/// The hosts an alert names, for `b` on the Alerts page.
+pub fn alert_hosts(model: &Model, id: u64) -> Vec<String> {
+    model
+        .alert(id)
+        .map(|a| vec![alert_host(a).to_owned()])
+        .unwrap_or_default()
+}

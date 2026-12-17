@@ -78,6 +78,7 @@ scribe-storage-postgres.workspace = true
 scribe-storage-conformance.workspace = true
 scribe-test-support = { workspace = true, features = ["mock-api"] }
 scribe-api = { workspace = true, features = ["client", "server"] }
+scribe-ui-core.workspace = true
 tonic.workspace = true
 tonic-health.workspace = true
 tokio-stream.workspace = true

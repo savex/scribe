@@ -41,7 +41,8 @@ Every control call is stored as an audit event, refused ones too.
 |---|---|---|
 | `GetStatus` | Version, mode, sensor, storage, counters, warnings (`critical`), modules | `scribe status` |
 | `Health` | `level` (healthy, degraded, unhealthy) and `reasons` | `scribe daemon health` |
-| `ListHosts(name_contains, offset, limit)` | Hosts with counters, programs, TLS/plaintext flags | `scribe hosts` |
+| `ListHosts(name_contains, offset, limit, sort, filter, process)` | Hosts with counters, programs, TLS/plaintext flags. `sort`: `name` (default), `last_seen`, `connections`, `sent` (newest / largest first); `filter`: `all`, `new` (not on the active profile's baseline), `plaintext`, `unresolved`, `alerted`; `process`: only hosts that program reached | `scribe hosts [--sort] [--only] [--process]` |
+| `ListProcesses(offset, limit, sort)` | Programs with their host count, connections, bytes sent, hosts not on the baseline and first / last seen; `sort`: `connections` (default), `hosts`, `sent`, `new_hosts`, `last_seen`, `name` | `scribe programs` |
 | `ListHostHours(host, since_ms)` | One host's counters per hour (default: last 24 h) | `scribe hosts --hourly` |
 | `ListAlerts(offset, limit, since_ms)` | Stored alerts | `scribe alerts` |
 | `WatchAlerts` | Stream of new alerts | `scribe alerts --watch`, `scribe notify` |
@@ -53,6 +54,7 @@ Every control call is stored as an audit event, refused ones too.
 | `ListCaptures(module, since_ms)` | A module's captures: the running one, then those that ended, newest first (from each capture's stored summary `<module>.capture`; default: last 30 days) | `scribe kperf captures` |
 | `QueryMetrics(name, labels, since_ms, until_ms, limit)` | Samples of one metric matching every label given, the newest `limit` (at most 20,000) oldest first, with the `total` that match (default: last hour) | `scribe metrics show`, `scribe hosts --quality` |
 | `ListMetricSeries(prefix, since_ms)` | Stored series, one per name and label set, with sample count and time span (default: last day, at most 5,000) | `scribe metrics list` |
+| `GetConfig` | The running config as TOML, secret values, references and URL passwords shown as `<set>`; its file and load time | `scribe daemon config` |
 | `Url.List(host, limit, since_ms)` | Stored plaintext HTTP requests (URL module only) | `scribe url list` |
 | `Encdns.List(resolver, since_ms)` | Encrypted DNS use per resolver, protocol and program, from the newest 10,000 connections (encdns module only) | `scribe encdns list` |
 

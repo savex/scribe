@@ -357,6 +357,18 @@ pub enum Command {
     Describe {
         reply: tokio::sync::oneshot::Sender<Box<Snapshot>>,
     },
+    /// The running config for `GetConfig`: redacted TOML, where it came from, when it was loaded.
+    Config {
+        reply: tokio::sync::oneshot::Sender<ConfigView>,
+    },
+}
+
+/// The running config as the API shows it (secrets as `<set>`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigView {
+    pub toml: String,
+    pub path: String,
+    pub loaded: std::time::SystemTime,
 }
 
 /// What a config reload did.
@@ -952,6 +964,14 @@ pub async fn serve_full(
                             sealed_seq: writer.chain.seq(),
                         };
                         let _ = reply.send(Box::new(snapshot));
+                        continue;
+                    }
+                    Command::Config { reply } => {
+                        let _ = reply.send(ConfigView {
+                            toml: running.redacted_toml(),
+                            path: running.source.to_string(),
+                            loaded: config_loaded,
+                        });
                         continue;
                     }
                     Command::Hibernate { for_, caller, reply } => {

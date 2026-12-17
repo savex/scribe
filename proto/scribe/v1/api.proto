@@ -18,6 +18,8 @@ service Scribe {
   rpc Health(HealthRequest) returns (HealthReply);
 
   rpc ListHosts(ListHostsRequest) returns (HostPage);
+  // Programs with their per-process counters (the UIs' Programs page, `scribe programs`).
+  rpc ListProcesses(ListProcessesRequest) returns (ProcessPage);
   // One host's hourly counters, oldest first (`scribe hosts --hourly`).
   rpc ListHostHours(ListHostHoursRequest) returns (HostHours);
   rpc ListAlerts(ListAlertsRequest) returns (AlertPage);
@@ -29,6 +31,10 @@ service Scribe {
 
   // Check the tamper-evident chain of stored audit and alert records (`scribe audit verify`).
   rpc VerifyAudit(VerifyAuditRequest) returns (AuditReport);
+
+  // The loaded configuration as TOML, secrets and secret references shown as `<set>` (the desktop
+  // app's Settings page, `scribe daemon config`). A read call.
+  rpc GetConfig(GetConfigRequest) returns (ConfigReply);
 
   rpc ListModules(ListModulesRequest) returns (ModuleList);
   rpc GetModule(GetModuleRequest) returns (Module);
@@ -169,6 +175,14 @@ message ListHostsRequest {
   uint64 offset = 2;
   // 0 for all remaining.
   uint64 limit = 3;
+  // "name" (also empty: A to Z), "last_seen" (newest first), "connections" or "sent" (most
+  // first); ties by name. Anything else is INVALID_ARGUMENT.
+  string sort = 4;
+  // "all" (also empty), "new" (not in the active profile's baseline), "plaintext" (plaintext seen),
+  // "unresolved", "alerted" (an alert was raised for the host); anything else INVALID_ARGUMENT.
+  string filter = 5;
+  // Only hosts this program (process path, exactly) reached; empty for all.
+  string process = 6;
 }
 
 message HostPage {
@@ -190,6 +204,33 @@ message Host {
   repeated string processes = 10;
   bool unresolved = 11;
   bool ech = 12;
+}
+
+message ListProcessesRequest {
+  uint64 offset = 1;
+  // 0 for all remaining.
+  uint64 limit = 2;
+  // "connections" (also empty), "hosts", "sent", "new_hosts" (most first), "last_seen" (newest
+  // first) or "name" (A to Z); ties by name. Anything else is INVALID_ARGUMENT.
+  string sort = 3;
+}
+
+message ProcessPage {
+  repeated Process items = 1;
+  optional uint64 total = 2;
+}
+
+// One program's totals over the hosts it reached.
+message Process {
+  // The executable's path as attributed.
+  string path = 1;
+  uint64 hosts = 2;
+  uint64 conns = 3;
+  uint64 bytes_out = 4;
+  // Hosts it reached that are not in the active profile's baseline.
+  uint64 new_hosts = 5;
+  int64 first_seen_ms = 6;
+  int64 last_seen_ms = 7;
 }
 
 message ListHostHoursRequest {
@@ -316,6 +357,19 @@ message AuditProblem {
   string kind = 1;
   uint64 seq = 2;
   uint64 next = 3;
+}
+
+// ------------------------------------------------------------------------------------------ config
+
+message GetConfigRequest {}
+
+message ConfigReply {
+  // The effective configuration (paths absolute), with every secret and secret reference
+  // replaced by `<set>`.
+  string toml = 1;
+  // Where it was read from, and when (as Status.config_path / config_loaded_ms).
+  string path = 2;
+  int64 loaded_ms = 3;
 }
 
 // ----------------------------------------------------------------------------------------- modules

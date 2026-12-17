@@ -11,6 +11,13 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Phase 16 step 1: new crate `scribe-ui-core`, the shared logic of `scribe tui` and the
+  desktop app (connection with back-off and version check, polling and the alert stream, host
+  pages, view models, switch countdowns, actions). API (additive, `API_VERSION` 1):
+  `ListProcesses`, `GetConfig` (secrets shown as `<set>`), `ListHosts` `sort` / `filter` /
+  `process`; CLI `scribe programs`, `scribe hosts --sort / --only / --process`,
+  `scribe daemon config`. Storage API: `HostQuery` sort and filters (conformance case added);
+  mock API scenarios gain `processes` and `config`.
 - Sensor conformance: `etw_sensor_with_npcap_conforms` (Windows, ignored) checks the ETW sensor
   with packets from Npcap's loopback adapter: process, first bytes, flows. `Joiner::set_hold`.
 - kperf step 13: `scribe-load --kperf <sections>` runs kperf beside the load with only those

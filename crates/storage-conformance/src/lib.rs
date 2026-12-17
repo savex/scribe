@@ -18,7 +18,7 @@ use std::time::{Duration, SystemTime};
 use scribe_core::{FlowEvent, FlowKind, MetricSample, ModuleRecord, Protocol, Security};
 use scribe_storage_api::{
     AlertState, AuditRecord, BaselineEntry, EntrySource, EventKind, EventQuery, EventSink,
-    HostDelta, HostQuery, MetricQuery, StateStore, StoredEvent,
+    HostDelta, HostQuery, HostSort, MetricQuery, StateStore, StoredEvent,
 };
 use serde_json::json;
 
@@ -53,6 +53,7 @@ pub async fn state_store_suite(store: &dyn StateStore) {
     hourly_buckets_add_up(store).await;
     batched_deltas_match_single_ones(store).await;
     list_hosts_paginates(store).await;
+    list_hosts_sorts_and_filters(store).await;
     baseline_round_trip(store).await;
     alert_state_round_trip(store).await;
     module_state_round_trip(store).await;
@@ -503,10 +504,161 @@ async fn list_hosts_paginates(store: &dyn StateStore) {
             name_contains: filter,
             offset: 2,
             limit: Some(2),
+            ..Default::default()
         })
         .await
         .expect("list page");
     assert_eq!(page.items.len(), 2);
+}
+
+/// Sort orders and filters of `list_hosts` (the UIs' host list, ui-spec 2.5).
+async fn list_hosts_sorts_and_filters(store: &dyn StateStore) {
+    let at = |secs_ago: u64| now() - Duration::from_secs(secs_ago);
+    let hosts = [
+        // name, conns, bytes, seen secs ago, security, unresolved, process
+        (
+            "a.sort.example",
+            5,
+            100,
+            30,
+            Security::Tls,
+            false,
+            "/usr/bin/curl",
+        ),
+        (
+            "b.sort.example",
+            1,
+            900,
+            10,
+            Security::Plaintext,
+            false,
+            "/usr/bin/apt",
+        ),
+        (
+            "c.sort.example",
+            9,
+            10,
+            20,
+            Security::Tls,
+            true,
+            "/usr/bin/curl",
+        ),
+    ];
+    for (name, conns, bytes, ago, security, unresolved, process) in hosts {
+        store
+            .upsert_host(&HostDelta {
+                name: name.into(),
+                seen_at: at(ago),
+                connections: conns,
+                requests: 0,
+                bytes_out: bytes,
+                security,
+                unresolved,
+                process: Some(process.into()),
+            })
+            .await
+            .expect("upsert");
+    }
+    store
+        .add_to_baseline(
+            "sortcase",
+            &BaselineEntry {
+                host: "a.sort.example".into(),
+                source: EntrySource::Manual,
+                added_at: now(),
+            },
+        )
+        .await
+        .expect("baseline");
+    let list = |q: HostQuery| async move {
+        let q = HostQuery {
+            name_contains: Some("sort.example".into()),
+            ..q
+        };
+        let page = store.list_hosts(&q).await.expect("list hosts");
+        let names: Vec<String> = page
+            .items
+            .iter()
+            .map(|h| h.name.trim_end_matches(".sort.example").to_owned())
+            .collect();
+        (names.join(","), page.total)
+    };
+    let sorted = |sort| HostQuery {
+        sort,
+        ..Default::default()
+    };
+    assert_eq!(list(sorted(HostSort::Name)).await.0, "a,b,c", "by name");
+    assert_eq!(
+        list(sorted(HostSort::LastSeen)).await.0,
+        "b,c,a",
+        "newest first"
+    );
+    assert_eq!(
+        list(sorted(HostSort::Connections)).await.0,
+        "c,a,b",
+        "most connections"
+    );
+    assert_eq!(
+        list(sorted(HostSort::BytesOut)).await.0,
+        "b,a,c",
+        "most sent"
+    );
+    let only = |f: fn(&mut HostQuery)| {
+        let mut q = HostQuery::default();
+        f(&mut q);
+        q
+    };
+    assert_eq!(list(only(|q| q.plaintext = true)).await.0, "b", "plaintext");
+    assert_eq!(
+        list(only(|q| q.unresolved = true)).await.0,
+        "c",
+        "unresolved"
+    );
+    assert_eq!(
+        list(only(|q| q.not_in_baseline = Some("sortcase".into())))
+            .await
+            .0,
+        "b,c",
+        "not in the baseline"
+    );
+    assert_eq!(
+        list(only(|q| q.process = Some("/usr/bin/curl".into())))
+            .await
+            .0,
+        "a,c",
+        "reached by a process"
+    );
+    assert_eq!(
+        list(only(|q| {
+            q.names = Some(vec![
+                "c.sort.example".into(),
+                "b.sort.example".into(),
+                "x.example".into(),
+            ])
+        }))
+        .await
+        .0,
+        "b,c",
+        "named"
+    );
+    let page = list(HostQuery {
+        sort: HostSort::Connections,
+        process: Some("/usr/bin/curl".into()),
+        limit: Some(1),
+        ..Default::default()
+    })
+    .await;
+    assert_eq!(page, ("c".to_owned(), Some(2)), "a page counts every match");
+    assert_eq!(
+        list(only(|q| {
+            q.process = Some("/usr/bin/curl".into());
+            q.not_in_baseline = Some("sortcase".into());
+        }))
+        .await
+        .0,
+        "c",
+        "conditions combine"
+    );
 }
 
 async fn baseline_round_trip(store: &dyn StateStore) {

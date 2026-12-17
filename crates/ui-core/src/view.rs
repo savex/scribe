@@ -1,0 +1,1004 @@
+//! View models (ui-spec 2.3): one plain struct per page and for the summary, status bar and key
+//! line, built from the [`Model`] and serialisable, so the TUI draws them and the desktop app gets
+//! them as JSON. Strings are already formatted ([`crate::format`]); flags say what to colour.
+
+use std::time::SystemTime;
+
+use scribe_api::pb;
+use serde::Serialize;
+
+use crate::access::Access;
+use crate::conn::ConnState;
+use crate::data::{alert_host, Model, Rates};
+use crate::format::{self, age_ms};
+use crate::settings::ViewSettings;
+use crate::switch::{PendingView, SwitchKey, SwitchKind};
+use crate::Message;
+
+/// Shown where a value isn't known (yet).
+pub const UNKNOWN: &str = "—";
+
+/// Everything on screen.
+#[derive(Debug, Clone, Serialize)]
+pub struct Screen {
+    /// `None` until the first status was read.
+    pub summary: Option<Summary>,
+    pub tabs: Vec<Tab>,
+    pub page: PageView,
+    /// States that change the whole screen (not reachable, version mismatch, hibernating, …).
+    pub banners: Vec<Banner>,
+    pub status_bar: StatusBar,
+    pub key_line: KeyLine,
+}
+
+// ------------------------------------------------------------------------------------- summary
+
+/// The five summary lines (`top` style).
+#[derive(Debug, Clone, Serialize)]
+pub struct Summary {
+    pub header: Header,
+    pub flows: Flows,
+    pub hosts: Hosts,
+    pub sensor: SensorLine,
+    pub store: Store,
+    /// Critical metrics (specs 6.2.1), as scribed lists them.
+    pub critical: Vec<Critical>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Header {
+    pub version: String,
+    /// UTC time of the last status.
+    pub clock: String,
+    pub uptime: String,
+    /// `running` or `hibernating`.
+    pub run_state: String,
+    /// e.g. `15m left` while hibernating.
+    pub run_detail: String,
+    pub mode: String,
+    pub profile: String,
+    pub refresh: String,
+    pub frozen: bool,
+    /// Learn mode ends in … (`learn_until_ms`).
+    pub learn_left: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Flows {
+    pub total: String,
+    pub new_per_s: String,
+    pub payloads_per_s: String,
+    pub dns_per_s: String,
+    pub dropped: String,
+    pub dropped_critical: bool,
+    pub quic_held: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Hosts {
+    pub total: String,
+    pub new: String,
+    pub plaintext: String,
+    pub unresolved: String,
+    pub alerts_open: String,
+    pub alerts_acked: String,
+    /// Open alerts: shown in red.
+    pub alerts_critical: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SensorLine {
+    pub name: String,
+    /// `ok`, `fallback` or `detached`.
+    pub health: String,
+    /// Share of new flows with a process, when the sensor reports it.
+    pub attribution: Option<String>,
+    pub critical: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Sink {
+    pub name: String,
+    pub kind: String,
+    pub health: String,
+    pub detail: String,
+    pub critical: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ModuleChip {
+    pub id: String,
+    pub state: String,
+    pub critical: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Store {
+    pub state: Sink,
+    pub sinks: Vec<Sink>,
+    pub modules: Vec<ModuleChip>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Critical {
+    pub kind: String,
+    pub detail: String,
+}
+
+/// Critical kinds that colour the sensor field.
+const SENSOR_KINDS: [&str; 3] = ["sensor_detached", "fallback_sensor", "attribution_low"];
+/// … the drops field.
+const DROP_KINDS: [&str; 1] = ["drops"];
+
+impl Summary {
+    pub fn build(model: &Model, settings: &ViewSettings) -> Option<Self> {
+        let s = model.status()?;
+        let now_ms = model.status_at().map_or(0, epoch_ms);
+        let kinds: Vec<&str> = s.critical.iter().map(|c| c.kind.as_str()).collect();
+        let has = |set: &[&str]| kinds.iter().any(|k| set.contains(k));
+        let counters = s.counters.unwrap_or_default();
+        let Rates {
+            payloads_per_s,
+            dns_per_s,
+        } = model.rates();
+        let hibernating = s.run_state == "hibernating";
+        let run_detail = match (hibernating, s.hibernating_until_ms) {
+            (true, Some(until)) => format!(
+                "{} left",
+                format::age((until.saturating_sub(now_ms).max(0) / 1000) as u64)
+            ),
+            _ => String::new(),
+        };
+        let counts = model.host_counts;
+        let show = |n: Option<u64>| n.map_or(UNKNOWN.to_owned(), format::number);
+        let open = model.alerts.iter().filter(|a| !a.acknowledged).count() as u64;
+        let acked = model.alerts.len() as u64 - open;
+        let storage = s.storage.clone().unwrap_or_default();
+        let sink = |t: &pb::StorageTarget| Sink {
+            name: t.name.clone(),
+            kind: t.kind.clone(),
+            health: t.health.clone(),
+            detail: t.detail.clone(),
+            critical: t.health != "ok",
+        };
+        let sensor = s.sensor.clone().unwrap_or_default();
+        Some(Self {
+            header: Header {
+                version: s.daemon_version.clone(),
+                clock: format::clock_utc(now_ms),
+                uptime: format::uptime(s.uptime_s),
+                run_state: s.run_state.clone(),
+                run_detail,
+                mode: s.mode.clone(),
+                profile: s.profile.clone(),
+                refresh: settings.refresh.clone(),
+                frozen: settings.frozen(),
+                learn_left: s
+                    .learn_until_ms
+                    .filter(|_| s.mode == "learn")
+                    .map(|until| format::age_ms(until, now_ms)),
+            },
+            flows: Flows {
+                total: format::number(counters.flows),
+                new_per_s: format::rate(counters.flows_per_s),
+                payloads_per_s: format::rate(payloads_per_s),
+                dns_per_s: format::rate(dns_per_s),
+                dropped: format::number(counters.drops),
+                dropped_critical: counters.drops > 0 || has(&DROP_KINDS),
+                quic_held: format::number(s.held_quic),
+            },
+            hosts: Hosts {
+                total: show(counts.map(|c| c.total)),
+                new: show(counts.map(|c| c.new)),
+                plaintext: show(counts.map(|c| c.plaintext)),
+                unresolved: show(counts.map(|c| c.unresolved)),
+                alerts_open: format::number(open),
+                alerts_acked: format::number(acked),
+                alerts_critical: open > 0,
+            },
+            sensor: SensorLine {
+                name: sensor.name.clone(),
+                health: sensor.health.clone(),
+                attribution: sensor.attribution.as_ref().and_then(|a| {
+                    let all = a.attributed + a.missed;
+                    (all > 0).then(|| format::percent(a.attributed as f64 / all as f64))
+                }),
+                critical: sensor.health != "ok" || has(&SENSOR_KINDS),
+            },
+            store: Store {
+                state: storage.state.as_ref().map(sink).unwrap_or(Sink {
+                    name: "state".into(),
+                    kind: UNKNOWN.into(),
+                    health: UNKNOWN.into(),
+                    detail: String::new(),
+                    critical: false,
+                }),
+                sinks: storage.sinks.iter().map(sink).collect(),
+                modules: s
+                    .modules
+                    .iter()
+                    .filter(|m| m.enabled)
+                    .map(|m| ModuleChip {
+                        id: m.id.clone(),
+                        state: m.state.clone(),
+                        critical: m.state == "failed",
+                    })
+                    .collect(),
+            },
+            critical: s
+                .critical
+                .iter()
+                .map(|c| Critical {
+                    kind: c.kind.clone(),
+                    detail: c.detail.clone(),
+                })
+                .collect(),
+        })
+    }
+
+    /// The five lines as plain text (for logs, tests and terminals without colour).
+    pub fn lines(&self) -> [String; 5] {
+        let h = &self.header;
+        let mut state = h.run_state.clone();
+        if !h.run_detail.is_empty() {
+            state = format!("{state} {}", h.run_detail);
+        }
+        let learn = h
+            .learn_left
+            .as_ref()
+            .map(|l| format!(" ({l} left)"))
+            .unwrap_or_default();
+        let line1 = format!(
+            "scribe {} - {} up {}, {state}, mode {}{learn}, profile {}, refresh {}{}",
+            h.version,
+            h.clock,
+            h.uptime,
+            h.mode,
+            if h.profile.is_empty() {
+                UNKNOWN
+            } else {
+                &h.profile
+            },
+            h.refresh,
+            if h.frozen { " FROZEN" } else { "" }
+        );
+        let f = &self.flows;
+        let line2 = format!(
+            "Flows:  {} total, {} new/s, {} payload/s, {} dns/s, {} dropped, {} quic held",
+            f.total, f.new_per_s, f.payloads_per_s, f.dns_per_s, f.dropped, f.quic_held
+        );
+        let o = &self.hosts;
+        let line3 = format!(
+            "Hosts:  {} total, {} new, {} plaintext, {} unresolved, {} alerts open, {} acked",
+            o.total, o.new, o.plaintext, o.unresolved, o.alerts_open, o.alerts_acked
+        );
+        let s = &self.sensor;
+        let line4 = format!(
+            "Sensor: {} {}{}",
+            s.name,
+            s.health,
+            s.attribution
+                .as_ref()
+                .map(|a| format!(", {a} attributed"))
+                .unwrap_or_default()
+        );
+        let t = &self.store;
+        let target = |s: &Sink| {
+            let mut out = format!("{} {} {}", s.name, s.kind, s.health);
+            if !s.detail.is_empty() {
+                out.push_str(&format!(" ({})", s.detail));
+            }
+            out
+        };
+        let mut parts = vec![target(&t.state)];
+        parts.extend(t.sinks.iter().map(target));
+        let modules = if t.modules.is_empty() {
+            "none".to_owned()
+        } else {
+            t.modules
+                .iter()
+                .map(|m| {
+                    if m.state == "running" {
+                        m.id.clone()
+                    } else {
+                        format!("{} {}", m.id, m.state)
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let line5 = format!("Store:  {}  Mods: {modules}", parts.join(" · "));
+        [line1, line2, line3, line4, line5]
+    }
+}
+
+fn epoch_ms(t: SystemTime) -> i64 {
+    t.duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+// ------------------------------------------------------------------------------------- banners
+
+/// A state that changes the whole screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "banner", rename_all = "snake_case")]
+pub enum Banner {
+    Connecting {
+        socket: String,
+    },
+    /// "Can't reach scribed".
+    Unreachable {
+        socket: String,
+        error: String,
+        retry_in: String,
+    },
+    /// Permission denied or not the real scribed.
+    Refused {
+        socket: String,
+        error: String,
+    },
+    VersionMismatch {
+        daemon_version: String,
+        daemon_api: u32,
+        our_api: u32,
+        text: String,
+    },
+    Hibernating {
+        until: Option<String>,
+        by: String,
+    },
+    /// Nothing recorded yet (first launch, learn mode).
+    FirstLaunch {
+        text: String,
+    },
+    ModuleFailed {
+        modules: Vec<String>,
+        text: String,
+    },
+}
+
+pub fn banners(model: &Model) -> Vec<Banner> {
+    let mut out = Vec::new();
+    match &model.conn {
+        ConnState::Connecting { socket } if model.status().is_none() => {
+            out.push(Banner::Connecting {
+                socket: socket.clone(),
+            })
+        }
+        ConnState::Unreachable {
+            socket,
+            error,
+            retry_in_ms,
+        } => out.push(Banner::Unreachable {
+            socket: socket.clone(),
+            error: error.clone(),
+            retry_in: format::age(retry_in_ms.div_ceil(1000)),
+        }),
+        ConnState::Refused { socket, error, .. } => out.push(Banner::Refused {
+            socket: socket.clone(),
+            error: error.clone(),
+        }),
+        ConnState::VersionMismatch {
+            daemon_version,
+            daemon_api,
+            our_api,
+            ..
+        } => out.push(Banner::VersionMismatch {
+            daemon_version: daemon_version.clone(),
+            daemon_api: *daemon_api,
+            our_api: *our_api,
+            text: format!(
+                "scribed {daemon_version} speaks API version {daemon_api}, this program {our_api}: \
+                 install matching versions"
+            ),
+        }),
+        _ => {}
+    }
+    if !model.conn.is_connected() {
+        return out;
+    }
+    let Some(s) = model.status() else {
+        return out;
+    };
+    if s.run_state == "hibernating" {
+        out.push(Banner::Hibernating {
+            until: s
+                .hibernating_until_ms
+                .map(|ms| format!("{} UTC", format::clock_utc(ms))),
+            by: s.hibernated_by.clone(),
+        });
+    }
+    let flows = s.counters.as_ref().map_or(0, |c| c.flows);
+    if flows == 0 && model.host_counts.is_none_or(|c| c.total == 0) {
+        out.push(Banner::FirstLaunch {
+            text: if s.mode == "learn" {
+                "nothing recorded yet: scribed is learning which hosts are normal".into()
+            } else {
+                "nothing recorded yet".into()
+            },
+        });
+    }
+    let failed: Vec<String> = s
+        .modules
+        .iter()
+        .filter(|m| m.state == "failed")
+        .map(|m| m.id.clone())
+        .collect();
+    if !failed.is_empty() {
+        let reasons: Vec<String> = s
+            .modules
+            .iter()
+            .filter(|m| m.state == "failed")
+            .map(|m| format!("{}: {}", m.id, m.health))
+            .collect();
+        out.push(Banner::ModuleFailed {
+            modules: failed,
+            text: format!("module failed — {}", reasons.join("; ")),
+        });
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------- status bar
+
+/// The line under the page.
+#[derive(Debug, Clone, Serialize)]
+pub struct StatusBar {
+    /// Switches counting down.
+    pub pending: Vec<PendingView>,
+    pub message: Option<Message>,
+    /// Critical metrics first: `kind: detail`.
+    pub critical: Vec<String>,
+    /// Connection state, right-aligned: `connected · /var/run/scribe/api.sock`.
+    pub connection: String,
+    pub connected: bool,
+    /// The left part as one line: countdowns, else the message, else critical metrics, else
+    /// `ready`.
+    pub text: String,
+    /// How to colour `text`: countdown (inverted), a message's level, or critical.
+    pub tone: Tone,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Tone {
+    Countdown,
+    Ok,
+    Info,
+    Warn,
+    Error,
+    Critical,
+    Quiet,
+}
+
+impl StatusBar {
+    pub fn build(model: &Model, pending: Vec<PendingView>, message: Option<&Message>) -> Self {
+        let critical: Vec<String> = model
+            .status()
+            .filter(|_| model.conn.is_connected())
+            .map(|s| {
+                s.critical
+                    .iter()
+                    .map(|c| format!("{}: {}", c.kind, c.detail))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let (connection, connected) = match &model.conn {
+            ConnState::Connected { socket } => (format!("connected · {socket}"), true),
+            ConnState::Connecting { socket } => (format!("connecting · {socket}"), false),
+            ConnState::Unreachable { retry_in_ms, .. } => (
+                format!(
+                    "can't reach scribed · retry in {}",
+                    format::age(retry_in_ms.div_ceil(1000))
+                ),
+                false,
+            ),
+            ConnState::Refused { .. } => ("refused by the socket".into(), false),
+            ConnState::VersionMismatch { .. } => ("API version mismatch".into(), false),
+        };
+        let (text, tone) = if !pending.is_empty() {
+            let several = pending.len() > 1;
+            let parts: Vec<String> = pending
+                .iter()
+                .map(|p| {
+                    let left = format::countdown(p.ms_left, 3);
+                    if several {
+                        format!("{} → {} {left}", p.label, p.to)
+                    } else {
+                        format!("{} {} → {} in {left}", p.label, p.from, p.to)
+                    }
+                })
+                .collect();
+            let mut text = parts.join(crate::JOIN);
+            if pending.len() <= 2 {
+                text.push_str("  Enter now · Esc cancel");
+            }
+            (text, Tone::Countdown)
+        } else if let Some(m) = message {
+            let tone = match m.level {
+                crate::Level::Ok => Tone::Ok,
+                crate::Level::Info => Tone::Info,
+                crate::Level::Warn => Tone::Warn,
+                crate::Level::Error => Tone::Error,
+            };
+            (m.text.clone(), tone)
+        } else if !critical.is_empty() {
+            (format!("! {}", critical.join(" · ")), Tone::Critical)
+        } else if model
+            .status()
+            .is_some_and(|s| s.run_state == "hibernating" && model.conn.is_connected())
+        {
+            (
+                "hibernating: capture paused, nothing recorded · h to wake up".into(),
+                Tone::Quiet,
+            )
+        } else {
+            ("ready".into(), Tone::Quiet)
+        };
+        Self {
+            pending,
+            message: message.cloned(),
+            critical,
+            connection,
+            connected,
+            text,
+            tone,
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------- tabs and keys
+
+/// A page on the tab row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Tab {
+    /// `1` … `9`, `0`.
+    pub key: String,
+    pub label: String,
+    pub active: bool,
+}
+
+/// The HIEW-style key line.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KeyLine {
+    pub items: Vec<KeyItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KeyItem {
+    pub key: String,
+    pub label: String,
+    pub active: bool,
+}
+
+// ------------------------------------------------------------------------------------- pages
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "page", rename_all = "snake_case")]
+pub enum PageView {
+    Keys(KeysPage),
+    Hosts(HostsPage),
+    HostDetail(HostDetail),
+    Alerts(AlertsPage),
+    Programs(ProgramsPage),
+    Module(ModulePage),
+    Settings(SettingsPage),
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct KeysPage {
+    pub pages: Vec<(String, String)>,
+    pub keys: Vec<(String, String)>,
+    pub switches: Vec<SwitchRow>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SwitchRow {
+    pub key: String,
+    pub label: String,
+    pub values: Vec<String>,
+    pub current: String,
+    pub kind: SwitchKind,
+    pub call: String,
+}
+
+/// The fixed key help of the Keys page.
+pub fn keys_page(tabs: &[Tab], current: &dyn Fn(SwitchKey) -> String, access: &Access) -> KeysPage {
+    let mut keys = vec![
+        ("j k ↑ ↓".into(), "move · PgUp PgDn Home End".into()),
+        (
+            "Enter".into(),
+            "open (host details, hosts of a program) · applies switches now".into(),
+        ),
+        ("Esc".into(), "back · cancels switches".into()),
+        ("a".into(), "acknowledge the alert".into()),
+        (
+            "b / B".into(),
+            "add the host to the baseline / remove it".into(),
+        ),
+        ("/".into(), "search hosts by name".into()),
+        ("? F1".into(), "this page".into()),
+        ("q".into(), "quit".into()),
+    ];
+    if let Some(why) = access.refusal() {
+        keys.push(("control".into(), format!("read only: {why}")));
+    }
+    KeysPage {
+        pages: tabs
+            .iter()
+            .map(|t| (t.key.clone(), t.label.clone()))
+            .collect(),
+        keys,
+        switches: SwitchKey::ALL
+            .into_iter()
+            .map(|k| SwitchRow {
+                key: k.key().to_string(),
+                label: k.label().into(),
+                values: k.values().iter().map(|v| (*v).to_owned()).collect(),
+                current: current(k),
+                kind: k.kind(),
+                call: k.call().into(),
+            })
+            .collect(),
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HostRow {
+    pub index: u64,
+    /// The name (a host known only by its address is named by it).
+    pub name: String,
+    pub conns: String,
+    pub requests: String,
+    pub sent: String,
+    pub last: String,
+    /// `tls`, `plain`, `tls·plain`, `tls·ech`, or `—`.
+    pub security: String,
+    /// `new`, `unres`, `alert` as they apply.
+    pub flags: Vec<String>,
+    pub plaintext: bool,
+    pub new: bool,
+    pub alerted: bool,
+    pub selected: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HostsPage {
+    /// Rows on screen; `None` while their page loads.
+    pub rows: Vec<Option<HostRow>>,
+    pub first: u64,
+    pub selected: u64,
+    pub total: Option<u64>,
+    pub sort: String,
+    pub filter: String,
+    pub process: Option<String>,
+    pub search: Option<String>,
+    /// The search being typed (`/`), shown instead of the footer.
+    pub editing: Option<String>,
+    pub names: String,
+    /// What an empty list says.
+    pub empty: Option<String>,
+    pub footer: String,
+}
+
+pub fn security(h: &pb::Host) -> String {
+    let mut parts = Vec::new();
+    if h.tls_seen {
+        parts.push("tls");
+    }
+    if h.plaintext_seen {
+        parts.push("plain");
+    }
+    if h.ech {
+        parts.push("ech");
+    }
+    if parts.is_empty() {
+        UNKNOWN.into()
+    } else {
+        parts.join("·")
+    }
+}
+
+pub fn host_row(model: &Model, h: &pb::Host, index: u64, selected: bool, now_ms: i64) -> HostRow {
+    let alerted = model.alerted(&h.name);
+    let mut flags = Vec::new();
+    if !h.on_list {
+        flags.push("new".to_owned());
+    }
+    if h.unresolved {
+        flags.push("unres".into());
+    }
+    if alerted {
+        flags.push("alert".into());
+    }
+    HostRow {
+        index,
+        name: h.name.clone(),
+        conns: format::number(h.conn_count),
+        requests: format::number(h.req_count),
+        sent: format::bytes(h.bytes_out),
+        last: age_ms(now_ms, h.last_seen_ms),
+        security: security(h),
+        flags,
+        plaintext: h.plaintext_seen,
+        new: !h.on_list,
+        alerted,
+        selected,
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Chart {
+    /// `1h`, `24h`, `7d`.
+    pub window: String,
+    pub sparkline: String,
+    /// Connections per bucket, oldest first.
+    pub values: Vec<u64>,
+    pub total: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct HostDetail {
+    pub name: String,
+    pub found: bool,
+    pub conns: String,
+    pub requests: String,
+    pub sent: String,
+    pub security: String,
+    pub on_list: bool,
+    pub unresolved: bool,
+    pub first_seen: String,
+    pub last_seen: String,
+    pub programs: Vec<String>,
+    /// `None` while the hourly counters load.
+    pub chart: Option<Chart>,
+    pub alerts: Vec<AlertRow>,
+    pub hint: String,
+}
+
+/// Hourly connection counts over `window_hours` ending at the hour of `now_ms`, oldest first.
+pub fn hourly(hours: &pb::HostHours, window_hours: u64, now_ms: i64) -> Vec<u64> {
+    const HOUR: i64 = 3_600_000;
+    let end = now_ms - now_ms.rem_euclid(HOUR);
+    let start = end - (window_hours.max(1) as i64 - 1) * HOUR;
+    let mut buckets = vec![0u64; window_hours.max(1) as usize];
+    for h in &hours.items {
+        if h.hour_ms >= start && h.hour_ms <= end {
+            buckets[((h.hour_ms - start) / HOUR) as usize] += h.conn_count;
+        }
+    }
+    buckets
+}
+
+/// At most this many chart columns; a week of hours is added up in fours.
+pub const CHART_WIDTH: usize = 48;
+
+/// `values` added up into at most [`CHART_WIDTH`] columns.
+pub fn squeeze(values: &[u64]) -> Vec<u64> {
+    if values.len() <= CHART_WIDTH {
+        return values.to_vec();
+    }
+    let per = values.len().div_ceil(CHART_WIDTH);
+    values.chunks(per).map(|c| c.iter().sum()).collect()
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AlertRow {
+    pub id: u64,
+    pub acknowledged: bool,
+    pub when: String,
+    pub host: String,
+    pub reason: String,
+    pub score: String,
+    pub process: String,
+    /// The URL note, else the first note as `key: value`.
+    pub note: Option<String>,
+    pub selected: bool,
+}
+
+pub fn alert_row(a: &pb::Alert, now_ms: i64, selected: bool) -> AlertRow {
+    let note = a.notes.get("url").cloned().or_else(|| {
+        let mut notes: Vec<_> = a.notes.iter().collect();
+        notes.sort();
+        notes.first().map(|(k, v)| format!("{k}: {v}"))
+    });
+    AlertRow {
+        id: a.id,
+        acknowledged: a.acknowledged,
+        when: age_ms(now_ms, a.ts_ms),
+        host: alert_host(a).to_owned(),
+        reason: a.reason.clone(),
+        score: if a.score == 0 {
+            UNKNOWN.into()
+        } else {
+            a.score.to_string()
+        },
+        process: a.process_path.clone().unwrap_or_else(|| UNKNOWN.into()),
+        note,
+        selected,
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AlertsPage {
+    pub rows: Vec<AlertRow>,
+    pub selected: Option<usize>,
+    pub open: u64,
+    pub acknowledged: u64,
+    pub total: u64,
+    pub empty: Option<String>,
+    pub footer: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProgramRow {
+    pub path: String,
+    /// The path's last part.
+    pub name: String,
+    pub hosts: String,
+    pub conns: String,
+    pub sent: String,
+    pub new_hosts: String,
+    pub has_new: bool,
+    pub last: String,
+    pub selected: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ProgramsPage {
+    pub rows: Vec<ProgramRow>,
+    pub selected: Option<usize>,
+    pub total: Option<u64>,
+    pub loading: bool,
+    pub empty: Option<String>,
+    pub footer: String,
+}
+
+pub fn program_row(p: &pb::Process, now_ms: i64, selected: bool) -> ProgramRow {
+    ProgramRow {
+        path: p.path.clone(),
+        name: format::program_name(&p.path).to_owned(),
+        hosts: format::number(p.hosts),
+        conns: format::number(p.conns),
+        sent: format::bytes(p.bytes_out),
+        new_hosts: if p.new_hosts == 0 {
+            String::new()
+        } else {
+            format::number(p.new_hosts)
+        },
+        has_new: p.new_hosts > 0,
+        last: age_ms(now_ms, p.last_seen_ms),
+        selected,
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Condition {
+    pub id: String,
+    pub detail: String,
+    pub since: String,
+}
+
+/// One module's page (url, encdns, heartbeat): its state and the details it reports.
+#[derive(Debug, Clone, Serialize)]
+pub struct ModulePage {
+    pub id: String,
+    pub found: bool,
+    pub version: u32,
+    pub enabled: bool,
+    pub state: String,
+    pub health: String,
+    pub failed: bool,
+    pub over_budget: String,
+    pub drops: String,
+    /// `Module.details_json` flattened to `key` → value (nested keys joined with `.`).
+    pub details: Vec<(String, String)>,
+    pub conditions: Vec<Condition>,
+    pub hint: String,
+}
+
+pub fn module_page(model: &Model, id: &str, now_ms: i64) -> ModulePage {
+    let Some(m) = model.modules.iter().find(|m| m.id == id) else {
+        return ModulePage {
+            id: id.to_owned(),
+            found: false,
+            version: 0,
+            enabled: false,
+            state: UNKNOWN.into(),
+            health: UNKNOWN.into(),
+            failed: false,
+            over_budget: UNKNOWN.into(),
+            drops: UNKNOWN.into(),
+            details: vec![],
+            conditions: vec![],
+            hint: format!("module {id} is not built into this scribed"),
+        };
+    };
+    let mut details = Vec::new();
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(&m.details_json) {
+        flatten("", &value, &mut details);
+    }
+    ModulePage {
+        id: m.id.clone(),
+        found: true,
+        version: m.version,
+        enabled: m.enabled,
+        state: m.state.clone(),
+        health: m.health.clone(),
+        failed: m.state == "failed",
+        over_budget: format::number(m.over_budget),
+        drops: format::number(m.drops),
+        details,
+        conditions: m
+            .conditions
+            .iter()
+            .map(|c| Condition {
+                id: c.id.clone(),
+                detail: c.detail.clone(),
+                since: age_ms(now_ms, c.since_ms),
+            })
+            .collect(),
+        hint: match m.id.as_str() {
+            "url" => "scribe url list --host H · TLS hides URLs: only plaintext requests appear",
+            "encdns" => "scribe encdns list [--resolver R] [--since 7d]",
+            "heartbeat" => "none are sent while hibernating",
+            "kperf" => "scribe kperf summary | live | capture",
+            _ => "",
+        }
+        .into(),
+    }
+}
+
+fn flatten(prefix: &str, value: &serde_json::Value, out: &mut Vec<(String, String)>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (k, v) in map {
+                let key = if prefix.is_empty() {
+                    k.clone()
+                } else {
+                    format!("{prefix}.{k}")
+                };
+                flatten(&key, v, out);
+            }
+        }
+        serde_json::Value::String(s) => out.push((prefix.to_owned(), s.clone())),
+        serde_json::Value::Number(n) => out.push((
+            prefix.to_owned(),
+            n.as_u64().map_or_else(|| n.to_string(), format::number),
+        )),
+        other => out.push((prefix.to_owned(), other.to_string())),
+    }
+}
+
+/// The desktop app's read-only Settings page.
+#[derive(Debug, Clone, Serialize)]
+pub struct SettingsPage {
+    /// False when this scribed has no `GetConfig` (older) or it wasn't read yet.
+    pub available: bool,
+    pub path: String,
+    pub loaded: String,
+    /// The config as TOML, secrets as `<set>`.
+    pub toml: String,
+    pub mode: String,
+    pub run_state: String,
+    pub daemon_version: String,
+    pub api_version: u32,
+    /// Why controls are refused, if they are.
+    pub control: Option<String>,
+}
+
+pub fn settings_page(model: &Model, access: &Access, now_ms: i64) -> SettingsPage {
+    let status = model.status();
+    let config = model.config.as_ref();
+    SettingsPage {
+        available: config.is_some(),
+        path: config.map(|c| c.path.clone()).unwrap_or_default(),
+        loaded: config.map_or(String::new(), |c| age_ms(now_ms, c.loaded_ms)),
+        toml: config.map(|c| c.toml.clone()).unwrap_or_default(),
+        mode: status.map(|s| s.mode.clone()).unwrap_or_default(),
+        run_state: status.map(|s| s.run_state.clone()).unwrap_or_default(),
+        daemon_version: status.map(|s| s.daemon_version.clone()).unwrap_or_default(),
+        api_version: status.map_or(0, |s| s.api_version),
+        control: access.refusal().map(str::to_owned),
+    }
+}

@@ -54,6 +54,8 @@ fn every_mock_scenario_matches_the_api_messages() {
                 "hosts" => parse::<pb::HostPage>(&file, key, value),
                 "alerts" => parse::<pb::AlertPage>(&file, key, value),
                 "baseline" => parse::<pb::Baseline>(&file, key, value),
+                "processes" => parse::<pb::ProcessPage>(&file, key, value),
+                "config" => parse::<pb::ConfigReply>(&file, key, value),
                 "stream" => {
                     if let Some(t) = value.pointer("/alerts/template") {
                         parse::<pb::Alert>(&file, "stream.alerts.template", t);

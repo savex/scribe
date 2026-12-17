@@ -471,6 +471,24 @@ impl Settings {
 
     /// `effective()` as TOML, headed by where it came from and how percentages were resolved.
     pub fn effective_toml(&self) -> String {
+        self.effective_toml_as(
+            toml::to_string_pretty(&self.effective())
+                .expect("config types always serialize to TOML"),
+        )
+    }
+
+    /// [`Self::effective_toml`] with every secret and secret reference shown as `<set>`, and a
+    /// password inside a URL too (the API's `GetConfig`, open to the read group).
+    pub fn redacted_toml(&self) -> String {
+        let mut value =
+            toml::Value::try_from(self.effective()).expect("config types always serialize to TOML");
+        redact(&mut value);
+        self.effective_toml_as(
+            toml::to_string_pretty(&value).expect("a TOML value always serializes"),
+        )
+    }
+
+    fn effective_toml_as(&self, body: String) -> String {
         let mut out = format!(
             "# Effective scribed configuration (source: {})\n",
             self.source
@@ -482,10 +500,7 @@ impl Settings {
             out.push_str(&format!("# warning: {warning}\n"));
         }
         out.push('\n');
-        out.push_str(
-            &toml::to_string_pretty(&self.effective())
-                .expect("config types always serialize to TOML"),
-        );
+        out.push_str(&body);
         out
     }
 
@@ -681,4 +696,53 @@ pub(crate) fn kperf_retention_warnings(config: &Config) -> Vec<String> {
             ))
         })
         .collect()
+}
+
+/// Keys whose values are secrets or secret references (webhook `secret`, Postgres `credentials`
+/// and `client_key`), and names modules may use for theirs.
+pub const SECRET_KEYS: [&str; 6] = [
+    "secret",
+    "credentials",
+    "client_key",
+    "password",
+    "token",
+    "api_key",
+];
+
+/// What a redacted value shows.
+pub const REDACTED: &str = "<set>";
+
+/// Replaces secrets in `value`: non-empty values of [`SECRET_KEYS`], and the password of any
+/// `scheme://user:password@host` URL.
+pub fn redact(value: &mut toml::Value) {
+    match value {
+        toml::Value::Table(t) => {
+            for (k, v) in t.iter_mut() {
+                let secret = SECRET_KEYS.contains(&k.as_str())
+                    && !matches!(v, toml::Value::String(s) if s.is_empty());
+                if secret {
+                    *v = toml::Value::String(REDACTED.into());
+                } else {
+                    redact(v);
+                }
+            }
+        }
+        toml::Value::Array(a) => a.iter_mut().for_each(redact),
+        toml::Value::String(s) => {
+            if let Some(clean) = redact_url(s) {
+                *s = clean;
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `scheme://user:<set>@rest` for a URL carrying a password; `None` for anything else.
+fn redact_url(s: &str) -> Option<String> {
+    let (scheme, rest) = s.split_once("://")?;
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, tail) = rest.split_at(authority_end);
+    let (userinfo, host) = authority.rsplit_once('@')?;
+    let (user, password) = userinfo.split_once(':')?;
+    (!password.is_empty()).then(|| format!("{scheme}://{user}:{REDACTED}@{host}{tail}"))
 }

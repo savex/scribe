@@ -22,7 +22,9 @@ pub mod unix;
 #[cfg(all(windows, any(feature = "server", feature = "client")))]
 pub mod windows;
 
-pub use convert::{mode_from_api, mode_to_api};
+pub use convert::{
+    choice, mode_from_api, mode_to_api, process_page, HOST_FILTERS, HOST_SORTS, PROCESS_SORTS,
+};
 
 /// Version of the protocol; clients compare it with `Status.api_version` to detect a mismatch.
 /// Raise it on any incompatible change to the .proto files.

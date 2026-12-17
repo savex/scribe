@@ -76,12 +76,70 @@ pub fn hour_of(t: SystemTime) -> SystemTime {
     SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs - secs % 3600)
 }
 
+/// Order of [`HostQuery`] results; ties are broken by name.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum HostSort {
+    /// A to Z (byte order).
+    #[default]
+    Name,
+    /// Newest `last_seen` first.
+    LastSeen,
+    /// Most connections first.
+    Connections,
+    /// Most bytes sent first.
+    BytesOut,
+}
+
+/// Which hosts a listing returns, in which order. Every condition that is set must hold.
 #[derive(Debug, Clone, Default)]
 pub struct HostQuery {
     pub name_contains: Option<String>,
     pub offset: usize,
     /// `None` returns all remaining rows.
     pub limit: Option<usize>,
+    pub sort: HostSort,
+    /// Only hosts with plaintext seen.
+    pub plaintext: bool,
+    /// Only unresolved hosts.
+    pub unresolved: bool,
+    /// Only hosts not in this profile's baseline.
+    pub not_in_baseline: Option<String>,
+    /// Only hosts this process path reached (its per-process counters).
+    pub process: Option<String>,
+    /// Only hosts with one of these names.
+    pub names: Option<Vec<String>>,
+}
+
+impl HostQuery {
+    /// Whether `host` passes the filters that need nothing but the host itself (name, plaintext,
+    /// unresolved, names); backends check the baseline and process conditions themselves.
+    pub fn matches(&self, host: &Host) -> bool {
+        self.name_contains
+            .as_deref()
+            .is_none_or(|s| host.name.contains(s))
+            && (!self.plaintext || host.plaintext_seen)
+            && (!self.unresolved || host.unresolved)
+            && self
+                .names
+                .as_ref()
+                .is_none_or(|names| names.contains(&host.name))
+    }
+
+    /// Sorts `hosts` in this query's order.
+    pub fn sort_hosts(&self, hosts: &mut [Host]) {
+        match self.sort {
+            HostSort::Name => hosts.sort_by(|a, b| a.name.cmp(&b.name)),
+            HostSort::LastSeen => {
+                hosts.sort_by(|a, b| b.last_seen.cmp(&a.last_seen).then(a.name.cmp(&b.name)))
+            }
+            HostSort::Connections => {
+                hosts.sort_by(|a, b| b.conn_count.cmp(&a.conn_count).then(a.name.cmp(&b.name)))
+            }
+            HostSort::BytesOut => {
+                hosts.sort_by(|a, b| b.bytes_out.cmp(&a.bytes_out).then(a.name.cmp(&b.name)))
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

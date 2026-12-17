@@ -2628,6 +2628,7 @@ dependencies = [
  "scribe-storage-postgres",
  "scribe-storage-sqlite",
  "scribe-test-support",
+ "scribe-ui-core",
  "serde",
  "serde_json",
  "serde_yaml_ng",
@@ -2636,6 +2637,22 @@ dependencies = [
  "tokio-stream",
  "tonic",
  "tonic-health",
+]
+
+[[package]]
+name = "scribe-ui-core"
+version = "0.3.0-alpha.2"
+dependencies = [
+ "libc",
+ "scribe-api",
+ "scribe-core",
+ "scribe-test-support",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+ "tonic",
 ]
 
 [[package]]

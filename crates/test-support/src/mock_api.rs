@@ -3,7 +3,8 @@
 //! or real traffic. Feature `mock-api`.
 //!
 //! A scenario holds the messages the read calls return (`status`, `hosts`, `alerts`,
-//! `baseline`), may `extends` another file and `generate` many hosts. Control calls change the
+//! `baseline`, `processes`, `config`), may `extends` another file and `generate` many hosts.
+//! Without `processes`, `ListProcesses` adds up the hosts each program reached. Control calls change the
 //! mock's state the way scribed would (mode, acknowledgements, baseline, hibernation), without
 //! access checks. `connect` (refused connections) and the `stream` / `timeline` sections are for the
 //! UI's own harness and aren't played here.
@@ -31,6 +32,10 @@ pub struct Scenario {
     pub hosts: Vec<pb::Host>,
     pub alerts: Vec<pb::Alert>,
     pub baseline: pb::Baseline,
+    /// `ListProcesses`' programs; `None` adds them up from the hosts.
+    pub processes: Option<Vec<pb::Process>>,
+    /// `GetConfig`'s reply.
+    pub config: pb::ConfigReply,
     /// The scenario expects connections to be refused (`daemon-down`).
     pub refuses_connections: bool,
     /// Stored metric samples as (name, point), oldest first; tests set them.
@@ -130,12 +135,18 @@ impl Scenario {
             hosts = generated_hosts(spec);
         }
         let alerts: pb::AlertPage = section(&doc, "alerts")?;
+        let processes = match doc.get("processes") {
+            Some(_) => Some(section::<pb::ProcessPage>(&doc, "processes")?.items),
+            None => None,
+        };
         Ok(Self {
             name: doc["scenario"].as_str().unwrap_or_default().to_owned(),
             status: section(&doc, "status")?,
             hosts,
             alerts: alerts.items,
             baseline: section(&doc, "baseline")?,
+            processes,
+            config: section(&doc, "config")?,
             refuses_connections: doc.get("connect").is_some(),
             metrics: Vec::new(),
             live: Vec::new(),
@@ -180,6 +191,41 @@ fn page<T: Clone>(items: &[T], offset: u64, limit: u64) -> Vec<T> {
     items[start..end].to_vec()
 }
 
+/// Sorts as scribed does (`ListHostsRequest.sort`), ties by name.
+fn sort_hosts(hosts: &mut [pb::Host], sort: &str) {
+    hosts.sort_by(|a, b| {
+        let by = match sort {
+            "last_seen" => b.last_seen_ms.cmp(&a.last_seen_ms),
+            "connections" => b.conn_count.cmp(&a.conn_count),
+            "sent" => b.bytes_out.cmp(&a.bytes_out),
+            _ => std::cmp::Ordering::Equal,
+        };
+        by.then_with(|| a.name.cmp(&b.name))
+    });
+}
+
+/// Programs added up from the hosts each reached (a host's counters count for each of its
+/// programs: the mock has no per-process counters).
+fn processes_of(hosts: &[pb::Host]) -> Vec<pb::Process> {
+    let mut by_path: std::collections::BTreeMap<&str, pb::Process> = Default::default();
+    for h in hosts {
+        for path in &h.processes {
+            let p = by_path.entry(path).or_insert_with(|| pb::Process {
+                path: path.clone(),
+                first_seen_ms: i64::MAX,
+                ..Default::default()
+            });
+            p.hosts += 1;
+            p.conns += h.conn_count;
+            p.bytes_out += h.bytes_out;
+            p.new_hosts += u64::from(!h.on_list);
+            p.first_seen_ms = p.first_seen_ms.min(h.first_seen_ms);
+            p.last_seen_ms = p.last_seen_ms.max(h.last_seen_ms);
+        }
+    }
+    by_path.into_values().collect()
+}
+
 #[tonic::async_trait]
 impl Scribe for MockApi {
     async fn get_status(&self, _: Request<pb::StatusRequest>) -> Reply<pb::Status> {
@@ -210,18 +256,56 @@ impl Scribe for MockApi {
 
     async fn list_hosts(&self, r: Request<pb::ListHostsRequest>) -> Reply<pb::HostPage> {
         let r = r.into_inner();
+        let sort = scribe_api::choice("sort", &r.sort, &scribe_api::HOST_SORTS)
+            .map_err(RpcStatus::invalid_argument)?;
+        let filter = scribe_api::choice("filter", &r.filter, &scribe_api::HOST_FILTERS)
+            .map_err(RpcStatus::invalid_argument)?;
         Ok(Response::new(self.with(|s| {
-            let matching: Vec<pb::Host> = s
+            let alerted = |h: &pb::Host| {
+                s.alerts.iter().any(|a| {
+                    a.host.as_deref() == Some(h.name.as_str())
+                        || (a.host.is_none()
+                            && a.dst.rsplit_once(':').map(|(ip, _)| ip) == Some(h.name.as_str()))
+                })
+            };
+            let mut matching: Vec<pb::Host> = s
                 .hosts
                 .iter()
-                .filter(|h| h.name.contains(&r.name_contains))
+                .filter(|h| {
+                    h.name.contains(&r.name_contains)
+                        && (r.process.is_empty() || h.processes.contains(&r.process))
+                        && match filter {
+                            "new" => !h.on_list,
+                            "plaintext" => h.plaintext_seen,
+                            "unresolved" => h.unresolved,
+                            "alerted" => alerted(h),
+                            _ => true,
+                        }
+                })
                 .cloned()
                 .collect();
+            sort_hosts(&mut matching, sort);
             pb::HostPage {
                 total: Some(matching.len() as u64),
                 items: page(&matching, r.offset, r.limit),
             }
         })))
+    }
+
+    async fn list_processes(&self, r: Request<pb::ListProcessesRequest>) -> Reply<pb::ProcessPage> {
+        let r = r.into_inner();
+        let items = self.with(|s| {
+            s.processes
+                .clone()
+                .unwrap_or_else(|| processes_of(&s.hosts))
+        });
+        scribe_api::process_page(items, &r.sort, r.offset, r.limit)
+            .map(Response::new)
+            .map_err(RpcStatus::invalid_argument)
+    }
+
+    async fn get_config(&self, _: Request<pb::GetConfigRequest>) -> Reply<pb::ConfigReply> {
+        Ok(Response::new(self.with(|s| s.config.clone())))
     }
 
     async fn list_host_hours(&self, r: Request<pb::ListHostHoursRequest>) -> Reply<pb::HostHours> {

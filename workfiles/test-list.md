@@ -142,7 +142,7 @@ Columns: **ID**, **test** (current name, or planned name), **checks**, **isolati
 | SMK-13 | `pcap_decoder_reads_every_fixture` | The pcap decoder reads every committed fixture in `testdata/pcap/` | Reads repo | < 10 ms | Exists |
 | SMK-14 | `policy_loads_default_scores` | Policy engine builds from the default config | In memory | < 10 ms | Phase 4 |
 | SMK-15 | `release_archive_layout` | A packed archive holds both binaries, readme and config | Temp dir | 0.5 s | Phase 13 |
-| SMK-16 | `ui_mocks::every_mock_scenario_matches_the_api_messages`, `the_check_catches_a_field_the_api_does_not_have` | Every UI mock scenario parses as the API messages (unknown fields refused), run states are `running` / `hibernating`, `extends` targets exist | Reads repo | < 10 ms | Exists |
+| SMK-16 | `ui_mocks::every_mock_scenario_matches_the_api_messages`, `the_check_catches_a_field_the_api_does_not_have` | Every UI mock scenario parses as the API messages (unknown fields refused; `processes` as `ProcessPage`, `config` as `ConfigReply`), run states are `running` / `hibernating`, `extends` targets exist | Reads repo | < 10 ms | Exists |
 | SMK-17 | `kperf::scribed_with_kperf_shows_this_systems_counters` | The real `scribed` with kperf enabled starts it and shows this system's interface counters as rates through `scribe kperf live --frames 3 --json` (first frame a baseline), no error in the log (kperf spec 9: the live view stands in for two logged ticks, whose 10 s floor would pass the 6 s limit) | Temp dir and socket, child processes | 1 s | Exists (Unix, `tests/smoke/kperf.rs`) |
 
 **Live smoke** (crate `scribe-live-smoke`, phase 10; runs against a live daemon, read-only, ≤ 10 calls):
@@ -176,7 +176,7 @@ Grouped by area. Rows that cover many existing tests list the test names in the 
 | FUN-CF01 | `rejects_bad_configs_with_their_line` | ~40 bad configs give the right message, line and column | In memory | < 10 ms | Exists |
 | FUN-CF02 | `discovery_order`, `named_files_must_exist`, `loads_files_and_built_in_defaults` | `--config` > `SCRIBE_CONFIG` > OS default > built-in | Temp dir | < 10 ms | Exists |
 | FUN-CF03 | `resolves_paths_against_data_dir`, `resolves_limits`, `percentages_need_host_facts` | Paths and percentages resolved with `FakeHost` | In memory | < 10 ms | Exists |
-| FUN-CF04 | `effective_config_*`, `summary_hides_credentials` | `--check-config` output reloads to the same config; secrets hidden | In memory | < 10 ms | Exists |
+| FUN-CF04 | `effective_config_*`, `summary_hides_credentials`, `redacted_config_hides_secrets_references_and_url_passwords` | `--check-config` output reloads to the same config; secrets hidden; `GetConfig`'s TOML shows secret values, references and URL passwords as `<set>` | In memory | < 10 ms | Exists |
 | FUN-CF05 | module config tests (`modules_can_be_switched_off`, `sinks_may_subscribe_to_module_kinds`, `deprecated_url_query_*`, `the_default_module_list_*`) | `[modules]` rules, module kinds in sinks, deprecated key | In memory | < 10 ms | Exists |
 | FUN-CF06 | other `config::tests::*` (8) | Defaults, partial tables, OS rules, built kinds | In memory | < 10 ms | Exists |
 | FUN-CF07 | `config_reload_live_vs_restart` | Reload applies live settings, reports restart-only ones, rejects a bad file and keeps the old one | In memory | < 10 ms | Phase 5 |
@@ -249,7 +249,7 @@ Grouped by area. Rows that cover many existing tests list the test names in the 
 | ID | Test | Checks | Isolation | Time | Status |
 |---|---|---|---|---|---|
 | FUN-S01 | `codec::tests::*`, `model::tests::*` (6) | Row codec round-trips every kind; schema 1 rows; bad rows rejected; kind names | In memory | < 10 ms | Exists |
-| FUN-S02 | `reference_state_store_conforms`, `reference_event_sink_conforms` | Conformance suites pass on the in-memory doubles | In memory | < 10 ms | Exists |
+| FUN-S02 | `reference_state_store_conforms`, `reference_event_sink_conforms` | Conformance suites pass on the in-memory doubles (the state suite includes `list_hosts_sorts_and_filters`: four sorts, plaintext, unresolved, not on a baseline, by process, by name list, paged; every state store runs it) | In memory | < 10 ms | Exists |
 | FUN-S03 | `sqlite_state_store_conforms`, `sqlite_event_sink_conforms`, `state_and_sink_can_share_a_file` | SQLite passes both suites | Temp dir | 30 ms | Exists |
 | FUN-S04 | `schema.rs` (4) | New file, both snapshots migrate, newer schema refused, unopenable path | Temp dir | 30 ms | Exists |
 | FUN-S05 | `state.rs` (5), `sink.rs` (4) | Seen times, literal filters, baselines, clock use, reopen; time windows, rollback, schema 1 and v2 rows | Temp dir | 50 ms | Exists |
@@ -288,6 +288,16 @@ Grouped by area. Rows that cover many existing tests list the test names in the 
 |---|---|---|---|---|---|
 | FUN-T01 | `doubles.rs` (5), `ipv4_header_checksum_verifies_to_zero`, `fixture_names_are_unique` | Test doubles, packet builder, fixture names | In memory | < 10 ms | Exists |
 
+**UI core** (`crates/ui-core/tests/functional/`, ui-spec 7)
+
+| ID | Test | Checks | Isolation | Time | Status |
+|---|---|---|---|---|---|
+| FUN-UI01 | `scenarios::*` (5) | View models from every mock scenario for every page; summary lines, status bar and banners of the state scenarios; a failed module page; 10,000 hosts read one page at a time | In memory, `FakeClock` | 50 ms | Exists |
+| FUN-UI02 | `format::*` (5) | Numbers, rates, bytes, ages, uptimes, meters, sparklines, countdowns, cut text | In memory | < 10 ms | Exists |
+| FUN-UI03 | `switch::*` (7) | 3 s countdown, cycling, back to the current value, Enter / Esc, several at once, hibernation values from `max_hibernate`, keys and kinds | `FakeClock` | < 10 ms | Exists |
+| FUN-UI04 | `ui::*` (14) | Keys to requests: mode countdown then `SetMode`, view switches, refusals up front (reader, no change, not connected), alerts / programs / hosts keys, pages, kperf keys only on its page, an alert burst costs one redraw per interval | `FakeClock` | < 10 ms | Exists |
+| FUN-UI05 | `conn::*` (4) | Back-off 1, 2, 5 s; another `api_version` named; missing daemon unreachable; the driver reconnects after a restart and follows the alert stream again, refuses actions while away | Temp socket, `MockApiServer` | 0.5 s | Exists |
+
 ### 5.3 Integration
 
 | ID | Test | From → to | Checks | Isolation | Time | Status |
@@ -308,11 +318,12 @@ Grouped by area. Rows that cover many existing tests list the test names in the 
 | INT-14 | `secrets_to_backends` | Secrets crate → Postgres credentials, URL hash key | `file:` references resolved where used | Temp dir | 20 ms | URL key exists (FUN-M07); Postgres in phase 12 |
 | INT-15 | `storage::the_running_storage_writes_through_to_postgres`, `storage::the_postgres_state_store_keeps_each_computer_apart` | Running storage manager (writer task, spool) → Postgres sink, SQLite state store; two managers sharing a Postgres state store | Three flows written, nothing spooled, health ok, query total 3; each computer's counters apart | Own schema | 0.2 s | Exists (needs `SCRIBE_TEST_POSTGRES_URL`) |
 | INT-16 | `xpc_bridge_with_fake_extension` | Fake extension process → XPC bridge → ingest | Flow messages arrive as observations; unsigned peer refused | Child process | 0.5 s | Phase 9 (macOS) |
-| INT-17 | `ui_commands_against_mock_api` | Tauri commands → `MockApiServer` | Requests and error mapping | Temp socket | 0.2 s | Later (UI); `MockApiServer` exists |
+| INT-17 | `ui::ui_core_shows_every_scenario_over_the_mock_api`, `ui::ui_core_control_calls_change_the_mock`; Tauri commands later | `scribe-ui-core` driver and `Ui` → transport → `MockApiServer` | Every scenario connects (or is unreachable / a version mismatch) and shows hosts, alerts and programs; `m`, `a`, `b`, `h` with Enter change the mock's state; export written 0600; module settings refused | Temp socket | 0.1 s | Exists (`tests/integration/ui.rs`); Tauri commands in phase 16 step 4 |
 | INT-19 | `commands_drive_the_run_states` | `Command`s → running daemon → storage | Hibernate, reset, wakeup, status; audit events and the `hibernated` alert stored | Temp dir | 50 ms | Exists |
 | INT-20 | `an_unclean_stop_is_audited_and_the_chain_verifies` | Two daemon runs → audit chain | Unclean stop audited; the chain of both runs verifies | Temp dir | 100 ms | Exists |
 | INT-21 | `load::a_short_load_run_stores_every_new_flow` | Load sensor → `serve_with` pipeline → SQLite, measured | 200 new flows in 1 s all stored; CPU and memory measured on Unix | Temp dir | 1.3 s | Exists (`tests/integration/load.rs`; full runs with `scribe-load`, [load-test.md](load-test.md)) |
 | INT-21b | `load::a_load_run_with_kperf_logs_its_sections`, `load::kperf_sections_are_checked` | `scribe-load --kperf`: kperf beside the load, only the sections asked for logged | Two virtual minutes at ×60: nothing lost, kperf metric rows stored; unknown sections and `default` with others refused | Temp dir | 2 s | Exists (`tests/integration/load.rs`, kperf spec 12.5) |
+| INT-22 | `ui::real::list_processes_and_host_filters_on_a_running_daemon`, `ui::real::get_config_shows_the_running_config_without_secrets` | `FakeSensor` → daemon → SQLite → `ListProcesses`, `ListHosts` sort / filter / process, `GetConfig` | Per-program totals, sorts and pages, new hosts falling after a baseline edit, the five filters, invalid sort / filter refused; the config TOML with the webhook secret as `<set>` | Temp dir + socket | 0.1 s | Exists (Unix) |
 | INT-18 | → INT-09 | The test-side frame reader was replaced by the pcap sensor's replay in phase 6 | — | — | — | Merged into INT-09 |
 
 ### 5.4 Scenario
@@ -360,7 +371,7 @@ from phase 5 it uses the real pipeline with `FakeSensor`, a temporary SQLite sta
 | Test approach section | Covered by |
 |---|---|
 | 3 Isolation doubles | All tags; rules in section 3 |
-| 4 UI | INT-17; browser tests in section 8 |
+| 4 UI | FUN-UI01 – UI05, INT-17, INT-22, SMK-16; browser tests in section 8 |
 | 5.1 Decoding | FUN-E01 – E07, FUN-SN01 – SN04, SMK-13 |
 | 5.2 OS hookup | Section 8 (privileged) |
 | 6 Daemon | FUN-CF*, FUN-D*, FUN-M04, INT-02, INT-05 – INT-11, SCN-* |

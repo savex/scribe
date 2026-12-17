@@ -88,6 +88,7 @@ fn listing_is_sorted_and_filters_literally() {
         name_contains: None,
         offset: 3,
         limit: Some(10),
+        ..Default::default()
     }))
     .unwrap();
     assert_eq!(page.total, Some(4));

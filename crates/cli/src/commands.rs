@@ -370,15 +370,39 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
                 output::host_hours(&hours)
             });
         }
+        Command::Programs {
+            sort,
+            json: as_json,
+        } => {
+            let page = client
+                .list_processes(pb::ListProcessesRequest {
+                    sort: sort.clone().unwrap_or_default(),
+                    ..Default::default()
+                })
+                .await
+                .map_err(call_failure)?
+                .into_inner();
+            print(&if *as_json {
+                json(&page)? + "\n"
+            } else {
+                output::programs(&page)
+            });
+        }
         Command::Hosts {
             filter,
             quality,
+            sort,
+            only,
+            process,
             json: as_json,
             ..
         } => {
             let page = client
                 .list_hosts(pb::ListHostsRequest {
                     name_contains: filter.clone().unwrap_or_default(),
+                    sort: sort.clone().unwrap_or_default(),
+                    filter: only.clone().unwrap_or_default(),
+                    process: process.clone().unwrap_or_default(),
                     ..Default::default()
                 })
                 .await
@@ -859,6 +883,16 @@ async fn daemon(command: &DaemonCommand, socket: &Path) -> Outcome {
                 .map_err(call_failure)?
                 .into_inner();
             print(&output::run_state(&s));
+            Ok(ExitCode::SUCCESS)
+        }
+        DaemonCommand::Config { json: as_json } => {
+            let c = connect(socket, CALL_TIMEOUT)
+                .await?
+                .get_config(pb::GetConfigRequest {})
+                .await
+                .map_err(call_failure)?
+                .into_inner();
+            print(&if *as_json { json(&c)? + "\n" } else { c.toml });
             Ok(ExitCode::SUCCESS)
         }
     }

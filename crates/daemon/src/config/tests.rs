@@ -628,6 +628,53 @@ mod functional {
     }
 
     #[test]
+    fn redacted_config_hides_secrets_references_and_url_passwords() {
+        let s = resolve_text(
+            "[[storage.sinks]]\nname = \"fleet\"\nkind = \"postgres\"\nurl = \"postgres://scribe@db.example.net/s?sslmode=require\"\ncredentials = \"keychain:scribe/pg\"\nclient_cert = \"/etc/scribe/client.pem\"\nclient_key = \"file:/etc/scribe/client.key\"\n\n[[alerts.webhooks]]\nname = \"ops\"\nurl = \"https://hooks.example.com/scribe\"\nsecret = \"file:/etc/scribe/hook.key\"\n",
+        );
+        let text = s.redacted_toml();
+        assert!(text.starts_with("# Effective scribed configuration (source: scribe.toml)"));
+        for hidden in ["keychain:scribe/pg", "client.key", "hook.key"] {
+            assert!(!text.contains(hidden), "{hidden} shows:\n{text}");
+        }
+        assert!(
+            text.contains("postgres://scribe@db.example.net/s?sslmode=require"),
+            "{text}"
+        );
+        assert!(text.contains("credentials = \"<set>\""), "{text}");
+        assert!(text.contains("client_key = \"<set>\""), "{text}");
+        assert!(text.contains("secret = \"<set>\""), "{text}");
+        assert!(
+            text.contains("client_cert = \"/etc/scribe/client.pem\""),
+            "a certificate is public: {text}"
+        );
+        assert!(
+            text.contains("url = \"https://hooks.example.com/scribe\""),
+            "{text}"
+        );
+        // The config refuses passwords in URLs; a module's section could still carry one.
+        let mut value: toml::Value = toml::from_str(
+            "[modules.x]\nfeed = \"https://user:hunter2@feeds.example.com/list?x=1\"\ntoken = \"\"\n",
+        )
+        .unwrap();
+        crate::config::redact(&mut value);
+        assert_eq!(
+            value["modules"]["x"]["feed"].as_str(),
+            Some("https://user:<set>@feeds.example.com/list?x=1")
+        );
+        assert_eq!(
+            value["modules"]["x"]["token"].as_str(),
+            Some(""),
+            "empty stays empty"
+        );
+        // Without secrets nothing is replaced, and the text still reads back as a config.
+        let plain = resolve_text("");
+        let text = plain.redacted_toml();
+        assert!(!text.contains("<set>"), "{text}");
+        assert_eq!(parse_ok(&text), plain.effective());
+    }
+
+    #[test]
     fn context_lists_built_kinds() {
         let c = context();
         assert_eq!(c.os, Os::current());

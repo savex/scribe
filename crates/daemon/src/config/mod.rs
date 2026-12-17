@@ -20,8 +20,8 @@ use scribe_storage_manager::Registry;
 pub use load::{discover, load, parse, validate, ConfigError, Context, Source};
 pub use model::*;
 pub use resolve::{
-    module_settings, resolve, HostFacts, Limits, LogSettings, Settings, SystemFacts, ThreatOrigin,
-    ThreatSource, THREAT_CACHE_DIR,
+    module_settings, redact, resolve, HostFacts, Limits, LogSettings, Settings, SystemFacts,
+    ThreatOrigin, ThreatSource, REDACTED, SECRET_KEYS, THREAT_CACHE_DIR,
 };
 
 /// Checks for this binary on this OS.

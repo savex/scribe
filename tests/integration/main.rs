@@ -11,3 +11,5 @@ mod daemon;
 mod enrich;
 mod load;
 mod storage;
+// The mock API tests run everywhere; the real-scribed ones (`ui::real`) on Unix only, like `api`.
+mod ui;

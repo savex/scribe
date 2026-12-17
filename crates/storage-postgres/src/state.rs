@@ -14,7 +14,7 @@ use scribe_core::Security;
 use scribe_storage_api::codec::{from_millis, to_millis};
 use scribe_storage_api::{
     hour_of, AlertState, Baseline, BaselineEntry, EntrySource, Host, HostDelta, HostHour, HostId,
-    HostQuery, ModuleState, Page, ProcessHost, Result, StorageError,
+    HostQuery, HostSort, ModuleState, Page, ProcessHost, Result, StorageError,
 };
 use tokio_postgres::{Client, Row};
 
@@ -155,25 +155,82 @@ fn like_pattern(text: &str) -> String {
     format!("%{escaped}%")
 }
 
+type Param = Box<dyn tokio_postgres::types::ToSql + Sync + Send>;
+
+fn refs(v: &[Param]) -> Vec<&(dyn tokio_postgres::types::ToSql + Sync)> {
+    v.iter()
+        .map(|b| b.as_ref() as &(dyn tokio_postgres::types::ToSql + Sync))
+        .collect()
+}
+
+/// The `WHERE` clause and parameters of a host listing (`$1` is the machine).
+fn host_filter(m: String, q: &HostQuery) -> (String, Vec<Param>) {
+    let mut values: Vec<Param> = vec![
+        Box::new(m),
+        Box::new(like_pattern(q.name_contains.as_deref().unwrap_or(""))),
+    ];
+    let mut clauses = vec![
+        "machine = $1".to_owned(),
+        "name LIKE $2 ESCAPE '\\'".to_owned(),
+    ];
+    if q.plaintext {
+        clauses.push("plaintext_seen".into());
+    }
+    if q.unresolved {
+        clauses.push("unresolved".into());
+    }
+    if let Some(profile) = &q.not_in_baseline {
+        values.push(Box::new(profile.clone()));
+        clauses.push(format!(
+            "NOT EXISTS (SELECT 1 FROM baseline_entries b WHERE b.machine = $1 AND b.profile = ${} AND b.host = hosts.name)",
+            values.len()
+        ));
+    }
+    if let Some(process) = &q.process {
+        values.push(Box::new(process.clone()));
+        clauses.push(format!(
+            "EXISTS (SELECT 1 FROM process_hosts p WHERE p.machine = $1 AND p.process = ${} AND p.host = hosts.name)",
+            values.len()
+        ));
+    }
+    if let Some(names) = &q.names {
+        values.push(Box::new(names.clone()));
+        clauses.push(format!("name = ANY(${}::text[])", values.len()));
+    }
+    (clauses.join(" AND "), values)
+}
+
+fn host_order(sort: HostSort) -> &'static str {
+    match sort {
+        HostSort::Name => "name COLLATE \"C\"",
+        HostSort::LastSeen => "last_seen DESC, name COLLATE \"C\"",
+        HostSort::Connections => "conn_count DESC, name COLLATE \"C\"",
+        HostSort::BytesOut => "bytes_out DESC, name COLLATE \"C\"",
+    }
+}
+
 pub async fn list_hosts(c: Arc<Client>, m: String, q: HostQuery) -> Result<Page<Host>> {
-    let pattern = like_pattern(q.name_contains.as_deref().unwrap_or(""));
+    let (filter, mut values) = host_filter(m, &q);
     let total: i64 = c
         .query_one(
-            "SELECT count(*) FROM hosts WHERE machine = $1 AND name LIKE $2 ESCAPE '\\'",
-            &[&m, &pattern],
+            &format!("SELECT count(*) FROM hosts WHERE {filter}"),
+            &refs(&values),
         )
         .await
         .map_err(|e| backend("count hosts", e))?
         .get(0);
     let limit = q.limit.map(|n| i64::try_from(n).unwrap_or(i64::MAX));
-    let offset = int(q.offset as u64);
+    values.push(Box::new(limit));
+    values.push(Box::new(int(q.offset as u64)));
+    let n = values.len();
     let rows = c
         .query(
             &format!(
-                "SELECT {HOST_COLUMNS} FROM hosts WHERE machine = $1 AND name LIKE $2 ESCAPE '\\'
-                 ORDER BY name COLLATE \"C\" LIMIT $3 OFFSET $4"
+                "SELECT {HOST_COLUMNS} FROM hosts WHERE {filter} ORDER BY {} LIMIT ${} OFFSET ${n}",
+                host_order(q.sort),
+                n - 1
             ),
-            &[&m, &pattern, &limit, &offset],
+            &refs(&values),
         )
         .await
         .map_err(|e| backend("list hosts", e))?;

@@ -185,5 +185,60 @@
         "added_at_ms": 1700000001000
       }
     ]
+  },
+  "processes": {
+    "total": 5,
+    "items": [
+      {
+        "path": "/usr/bin/curl",
+        "hosts": 1,
+        "conns": 1400,
+        "bytes_out": 6815744,
+        "new_hosts": 0,
+        "first_seen_ms": 1700000000000,
+        "last_seen_ms": 1700038800000
+      },
+      {
+        "path": "/usr/lib/firefox/firefox",
+        "hosts": 2,
+        "conns": 133,
+        "bytes_out": 524805,
+        "new_hosts": 1,
+        "first_seen_ms": 1700000000000,
+        "last_seen_ms": 1700038500000
+      },
+      {
+        "path": "/usr/bin/apt",
+        "hosts": 1,
+        "conns": 12,
+        "bytes_out": 20480,
+        "new_hosts": 0,
+        "first_seen_ms": 1700000001000,
+        "last_seen_ms": 1700035800000
+      },
+      {
+        "path": "/opt/agent/bin/agent",
+        "hosts": 1,
+        "conns": 4,
+        "bytes_out": 64,
+        "new_hosts": 1,
+        "first_seen_ms": 1700038680000,
+        "last_seen_ms": 1700038770000
+      },
+      {
+        "path": "C:\\Program Files\\Example Corp\\Example Application With Long Name\\bin\\example.exe",
+        "hosts": 1,
+        "conns": 1,
+        "bytes_out": 517,
+        "new_hosts": 1,
+        "first_seen_ms": 1700038740000,
+        "last_seen_ms": 1700038740000
+      }
+    ]
+  },
+  "config": {
+    "path": "/etc/scribe/scribe.toml",
+    "loaded_ms": 1700000000000,
+    "toml": "# Effective scribed configuration (source: /etc/scribe/scribe.toml)\n\nmode = \"caution\"\nprofile = \"default\"\ndata_dir = \"/var/lib/scribe\"\n\n[storage.state]\nkind = \"sqlite\"\n\n[[storage.sinks]]\nname = \"local-history\"\nkind = \"sqlite\"\n\n[[storage.sinks]]\nname = \"central\"\nkind = \"postgres\"\nurl = \"postgres://scribe:<set>@db.example.net/scribe\"\ncredentials = \"<set>\"\n\n[[alerts.webhooks]]\nname = \"ops\"\nurl = \"https://hooks.example.com/scribe\"\nsecret = \"<set>\"\n\n[modules]\nenabled = [\"url\"]\n"
   }
 }

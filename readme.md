@@ -150,6 +150,8 @@ root and `scribe-admin` may also change things):
 scribe status                       # is scribed running, and how busy is it?
 scribe hosts                        # hosts seen, with counters and flags
 scribe hosts --hourly example.com   # one host's traffic per hour
+scribe hosts --only new --sort last_seen   # hosts not on the baseline, newest first
+scribe programs                     # programs by connections, with their new hosts
 scribe mode caution                 # switch mode
 scribe alerts                       # list alerts, with the URL for plaintext requests
 scribe alerts ack 12                # stop an alert from repeating
@@ -165,6 +167,7 @@ scribe kperf live net sched         # kperf's counters as they change, nothing s
 scribe kperf capture --every 1s --for 5m   # store every second for five minutes
 scribe daemon hibernate --for 30m   # pause processing for a while
 scribe daemon health                # healthy / degraded / unhealthy, for scripts
+scribe daemon config                # the running config, secrets shown as <set>
 scribe audit verify                 # check the tamper-evident audit trail
 ```
 

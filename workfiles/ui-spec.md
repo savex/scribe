@@ -1,6 +1,7 @@
 # User interfaces (`scribe tui` and the desktop app) — draft spec
 
-**Status:** Draft (2026-12-14), plan phase 16. Every value here is **Proposed** until the phase
+**Status:** Draft (2026-12-14), plan phase 16, **step 1 done 2026-12-17** (`crates/ui-core`, the API
+additions of 2.5; gaps in section 8's notes). Every value here is **Proposed** until the phase
 starts; the choices in section 10 were decided on 2026-12-14 (the recommendations were accepted). Supersedes the short notes in
 [specs.md](specs.md) 6.4 and the *UI (after M3)* paragraph of the plan.
 
@@ -202,6 +203,21 @@ JavaScript tests run only in the UI tests workflow.
 
 Steps 1–3 can start any time after phase 14 (they need nothing from phase 15) and give a usable
 TUI on their own; step 6 waits for phase 15.
+
+**Step 1 (done 2026-12-17).** `scribe-ui-core` (`crates/ui-core`): `driver` (connection with back-off
+and the `api_version` check, `GetStatus` polling, `WatchAlerts`, host pages, requests), `data`
+(model, host window, redraw gate), `view` (the `Screen` of summary, tabs, page, banners, status bar
+and key line, all `Serialize`), `switch` (countdowns on `Clock`), `action` (up-front refusals,
+calls, messages), `ui` (keys and pages: what `scribe tui` and the desktop app drive), `format`,
+`settings`, `access` (`scribe-admin` membership on Unix; Windows says *unknown* until step 3).
+API: `ListProcesses`, `ListHosts` `sort` / `filter` / `process`, `GetConfig` (secrets as `<set>`);
+CLI `scribe programs`, `scribe hosts --sort / --only / --process`, `scribe daemon config`. Left
+for later steps, because the API doesn't carry them yet: queue, cache and batch meters and
+scribed's CPU / memory in the summary (`Status` has none), host addresses for the names switch
+(`Host` has none), per-row sparklines (only the details chart), URL requests in host details,
+`SetModuleConfig` for module switches (refused with a message), the kperf capture state (step 6).
+`ListHosts` with a sort reads the hosts without an index (no schema change); `alerted` lists the
+hosts of `alert_states`.
 
 ## 9. Risks
 

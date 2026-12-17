@@ -1,0 +1,29 @@
+[package]
+name = "scribe-ui-core"
+description = "What the scribe user interfaces share: connection, data, view models, switches, actions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+scribe-core.workspace = true
+scribe-api = { workspace = true, features = ["client"] }
+tokio = { workspace = true, features = ["rt", "time", "sync", "macros"] }
+tokio-stream.workspace = true
+tonic.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+scribe-test-support = { workspace = true, features = ["mock-api"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+tempfile.workspace = true
+
+[[test]]
+name = "functional"
+path = "tests/functional/main.rs"

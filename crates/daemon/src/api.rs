@@ -15,8 +15,8 @@ use scribe_api::pb;
 use scribe_api::pb::scribe_server::Scribe;
 use scribe_core::AttributionStats;
 use scribe_storage_api::{
-    AlertRecord, EntrySource, EventKind, EventQuery, Health, Host, HostQuery, StorageError,
-    StoredEvent,
+    AlertRecord, EntrySource, EventKind, EventQuery, Health, Host, HostQuery, HostSort,
+    ProcessHost, StorageError, StoredEvent,
 };
 use scribe_storage_manager::{SinkStatus, StateStatus, Storage, StorageHealth};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
@@ -520,6 +520,27 @@ fn host_message(h: &Host, listed: &HashSet<String>, processes: &[String]) -> pb:
     }
 }
 
+/// One `Process` per program from the per-process counters; a host not in `listed` is new.
+pub fn process_totals(rows: &[ProcessHost], listed: &HashSet<String>) -> Vec<pb::Process> {
+    let mut by_path: BTreeMap<&str, pb::Process> = BTreeMap::new();
+    for row in rows {
+        let p = by_path
+            .entry(row.process.as_str())
+            .or_insert_with(|| pb::Process {
+                path: row.process.clone(),
+                first_seen_ms: i64::MAX,
+                ..Default::default()
+            });
+        p.hosts += 1;
+        p.conns += row.conn_count;
+        p.bytes_out += row.bytes_out;
+        p.new_hosts += u64::from(!listed.contains(&row.host));
+        p.first_seen_ms = p.first_seen_ms.min(epoch_ms(row.first_seen));
+        p.last_seen_ms = p.last_seen_ms.max(epoch_ms(row.last_seen));
+    }
+    by_path.into_values().collect()
+}
+
 pub fn alert_message(a: &AlertRecord, acknowledged: bool) -> pb::Alert {
     pb::Alert {
         id: a.link.as_ref().map_or(0, |l| l.seq),
@@ -696,6 +717,29 @@ impl Api {
         }
     }
 
+    /// Hosts an alert was raised for: the host part of every stored alert state's key (a name,
+    /// or the address when there was none).
+    async fn alerted_hosts(&self) -> Result<Vec<String>, RpcStatus> {
+        match self.storage.state().alert_states().await {
+            Ok(states) => {
+                let mut hosts: Vec<String> = states
+                    .iter()
+                    .map(|s| {
+                        s.key
+                            .split_once('|')
+                            .map_or(&s.key[..], |(h, _)| h)
+                            .to_owned()
+                    })
+                    .collect();
+                hosts.sort();
+                hosts.dedup();
+                Ok(hosts)
+            }
+            Err(StorageError::NotImplemented(_)) => Ok(Vec::new()),
+            Err(e) => Err(storage_error("alert state", e)),
+        }
+    }
+
     async fn processes(&self) -> HashMap<String, Vec<String>> {
         let mut by_host: HashMap<String, Vec<String>> = HashMap::new();
         if let Ok(rows) = self.storage.state().process_hosts(None).await {
@@ -802,12 +846,31 @@ impl Scribe for Api {
     async fn list_hosts(&self, request: Request<pb::ListHostsRequest>) -> Reply<pb::HostPage> {
         self.policy.check(&request, Access::Read)?;
         let r = request.into_inner();
+        let sort = scribe_api::choice("sort", &r.sort, &scribe_api::HOST_SORTS)
+            .map_err(RpcStatus::invalid_argument)?;
+        let filter = scribe_api::choice("filter", &r.filter, &scribe_api::HOST_FILTERS)
+            .map_err(RpcStatus::invalid_argument)?;
         let profile = self.snapshot().await?.status.profile;
-        let query = HostQuery {
-            name_contains: (!r.name_contains.is_empty()).then_some(r.name_contains),
+        let mut query = HostQuery {
+            name_contains: (!r.name_contains.is_empty()).then(|| r.name_contains.clone()),
             offset: r.offset as usize,
             limit: (r.limit > 0).then_some(r.limit as usize),
+            sort: match sort {
+                "last_seen" => HostSort::LastSeen,
+                "connections" => HostSort::Connections,
+                "sent" => HostSort::BytesOut,
+                _ => HostSort::Name,
+            },
+            process: (!r.process.is_empty()).then(|| r.process.clone()),
+            ..Default::default()
         };
+        match filter {
+            "new" => query.not_in_baseline = Some(profile.clone()),
+            "plaintext" => query.plaintext = true,
+            "unresolved" => query.unresolved = true,
+            "alerted" => query.names = Some(self.alerted_hosts().await?),
+            _ => {}
+        }
         let page = self
             .storage
             .state()
@@ -829,6 +892,38 @@ impl Scribe for Api {
                 })
                 .collect(),
             total: page.total,
+        }))
+    }
+
+    async fn list_processes(
+        &self,
+        request: Request<pb::ListProcessesRequest>,
+    ) -> Reply<pb::ProcessPage> {
+        self.policy.check(&request, Access::Read)?;
+        let r = request.into_inner();
+        scribe_api::choice("sort", &r.sort, &scribe_api::PROCESS_SORTS)
+            .map_err(RpcStatus::invalid_argument)?;
+        let profile = self.snapshot().await?.status.profile;
+        let rows = match self.storage.state().process_hosts(None).await {
+            Ok(rows) => rows,
+            Err(e) => return Err(storage_error("per-process counters", e)),
+        };
+        let listed = self.listed(&profile).await?;
+        let page =
+            scribe_api::process_page(process_totals(&rows, &listed), &r.sort, r.offset, r.limit)
+                .map_err(RpcStatus::invalid_argument)?;
+        Ok(Response::new(page))
+    }
+
+    async fn get_config(&self, request: Request<pb::GetConfigRequest>) -> Reply<pb::ConfigReply> {
+        self.policy.check(&request, Access::Read)?;
+        let view = self
+            .ask(LOOP_TIMEOUT, |reply| Command::Config { reply })
+            .await?;
+        Ok(Response::new(pb::ConfigReply {
+            toml: view.toml,
+            path: view.path,
+            loaded_ms: epoch_ms(view.loaded),
         }))
     }
 
@@ -1145,6 +1240,7 @@ impl Scribe for Api {
                         name_contains: None,
                         offset,
                         limit: Some(EXPORT_PAGE),
+                        ..Default::default()
                     };
                     let page = match api.storage.state().list_hosts(&query).await {
                         Ok(p) => p,

@@ -14,8 +14,9 @@ Desktop smoke test (`tauri-driver`) runs on Linux and Windows only; on macOS it 
 
 ## Mock API scenarios
 
-Each JSON file sets the mock's responses. The API sections (`status`, `hosts`, `alerts`, `baseline`, an
-alert `template`, a `status_override`) are the messages of `proto/scribe/v1/api.proto` as JSON: same field
+Each JSON file sets the mock's responses. The API sections (`status`, `hosts`, `alerts`, `baseline`,
+`processes` (a `ProcessPage`; without it the mock adds up the hosts each program reached), `config` (a
+`ConfigReply`), an alert `template`, a `status_override`) are the messages of `proto/scribe/v1/api.proto` as JSON: same field
 names, times as epoch milliseconds (`*_ms`). The smoke test `ui_mocks` parses every file against them and
 refuses unknown fields, so the mocks change together with `proto/`. `degraded` is a health result, never a
 `run_state` (`running` or `hibernating`).

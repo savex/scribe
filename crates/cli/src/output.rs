@@ -239,6 +239,38 @@ pub fn health_json(level: &str, reasons: &[String]) -> serde_json::Value {
     serde_json::json!({ "level": level, "reasons": reasons })
 }
 
+/// `scribe programs`: one row per program, the busiest first.
+pub fn programs(page: &pb::ProcessPage) -> String {
+    let rows: Vec<Vec<String>> = page
+        .items
+        .iter()
+        .map(|p| {
+            vec![
+                p.path.clone(),
+                p.hosts.to_string(),
+                p.conns.to_string(),
+                bytes(p.bytes_out),
+                p.new_hosts.to_string(),
+                rfc3339_ms(p.last_seen_ms),
+            ]
+        })
+        .collect();
+    let mut out = table(
+        &[
+            "PROGRAM",
+            "HOSTS",
+            "CONNS",
+            "SENT",
+            "NEW HOSTS",
+            "LAST SEEN",
+        ],
+        &rows,
+    );
+    let total = page.total.unwrap_or(page.items.len() as u64);
+    let _ = writeln!(out, "{}", plural(total, "program", "programs"));
+    out
+}
+
 pub fn hosts(page: &pb::HostPage) -> String {
     let rows: Vec<Vec<String>> = page
         .items

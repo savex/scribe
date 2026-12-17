@@ -9,7 +9,7 @@ use scribe_core::Security;
 use scribe_storage_api::codec::{from_millis, to_millis};
 use scribe_storage_api::{
     hour_of, AlertState, Baseline, BaselineEntry, EntrySource, Host, HostDelta, HostHour, HostId,
-    HostQuery, ModuleState, Page, ProcessHost,
+    HostQuery, HostSort, ModuleState, Page, ProcessHost,
 };
 
 /// SQLite integers are signed; counters beyond `i64::MAX` saturate.
@@ -196,20 +196,68 @@ fn like_pattern(text: &str) -> String {
     format!("%{escaped}%")
 }
 
+/// The `WHERE` clause and parameters of a host listing.
+fn host_filter(q: &HostQuery) -> (String, Vec<rusqlite::types::Value>) {
+    use rusqlite::types::Value;
+    let mut clauses = vec!["name LIKE ? ESCAPE '\\'".to_owned()];
+    let mut values = vec![Value::Text(like_pattern(
+        q.name_contains.as_deref().unwrap_or(""),
+    ))];
+    if q.plaintext {
+        clauses.push("plaintext_seen <> 0".into());
+    }
+    if q.unresolved {
+        clauses.push("unresolved <> 0".into());
+    }
+    if let Some(profile) = &q.not_in_baseline {
+        clauses.push(
+            "NOT EXISTS (SELECT 1 FROM baseline_entries b WHERE b.profile = ? AND b.host = hosts.name)"
+                .into(),
+        );
+        values.push(Value::Text(profile.clone()));
+    }
+    if let Some(process) = &q.process {
+        clauses.push(
+            "EXISTS (SELECT 1 FROM process_hosts p WHERE p.process = ? AND p.host = hosts.name)"
+                .into(),
+        );
+        values.push(Value::Text(process.clone()));
+    }
+    if let Some(names) = &q.names {
+        clauses.push("name IN (SELECT value FROM json_each(?))".into());
+        values.push(Value::Text(
+            serde_json::to_string(names).unwrap_or_else(|_| "[]".into()),
+        ));
+    }
+    (clauses.join(" AND "), values)
+}
+
+fn host_order(sort: HostSort) -> &'static str {
+    match sort {
+        HostSort::Name => "name",
+        HostSort::LastSeen => "last_seen DESC, name",
+        HostSort::Connections => "conn_count DESC, name",
+        HostSort::BytesOut => "bytes_out DESC, name",
+    }
+}
+
 pub(crate) fn list_hosts(c: &Connection, q: &HostQuery) -> rusqlite::Result<Page<Host>> {
-    let pattern = like_pattern(q.name_contains.as_deref().unwrap_or(""));
+    use rusqlite::params_from_iter;
+    let (filter, mut values) = host_filter(q);
     let total: i64 = c.query_row(
-        "SELECT count(*) FROM hosts WHERE name LIKE ?1 ESCAPE '\\'",
-        [&pattern],
+        &format!("SELECT count(*) FROM hosts WHERE {filter}"),
+        params_from_iter(values.iter()),
         |r| r.get(0),
     )?;
     let limit = q.limit.map_or(-1, |n| i64::try_from(n).unwrap_or(i64::MAX));
+    values.push(rusqlite::types::Value::Integer(limit));
+    values.push(rusqlite::types::Value::Integer(int(q.offset as u64)));
     let mut stmt = c.prepare(&format!(
-        "SELECT {HOST_COLUMNS} FROM hosts WHERE name LIKE ?1 ESCAPE '\\'
-         ORDER BY name LIMIT ?2 OFFSET ?3"
+        "SELECT {HOST_COLUMNS} FROM hosts WHERE {filter} ORDER BY {} LIMIT ? OFFSET ?",
+        host_order(q.sort)
     ))?;
     let items = stmt
-        .query_map(params![pattern, limit, int(q.offset as u64)], host)?
+        .query_map(params_from_iter(values.iter()), host)?
         .collect::<rusqlite::Result<_>>()?;
     Ok(Page {
         items,

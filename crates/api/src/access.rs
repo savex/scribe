@@ -40,7 +40,7 @@ impl Caller {
 /// What a call needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
-    /// Status, health, hosts, alerts, baseline, export, modules.
+    /// Status, health, hosts, processes, alerts, baseline, export, modules, config.
     Read,
     /// Reset, hibernate, wakeup, mode, acknowledge, baseline edits.
     Control,
