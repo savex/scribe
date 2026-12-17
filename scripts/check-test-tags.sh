@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 
 # One line per test, ignored ones too: `<binary id> <test name>`; a binary id is `<crate>::<binary>` for a test
 # binary and `<crate>` for a library's unit tests.
-list=$(cargo nextest list --workspace --all-features --locked --run-ignored all --message-format oneline 2>/dev/null)
+list=$(cargo nextest list --workspace --all-features --locked --run-ignored all --message-format oneline --color never 2>/dev/null)
 [ -n "$list" ] || { echo "check-test-tags: cargo nextest list printed nothing" >&2; exit 1; }
 printf '%s\n' "$list" | awk '
 BEGIN { n = split("smoke functional integration scenario", order, " ")
