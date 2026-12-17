@@ -1,0 +1,30 @@
+scribe 0.1.0 - 09:00:00 up 1d 0:00, ● running, mode caution, profile —, refresh 2s
+Flows:  18,342 total, 2.4 new/s, 0.0 payload/s, 0.0 dns/s, 1,532 dropped, 0 quic held
+Hosts:  5 total, 3 new, 2 plaintext, 1 unresolved, 1 alerts open, 1 acked
+Sensor: pcap fallback  Mods: url
+Store:  state sqlite ok · local-history sqlite ok · central postgres degraded (spooling: 1,204 event
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Pages  1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
+
+ Keys
+  j k ↑ ↓   move · PgUp PgDn Home End               b / B     add the host to the baseline / remove…
+  Enter     open (host details, hosts of a progra…  /         search hosts by name
+  Esc       back · cancels switches                 ? F1      this page
+  a         acknowledge the alert                   q         quit
+
+ Switches  apply after a 3 s countdown · press again: next value · Enter now · Esc cancel
+  m  mode           learn / caution / alert                        SetMode · audited · needs scribe…
+  h  hibernate      off / 15m / 1h / 4h                            Hibernate / Wakeup · audited · n…
+  i  refresh        1s / 2s / 5s / 10s                             screen refresh
+  w  window         1h / 24h / 7d                                  chart window
+  s  sort           last seen / connections / sent / name          host order
+  f  filter         all / new / plaintext / unresolved / alerted   host filter
+  n  names          names / addresses                              host names or addresses
+  z  freeze         live / frozen                                  stop redrawing to read
+  o  kperf section  off / demand / log                             kperf page: section mode · needs…
+  c  kperf capture  off / 10s / 60s / 5m                           kperf page: StartCapture every 1…
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ! drops: 1,532 events dropped (state store buffer full) · si… connected · /var/run/scribe/api.sock
+1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  qQuit

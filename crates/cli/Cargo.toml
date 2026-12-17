@@ -15,13 +15,15 @@ name = "scribe"
 path = "src/main.rs"
 
 [features]
-default = ["url", "encdns", "notify"]
+default = ["url", "encdns", "notify", "tui"]
 # Module subcommands (specs 7.4.5): `scribe url …`.
 url = ["dep:scribe-module-url"]
 # `scribe encdns …`.
 encdns = ["dep:scribe-module-encdns"]
 # Desktop notifications for `scribe notify` (without it, only `scribe notify --print`).
 notify = ["dep:notify-rust"]
+# `scribe tui`: the full-screen terminal UI (ui-spec 3), on by default.
+tui = ["dep:ratatui", "dep:crossterm", "dep:scribe-ui-core", "dep:toml"]
 
 [dependencies]
 scribe-core.workspace = true
@@ -36,8 +38,13 @@ scribe-module-url = { workspace = true, features = ["client"], optional = true }
 scribe-module-encdns = { workspace = true, features = ["client"], optional = true }
 scribe-alerts.workspace = true
 notify-rust = { workspace = true, optional = true }
+scribe-ui-core = { workspace = true, optional = true }
+ratatui = { workspace = true, optional = true }
+crossterm = { workspace = true, optional = true }
+toml = { workspace = true, optional = true }
 
 [dev-dependencies]
 scribe-test-support = { workspace = true, features = ["mock-api"] }
 tempfile.workspace = true
 serde_json.workspace = true
+scribe-ui-core.workspace = true

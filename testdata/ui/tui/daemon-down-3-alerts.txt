@@ -1,0 +1,30 @@
+ 1 Keys  2 Hosts  3 Alerts  4 Programs
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ! can't reach scribed at /var/run/scribe/api.sock: connection refused · retrying in 2s
+   id    when  host                      reason        score   process
+  no alerts
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ 0 open · 0 acknowledged · 0 stored · streamed live (WatchAlerts) · a acknowledge · b add host to b…
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ready                                                            can't reach scribed · retry in 2s
+1Keys   2Hosts  3Alerts 4Procs  mMode   iIntvl  hHiber  qQuit

@@ -11,6 +11,13 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- `scribe tui` (phase 16 step 2): a full-screen terminal UI over the local API, as in the
+  mockup: 5-line summary, pages for keys, hosts (details, search), alerts, programs and each
+  module, switches with a 3 s countdown, status bar, key line, mouse clicks; `--page`,
+  `--ascii`, `--no-mouse`, `NO_COLOR`; view switches kept in `tui.toml` in the user's config
+  folder. Feature `tui` of `scribe-cli`, on by default (ratatui 0.30, crossterm 0.29). Expected
+  screens for every UI mock scenario in `testdata/ui/tui/` (`scripts/gen-tui-screens.sh`);
+  `scribe-ui-core` gains `replay` (a `Ui` fed from fixed API data) and `Ui::click_row`.
 - Phase 16 step 1: new crate `scribe-ui-core`, the shared logic of `scribe tui` and the
   desktop app (connection with back-off and version check, polling and the alert stream, host
   pages, view models, switch countdowns, actions). API (additive, `API_VERSION` 1):

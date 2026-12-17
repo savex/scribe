@@ -1,0 +1,30 @@
+ 1 Keys  2 Hosts  3 Alerts  4 Programs
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ! scribed 9.0.0 speaks API version 99, this program 1: install matching versions
+   id    when  host                      reason        score   process
+  no alerts
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ 0 open · 0 acknowledged · 0 stored · streamed live (WatchAlerts) · a acknowledge · b add host to b…
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ready                                                                         API version mismatch
+1Keys   2Hosts  3Alerts 4Procs  mMode   iIntvl  hHiber  qQuit

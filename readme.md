@@ -148,6 +148,7 @@ root and `scribe-admin` may also change things):
 
 ```sh
 scribe status                       # is scribed running, and how busy is it?
+scribe tui                          # full-screen view: hosts, alerts, programs, modules, live
 scribe hosts                        # hosts seen, with counters and flags
 scribe hosts --hourly example.com   # one host's traffic per hour
 scribe hosts --only new --sort last_seen   # hosts not on the baseline, newest first

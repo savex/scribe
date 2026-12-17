@@ -1,0 +1,1071 @@
+//! Draws a [`Screen`] (ui-spec 2.1, the mockup `workfiles/ui_mockup/tui.html`): the summary, the
+//! tab row, banners, the page, the status bar and the key line. Everything shown comes from the
+//! view model; this only lays it out, colours it and records where the clickable parts are.
+
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+use ratatui::Frame;
+use scribe_ui_core::format;
+use scribe_ui_core::view::{
+    AlertRow, AlertsPage, Banner, HostDetail, HostsPage, KeysPage, ModulePage, PageView,
+    ProgramsPage, Screen, SettingsPage, StatusBar, Summary, Tone,
+};
+
+/// Terminals narrower than this lose the flags column (ui-spec 3).
+pub const NARROW: u16 = 80;
+/// Terminals shorter than this get a 2-line summary.
+pub const SHORT: u16 = 24;
+
+/// How to draw: colours (off for `NO_COLOR`) and block characters (off for `--ascii`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Look {
+    pub color: bool,
+    pub ascii: bool,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            color: true,
+            ascii: false,
+        }
+    }
+}
+
+impl Look {
+    /// `NO_COLOR` set to anything non-empty turns colours off (no-color.org).
+    pub fn from_env(no_color: Option<&std::ffi::OsStr>, ascii: bool) -> Self {
+        Self {
+            color: no_color.is_none_or(|v| v.is_empty()),
+            ascii,
+        }
+    }
+
+    fn fg(self, color: Color) -> Style {
+        if self.color {
+            Style::default().fg(color)
+        } else {
+            Style::default()
+        }
+    }
+
+    fn ok(self) -> Style {
+        self.fg(Color::Green)
+    }
+    fn warn(self) -> Style {
+        self.fg(Color::Yellow)
+    }
+    fn error(self) -> Style {
+        self.fg(Color::Red)
+    }
+    fn accent(self) -> Style {
+        self.fg(Color::Cyan)
+    }
+    fn dim(self) -> Style {
+        Style::default().add_modifier(Modifier::DIM)
+    }
+    fn bold(self) -> Style {
+        Style::default().add_modifier(Modifier::BOLD)
+    }
+    fn selected(self) -> Style {
+        Style::default().add_modifier(Modifier::REVERSED)
+    }
+
+    /// Text as this terminal can show it: block and line characters become ASCII with `--ascii`.
+    pub fn text(self, s: &str) -> String {
+        if !self.ascii {
+            return s.to_owned();
+        }
+        s.chars()
+            .map(|c| match c {
+                '▁' => '_',
+                '▂' => '.',
+                '▃' => ':',
+                '▄' => '-',
+                '▅' => '=',
+                '▆' => '+',
+                '▇' => '*',
+                '█' | '▮' => '#',
+                '▯' => '.',
+                '─' | '—' | '–' => '-',
+                '│' => '|',
+                '·' => '.',
+                '…' => '~',
+                '→' => '>',
+                '←' => '<',
+                '↑' => '^',
+                '↓' => 'v',
+                '✓' => '+',
+                '●' | '◐' => '*',
+                '▸' => '>',
+                '▏' => '_',
+                c if c.is_ascii() => c,
+                _ => '?',
+            })
+            .collect()
+    }
+
+    fn span(self, s: impl AsRef<str>, style: Style) -> Span<'static> {
+        Span::styled(self.text(s.as_ref()), style)
+    }
+}
+
+/// Where the clickable parts were drawn, and how many list rows fit.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Areas {
+    /// Tabs and key-line blocks: the area and the key a click presses.
+    pub keys: Vec<(Rect, char)>,
+    /// List rows on screen: the row's line and its index in the whole list.
+    pub rows: Vec<(u16, u64)>,
+    /// List rows that fit on the page (for `Ui::set_rows`).
+    pub list_rows: u64,
+}
+
+impl Areas {
+    /// What a click at (`x`, `y`) means.
+    pub fn hit(&self, x: u16, y: u16) -> Option<Click> {
+        if let Some((_, key)) = self.keys.iter().find(|(r, _)| contains(*r, x, y)) {
+            return Some(Click::Key(*key));
+        }
+        self.rows
+            .iter()
+            .find(|(row, _)| *row == y)
+            .map(|(_, index)| Click::Row(*index))
+    }
+}
+
+/// A mouse click's meaning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Click {
+    Key(char),
+    Row(u64),
+}
+
+fn contains(r: Rect, x: u16, y: u16) -> bool {
+    x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height
+}
+
+/// `s` cut or padded to `width` columns.
+fn pad(s: &str, width: usize) -> String {
+    let cut = format::truncate(s, width);
+    let n = cut.chars().count();
+    format!("{cut}{}", " ".repeat(width.saturating_sub(n)))
+}
+
+/// `s` right-aligned in `width` columns.
+fn lpad(s: &str, width: usize) -> String {
+    let cut = format::truncate(s, width);
+    let n = cut.chars().count();
+    format!("{}{cut}", " ".repeat(width.saturating_sub(n)))
+}
+
+/// Draws `screen` over the whole frame.
+pub fn draw(frame: &mut Frame, screen: &Screen, look: Look) -> Areas {
+    let area = frame.area();
+    let (w, h) = (area.width, area.height);
+    let mut areas = Areas::default();
+    let mut y = area.y;
+    let put = |frame: &mut Frame, y: &mut u16, lines: Vec<Line<'static>>| {
+        let n = (lines.len() as u16).min(area.y + h - *y);
+        if n > 0 {
+            frame.render_widget(Paragraph::new(lines), Rect::new(area.x, *y, w, n));
+        }
+        *y += n;
+    };
+
+    // The status bar and key line; a rule above them ends the body.
+    let bottom = 2.min(h);
+    let summary_rows = match &screen.summary {
+        Some(_) if h >= SHORT => 5,
+        Some(_) => 2,
+        None => 0,
+    };
+    if let Some(summary) = &screen.summary {
+        let lines = summary_lines(summary, look, summary_rows == 2);
+        put(frame, &mut y, lines);
+    }
+    // Tabs.
+    if y < area.y + h - bottom {
+        let mut spans = Vec::new();
+        let mut x = area.x;
+        for tab in &screen.tabs {
+            let text = format!(" {} {} ", tab.key, tab.label);
+            let width = text.chars().count() as u16;
+            let style = if tab.active {
+                look.selected().add_modifier(Modifier::BOLD)
+            } else {
+                Style::default()
+            };
+            if let Some(key) = tab.key.chars().next() {
+                areas.keys.push((Rect::new(x, y, width, 1), key));
+            }
+            spans.push(look.span(text, style));
+            x += width;
+        }
+        put(frame, &mut y, vec![Line::from(spans)]);
+    }
+    if y < area.y + h - bottom {
+        put(
+            frame,
+            &mut y,
+            vec![Line::from(look.span("─".repeat(w as usize), look.dim()))],
+        );
+    }
+    for banner in &screen.banners {
+        if y >= area.y + h - bottom {
+            break;
+        }
+        put(frame, &mut y, vec![banner_line(banner, look)]);
+    }
+    // The page.
+    let body_end = (area.y + h).saturating_sub(bottom + 1);
+    if body_end > y {
+        let body = Rect::new(area.x, y, w, body_end - y);
+        draw_page(frame, &screen.page, body, look, &mut areas);
+        y = body_end;
+    }
+    if y < area.y + h - bottom {
+        put(
+            frame,
+            &mut y,
+            vec![Line::from(look.span("─".repeat(w as usize), look.dim()))],
+        );
+    }
+    let status = status_line(&screen.status_bar, look, w as usize);
+    put(frame, &mut y, vec![status]);
+    // Key line.
+    let mut spans = Vec::new();
+    let mut x = area.x;
+    for item in &screen.key_line.items {
+        let label = pad(short_label(&item.label), 6);
+        let style = match (look.color, item.active) {
+            (true, true) => Style::default().fg(Color::Black).bg(Color::Yellow),
+            (true, false) => Style::default().fg(Color::Black).bg(Color::Cyan),
+            (false, true) => look.selected().add_modifier(Modifier::BOLD),
+            (false, false) => look.selected(),
+        };
+        let width = (item.key.chars().count() + 6) as u16;
+        if x + width > area.x + w {
+            break;
+        }
+        if let Some(key) = item.key.chars().next() {
+            areas.keys.push((Rect::new(x, y, width, 1), key));
+        }
+        spans.push(look.span(&item.key, Style::default()));
+        spans.push(look.span(label, style));
+        spans.push(Span::raw(" "));
+        x += width + 1;
+    }
+    put(frame, &mut y, vec![Line::from(spans)]);
+    areas
+}
+
+/// Key-line labels are six columns wide.
+fn short_label(label: &str) -> &str {
+    match label {
+        "Programs" => "Procs",
+        "Settings" => "Setup",
+        other => other,
+    }
+}
+
+fn summary_lines(s: &Summary, look: Look, short: bool) -> Vec<Line<'static>> {
+    let h = &s.header;
+    let mode_style = match h.mode.as_str() {
+        "learn" => look.ok(),
+        "caution" => look.warn(),
+        _ => look.error(),
+    }
+    .add_modifier(Modifier::BOLD);
+    let state_style = match h.run_state.as_str() {
+        "running" => look.ok(),
+        "hibernating" => look.accent(),
+        _ => look.error(),
+    };
+    let mut state = format!("● {}", h.run_state);
+    if !h.run_detail.is_empty() {
+        state = format!("{state} {}", h.run_detail);
+    }
+    let mut first = vec![
+        look.span(format!("scribe {}", h.version), look.bold()),
+        look.span(
+            format!(" - {} up {}, ", h.clock, h.uptime),
+            Style::default(),
+        ),
+        look.span(state, state_style),
+        look.span(", mode ", Style::default()),
+        look.span(&h.mode, mode_style),
+    ];
+    if let Some(left) = &h.learn_left {
+        first.push(look.span(format!(" ({left} left)"), Style::default()));
+    }
+    let profile = if h.profile.is_empty() {
+        "—"
+    } else {
+        &h.profile
+    };
+    first.push(look.span(", profile ", Style::default()));
+    first.push(look.span(profile, look.bold()));
+    first.push(look.span(format!(", refresh {}", h.refresh), Style::default()));
+    if h.frozen {
+        first.push(look.span(" FROZEN", look.warn()));
+    }
+    let label = |t: &str| look.span(pad(t, 8), look.bold());
+    let plain = |t: String| look.span(t, Style::default());
+    let f = &s.flows;
+    let o = &s.hosts;
+    let count = |n: &str, style: Style| {
+        if n == "0" {
+            look.span(n, look.dim())
+        } else {
+            look.span(n, style)
+        }
+    };
+    if short {
+        return vec![
+            Line::from(first),
+            Line::from(vec![
+                label("Flows:"),
+                plain(format!("{} total, {} new/s  ", f.total, f.new_per_s)),
+                look.span("Hosts: ", look.bold()),
+                plain(format!("{} total, ", o.total)),
+                count(&o.new, look.warn()),
+                plain(" new, ".into()),
+                count(
+                    &o.alerts_open,
+                    if o.alerts_critical {
+                        look.error().add_modifier(Modifier::BOLD)
+                    } else {
+                        look.ok()
+                    },
+                ),
+                plain(" alerts open".into()),
+            ]),
+        ];
+    }
+    let flows = Line::from(vec![
+        label("Flows:"),
+        plain(format!(
+            "{} total, {} new/s, {} payload/s, {} dns/s, ",
+            f.total, f.new_per_s, f.payloads_per_s, f.dns_per_s
+        )),
+        look.span(
+            &f.dropped,
+            if f.dropped_critical {
+                look.error().add_modifier(Modifier::BOLD)
+            } else {
+                look.ok()
+            },
+        ),
+        plain(format!(" dropped, {} quic held", f.quic_held)),
+    ]);
+    let hosts = Line::from(vec![
+        label("Hosts:"),
+        plain(format!("{} total, ", o.total)),
+        count(&o.new, look.warn()),
+        plain(" new, ".into()),
+        count(&o.plaintext, look.error()),
+        plain(format!(" plaintext, {} unresolved, ", o.unresolved)),
+        look.span(
+            &o.alerts_open,
+            if o.alerts_critical {
+                look.error().add_modifier(Modifier::BOLD)
+            } else {
+                look.ok()
+            },
+        ),
+        plain(format!(" alerts open, {} acked", o.alerts_acked)),
+    ]);
+    let sensor = &s.sensor;
+    let mut sensor_line = vec![
+        label("Sensor:"),
+        plain(format!("{} ", sensor.name)),
+        look.span(
+            &sensor.health,
+            if sensor.critical {
+                look.error()
+            } else {
+                look.ok()
+            },
+        ),
+    ];
+    if let Some(a) = &sensor.attribution {
+        sensor_line.push(plain(format!(", {a} attributed")));
+    }
+    let store = &s.store;
+    sensor_line.push(look.span("  Mods: ", look.bold()));
+    if store.modules.is_empty() {
+        sensor_line.push(look.span("none", look.dim()));
+    }
+    for (i, m) in store.modules.iter().enumerate() {
+        if i > 0 {
+            sensor_line.push(Span::raw(" "));
+        }
+        if m.state == "running" {
+            sensor_line.push(plain(m.id.clone()));
+        } else {
+            let style = if m.critical { look.error() } else { look.dim() };
+            sensor_line.push(look.span(format!("{} {}", m.id, m.state), style));
+        }
+    }
+    let mut store_line = vec![label("Store:")];
+    for (i, sink) in std::iter::once(&store.state)
+        .chain(store.sinks.iter())
+        .enumerate()
+    {
+        if i > 0 {
+            store_line.push(look.span(" · ", look.dim()));
+        }
+        let name = if sink.name.is_empty() {
+            "state"
+        } else {
+            &sink.name
+        };
+        store_line.push(plain(format!("{name} {} ", sink.kind)));
+        let style = if sink.critical {
+            look.warn()
+        } else {
+            look.ok()
+        };
+        let mut health = sink.health.clone();
+        if !sink.detail.is_empty() {
+            health = format!("{health} ({})", sink.detail);
+        }
+        store_line.push(look.span(health, style));
+    }
+    vec![
+        Line::from(first),
+        flows,
+        hosts,
+        Line::from(sensor_line),
+        Line::from(store_line),
+    ]
+}
+
+fn banner_line(banner: &Banner, look: Look) -> Line<'static> {
+    let (text, style) = match banner {
+        Banner::Connecting { socket } => (
+            format!(" connecting to scribed at {socket}…"),
+            look.accent(),
+        ),
+        Banner::Unreachable {
+            socket,
+            error,
+            retry_in,
+        } => (
+            format!(" ! can't reach scribed at {socket}: {error} · retrying in {retry_in}"),
+            look.error(),
+        ),
+        Banner::Refused { socket, error } => (
+            format!(" ! {socket} refused the connection: {error}"),
+            look.error(),
+        ),
+        Banner::VersionMismatch { text, .. } => (format!(" ! {text}"), look.error()),
+        Banner::Hibernating { until, by } => (
+            format!(
+                " ◐ hibernating{}{} · capture paused, nothing recorded · h to wake up",
+                until
+                    .as_ref()
+                    .map(|u| format!(" until {u}"))
+                    .unwrap_or_default(),
+                if by.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (by {by})")
+                }
+            ),
+            look.accent(),
+        ),
+        Banner::FirstLaunch { text } => (format!(" {text}"), look.accent()),
+        Banner::ModuleFailed { text, .. } => (format!(" ! {text}"), look.error()),
+    };
+    Line::from(look.span(text, style.add_modifier(Modifier::BOLD)))
+}
+
+fn status_line(bar: &StatusBar, look: Look, width: usize) -> Line<'static> {
+    // A long socket path gives way to the message: only the state is kept.
+    let mut right = format!("{} ", bar.connection);
+    if right.chars().count() > width * 2 / 5 {
+        let state = bar.connection.split(" · ").next().unwrap_or_default();
+        right = format!("{state} ");
+    }
+    let right_style = if bar.connected {
+        look.dim()
+    } else {
+        look.error()
+    };
+    let room = width.saturating_sub(right.chars().count() + 2);
+    let style = match bar.tone {
+        Tone::Countdown => look.selected(),
+        Tone::Ok => look.ok(),
+        Tone::Info => look.accent(),
+        Tone::Warn => look.warn(),
+        Tone::Error => look.error().add_modifier(Modifier::BOLD),
+        Tone::Critical => look.error(),
+        Tone::Quiet => look.dim(),
+    };
+    Line::from(vec![
+        Span::raw(" "),
+        look.span(pad(&bar.text, room), style),
+        Span::raw(" "),
+        look.span(right, right_style),
+    ])
+}
+
+fn draw_page(frame: &mut Frame, page: &PageView, body: Rect, look: Look, areas: &mut Areas) {
+    let width = body.width as usize;
+    let height = body.height as usize;
+    let lines = match page {
+        PageView::Keys(p) => keys_page(p, look, width, height),
+        PageView::Hosts(p) => hosts_page(p, look, width, height, body.y, areas),
+        PageView::HostDetail(p) => host_detail(p, look, width),
+        PageView::Alerts(p) => alerts_page(p, look, width, height, body.y, areas),
+        PageView::Programs(p) => programs_page(p, look, width, height, body.y, areas),
+        PageView::Module(p) => module_page(p, look, width),
+        PageView::Settings(p) => settings_page(p, look),
+    };
+    frame.render_widget(Paragraph::new(lines), body);
+}
+
+/// A list page's rows that fit: the body less its header and the blank line and footer.
+fn list_room(height: usize) -> usize {
+    height.saturating_sub(3).max(1)
+}
+
+/// `lines` followed by blank lines down to the footer on the body's last line.
+fn with_footer(
+    mut lines: Vec<Line<'static>>,
+    footer: Line<'static>,
+    height: usize,
+) -> Vec<Line<'static>> {
+    let room = height.saturating_sub(1);
+    lines.truncate(room);
+    while lines.len() < room {
+        lines.push(Line::default());
+    }
+    lines.push(footer);
+    lines
+}
+
+/// A page's last line, cut to the width with an ellipsis.
+fn footer_line(text: &str, width: usize, look: Look) -> Line<'static> {
+    Line::from(look.span(
+        format!(" {}", format::truncate(text, width.saturating_sub(1))),
+        look.dim(),
+    ))
+}
+
+fn keys_page(p: &KeysPage, look: Look, width: usize, height: usize) -> Vec<Line<'static>> {
+    let mut pages = vec![look.span(" Pages ", look.bold())];
+    for (key, label) in &p.pages {
+        pages.push(look.span(format!(" {key}"), look.accent()));
+        pages.push(look.span(format!(" {label} "), Style::default()));
+    }
+    // Two columns of keys when they fit, so every switch shows at the design size.
+    let columns = if width >= 90 { 2 } else { 1 };
+    let column_w = width / columns;
+    let key_rows = p.keys.len().div_ceil(columns);
+    let needed = 1 + 1 + key_rows + 1 + p.switches.len();
+    let blank = height > needed + 1;
+    let mut lines = vec![Line::from(pages)];
+    if blank {
+        lines.push(Line::default());
+    }
+    lines.push(Line::from(look.span(" Keys", look.bold())));
+    for row in 0..key_rows {
+        let mut spans = Vec::new();
+        for column in 0..columns {
+            let Some((key, text)) = p.keys.get(row + column * key_rows) else {
+                continue;
+            };
+            spans.push(Span::raw("  "));
+            spans.push(look.span(pad(key, 10), look.accent()));
+            let text_w = column_w.saturating_sub(12);
+            let text = if column + 1 < columns {
+                pad(text, text_w)
+            } else {
+                format::truncate(text, text_w)
+            };
+            spans.push(look.span(text, Style::default()));
+        }
+        lines.push(Line::from(spans));
+    }
+    if blank {
+        lines.push(Line::default());
+    }
+    lines.push(Line::from(vec![
+        look.span(" Switches", look.bold()),
+        look.span(
+            "  apply after a 3 s countdown · press again: next value · Enter now · Esc cancel",
+            look.dim(),
+        ),
+    ]));
+    let values_w = p
+        .switches
+        .iter()
+        .map(|r| {
+            r.values
+                .iter()
+                .map(|v| v.chars().count() + 3)
+                .sum::<usize>()
+        })
+        .max()
+        .unwrap_or(0);
+    for row in &p.switches {
+        let mut spans = vec![
+            Span::raw("  "),
+            look.span(pad(&row.key, 3), look.accent()),
+            look.span(pad(&row.label, 15), Style::default()),
+        ];
+        let mut used = 0;
+        for (i, value) in row.values.iter().enumerate() {
+            if i > 0 {
+                spans.push(look.span(" / ", look.dim()));
+                used += 3;
+            }
+            let style = if *value == row.current {
+                look.bold().add_modifier(Modifier::UNDERLINED)
+            } else {
+                Style::default()
+            };
+            spans.push(look.span(value, style));
+            used += value.chars().count();
+        }
+        spans.push(Span::raw(" ".repeat(values_w.saturating_sub(used))));
+        let call_w = width.saturating_sub(2 + 3 + 15 + used.max(values_w));
+        spans.push(look.span(format::truncate(&row.call, call_w), look.dim()));
+        lines.push(Line::from(spans));
+    }
+    lines
+}
+
+/// Host list columns: name, conns, sent, last, security, flags (wide terminals only).
+fn host_columns(width: usize) -> (usize, bool) {
+    let flags = width >= NARROW as usize;
+    let fixed = 1 + 7 + 8 + 2 + 6 + 10 + if flags { 16 } else { 0 };
+    (width.saturating_sub(fixed).clamp(12, 50), flags)
+}
+
+fn hosts_page(
+    p: &HostsPage,
+    look: Look,
+    width: usize,
+    height: usize,
+    top: u16,
+    areas: &mut Areas,
+) -> Vec<Line<'static>> {
+    let (name_w, flags) = host_columns(width);
+    areas.list_rows = list_room(height) as u64;
+    let mut header = format!(
+        " {}{}{}  {}{}",
+        pad(
+            if p.names == "addresses" {
+                "address"
+            } else {
+                "host"
+            },
+            name_w
+        ),
+        lpad("conns", 7),
+        lpad("sent", 8),
+        pad("last", 6),
+        pad("security", 10),
+    );
+    if flags {
+        header.push_str("flags");
+    }
+    let mut lines = vec![Line::from(look.span(header, look.dim()))];
+    if let Some(empty) = &p.empty {
+        lines.push(Line::from(look.span(format!("  {empty}"), look.dim())));
+    } else if p.total.is_none() {
+        lines.push(Line::from(look.span("  loading…", look.dim())));
+    }
+    for (i, row) in p.rows.iter().enumerate() {
+        let index = p.first + i as u64;
+        let line_y = top + lines.len() as u16;
+        let Some(r) = row else {
+            if p.total.is_some() {
+                lines.push(Line::from(look.span("  …", look.dim())));
+            }
+            continue;
+        };
+        areas.rows.push((line_y, index));
+        let text = format!(
+            " {}{}{}  {}",
+            pad(&r.name, name_w),
+            lpad(&r.conns, 7),
+            lpad(&r.sent, 8),
+            pad(&r.last, 6)
+        );
+        let security = pad(&r.security, 10);
+        let flag_text = pad(&r.flags.join(" "), 16);
+        if r.selected {
+            let mut all = text + &security;
+            if flags {
+                all.push_str(&flag_text);
+            }
+            lines.push(Line::from(look.span(pad(&all, width), look.selected())));
+            continue;
+        }
+        let mut spans = vec![
+            look.span(text, Style::default()),
+            look.span(
+                security,
+                if r.plaintext {
+                    look.error()
+                } else {
+                    Style::default()
+                },
+            ),
+        ];
+        if flags {
+            let style = if r.alerted {
+                look.error()
+            } else if r.new {
+                look.warn()
+            } else {
+                look.dim()
+            };
+            spans.push(look.span(flag_text, style));
+        }
+        lines.push(Line::from(spans));
+    }
+    let footer = match &p.editing {
+        Some(text) => Line::from(vec![
+            look.span(" search: ", look.accent()),
+            look.span(format!("{text}▏"), look.bold()),
+            look.span("  Enter apply · Esc cancel", look.dim()),
+        ]),
+        None => {
+            let mut parts = Vec::new();
+            if let Some(total) = p.total {
+                parts.push(format!("{} hosts", format::number(total)));
+            }
+            if let Some(process) = &p.process {
+                parts.push(format!("of {process} (Esc: all)"));
+            }
+            if let Some(search) = &p.search {
+                parts.push(format!("matching \"{search}\" (Esc: all)"));
+            }
+            parts.push(p.footer.clone());
+            footer_line(&parts.join(" · "), width, look)
+        }
+    };
+    with_footer(lines, footer, height)
+}
+
+fn host_detail(p: &HostDetail, look: Look, width: usize) -> Vec<Line<'static>> {
+    let mut lines = vec![Line::from(vec![
+        look.span(
+            format!(" {}", p.name),
+            look.accent().add_modifier(Modifier::BOLD),
+        ),
+        look.span("   Esc back", look.dim()),
+    ])];
+    lines.push(Line::default());
+    if !p.found {
+        lines.push(Line::from(look.span(
+            "  not in the list any more (filter or sort changed)",
+            look.dim(),
+        )));
+        return lines;
+    }
+    let field = |name: &str| look.span(format!("{name} "), look.dim());
+    let mut facts = vec![
+        Span::raw(" "),
+        field("connections"),
+        look.span(format!("{}   ", p.conns), Style::default()),
+        field("requests"),
+        look.span(format!("{}   ", p.requests), Style::default()),
+        field("sent"),
+        look.span(format!("{}   ", p.sent), Style::default()),
+        field("security"),
+        look.span(format!("{}   ", p.security), Style::default()),
+        field("baseline"),
+    ];
+    facts.push(if p.on_list {
+        look.span("yes", look.ok())
+    } else {
+        look.span("no (b to add)", look.warn())
+    });
+    if p.unresolved {
+        facts.push(look.span("   unresolved", look.warn()));
+    }
+    lines.push(Line::from(facts));
+    lines.push(Line::from(vec![
+        Span::raw(" "),
+        field("first seen"),
+        look.span(format!("{}   ", p.first_seen), Style::default()),
+        field("last seen"),
+        look.span(&p.last_seen, Style::default()),
+    ]));
+    lines.push(Line::default());
+    lines.push(Line::from(look.span(" programs", look.dim())));
+    if p.programs.is_empty() {
+        lines.push(Line::from(look.span("   none recorded", look.dim())));
+    }
+    for program in &p.programs {
+        lines.push(Line::from(look.span(
+            format!("   {}", format::truncate(program, width.saturating_sub(4))),
+            Style::default(),
+        )));
+    }
+    lines.push(Line::default());
+    match &p.chart {
+        Some(chart) => {
+            lines.push(Line::from(look.span(
+                format!(" connections, last {} (w): {}", chart.window, chart.total),
+                look.dim(),
+            )));
+            let spark = if look.ascii {
+                format::sparkline_with(&chart.values, &format::ASCII_BARS)
+            } else {
+                chart.sparkline.clone()
+            };
+            lines.push(Line::from(vec![
+                Span::raw("   "),
+                look.span(spark, look.accent()),
+            ]));
+        }
+        None => lines.push(Line::from(look.span(" connections: loading…", look.dim()))),
+    }
+    if !p.alerts.is_empty() {
+        lines.push(Line::default());
+        lines.push(Line::from(look.span(" alerts", look.dim())));
+        for a in &p.alerts {
+            lines.push(alert_line(a, look, width, false));
+        }
+    }
+    lines.push(Line::default());
+    lines.push(Line::from(look.span(format!(" {}", p.hint), look.dim())));
+    lines
+}
+
+fn alert_text(a: &AlertRow, width: usize) -> String {
+    let text = format!(
+        " {} {}{}{}{}{}{}",
+        if a.acknowledged { "✓" } else { "!" },
+        pad(&a.id.to_string(), 6),
+        pad(&a.when, 6),
+        pad(&a.host, 26),
+        pad(&a.reason, 14),
+        pad(&a.score, 8),
+        a.process
+    );
+    pad(&text, width)
+}
+
+fn alert_line(a: &AlertRow, look: Look, width: usize, selected: bool) -> Line<'static> {
+    let style = if selected {
+        look.selected()
+    } else if a.acknowledged {
+        look.dim()
+    } else {
+        look.error()
+    };
+    Line::from(look.span(alert_text(a, width), style))
+}
+
+/// The first row to show so `selected` stays on screen with `room` rows.
+fn scroll(selected: usize, room: usize) -> usize {
+    (selected + 1).saturating_sub(room)
+}
+
+fn alerts_page(
+    p: &AlertsPage,
+    look: Look,
+    width: usize,
+    height: usize,
+    top: u16,
+    areas: &mut Areas,
+) -> Vec<Line<'static>> {
+    let header = format!(
+        "   {}{}{}{}{}process",
+        pad("id", 6),
+        pad("when", 6),
+        pad("host", 26),
+        pad("reason", 14),
+        pad("score", 8)
+    );
+    let mut lines = vec![Line::from(look.span(header, look.dim()))];
+    if let Some(empty) = &p.empty {
+        lines.push(Line::from(look.span(format!("  {empty}"), look.dim())));
+    }
+    // One line is kept for the selected alert's note.
+    let room = list_room(height).saturating_sub(1).max(1);
+    let selected = p.selected.unwrap_or(0);
+    let first = scroll(selected, room);
+    for (i, a) in p.rows.iter().enumerate().skip(first).take(room) {
+        areas.rows.push((top + lines.len() as u16, i as u64));
+        lines.push(alert_line(a, look, width, a.selected));
+        if a.selected {
+            if let Some(note) = &a.note {
+                lines.push(Line::from(look.span(
+                    format!(
+                        "        {}",
+                        format::truncate(note, width.saturating_sub(9))
+                    ),
+                    look.dim(),
+                )));
+            }
+        }
+    }
+    let footer = footer_line(
+        &format!(
+            "{} open · {} acknowledged · {} stored · {}",
+            p.open,
+            p.acknowledged,
+            format::number(p.total),
+            p.footer
+        ),
+        width,
+        look,
+    );
+    with_footer(lines, footer, height)
+}
+
+fn programs_page(
+    p: &ProgramsPage,
+    look: Look,
+    width: usize,
+    height: usize,
+    top: u16,
+    areas: &mut Areas,
+) -> Vec<Line<'static>> {
+    let path_w = width.saturating_sub(1 + 6 + 8 + 8 + 11 + 6).clamp(16, 60);
+    let header = format!(
+        " {}{}{}{}  {}last",
+        pad("program", path_w),
+        lpad("hosts", 6),
+        lpad("conns", 8),
+        lpad("sent", 8),
+        pad("new hosts", 11)
+    );
+    let mut lines = vec![Line::from(look.span(header, look.dim()))];
+    if p.loading {
+        lines.push(Line::from(look.span("  loading…", look.dim())));
+    } else if let Some(empty) = &p.empty {
+        lines.push(Line::from(look.span(format!("  {empty}"), look.dim())));
+    }
+    let room = list_room(height);
+    let first = scroll(p.selected.unwrap_or(0), room);
+    for (i, r) in p.rows.iter().enumerate().skip(first).take(room) {
+        areas.rows.push((top + lines.len() as u16, i as u64));
+        let text = format!(
+            " {}{}{}{}  ",
+            pad(&r.path, path_w),
+            lpad(&r.hosts, 6),
+            lpad(&r.conns, 8),
+            lpad(&r.sent, 8)
+        );
+        let new = pad(if r.has_new { &r.new_hosts } else { "" }, 11);
+        if r.selected {
+            lines.push(Line::from(look.span(
+                pad(&format!("{text}{new}{}", r.last), width),
+                look.selected(),
+            )));
+            continue;
+        }
+        lines.push(Line::from(vec![
+            look.span(text, Style::default()),
+            look.span(new, look.warn()),
+            look.span(&r.last, Style::default()),
+        ]));
+    }
+    let mut footer = String::new();
+    if let Some(total) = p.total {
+        footer.push_str(&format!("{} programs · ", format::number(total)));
+    }
+    footer.push_str(&p.footer);
+    with_footer(lines, footer_line(&footer, width, look), height)
+}
+
+fn module_page(p: &ModulePage, look: Look, width: usize) -> Vec<Line<'static>> {
+    if !p.found {
+        return vec![Line::from(
+            look.span(format!(" {}: not reported by scribed", p.id), look.dim()),
+        )];
+    }
+    let state_style = if p.failed {
+        look.error().add_modifier(Modifier::BOLD)
+    } else if p.state == "running" {
+        look.ok()
+    } else {
+        look.dim()
+    };
+    let mut lines = vec![Line::from(vec![
+        look.span(format!(" {}", p.id), look.bold()),
+        look.span(format!("  v{}  ", p.version), look.dim()),
+        look.span(format!("● {}", p.state), state_style),
+        look.span(
+            format!("  {}", p.health),
+            if p.failed { look.error() } else { look.dim() },
+        ),
+    ])];
+    lines.push(Line::from(look.span(
+        format!(" {}", "·".repeat(width.saturating_sub(2))),
+        look.dim(),
+    )));
+    let mut facts = vec![format!("drops {}", p.drops)];
+    if !p.over_budget.is_empty() && p.over_budget != "0" {
+        facts.push(format!("over budget {}", p.over_budget));
+    }
+    if !p.enabled {
+        facts.push("not enabled".into());
+    }
+    lines.push(Line::from(
+        look.span(format!(" {}", facts.join(" · ")), Style::default()),
+    ));
+    if !p.details.is_empty() {
+        lines.push(Line::default());
+        let key_w = p
+            .details
+            .iter()
+            .map(|(k, _)| k.chars().count())
+            .max()
+            .unwrap_or(0)
+            .min(28)
+            + 2;
+        for (key, value) in &p.details {
+            lines.push(Line::from(vec![
+                look.span(format!(" {}", pad(key, key_w)), look.dim()),
+                look.span(
+                    format::truncate(value, width.saturating_sub(key_w + 2)),
+                    Style::default(),
+                ),
+            ]));
+        }
+    }
+    if !p.conditions.is_empty() {
+        lines.push(Line::default());
+        lines.push(Line::from(look.span(" conditions", look.dim())));
+        for c in &p.conditions {
+            lines.push(Line::from(look.span(
+                format!("   ! {}: {} (since {})", c.id, c.detail, c.since),
+                look.warn(),
+            )));
+        }
+    }
+    lines.push(Line::default());
+    lines.push(Line::from(look.span(format!(" {}", p.hint), look.dim())));
+    lines
+}
+
+fn settings_page(p: &SettingsPage, look: Look) -> Vec<Line<'static>> {
+    if !p.available {
+        return vec![Line::from(
+            look.span(" the config is not available", look.dim()),
+        )];
+    }
+    let mut lines = vec![Line::from(
+        look.span(format!(" {} · loaded {}", p.path, p.loaded), look.dim()),
+    )];
+    lines.extend(
+        p.toml
+            .lines()
+            .map(|l| Line::from(look.span(format!(" {l}"), Style::default()))),
+    );
+    lines
+}

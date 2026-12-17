@@ -1,0 +1,30 @@
+scribe 0.1.0 - 09:00:00 up 1d 0:00, ● running, mode caution, profile —, refresh 2s
+Flows:  18,342 total, 2.4 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic held
+Hosts:  5 total, 3 new, 2 plaintext, 1 unresolved, 1 alerts open, 1 acked
+Sensor: linux-ebpf ok  Mods: url failed
+Store:  state sqlite ok · local-history sqlite ok · central postgres degraded (spooling: 1,204 event
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ! module failed — url: flow hook panicked: index out of bounds
+ host                                                conns    sent  last  security  flags
+ api.example.com                                     1,532    7.0M  0s    tls
+ 198.51.100.7                                            4     64B  30s   plain     new unres alert
+ an-extremely-long-subdomain-name-that-tests-trunc…      1    517B  1m    tls       new
+ docs.example.com                                        1    517B  5m    tls       new
+ plain.example.com                                      12     20K  50m   tls·plain alert
+
+
+
+
+
+
+
+
+
+
+
+
+ 5 hosts · sorted by last seen (s) · filter all (f) · Enter details · b baseline · / search
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ! module_failed: url: switched off after a panic              connected · /var/run/scribe/api.sock
+1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  qQuit

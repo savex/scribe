@@ -86,6 +86,8 @@ pub async fn run(command: &Command, socket: &Path) -> Outcome {
             json: as_json,
         } => watch_alerts(socket, *as_json).await,
         Command::Notify(args) => notify(socket, args).await,
+        #[cfg(feature = "tui")]
+        Command::Tui(args) => crate::tui::run(socket, args).await,
         Command::Kperf {
             command:
                 KperfCommand::Live {
@@ -747,6 +749,8 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
         Command::Url { .. } => unreachable!("dispatched by run"),
         #[cfg(feature = "encdns")]
         Command::Encdns { .. } => unreachable!("dispatched by run"),
+        #[cfg(feature = "tui")]
+        Command::Tui(_) => unreachable!("dispatched by run"),
         Command::Status(_)
         | Command::Daemon { .. }
         | Command::Audit { .. }

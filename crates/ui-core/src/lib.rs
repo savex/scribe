@@ -30,6 +30,7 @@ pub mod conn;
 pub mod data;
 pub mod driver;
 pub mod format;
+pub mod replay;
 pub mod settings;
 pub mod switch;
 pub mod ui;

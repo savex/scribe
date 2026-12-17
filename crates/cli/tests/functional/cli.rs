@@ -346,3 +346,28 @@ fn kperf_capture_takes_a_step_a_window_or_stop() {
         assert!(Cli::try_parse_from(args).is_err(), "{args:?}");
     }
 }
+
+#[cfg(feature = "tui")]
+#[test]
+fn parses_the_tui_flags() {
+    assert_eq!(
+        parse(&["tui"]),
+        Command::Tui(TuiArgs {
+            page: None,
+            ascii: false,
+            no_mouse: false
+        })
+    );
+    assert_eq!(
+        parse(&["tui", "--page", "3", "--ascii", "--no-mouse"]),
+        Command::Tui(TuiArgs {
+            page: Some(3),
+            ascii: true,
+            no_mouse: true
+        })
+    );
+    assert_eq!(parse(&["tui"]).describe(), "tui");
+    for page in ["0", "11", "x"] {
+        assert!(Cli::try_parse_from(["scribe", "tui", "--page", page]).is_err());
+    }
+}

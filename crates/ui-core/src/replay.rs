@@ -1,0 +1,133 @@
+//! A `Ui` fed from fixed API data without a socket: what a driver would report for a daemon in
+//! that state. Used to check the view models of the mock scenarios, to draw the TUI's expected
+//! screens and (phase 16 step 7) to generate the desktop app's view-model fixtures.
+
+use std::path::Path;
+use std::time::{Duration, SystemTime};
+
+use scribe_api::pb;
+
+use crate::conn::{ConnState, OpenError};
+use crate::data::{Event, HostCounts};
+use crate::driver::Request;
+use crate::ui::Ui;
+
+/// The socket the replayed connection names.
+pub const SOCKET: &str = "/var/run/scribe/api.sock";
+
+/// A daemon's state as the API reports it (a mock scenario's content).
+#[derive(Debug, Clone, Default)]
+pub struct Daemon {
+    pub status: pb::Status,
+    pub hosts: Vec<pb::Host>,
+    /// Newest first or not: they are listed as given.
+    pub alerts: Vec<pb::Alert>,
+    pub processes: Vec<pb::Process>,
+    pub config: pb::ConfigReply,
+    /// `false`: nothing answers on the socket.
+    pub reachable: bool,
+}
+
+impl Daemon {
+    /// A page of hosts for `r`, sorted as scribed sorts (filters: none).
+    pub fn hosts_page(&self, r: &pb::ListHostsRequest) -> pb::HostPage {
+        let mut hosts = self.hosts.clone();
+        hosts.sort_by(|a, b| {
+            let by = match r.sort.as_str() {
+                "last_seen" => b.last_seen_ms.cmp(&a.last_seen_ms),
+                "connections" => b.conn_count.cmp(&a.conn_count),
+                "sent" => b.bytes_out.cmp(&a.bytes_out),
+                _ => std::cmp::Ordering::Equal,
+            };
+            by.then_with(|| a.name.cmp(&b.name))
+        });
+        let total = hosts.len() as u64;
+        let limit = if r.limit == 0 { u64::MAX } else { r.limit };
+        pb::HostPage {
+            items: hosts
+                .into_iter()
+                .skip(r.offset as usize)
+                .take(limit as usize)
+                .collect(),
+            total: Some(total),
+        }
+    }
+
+    /// Answers the reads `requests` asks for, and those their answers ask for, as a driver
+    /// would; `now` is the time hourly counters end at. Control calls are not answered.
+    pub fn serve(&self, ui: &mut Ui, mut requests: Vec<Request>, now: SystemTime) {
+        let now_ms = epoch_ms(now);
+        while let Some(r) = requests.pop() {
+            let more = match r {
+                Request::Hosts(r) => {
+                    let page = self.hosts_page(&r);
+                    ui.event(Event::Hosts(r, page))
+                }
+                Request::Processes(_) => ui.event(Event::Processes(pb::ProcessPage {
+                    total: Some(self.processes.len() as u64),
+                    items: self.processes.clone(),
+                })),
+                Request::HostHours(r) => ui.event(Event::HostHours(pb::HostHours {
+                    items: (0..24)
+                        .map(|h| pb::HostHour {
+                            hour_ms: now_ms - h * 3_600_000,
+                            conn_count: h as u64,
+                            ..Default::default()
+                        })
+                        .collect(),
+                    host: r.host,
+                })),
+                Request::Config => ui.event(Event::Config(self.config.clone())),
+                _ => vec![],
+            };
+            requests.extend(more);
+        }
+    }
+
+    /// Connects `ui` as the driver would at `now`: the connection, the status, the alerts and
+    /// the host counts (or the state that stops a connection).
+    pub fn connect(&self, ui: &mut Ui, now: SystemTime) {
+        let socket = Path::new(SOCKET);
+        if !self.reachable {
+            ui.event(Event::Conn(
+                OpenError::Unreachable("connection refused".into())
+                    .state(socket, Duration::from_secs(2)),
+            ));
+            return;
+        }
+        if self.status.api_version != scribe_api::API_VERSION {
+            ui.event(Event::Conn(
+                OpenError::VersionMismatch {
+                    daemon_version: self.status.daemon_version.clone(),
+                    daemon_api: self.status.api_version,
+                }
+                .state(socket, Duration::from_secs(5)),
+            ));
+            return;
+        }
+        let reads = ui.start();
+        self.serve(ui, reads, now);
+        let reads = ui.event(Event::Conn(ConnState::Connected {
+            socket: SOCKET.to_owned(),
+        }));
+        self.serve(ui, reads, now);
+        let reads = ui.event(Event::Status(Box::new(self.status.clone()), now));
+        self.serve(ui, reads, now);
+        ui.event(Event::Alerts(pb::AlertPage {
+            total: Some(self.alerts.len() as u64),
+            items: self.alerts.clone(),
+        }));
+        let hosts = &self.hosts;
+        ui.event(Event::HostCounts(HostCounts {
+            total: hosts.len() as u64,
+            new: hosts.iter().filter(|h| !h.on_list).count() as u64,
+            plaintext: hosts.iter().filter(|h| h.plaintext_seen).count() as u64,
+            unresolved: hosts.iter().filter(|h| h.unresolved).count() as u64,
+        }));
+    }
+}
+
+fn epoch_ms(t: SystemTime) -> i64 {
+    t.duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}

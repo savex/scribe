@@ -5,3 +5,5 @@ mod cli;
 mod notify;
 mod output;
 mod scribe;
+#[cfg(feature = "tui")]
+mod tui;

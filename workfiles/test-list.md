@@ -297,6 +297,8 @@ Grouped by area. Rows that cover many existing tests list the test names in the 
 | FUN-UI03 | `switch::*` (7) | 3 s countdown, cycling, back to the current value, Enter / Esc, several at once, hibernation values from `max_hibernate`, keys and kinds | `FakeClock` | < 10 ms | Exists |
 | FUN-UI04 | `ui::*` (14) | Keys to requests: mode countdown then `SetMode`, view switches, refusals up front (reader, no change, not connected), alerts / programs / hosts keys, pages, kperf keys only on its page, an alert burst costs one redraw per interval | `FakeClock` | < 10 ms | Exists |
 | FUN-UI05 | `conn::*` (4) | Back-off 1, 2, 5 s; another `api_version` named; missing daemon unreachable; the driver reconnects after a restart and follows the alert stream again, refuses actions while away | Temp socket, `MockApiServer` | 0.5 s | Exists |
+| FUN-UI06 | `scribe-cli` `tui::every_screen_matches_the_expected_one`, `the_typical_screen_has_its_parts_where_the_mockup_has_them`, `small_terminals_drop_columns_and_shrink_the_summary`, `ascii_leaves_only_ascii` | `scribe tui` on ratatui's `TestBackend`: every page of every mock scenario equals its screen in `testdata/ui/tui/` (written by `scripts/gen-tui-screens.sh`), parts where the mockup has them, flags column under 80 columns, 2-line summary under 24 rows, list rows follow the height, tiny terminals don't panic, `--ascii` leaves only ASCII | In memory, `FakeClock`, reads repo | 0.2 s | Exists |
+| FUN-UI07 | `scribe-cli` `tui::no_color_draws_without_colours_and_critical_items_are_red`, `terminal_keys_become_ui_keys`, `clicks_on_tabs_keys_and_rows`, `view_settings_are_remembered_in_the_users_config_folder`, `a_page_switch_and_its_countdown_show_in_the_status_bar`; `cli::parses_the_tui_flags`, `scribe::the_tui_without_a_terminal_says_what_to_use_and_exits_1` | Critical items red, `NO_COLOR` without colours and the same text; keys, Ctrl-C, Windows key releases ignored; clicks on tabs, key line and rows (select, open); `tui.toml` path per system, round trip, bad values read as defaults, freeze not kept; countdown in the status bar then applied; flags; no terminal → exit 1 | Temp dir, child process | 0.1 s | Exists |
 
 ### 5.3 Integration
 
@@ -371,7 +373,7 @@ from phase 5 it uses the real pipeline with `FakeSensor`, a temporary SQLite sta
 | Test approach section | Covered by |
 |---|---|
 | 3 Isolation doubles | All tags; rules in section 3 |
-| 4 UI | FUN-UI01 – UI05, INT-17, INT-22, SMK-16; browser tests in section 8 |
+| 4 UI | FUN-UI01 – UI07, INT-17, INT-22, SMK-16; browser tests in section 8 |
 | 5.1 Decoding | FUN-E01 – E07, FUN-SN01 – SN04, SMK-13 |
 | 5.2 OS hookup | Section 8 (privileged) |
 | 6 Daemon | FUN-CF*, FUN-D*, FUN-M04, INT-02, INT-05 – INT-11, SCN-* |

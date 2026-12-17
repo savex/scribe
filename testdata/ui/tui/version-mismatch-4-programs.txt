@@ -1,0 +1,30 @@
+ 1 Keys  2 Hosts  3 Alerts  4 Programs
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ! scribed 9.0.0 speaks API version 99, this program 1: install matching versions
+ program                                                      hosts   conns    sent  new hosts  last
+  loading…
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ from the per-process counters · Enter: hosts of this program
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ready                                                                         API version mismatch
+1Keys   2Hosts  3Alerts 4Procs  mMode   iIntvl  hHiber  qQuit

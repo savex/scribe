@@ -417,6 +417,43 @@ impl Ui {
         }
     }
 
+    /// A click on row `index` of the page's list (counted from the top of the whole list):
+    /// selects it; a click on the selected row opens it, as Enter does.
+    pub fn click_row(&mut self, index: u64) -> Vec<Request> {
+        self.model.mark_dirty();
+        match self.page {
+            Page::Hosts if self.detail.is_none() => {
+                if index >= self.model.hosts.total().unwrap_or(0) {
+                    return vec![];
+                }
+                if index == self.host_selected {
+                    return self.hosts_key(Key::Enter);
+                }
+                self.host_selected = index;
+                self.scroll_to_selection();
+                self.page_reads(false)
+            }
+            Page::Alerts => {
+                if (index as usize) < self.model.alerts.len() {
+                    self.alert_selected = index as usize;
+                }
+                vec![]
+            }
+            Page::Programs => {
+                let n = self.model.processes.as_ref().map_or(0, |p| p.items.len());
+                if (index as usize) >= n {
+                    return vec![];
+                }
+                if index as usize == self.program_selected {
+                    return self.programs_key(Key::Enter);
+                }
+                self.program_selected = index as usize;
+                vec![]
+            }
+            _ => vec![],
+        }
+    }
+
     fn move_by(selected: u64, total: u64, key: Key, page: u64) -> u64 {
         let last = total.saturating_sub(1);
         match key {

@@ -1,0 +1,507 @@
+//! `scribe tui` drawn on ratatui's `TestBackend` (ui-spec 7): every page of every mock scenario
+//! compared with the expected screens in `testdata/ui/tui/`, small and ASCII terminals, colours
+//! and `NO_COLOR`, keys and clicks, the remembered view settings.
+//!
+//! The expected screens are generated: `scripts/gen-tui-screens.sh` (this test with
+//! `SCRIBE_WRITE_SCREENS=1`) writes them; never edit them by hand.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, SystemTime};
+
+use crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+use ratatui::backend::TestBackend;
+use ratatui::buffer::Buffer;
+use ratatui::style::Color;
+use ratatui::Terminal;
+use scribe_cli::tui::draw::{self, Areas, Click, Look};
+use scribe_cli::tui::input::{self, Input};
+use scribe_cli::tui::prefs;
+use scribe_core::Clock;
+use scribe_test_support::mock_api::Scenario;
+use scribe_test_support::FakeClock;
+use scribe_ui_core::access::Access;
+use scribe_ui_core::replay::Daemon;
+use scribe_ui_core::settings::ViewSettings;
+use scribe_ui_core::ui::{Flavor, Key, Page, Ui};
+
+const SCENARIOS: [&str; 10] = [
+    "typical",
+    "alert-burst",
+    "daemon-down",
+    "daemon-restart",
+    "degraded-drops",
+    "empty-first-launch",
+    "hibernating",
+    "many-hosts",
+    "module-failed",
+    "version-mismatch",
+];
+
+/// The time the scenarios' last host was seen (2023-11-15T09:00:00Z).
+const SCENARIO_NOW: u64 = 1_700_038_800;
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn screens_dir() -> PathBuf {
+    repo().join("testdata/ui/tui")
+}
+
+fn daemon(scenario: &Scenario) -> Daemon {
+    Daemon {
+        status: scenario.status.clone(),
+        hosts: scenario.hosts.clone(),
+        alerts: scenario.alerts.clone(),
+        processes: scenario.processes.clone().unwrap_or_default(),
+        config: scenario.config.clone(),
+        reachable: !scenario.refuses_connections,
+    }
+}
+
+/// A terminal `Ui` for scenario `name` at the scenarios' time.
+struct Shot {
+    ui: Ui,
+    daemon: Daemon,
+    clock: FakeClock,
+    width: u16,
+    height: u16,
+    look: Look,
+}
+
+impl Shot {
+    fn new(name: &str) -> Self {
+        Self::sized(name, 100, 30)
+    }
+
+    fn sized(name: &str, width: u16, height: u16) -> Self {
+        let scenario = Scenario::named(&repo(), name).unwrap();
+        let clock = FakeClock::at_unix(SCENARIO_NOW);
+        let mut ui = Ui::new(
+            Flavor::Terminal,
+            Arc::new(clock.clone()),
+            ViewSettings::default(),
+            Access::Allowed,
+        );
+        let daemon = daemon(&scenario);
+        daemon.connect(&mut ui, clock.now());
+        let mut shot = Self {
+            ui,
+            daemon,
+            clock,
+            width,
+            height,
+            look: Look::default(),
+        };
+        // The first draw says how many rows fit; their hosts are read, then drawn.
+        let (_, areas) = shot.draw();
+        let reads = shot.ui.set_rows(areas.list_rows.max(1));
+        shot.serve(reads);
+        shot
+    }
+
+    fn now(&self) -> SystemTime {
+        self.clock.now()
+    }
+
+    fn serve(&mut self, reads: Vec<scribe_ui_core::driver::Request>) {
+        let now = self.now();
+        self.daemon.serve(&mut self.ui, reads, now);
+    }
+
+    fn key(&mut self, key: Key) {
+        let reads = self.ui.key(key);
+        self.serve(reads);
+    }
+
+    fn go(&mut self, page: Page) {
+        let reads = self.ui.go(page);
+        self.serve(reads);
+    }
+
+    fn draw(&mut self) -> (Buffer, Areas) {
+        let mut terminal = Terminal::new(TestBackend::new(self.width, self.height)).unwrap();
+        let view = self.ui.screen();
+        let mut areas = Areas::default();
+        terminal
+            .draw(|f| areas = draw::draw(f, &view, self.look))
+            .unwrap();
+        (terminal.backend().buffer().clone(), areas)
+    }
+
+    fn text(&mut self) -> String {
+        text_of(&self.draw().0)
+    }
+}
+
+/// The buffer as lines of text, trailing spaces dropped.
+fn text_of(buffer: &Buffer) -> String {
+    let area = buffer.area;
+    let mut out = String::new();
+    for y in 0..area.height {
+        let mut line = String::new();
+        for x in 0..area.width {
+            line.push_str(buffer[(x, y)].symbol());
+        }
+        out.push_str(line.trim_end());
+        out.push('\n');
+    }
+    out
+}
+
+/// Every expected screen: (file name, text).
+fn every_screen() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for name in SCENARIOS {
+        let mut shot = Shot::new(name);
+        for (i, page) in shot.ui.pages().into_iter().enumerate() {
+            shot.go(page.clone());
+            let label = match &page {
+                Page::Module(id) => id.clone(),
+                other => format!("{other:?}").to_lowercase(),
+            };
+            out.push((format!("{name}-{}-{label}.txt", i + 1), shot.text()));
+        }
+    }
+    // Sizes and looks (ui-spec 3).
+    out.push((
+        "typical-narrow-72x30.txt".into(),
+        Shot::sized("typical", 72, 30).text(),
+    ));
+    out.push((
+        "typical-short-100x20.txt".into(),
+        Shot::sized("typical", 100, 20).text(),
+    ));
+    let mut ascii = Shot::new("typical");
+    ascii.look.ascii = true;
+    ascii.key(Key::Enter);
+    out.push(("typical-ascii-detail.txt".into(), ascii.text()));
+    let mut detail = Shot::new("typical");
+    detail.key(Key::Down);
+    detail.key(Key::Enter);
+    out.push(("typical-host-detail.txt".into(), detail.text()));
+    let mut countdown = Shot::new("typical");
+    countdown.key(Key::Char('m'));
+    countdown.key(Key::Char('f'));
+    out.push(("typical-countdown.txt".into(), countdown.text()));
+    let mut search = Shot::new("many-hosts");
+    search.key(Key::Char('/'));
+    for c in "cdn".chars() {
+        search.key(Key::Char(c));
+    }
+    out.push(("many-hosts-search-typing.txt".into(), search.text()));
+    out
+}
+
+#[test]
+fn every_screen_matches_the_expected_one() {
+    let dir = screens_dir();
+    let screens = every_screen();
+    if std::env::var_os("SCRIBE_WRITE_SCREENS").is_some_and(|v| v == "1") {
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (file, text) in &screens {
+            std::fs::write(dir.join(file), text).unwrap();
+        }
+        return;
+    }
+    let mut wrong = Vec::new();
+    for (file, text) in &screens {
+        let expected = std::fs::read_to_string(dir.join(file)).unwrap_or_default();
+        if expected.replace("\r\n", "\n") != *text {
+            wrong.push(format!("{file}:\n{text}"));
+        }
+    }
+    let mut on_disk: Vec<String> = std::fs::read_dir(&dir)
+        .map(|d| {
+            d.filter_map(|e| e.ok())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    on_disk.retain(|f| !screens.iter().any(|(s, _)| s == f));
+    assert!(
+        wrong.is_empty() && on_disk.is_empty(),
+        "{} screens differ from testdata/ui/tui/ and {:?} are left over; run \
+         scripts/gen-tui-screens.sh if the change is intended.\n\n{}",
+        wrong.len(),
+        on_disk,
+        wrong.join("\n")
+    );
+}
+
+#[test]
+fn the_typical_screen_has_its_parts_where_the_mockup_has_them() {
+    let mut shot = Shot::new("typical");
+    let text = shot.text();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 30);
+    assert!(
+        lines[0].starts_with("scribe 0.1.0 - 09:00:00 up 1d 0:00, ● running, mode caution"),
+        "{}",
+        lines[0]
+    );
+    assert!(lines[1].starts_with("Flows:  18,342 total"), "{}", lines[1]);
+    assert!(
+        lines[5].starts_with(" 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url"),
+        "{}",
+        lines[5]
+    );
+    assert!(lines[6].starts_with("────"));
+    assert!(lines[7].starts_with(" host"), "{}", lines[7]);
+    assert!(lines[8].starts_with(" api.example.com"), "{}", lines[8]);
+    assert!(lines[27].starts_with("────"));
+    assert!(
+        lines[28].starts_with(" ! sink_spooling"),
+        "critical first: {}",
+        lines[28]
+    );
+    assert!(
+        lines[28].ends_with("connected · /var/run/scribe/api.sock"),
+        "{}",
+        lines[28]
+    );
+    assert!(
+        lines[29].starts_with("1Keys   2Hosts  3Alerts"),
+        "{}",
+        lines[29]
+    );
+    assert!(lines[29].contains("qQuit"), "{}", lines[29]);
+    assert!(
+        lines[26].contains("5 hosts · sorted by last seen (s)"),
+        "{}",
+        lines[26]
+    );
+}
+
+#[test]
+fn small_terminals_drop_columns_and_shrink_the_summary() {
+    let mut narrow = Shot::sized("typical", 72, 30);
+    let text = narrow.text();
+    assert!(!text.contains("flags"), "{text}");
+    assert!(text.lines().all(|l| l.chars().count() <= 72));
+    let mut short = Shot::sized("typical", 100, 20);
+    let text = short.text();
+    let lines: Vec<&str> = text.lines().collect();
+    assert!(
+        lines[1].starts_with("Flows:  18,342 total, 2.4 new/s  Hosts: 5 total"),
+        "{}",
+        lines[1]
+    );
+    assert!(
+        lines[2].starts_with(" 1 Keys"),
+        "two summary lines: {}",
+        lines[2]
+    );
+    // Rows that fit follow the height.
+    let (_, tall) = Shot::sized("many-hosts", 100, 40).draw();
+    let (_, low) = Shot::sized("many-hosts", 100, 20).draw();
+    assert_eq!(tall.list_rows, 40 - 5 - 2 - 3 - 3);
+    assert_eq!(low.list_rows, 20 - 2 - 2 - 3 - 3);
+    // Tiny terminals draw what fits without panicking.
+    for (w, h) in [(1, 1), (10, 3), (20, 8), (40, 12)] {
+        Shot::sized("typical", w, h).draw();
+    }
+}
+
+#[test]
+fn ascii_leaves_only_ascii() {
+    let mut shot = Shot::new("typical");
+    shot.look.ascii = true;
+    shot.key(Key::Char('m'));
+    for page in shot.ui.pages() {
+        shot.go(page);
+        let text = shot.text();
+        assert!(text.is_ascii(), "{text}");
+    }
+    shot.go(Page::Hosts);
+    shot.key(Key::Enter);
+    let text = shot.text();
+    assert!(text.is_ascii(), "{text}");
+}
+
+fn colours(buffer: &Buffer) -> Vec<Color> {
+    buffer
+        .content
+        .iter()
+        .flat_map(|c| [c.fg, c.bg])
+        .filter(|c| *c != Color::Reset)
+        .collect()
+}
+
+#[test]
+fn no_color_draws_without_colours_and_critical_items_are_red() {
+    let mut shot = Shot::new("degraded-drops");
+    let (buffer, _) = shot.draw();
+    let text = text_of(&buffer);
+    let status_y = 28;
+    assert!(
+        text.lines().nth(status_y).unwrap().contains("! drops"),
+        "{text}"
+    );
+    assert_eq!(buffer[(2, status_y as u16)].fg, Color::Red);
+    let dropped = text.lines().nth(1).unwrap().find("1,532").unwrap();
+    assert_eq!(buffer[(dropped as u16, 1)].fg, Color::Red);
+
+    shot.look = Look::from_env(Some(std::ffi::OsStr::new("1")), false);
+    let (buffer, _) = shot.draw();
+    assert!(colours(&buffer).is_empty(), "{:?}", colours(&buffer));
+    assert_eq!(text_of(&buffer), text, "the same text without colours");
+    assert!(Look::from_env(Some(std::ffi::OsStr::new("")), false).color);
+    assert!(Look::from_env(None, false).color);
+}
+
+fn key(code: KeyCode) -> Event {
+    Event::Key(KeyEvent::new(code, KeyModifiers::NONE))
+}
+
+#[test]
+fn terminal_keys_become_ui_keys() {
+    let areas = Areas::default();
+    assert_eq!(
+        input::read(&key(KeyCode::Char('m')), &areas),
+        Some(Input::Key(Key::Char('m')))
+    );
+    assert_eq!(
+        input::read(&key(KeyCode::Enter), &areas),
+        Some(Input::Key(Key::Enter))
+    );
+    assert_eq!(
+        input::read(&key(KeyCode::F(1)), &areas),
+        Some(Input::Key(Key::F1))
+    );
+    assert_eq!(
+        input::read(&key(KeyCode::PageDown), &areas),
+        Some(Input::Key(Key::PageDown))
+    );
+    assert_eq!(input::read(&key(KeyCode::F(5)), &areas), None);
+    let ctrl_c = Event::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+    assert_eq!(input::read(&ctrl_c, &areas), Some(Input::Quit));
+    let mut release = KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE);
+    release.kind = KeyEventKind::Release;
+    assert_eq!(
+        input::read(&Event::Key(release), &areas),
+        None,
+        "Windows sends releases"
+    );
+    assert_eq!(
+        input::read(&Event::Resize(80, 24), &areas),
+        Some(Input::Redraw)
+    );
+}
+
+fn click(x: u16, y: u16) -> Event {
+    Event::Mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: x,
+        row: y,
+        modifiers: KeyModifiers::NONE,
+    })
+}
+
+#[test]
+fn clicks_on_tabs_keys_and_rows() {
+    let mut shot = Shot::new("typical");
+    let (buffer, areas) = shot.draw();
+    let text = text_of(&buffer);
+    let lines: Vec<&str> = text.lines().collect();
+    // Tab "3 Alerts" on line 5.
+    let x = lines[5].find("3 Alerts").unwrap() as u16;
+    assert_eq!(areas.hit(x, 5), Some(Click::Key('3')));
+    assert_eq!(
+        input::read(&click(x, 5), &areas),
+        Some(Input::Key(Key::Char('3')))
+    );
+    // "qQuit" on the key line.
+    let q = lines[29].find("qQuit").unwrap() as u16;
+    assert_eq!(areas.hit(q + 2, 29), Some(Click::Key('q')));
+    // Host rows: the third row is index 2; a click selects, a second click opens.
+    assert_eq!(areas.hit(10, 10), Some(Click::Row(2)));
+    let reads = shot.ui.click_row(2);
+    shot.serve(reads);
+    let reads = shot.ui.click_row(2);
+    shot.serve(reads);
+    let text = shot.text();
+    assert!(text.contains("Esc back"), "details open: {text}");
+    assert_eq!(areas.hit(10, 2), None, "the summary is not clickable");
+    let wheel = Event::Mouse(MouseEvent {
+        kind: MouseEventKind::ScrollDown,
+        column: 0,
+        row: 0,
+        modifiers: KeyModifiers::NONE,
+    });
+    assert_eq!(input::read(&wheel, &areas), Some(Input::Key(Key::Down)));
+}
+
+#[test]
+fn view_settings_are_remembered_in_the_users_config_folder() {
+    let p = prefs::path(
+        Some("/x/cfg".into()),
+        Some("/home/u".into()),
+        Some("C:\\a".into()),
+    );
+    let q = prefs::path(None, Some("/home/u".into()), None);
+    if cfg!(windows) {
+        assert_eq!(
+            p,
+            Some(PathBuf::from("C:\\a").join("scribe").join("tui.toml"))
+        );
+        assert_eq!(q, None);
+    } else {
+        assert_eq!(p, Some(PathBuf::from("/x/cfg/scribe/tui.toml")));
+        assert_eq!(q, Some(PathBuf::from("/home/u/.config/scribe/tui.toml")));
+        assert_eq!(prefs::path(Some("".into()), None, None), None);
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("cfg/scribe/tui.toml");
+    assert_eq!(
+        prefs::load(Some(&file)),
+        ViewSettings::default(),
+        "no file yet"
+    );
+    let mut settings = ViewSettings {
+        sort: "sent".into(),
+        filter: "new".into(),
+        refresh: "5s".into(),
+        ..Default::default()
+    };
+    settings.freeze = "frozen".into();
+    prefs::save(&file, &settings).unwrap();
+    let back = prefs::load(Some(&file));
+    assert_eq!(
+        (
+            back.sort.as_str(),
+            back.filter.as_str(),
+            back.refresh.as_str()
+        ),
+        ("sent", "new", "5s")
+    );
+    assert_eq!(back.freeze, "live", "a UI always starts live");
+    std::fs::write(&file, "sort = 'sideways'\nrefresh = 3\n").unwrap();
+    assert_eq!(
+        prefs::load(Some(&file)),
+        ViewSettings::default(),
+        "bad values read as defaults"
+    );
+}
+
+#[test]
+fn a_page_switch_and_its_countdown_show_in_the_status_bar() {
+    let mut shot = Shot::new("typical");
+    shot.key(Key::Char('f'));
+    let text = shot.text();
+    let status = text.lines().nth(28).unwrap();
+    assert!(status.contains("filter all → new in 3 ▮▮▮"), "{status}");
+    shot.clock.advance(Duration::from_millis(3100));
+    let reads = shot.ui.tick();
+    shot.serve(reads);
+    let text = shot.text();
+    assert!(
+        text.lines().nth(28).unwrap().contains("filter: all → new"),
+        "{text}"
+    );
+}

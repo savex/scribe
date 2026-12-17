@@ -1,0 +1,30 @@
+ 1 Keys  2 Hosts  3 Alerts  4 Programs
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ! can't reach scribed at /var/run/scribe/api.sock: connection refused · retrying in 2s
+ program                                                      hosts   conns    sent  new hosts  last
+  loading…
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ from the per-process counters · Enter: hosts of this program
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ready                                                            can't reach scribed · retry in 2s
+1Keys   2Hosts  3Alerts 4Procs  mMode   iIntvl  hHiber  qQuit

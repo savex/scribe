@@ -78,3 +78,16 @@ fn usage_errors_exit_with_2() {
     let (_, _, stderr) = run(&["mode", "paranoid"], "/nonexistent/api.sock");
     assert!(stderr.contains("unknown mode 'paranoid'"), "{stderr}");
 }
+
+#[cfg(feature = "tui")]
+#[test]
+fn the_tui_without_a_terminal_says_what_to_use_and_exits_1() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("api.sock");
+    let (code, stdout, stderr) = run(&["tui"], socket.to_str().unwrap());
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stdout.is_empty(), "no escape codes on a pipe: {stdout:?}");
+    assert!(stderr.contains("scribe tui needs a terminal"), "{stderr}");
+    let (code, _, stderr) = run(&["tui", "--page", "11"], socket.to_str().unwrap());
+    assert_eq!(code, Some(2), "{stderr}");
+}

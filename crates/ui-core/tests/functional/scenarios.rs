@@ -2,17 +2,15 @@
 //! would report for the scenario go into a `Ui`, and every page's view model is checked and
 //! serialised (the desktop app gets them as JSON).
 
-use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
-use scribe_api::pb;
+use scribe_core::Clock;
 use scribe_test_support::mock_api::Scenario;
 use scribe_test_support::FakeClock;
 use scribe_ui_core::access::Access;
-use scribe_ui_core::conn::{ConnState, OpenError};
-use scribe_ui_core::data::{Event, HostCounts};
 use scribe_ui_core::driver::Request;
+use scribe_ui_core::replay::Daemon;
 use scribe_ui_core::settings::ViewSettings;
 use scribe_ui_core::ui::{Flavor, Page, Ui};
 use scribe_ui_core::view::{Banner, PageView, Screen, Tone};
@@ -35,56 +33,25 @@ pub const SCENARIOS: [&str; 10] = [
 /// The time the scenarios' last host was seen (2023-11-15T09:00:00Z).
 pub const SCENARIO_NOW: u64 = 1_700_038_800;
 
-/// A page of `scenario`'s hosts for `r`, sorted as scribed sorts (filters: none).
-fn answer(scenario: &Scenario, r: &pb::ListHostsRequest) -> pb::HostPage {
-    let mut hosts = scenario.hosts.clone();
-    hosts.sort_by(|a, b| {
-        let by = match r.sort.as_str() {
-            "last_seen" => b.last_seen_ms.cmp(&a.last_seen_ms),
-            "connections" => b.conn_count.cmp(&a.conn_count),
-            "sent" => b.bytes_out.cmp(&a.bytes_out),
-            _ => std::cmp::Ordering::Equal,
-        };
-        by.then_with(|| a.name.cmp(&b.name))
-    });
-    let total = hosts.len() as u64;
-    pb::HostPage {
-        items: hosts
-            .into_iter()
-            .skip(r.offset as usize)
-            .take(r.limit as usize)
-            .collect(),
-        total: Some(total),
+/// The scenario as the replayed daemon.
+pub fn daemon(scenario: &Scenario) -> Daemon {
+    Daemon {
+        status: scenario.status.clone(),
+        hosts: scenario.hosts.clone(),
+        alerts: scenario.alerts.clone(),
+        processes: scenario.processes.clone().unwrap_or_default(),
+        config: scenario.config.clone(),
+        reachable: !scenario.refuses_connections,
     }
 }
 
+fn now() -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_secs(SCENARIO_NOW)
+}
+
 /// Answers the reads `requests` asks for from `scenario`, as a driver would.
-pub fn serve(ui: &mut Ui, scenario: &Scenario, mut requests: Vec<Request>) {
-    while let Some(r) = requests.pop() {
-        let more = match r {
-            Request::Hosts(r) => {
-                let page = answer(scenario, &r);
-                ui.event(Event::Hosts(r, page))
-            }
-            Request::Processes(_) => ui.event(Event::Processes(pb::ProcessPage {
-                total: Some(scenario.processes.as_ref().map_or(0, |p| p.len() as u64)),
-                items: scenario.processes.clone().unwrap_or_default(),
-            })),
-            Request::HostHours(r) => ui.event(Event::HostHours(pb::HostHours {
-                host: r.host,
-                items: (0..24)
-                    .map(|h| pb::HostHour {
-                        hour_ms: (SCENARIO_NOW as i64 - h * 3600) * 1000,
-                        conn_count: h as u64,
-                        ..Default::default()
-                    })
-                    .collect(),
-            })),
-            Request::Config => ui.event(Event::Config(scenario.config.clone())),
-            _ => vec![],
-        };
-        requests.extend(more);
-    }
+pub fn serve(ui: &mut Ui, scenario: &Scenario, requests: Vec<Request>) {
+    daemon(scenario).serve(ui, requests, now());
 }
 
 /// A `Ui` that took in what a driver reports for `name`.
@@ -96,52 +63,8 @@ pub fn ui_for(name: &str, clock: &FakeClock) -> (Ui, Scenario) {
         ViewSettings::default(),
         Access::Allowed,
     );
-    let socket = Path::new("/tmp/scribe-test.sock");
-    if scenario.refuses_connections {
-        ui.event(Event::Conn(
-            OpenError::Unreachable("connection refused".into())
-                .state(socket, Duration::from_secs(2)),
-        ));
-        return (ui, scenario);
-    }
-    if scenario.status.api_version != scribe_api::API_VERSION {
-        ui.event(Event::Conn(
-            OpenError::VersionMismatch {
-                daemon_version: scenario.status.daemon_version.clone(),
-                daemon_api: scenario.status.api_version,
-            }
-            .state(socket, Duration::from_secs(5)),
-        ));
-        return (ui, scenario);
-    }
-    let reads = ui.start();
-    serve(&mut ui, &scenario, reads);
-    let reads = ui.event(Event::Conn(ConnState::Connected {
-        socket: socket.display().to_string(),
-    }));
-    serve(&mut ui, &scenario, reads);
-    let reads = ui.event(Event::Status(
-        Box::new(scenario.status.clone()),
-        clock_now(clock),
-    ));
-    serve(&mut ui, &scenario, reads);
-    ui.event(Event::Alerts(pb::AlertPage {
-        total: Some(scenario.alerts.len() as u64),
-        items: scenario.alerts.clone(),
-    }));
-    let hosts = &scenario.hosts;
-    ui.event(Event::HostCounts(HostCounts {
-        total: hosts.len() as u64,
-        new: hosts.iter().filter(|h| !h.on_list).count() as u64,
-        plaintext: hosts.iter().filter(|h| h.plaintext_seen).count() as u64,
-        unresolved: hosts.iter().filter(|h| h.unresolved).count() as u64,
-    }));
+    daemon(&scenario).connect(&mut ui, clock.now());
     (ui, scenario)
-}
-
-fn clock_now(clock: &FakeClock) -> std::time::SystemTime {
-    use scribe_core::Clock;
-    clock.now()
 }
 
 /// Every page of `ui`, each serialised to JSON.

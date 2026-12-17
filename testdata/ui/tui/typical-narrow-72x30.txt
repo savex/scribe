@@ -1,0 +1,30 @@
+scribe 0.1.0 - 09:00:00 up 1d 0:00, ● running, mode caution, profile —,
+Flows:  18,342 total, 2.4 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0
+Hosts:  5 total, 3 new, 2 plaintext, 1 unresolved, 1 alerts open, 1 acke
+Sensor: linux-ebpf ok  Mods: url
+Store:  state sqlite ok · local-history sqlite ok · central postgres deg
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
+────────────────────────────────────────────────────────────────────────
+ host                                    conns    sent  last  security
+ api.example.com                         1,532    7.0M  0s    tls
+ 198.51.100.7                                4     64B  30s   plain
+ an-extremely-long-subdomain-name-that…      1    517B  1m    tls
+ docs.example.com                            1    517B  5m    tls
+ plain.example.com                          12     20K  50m   tls·plain
+
+
+
+
+
+
+
+
+
+
+
+
+
+ 5 hosts · sorted by last seen (s) · filter all (f) · Enter details · b…
+────────────────────────────────────────────────────────────────────────
+ ! sink_spooling: central: spooling 1,204 events              connected
+1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  qQuit

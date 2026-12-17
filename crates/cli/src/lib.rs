@@ -15,6 +15,8 @@ mod client;
 mod commands;
 pub mod notify;
 pub mod output;
+#[cfg(feature = "tui")]
+pub mod tui;
 
 pub use client::{socket_path, Failure};
 
@@ -99,6 +101,9 @@ pub enum Command {
     },
     /// Show a desktop notification for each new alert; runs in your session (e.g. at login)
     Notify(NotifyArgs),
+    /// Full-screen terminal UI: summary, hosts, alerts, programs and module pages, live
+    #[cfg(feature = "tui")]
+    Tui(TuiArgs),
     /// List or edit the baseline (known hosts) of the active profile
     Baseline {
         #[command(subcommand)]
@@ -176,6 +181,19 @@ pub struct NotifyArgs {
     /// Print the notifications instead of showing them (to check a setup)
     #[arg(long)]
     pub print: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, clap::Args)]
+pub struct TuiArgs {
+    /// Open this page (1 Keys, 2 Hosts, 3 Alerts, 4 Programs, then module pages)
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u8).range(1..=10))]
+    pub page: Option<u8>,
+    /// ASCII only, for terminals without block and line characters
+    #[arg(long)]
+    pub ascii: bool,
+    /// Leave the mouse to the terminal (no clicks on tabs, rows and keys)
+    #[arg(long)]
+    pub no_mouse: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
@@ -417,6 +435,8 @@ impl Command {
             } => "alerts --watch".into(),
             Command::Alerts { action: None, .. } => "alerts".into(),
             Command::Notify(_) => "notify".into(),
+            #[cfg(feature = "tui")]
+            Command::Tui(_) => "tui".into(),
             Command::Alerts {
                 action: Some(AlertsAction::Ack { id }),
                 ..
