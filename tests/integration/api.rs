@@ -30,7 +30,7 @@ pub(crate) fn config_text(dir: &Path, mode: &str, extra: &str) -> String {
 pub(crate) fn settings_with(dir: &Path, mode: &str, extra: &str) -> Settings {
     let path = dir.join("scribe.toml");
     let text = config_text(dir, mode, extra);
-    std::fs::write(&path, &text).unwrap();
+    scribe_test_support::write_private(&path, &text).unwrap();
     let source = Source::File(path);
     let mut settings = resolve(
         parse(&text, &source, &context()).unwrap(),
@@ -96,7 +96,13 @@ impl Daemon {
         extra: &str,
         observations: Vec<Observation>,
     ) -> Self {
-        Self::start_in(tempfile::tempdir().unwrap(), mode, extra, observations).await
+        Self::start_in(
+            scribe_test_support::tempdir().unwrap(),
+            mode,
+            extra,
+            observations,
+        )
+        .await
     }
 
     /// Starts scribed in `dir`, e.g. one a stopped daemon handed back.
@@ -816,7 +822,7 @@ async fn reset_reload_hibernate_and_wakeup_through_the_api() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_second_daemon_on_the_same_socket_runs_without_the_api() {
     let first = Daemon::start("caution", vec![]).await;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let (stop, stopped) = oneshot::channel::<()>();
     let second = tokio::spawn(serve_full(
         settings(dir.path(), "caution"),
@@ -999,7 +1005,7 @@ fn attributed_daemon_sensor(flows: u16, known: u16) -> Box<dyn Sensor> {
 async fn status_and_health_report_the_process_attribution_hit_rate() {
     // 30 of 120 new flows (25%) get a process: below half, a critical metric.
     let daemon = Daemon::start_sensor(
-        tempfile::tempdir().unwrap(),
+        scribe_test_support::tempdir().unwrap(),
         "learn",
         "",
         attributed_daemon_sensor(120, 30),
@@ -1052,7 +1058,7 @@ async fn status_and_health_report_the_process_attribution_hit_rate() {
 
     // 90 of 120 (75%): reported, but not critical.
     let daemon = Daemon::start_sensor(
-        tempfile::tempdir().unwrap(),
+        scribe_test_support::tempdir().unwrap(),
         "learn",
         "",
         attributed_daemon_sensor(120, 90),

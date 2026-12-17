@@ -19,7 +19,7 @@ fn run(args: &[&str], socket: &str) -> (Option<i32>, String, String) {
 
 #[test]
 fn an_absent_daemon_is_reported_with_exit_1() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let socket = dir.path().join("api.sock");
     let socket = socket.to_str().unwrap();
     for args in [
@@ -41,7 +41,7 @@ fn an_absent_daemon_is_reported_with_exit_1() {
 
 #[test]
 fn health_prints_unhealthy_and_exits_1_when_unreachable() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let socket = dir.path().join("api.sock");
     let (code, stdout, _) = run(&["daemon", "health"], socket.to_str().unwrap());
     assert_eq!(code, Some(1));
@@ -58,7 +58,7 @@ fn health_prints_unhealthy_and_exits_1_when_unreachable() {
 #[cfg(unix)]
 #[test]
 fn a_file_that_is_not_a_socket_is_refused() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let fake = dir.path().join("api.sock");
     std::fs::write(&fake, "").unwrap();
     let (code, _, stderr) = run(&["status"], fake.to_str().unwrap());
@@ -82,7 +82,7 @@ fn usage_errors_exit_with_2() {
 #[cfg(feature = "tui")]
 #[test]
 fn the_tui_without_a_terminal_says_what_to_use_and_exits_1() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let socket = dir.path().join("api.sock");
     let (code, stdout, stderr) = run(&["tui"], socket.to_str().unwrap());
     assert_eq!(code, Some(1), "{stderr}");

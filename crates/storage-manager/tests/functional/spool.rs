@@ -143,7 +143,7 @@ fn names(range: std::ops::Range<usize>) -> Vec<String> {
 
 #[tokio::test(start_paused = true)]
 async fn failed_writes_are_spooled_and_replayed_in_order() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let sink = Flaky::failing();
     let storage = start(&sink, Some(spool_in(dir.path())));
     for i in 0..5 {
@@ -168,7 +168,7 @@ async fn failed_writes_are_spooled_and_replayed_in_order() {
 
 #[tokio::test(start_paused = true)]
 async fn new_batches_wait_behind_the_spool() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let sink = Flaky::failing();
     let storage = start(&sink, Some(spool_in(dir.path())));
     storage.publish(&[audit(0)]);
@@ -186,7 +186,7 @@ async fn new_batches_wait_behind_the_spool() {
 
 #[tokio::test(start_paused = true)]
 async fn retries_back_off() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let sink = Flaky::failing();
     let storage = start(&sink, Some(spool_in(dir.path())));
     storage.publish(&[audit(0)]);
@@ -204,7 +204,7 @@ async fn retries_back_off() {
 
 #[tokio::test(start_paused = true)]
 async fn the_size_limit_drops_the_oldest_spooled_events() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let sink = Flaky::failing();
     let mut options = spool_in(dir.path());
     options.max_size = 1_000;
@@ -232,7 +232,7 @@ async fn the_size_limit_drops_the_oldest_spooled_events() {
 
 #[tokio::test(start_paused = true)]
 async fn a_full_disk_drops_the_new_batch() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let sink = Flaky::failing();
     let mut options = spool_in(dir.path());
     options.min_free = 1 << 30;
@@ -250,7 +250,7 @@ async fn a_full_disk_drops_the_new_batch() {
 
 #[tokio::test(start_paused = true)]
 async fn the_spool_survives_a_restart() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let down = Flaky::failing();
     let storage = start(&down, Some(spool_in(dir.path())));
     for i in 0..3 {
@@ -279,7 +279,7 @@ async fn without_a_spool_failed_batches_are_dropped_and_counted() {
 #[tokio::test(start_paused = true)]
 async fn many_sinks_share_one_budget() {
     // Two flaky sinks with the same name prefix get separate folders but one size limit.
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let sink = Flaky::failing();
     let mut registry = Registry::new();
     registry.register(Box::new(Factory(sink.clone())));

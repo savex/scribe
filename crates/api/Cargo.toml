@@ -45,6 +45,7 @@ protox.workspace = true
 [dev-dependencies]
 scribe-api = { path = ".", features = ["server", "client"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time"] }
+scribe-test-support.workspace = true
 tempfile.workspace = true
 tonic.workspace = true
 tokio-stream.workspace = true

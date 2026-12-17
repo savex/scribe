@@ -413,6 +413,16 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
 
 ### Fixed
+- scribed refused to start on a `data_dir` it had just created when started under umask `002`: it made
+  the folder with the umask's mode (`0775`), then its own StrictModes check refused it. `data_dir` and
+  the spool folder are now created `0750` whatever the umask (what the systemd unit's `UMask=0027`
+  already gave); existing folders keep their mode.
+- Tests pass under umask `002` (Ubuntu's default for an account with its own group): temporary
+  directories come from the new `scribe_test_support::tempdir()`, mode `0700` whatever the umask, instead
+  of `tempfile::tempdir()`, whose `0775` folders scribe rightly refused for its socket, keys and data,
+  and config files from `scribe_test_support::write_private()` (`0600`). `clippy.toml` refuses
+  `tempfile::tempdir` and `TempDir::new`. Found on the remote Linux test host,
+  where about 70 tests failed.
 - Windows ETW sensor with Npcap: about half the connections reached storage without their process,
   because packets waited only 1.5 s for ETW events that come 1.0–2.5 s later; they now wait up to
   3 s, and 5 s in the first 10 s after each start. Checked with Npcap 1.10.7 on Windows 11.

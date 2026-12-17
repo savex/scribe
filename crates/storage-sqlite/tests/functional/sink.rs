@@ -53,7 +53,7 @@ fn names(items: &[StoredEvent]) -> Vec<String> {
 
 #[test]
 fn queries_merge_events_and_metrics_by_time() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let s = sink(dir.path());
     block_on(s.write_batch(&[audit(3, "c"), metric(2), audit(1, "a"), metric(3)])).unwrap();
     block_on(
@@ -114,7 +114,7 @@ fn queries_merge_events_and_metrics_by_time() {
 
 #[test]
 fn a_bad_record_rolls_back_the_whole_batch() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let s = sink(dir.path());
     let mismatched = StoredEvent::Module(ModuleRecord {
         ts: at(1),
@@ -134,7 +134,7 @@ fn a_bad_record_rolls_back_the_whole_batch() {
 
 #[test]
 fn every_row_names_the_machine_from_the_options() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("events.db");
     let options = HashMap::from([
         ("path".to_owned(), path.to_string_lossy().into_owned()),
@@ -157,7 +157,7 @@ fn every_row_names_the_machine_from_the_options() {
     assert_eq!(machines("metrics"), [Some("laptop.example.com".to_owned())]);
 
     // Without the option the column stays empty.
-    let other = tempfile::tempdir().unwrap();
+    let other = scribe_test_support::tempdir().unwrap();
     let plain = sink(other.path());
     block_on(plain.write_batch(&[audit(3, "started")])).unwrap();
     let db = rusqlite::Connection::open(plain.path()).unwrap();

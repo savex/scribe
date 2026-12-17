@@ -272,11 +272,11 @@ pub fn run(opts: &Options) -> anyhow::Result<Report> {
     let temp;
     let dir: &Path = match &opts.data_dir {
         Some(d) => {
-            std::fs::create_dir_all(d)?;
+            scribe_daemon::security::create_dir(d)?;
             d
         }
         None => {
-            temp = tempfile::tempdir()?;
+            temp = scribe_test_support::tempdir()?;
             temp.path()
         }
     };

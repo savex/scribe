@@ -32,7 +32,7 @@ fn my_group() -> String {
 
 #[test]
 fn scribed_with_kperf_shows_this_systems_counters() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let socket = dir.path().join("run").join("api.sock");
     let extra = format!(
         "[api]\nsocket = '{}'\nadmin_group = '{}'\n[modules]\nenabled = [\"kperf\"]\n",

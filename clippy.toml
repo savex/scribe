@@ -1,0 +1,6 @@
+# Tests make temporary directories with `scribe_test_support::tempdir()` (mode 0700 whatever the umask):
+# scribe refuses group-writable folders, so `tempfile::tempdir()` fails under umask 002.
+disallowed-methods = [
+    { path = "tempfile::tempdir", reason = "use scribe_test_support::tempdir(): 0700 whatever the umask" },
+    { path = "tempfile::TempDir::new", reason = "use scribe_test_support::tempdir(): 0700 whatever the umask" },
+]

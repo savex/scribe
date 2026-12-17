@@ -74,7 +74,7 @@ fn checks_the_shipped_config() {
 fn runs_until_sigterm_and_stops_cleanly() {
     use std::time::{Duration, Instant};
 
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = scribe_tests::write_config(dir.path(), "");
     let log = dir.path().join("scribed.log");
     let mut child = scribed(&["--config", path.to_str().unwrap()])

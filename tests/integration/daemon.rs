@@ -19,7 +19,7 @@ fn settings_in(dir: &std::path::Path) -> Settings {
 
 #[test]
 fn serve_creates_folders_and_stops_on_shutdown() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let data = dir.path().join("data");
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(serve(settings_in(&data), std::future::ready(())))
@@ -41,7 +41,7 @@ fn pipeline_stores_flows_counters_and_alerts() {
     use scribe_test_support::packets::tls::client_hello_sni;
     use scribe_test_support::{flow, FakeSensor};
 
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let text = format!(
         "mode = 'caution'\ndata_dir = '{}'\n[log]\nfile = ''\n",
         dir.path().display()
@@ -134,7 +134,7 @@ fn commands_drive_the_run_states() {
     use std::time::Duration;
     use tokio::sync::{mpsc, oneshot};
 
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let settings = settings_in(dir.path());
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(async {
@@ -221,10 +221,10 @@ fn config_reload_applies_live_keys_and_refuses_broken_files() {
     use scribe_test_support::FakeSensor;
     use tokio::sync::{mpsc, oneshot};
 
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("scribe.toml");
     let base = format!("data_dir = '{}'\n[log]\nfile = ''\n", dir.path().display());
-    std::fs::write(&path, format!("mode = 'learn'\n{base}")).unwrap();
+    scribe_test_support::write_private(&path, format!("mode = 'learn'\n{base}")).unwrap();
     let settings = load_settings(Some(&path), None).unwrap();
 
     let rt = tokio::runtime::Runtime::new().unwrap();
@@ -289,7 +289,7 @@ fn an_unclean_stop_is_audited_and_the_chain_verifies() {
     use scribe_daemon::chain::{verify, Chain};
     use scribe_storage_api::{EventQuery, EventSink, StoredEvent};
 
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let rt = tokio::runtime::Runtime::new().unwrap();
     rt.block_on(serve(settings_in(dir.path()), std::future::ready(())))
         .unwrap();
@@ -403,7 +403,7 @@ fn alerts_for(events: &[scribe_storage_api::StoredEvent], host: &str) -> usize {
 #[test]
 fn module_output_is_stored_and_its_state_survives_a_restart() {
     use scribe_storage_api::{StateStore, StoredEvent};
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     run_once(
         dir.path(),
         "",
@@ -439,7 +439,7 @@ fn module_output_is_stored_and_its_state_survives_a_restart() {
 #[test]
 fn restart_keeps_hosts_counters_and_baseline() {
     use scribe_storage_api::StateStore;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     run_once(
         dir.path(),
         "mode = 'learn'",
@@ -470,7 +470,7 @@ fn restart_keeps_hosts_counters_and_baseline() {
 /// SCN-25: a host learned in one profile is unlisted in another.
 #[test]
 fn profiles_are_isolated() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     run_once(
         dir.path(),
         "mode = 'learn'\nprofile = 'work'",

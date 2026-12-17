@@ -11,7 +11,7 @@ use scribe_tests::{sqlite_sink, sqlite_snapshot, sqlite_store};
 
 #[test]
 fn manager_publishes_through_sqlite() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("scribe.db");
     let config = StorageConfig::sqlite_default(path.to_str().unwrap());
     let manager = StorageManager::from_config(&Registry::with_builtin(), &config).unwrap();
@@ -27,7 +27,7 @@ fn manager_publishes_through_sqlite() {
 #[test]
 fn released_snapshots_migrate_to_the_latest_schema() {
     for version in 1..=SCHEMA_VERSION {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = scribe_test_support::tempdir().unwrap();
         let s = sqlite_store(&sqlite_snapshot(version, dir.path()));
         assert_eq!(s.schema_version().unwrap(), version);
         block_on(s.migrate()).unwrap_or_else(|e| panic!("v{version}: {e}"));
@@ -46,7 +46,7 @@ fn released_snapshots_migrate_to_the_latest_schema() {
 
 #[test]
 fn reads_rows_written_by_schema_1() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let s = sqlite_sink("old", &sqlite_snapshot(1, dir.path()));
     block_on(s.migrate()).unwrap();
     let all = block_on(s.query(&EventQuery::default())).unwrap();
@@ -62,7 +62,7 @@ fn reads_rows_written_by_schema_1() {
 
 #[test]
 fn reads_the_v2_snapshot() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let s = sqlite_sink("v2", &sqlite_snapshot(2, dir.path()));
     block_on(s.migrate()).unwrap();
     let all = block_on(s.query(&EventQuery::default())).unwrap();
@@ -101,7 +101,7 @@ fn reads_the_v2_snapshot() {
 #[tokio::test(flavor = "multi_thread")]
 async fn host_updates_reach_sqlite_on_flush_and_shutdown() {
     // Batched host updates in front of real SQLite: written by `flush`, and by `shutdown`.
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("scribe.db");
     let config = StorageConfig::sqlite_default(path.to_str().unwrap());
     let start = || async {
@@ -155,7 +155,7 @@ async fn host_updates_reach_sqlite_on_flush_and_shutdown() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_running_storage_writes_through_to_sqlite() {
     // Writer tasks, spool, outage buffer and cache in front of real SQLite files.
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("scribe.db");
     let config = StorageConfig::sqlite_default(path.to_str().unwrap());
     let manager = StorageManager::from_config(&Registry::with_builtin(), &config).unwrap();
@@ -217,7 +217,7 @@ async fn the_running_storage_writes_through_to_postgres() {
     let Ok(url) = std::env::var("SCRIBE_TEST_POSTGRES_URL") else {
         return;
     };
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let mut config = StorageConfig::sqlite_default(dir.path().join("state.db").to_str().unwrap());
     let schema = format!("scribe_int15_{}", std::process::id());
     let fleet = BackendConfig {
@@ -256,7 +256,7 @@ async fn the_postgres_state_store_keeps_each_computer_apart() {
     let Ok(url) = std::env::var("SCRIBE_TEST_POSTGRES_URL") else {
         return;
     };
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let schema = format!("scribe_int15_state_{}", std::process::id());
     let manager = |machine: &str| {
         let mut config =

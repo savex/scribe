@@ -34,7 +34,7 @@ fn delta(name: &str, at_secs: u64) -> HostDelta {
 
 #[test]
 fn first_and_last_seen_follow_the_observations() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let s = store(dir.path());
     block_on(s.upsert_host(&delta("api.example.com", 200))).unwrap();
     block_on(s.upsert_host(&delta("api.example.com", 100))).unwrap(); // late, older event
@@ -48,7 +48,7 @@ fn first_and_last_seen_follow_the_observations() {
 
 #[test]
 fn listing_is_sorted_and_filters_literally() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let s = store(dir.path());
     for name in [
         "b.example.com",
@@ -97,7 +97,7 @@ fn listing_is_sorted_and_filters_literally() {
 
 #[test]
 fn baselines_keep_the_first_entry_and_sort_by_host() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let s = store(dir.path());
     let entry = |host: &str, source| BaselineEntry {
         host: host.into(),
@@ -125,7 +125,7 @@ fn baselines_keep_the_first_entry_and_sort_by_host() {
 
 #[test]
 fn ip_links_and_module_state_use_the_clock() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let clock = FakeClock::at_unix(1_700_000_000);
     let s = store(dir.path()).with_clock(Arc::new(clock.clone()));
     let id = block_on(s.upsert_host(&delta("api.example.com", 1))).unwrap();
@@ -151,7 +151,7 @@ fn ip_links_and_module_state_use_the_clock() {
 
 #[test]
 fn state_survives_reopening() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     {
         let s = store(dir.path());
         block_on(s.upsert_host(&delta("api.example.com", 1))).unwrap();
@@ -175,7 +175,7 @@ fn state_survives_reopening() {
 fn calls_run_on_the_worker_without_being_polled() {
     // Each call is queued to the SQLite thread when it is made, so futures can be awaited in any
     // order (or concurrently) and every one completes.
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let s = store(dir.path());
     let deltas: Vec<_> = (0..100).map(|i| delta("api.example.com", i)).collect();
     let pending: Vec<_> = deltas.iter().map(|d| s.upsert_host(d)).collect();

@@ -73,7 +73,7 @@ fn bad_urls_schemas_and_credentials_are_config_errors() {
 
 #[test]
 fn a_password_comes_from_the_credentials_reference() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let key = dir.path().join("pg.key");
     let reference = format!("file:{}", key.display());
     scribe_secrets::store(&reference.parse().unwrap(), b"s3cret").unwrap();

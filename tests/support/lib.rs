@@ -52,7 +52,7 @@ pub fn write_config(dir: &Path, extra: &str) -> PathBuf {
         data = dir.join("data").display(),
         log = dir.join("scribed.log").display(),
     );
-    std::fs::write(&path, config).unwrap();
+    scribe_test_support::write_private(&path, config).unwrap();
     path
 }
 

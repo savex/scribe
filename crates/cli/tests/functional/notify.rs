@@ -140,7 +140,7 @@ fn quick(max_per_minute: u32, min_score: u32) -> AgentOptions {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn notify_agent_shows_alerts_and_rate_limits_them() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let socket = endpoint(dir.path());
     let server = MockApiServer::start(empty(), &socket).unwrap();
     let clock = Arc::new(FakeClock::at_unix(1_800_000_000));
@@ -166,7 +166,7 @@ async fn notify_agent_shows_alerts_and_rate_limits_them() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn notify_agent_skips_low_scores_but_never_hibernation() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let socket = endpoint(dir.path());
     let server = MockApiServer::start(empty(), &socket).unwrap();
     let clock = Arc::new(FakeClock::at_unix(1_800_000_000));
@@ -201,7 +201,7 @@ async fn start_again(state: Scenario, socket: &Path) -> MockApiServer {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn notify_agent_waits_for_scribed_and_catches_up_after_a_restart() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let socket = endpoint(dir.path());
     let clock = Arc::new(FakeClock::at_unix(1_800_000_000));
     // Started before scribed: it waits.

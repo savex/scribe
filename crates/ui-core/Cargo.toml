@@ -22,7 +22,6 @@ libc.workspace = true
 [dev-dependencies]
 scribe-test-support = { workspace = true, features = ["mock-api"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
-tempfile.workspace = true
 
 [[test]]
 name = "functional"

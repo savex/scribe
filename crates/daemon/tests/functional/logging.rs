@@ -41,7 +41,7 @@ fn log_and_read(s: &LogSettings, filter: Option<&str>, dir: &Path) -> (String, V
 
 #[test]
 fn writes_text_at_the_configured_level() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let s = settings(Some(dir.path().join("scribed.log")));
     let (text, warnings) = log_and_read(&s, None, dir.path());
     assert!(warnings.is_empty(), "{warnings:?}");
@@ -56,12 +56,12 @@ fn writes_text_at_the_configured_level() {
 
 #[test]
 fn filter_override_wins() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let s = settings(Some(dir.path().join("scribed.log")));
     let (text, _) = log_and_read(&s, Some("debug"), dir.path());
     assert!(text.contains("debug line"), "{text}");
 
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let s = settings(Some(dir.path().join("scribed.log")));
     let (text, _) = log_and_read(&s, Some("warn"), dir.path());
     assert!(
@@ -84,7 +84,7 @@ fn rejects_bad_filters() {
 
 #[test]
 fn writes_json_lines() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let mut s = settings(Some(dir.path().join("scribed.log")));
     s.format = LogFormat::Json;
     let (text, _) = log_and_read(&s, None, dir.path());
@@ -96,7 +96,7 @@ fn writes_json_lines() {
 
 #[test]
 fn daily_rotation_writes_dated_files() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let mut s = settings(Some(dir.path().join("logs").join("scribed.log")));
     s.rotate = Rotate::Daily;
     let (text, warnings) = log_and_read(&s, None, &dir.path().join("logs"));
@@ -116,7 +116,7 @@ fn daily_rotation_writes_dated_files() {
 
 #[test]
 fn falls_back_to_stderr_when_the_file_cannot_be_written() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let blocker = dir.path().join("not-a-dir");
     fs::write(&blocker, "").unwrap();
     let s = settings(Some(blocker.join("scribed.log")));
@@ -142,7 +142,7 @@ fn stderr_only_and_system_outputs_build() {
 
 #[test]
 fn size_rotation_keeps_the_newest_files() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("scribed.log");
     let mut f = SizeRotatingFile::open(&path, 10, 2).unwrap();
     for chunk in ["aaaaaaaa\n", "bbbbbbbb\n", "cccccccc\n", "dddddddd\n"] {
@@ -166,7 +166,7 @@ fn size_rotation_keeps_the_newest_files() {
 
 #[test]
 fn size_rotation_appends_to_an_existing_file() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("scribed.log");
     fs::write(&path, "old\n").unwrap();
     let mut f = SizeRotatingFile::open(&path, 1 << 20, 3).unwrap();

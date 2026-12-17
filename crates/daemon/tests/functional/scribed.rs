@@ -25,7 +25,7 @@ fn write_config(dir: &Path, extra: &str) -> PathBuf {
         data = dir.join("data").display(),
         log = dir.join("scribed.log").display(),
     );
-    std::fs::write(&path, config).unwrap();
+    scribe_test_support::write_private(&path, config).unwrap();
     path
 }
 
@@ -42,7 +42,7 @@ fn assert_exit(output: &Output, code: i32) {
 #[cfg(feature = "url")]
 #[test]
 fn warns_about_the_deprecated_url_query() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = write_config(dir.path(), "[privacy]\nurl_query = \"strip\"");
     let out = scribed(&["--check-config", "--config", path.to_str().unwrap()])
         .output()
@@ -58,7 +58,7 @@ fn warns_about_the_deprecated_url_query() {
 
 #[test]
 fn rejects_an_unknown_module() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = write_config(dir.path(), "[modules]\nenabled = [\"nosuchmodule\"]");
     let out = scribed(&["--check-config", "--config", path.to_str().unwrap()])
         .output()
@@ -74,9 +74,9 @@ fn rejects_an_unknown_module() {
 
 #[test]
 fn rejects_a_bad_config_with_its_line() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("bad.toml");
-    std::fs::write(&path, "mode = \"learn\"\nthreshold = 70\n").unwrap();
+    scribe_test_support::write_private(&path, "mode = \"learn\"\nthreshold = 70\n").unwrap();
     let out = scribed(&["--check-config", "--config", path.to_str().unwrap()])
         .output()
         .unwrap();
@@ -97,7 +97,7 @@ fn a_named_config_must_exist() {
 
 #[test]
 fn reads_scribe_config_from_the_environment() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = write_config(dir.path(), "profile = 'from-env'");
     let out = scribed(&["--check-config"])
         .env("SCRIBE_CONFIG", &path)
@@ -115,7 +115,7 @@ fn usage_errors_exit_with_2() {
 
 #[test]
 fn rejects_a_bad_log_filter() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = write_config(dir.path(), "");
     let out = scribed(&["--config", path.to_str().unwrap()])
         .env("SCRIBE_LOG", "scribed=loud")

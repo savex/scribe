@@ -152,7 +152,7 @@ fn write(dir: &tempfile::TempDir, name: &str, text: &str) -> String {
 #[test]
 fn verify_full_with_a_ca_file_accepts_a_matching_certificate() {
     let ca = ca();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let ca_file = write(&dir, "ca.pem", &ca.pem);
     let (_, _, der, key) = leaf(&ca, &["127.0.0.1"], false);
     let (port, rx) = server(der, key, None);
@@ -167,7 +167,7 @@ fn verify_full_with_a_ca_file_accepts_a_matching_certificate() {
 #[test]
 fn verify_full_refuses_a_certificate_for_another_name() {
     let ca = ca();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let ca_file = write(&dir, "ca.pem", &ca.pem);
     let (_, _, der, key) = leaf(&ca, &["db.example.com"], false);
     let (port, rx) = server(der, key, None);
@@ -183,7 +183,7 @@ fn verify_full_refuses_a_certificate_for_another_name() {
 #[test]
 fn verify_ca_accepts_any_name_from_the_ca_but_not_another_ca() {
     let ca1 = ca();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let ca_file = write(&dir, "ca.pem", &ca1.pem);
     let (_, _, der, key) = leaf(&ca1, &["db.example.com"], false);
     let (port, rx) = server(der, key, None);
@@ -223,7 +223,7 @@ fn require_on_this_machine_encrypts_without_checking() {
 #[test]
 fn a_client_certificate_is_sent_when_configured() {
     let ca = ca();
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let ca_file = write(&dir, "ca.pem", &ca.pem);
     let (cert_pem, key_pem, _, _) = leaf(&ca, &["laptop.example.com"], true);
     let cert_file = write(&dir, "client.pem", &cert_pem);
@@ -270,7 +270,7 @@ fn config_error(options: &[(&str, &str)]) -> String {
 #[test]
 fn bad_tls_options_are_config_errors() {
     let remote = "postgres://scribe@db.example.com/history";
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let not_pem = write(&dir, "notes.txt", "hello");
     let missing = dir
         .path()

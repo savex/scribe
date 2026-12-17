@@ -57,7 +57,7 @@ proptest! {
     /// turn on.
     #[test]
     fn counters_are_sums(updates in prop::collection::vec(update(), 1..40)) {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = scribe_test_support::tempdir().unwrap();
         let s = store_at(&dir.path().join("state.db"));
         let names = ["a.example.com", "b.example.com", "c.example.com"];
         let mut want: BTreeMap<&str, Expected> = BTreeMap::new();
@@ -102,7 +102,7 @@ proptest! {
 #[test]
 fn many_writers_on_one_file_lose_nothing() {
     // Four threads, each with its own store (connection) on the same file, update one host.
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("state.db");
     store_at(&path);
     let writers: Vec<_> = (0..4)

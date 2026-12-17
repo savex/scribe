@@ -21,6 +21,7 @@ tokio-postgres-rustls.workspace = true
 
 [dev-dependencies]
 scribe-storage-conformance.workspace = true
+scribe-test-support.workspace = true
 tempfile.workspace = true
 rcgen.workspace = true
 rustls.workspace = true

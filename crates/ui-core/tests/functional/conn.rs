@@ -48,7 +48,7 @@ fn backoff_waits_one_two_five_seconds_then_five() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_with_another_api_version_is_named() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let socket = endpoint(dir.path());
     let server = MockApiServer::start(scenario("version-mismatch"), &socket).unwrap();
     let e = conn::open(&socket, WAIT).await.err().expect("refused");
@@ -68,7 +68,7 @@ async fn a_daemon_with_another_api_version_is_named() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_missing_daemon_is_unreachable() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let socket = endpoint(dir.path());
     match conn::open(&socket, Duration::from_secs(2)).await {
         Err(OpenError::Unreachable(_)) => {}
@@ -97,7 +97,7 @@ fn connected(e: &Event) -> bool {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_driver_reconnects_after_a_restart_and_follows_alerts_again() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let socket = endpoint(dir.path());
     let server = MockApiServer::start(scenario("typical"), &socket).unwrap();
     let clock = FakeClock::at_unix(1_700_038_800);

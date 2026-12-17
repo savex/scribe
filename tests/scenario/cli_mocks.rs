@@ -45,7 +45,7 @@ where
     F: FnOnce(std::path::PathBuf) -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let socket = dir.path().join("api.sock");
     let server = MockApiServer::start(scenario(name), &socket).unwrap();
     body(socket).await;
@@ -163,14 +163,14 @@ async fn many_hosts_page_and_filter() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_down_daemon_is_reported() {
     assert!(scenario("daemon-down").refuses_connections);
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let (_, stderr) = out(&scribe(&dir.path().join("api.sock"), &["status"]).await, 1);
     assert!(stderr.contains("scribed is not running"), "{stderr}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn control_commands_change_the_mock() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let socket = dir.path().join("api.sock");
     let server = MockApiServer::start(scenario("typical"), &socket).unwrap();
     assert_eq!(
@@ -261,7 +261,7 @@ async fn kperf_quality_and_metrics() {
         }],
         ..Default::default()
     });
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let socket = dir.path().join("api.sock");
     let server = MockApiServer::start(s, &socket).unwrap();
 
@@ -378,7 +378,7 @@ async fn kperf_live_frames() {
         ),
         ("kperf".into(), frame(1_800_000_002_000, vec![], &[])),
     ];
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let socket = dir.path().join("api.sock");
     let _server = MockApiServer::start(s, &socket).unwrap();
 
@@ -450,7 +450,7 @@ async fn kperf_capture_and_captures() {
             },
         ),
     ];
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let socket = dir.path().join("api.sock");
     let _server = MockApiServer::start(s, &socket).unwrap();
 

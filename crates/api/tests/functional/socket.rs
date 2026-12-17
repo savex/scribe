@@ -18,7 +18,7 @@ async fn a_live_socket_is_refused_and_a_stale_one_replaced() {
         Err(TransportError::Refused(msg)) => assert!(msg.contains("in use"), "{msg}"),
         other => panic!("expected a refusal, got {other:?}"),
     }
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let stale = dir.path().join("api.sock");
     drop(unix::bind(&stale).unwrap());
     assert!(stale.exists(), "a dropped listener leaves its socket file");
@@ -28,7 +28,7 @@ async fn a_live_socket_is_refused_and_a_stale_one_replaced() {
 
 #[tokio::test]
 async fn bind_refuses_a_file_that_is_not_a_socket() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("api.sock");
     std::fs::write(&path, "not a socket").unwrap();
     assert!(matches!(unix::bind(&path), Err(TransportError::Refused(_))));
@@ -37,7 +37,7 @@ async fn bind_refuses_a_file_that_is_not_a_socket() {
 
 #[tokio::test]
 async fn bind_creates_a_missing_directory_closed_to_others() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("run/scribe/api.sock");
     let _listener = unix::bind(&path).unwrap();
     let mode = std::fs::metadata(path.parent().unwrap())
@@ -49,7 +49,7 @@ async fn bind_creates_a_missing_directory_closed_to_others() {
 
 #[tokio::test]
 async fn bind_leaves_the_socket_open_to_its_group() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("api.sock");
     let _listener = unix::bind(&path).unwrap();
     let mode = std::fs::metadata(&path).unwrap().permissions().mode();
@@ -58,7 +58,7 @@ async fn bind_leaves_the_socket_open_to_its_group() {
 
 #[test]
 fn a_socket_folder_others_may_write_is_refused_unless_sticky() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("api.sock");
     let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
     std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o777)).unwrap();
@@ -80,7 +80,7 @@ fn a_socket_folder_others_may_write_is_refused_unless_sticky() {
 
 #[test]
 fn clients_refuse_anything_but_a_socket_of_root_or_their_own() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let file = dir.path().join("api.sock");
     assert!(matches!(
         check_server(&file, ServerCheck::RootOrSelf),
@@ -111,7 +111,7 @@ async fn root_only_clients_refuse_a_user_socket() {
 
 #[tokio::test]
 async fn connecting_to_a_dead_socket_fails_quickly() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("api.sock");
     drop(unix::bind(&path).unwrap());
     let started = Instant::now();

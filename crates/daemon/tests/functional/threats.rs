@@ -206,7 +206,7 @@ fn download(url: &str, cache: &Path, sha: Option<String>, key: Option<String>) -
 
 #[test]
 fn downloads_are_checked_before_use() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let cache = dir.path().join("feed.txt");
     let signer = Signer::new(3);
 
@@ -242,7 +242,7 @@ fn downloads_are_checked_before_use() {
 
 #[test]
 fn files_must_load_and_downloads_start_from_their_last_good_copy() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let file = dir.path().join("local.txt");
     std::fs::write(&file, "local.example.com\n").unwrap();
     let cache = dir.path().join("threat-lists/feed.txt");
@@ -269,7 +269,7 @@ fn files_must_load_and_downloads_start_from_their_last_good_copy() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failed_refresh_keeps_the_last_good_list() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let cache = dir.path().join("threat-lists/feed.txt");
     let pin = sha256(LIST.as_bytes());
     // First download good, then a changed list that fails the pin, then the server is gone.

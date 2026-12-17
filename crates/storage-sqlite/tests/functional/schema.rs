@@ -26,7 +26,7 @@ fn rusqlite_open(path: &Path) -> rusqlite::Connection {
 
 #[test]
 fn a_new_file_gets_every_migration() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let s = store(&dir.path().join("state.db"));
     assert_eq!(s.schema_version().unwrap(), 0);
     assert!(matches!(block_on(s.health()), Health::Degraded(_)));
@@ -39,7 +39,7 @@ fn a_new_file_gets_every_migration() {
 
 #[test]
 fn refuses_a_database_from_a_newer_scribed() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = snapshot(SCHEMA_VERSION, dir.path());
     let conn = rusqlite_open(&path);
     conn.execute(
@@ -59,7 +59,7 @@ fn refuses_a_database_from_a_newer_scribed() {
 
 #[test]
 fn an_unopenable_path_is_reported() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let s = store(&dir.path().join("missing-dir").join("state.db"));
     let err = block_on(s.migrate()).unwrap_err();
     assert!(err.to_string().contains("cannot open"), "{err}");
@@ -69,7 +69,7 @@ fn an_unopenable_path_is_reported() {
 #[test]
 fn v2_migrates_to_v3_and_flags_ip_hosts() {
     use scribe_storage_api::StateStore;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let s = store(&snapshot(2, dir.path()));
     block_on(s.migrate()).unwrap();
     let ip = block_on(s.get_host("198.51.100.7")).unwrap().unwrap();
@@ -85,7 +85,7 @@ fn v2_migrates_to_v3_and_flags_ip_hosts() {
 #[test]
 fn the_v3_snapshot_reads_back() {
     use scribe_storage_api::StateStore;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let s = store(&snapshot(3, dir.path()));
     block_on(s.migrate()).unwrap();
     let ech = block_on(s.get_host("public.example.com")).unwrap().unwrap();
@@ -103,7 +103,7 @@ fn the_v3_snapshot_reads_back() {
 
 #[test]
 fn v3_migrates_to_v4_with_empty_hourly_buckets() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let s = store(&snapshot(3, dir.path()));
     block_on(s.migrate()).unwrap();
     assert_eq!(s.schema_version().unwrap(), SCHEMA_VERSION);
@@ -114,7 +114,7 @@ fn v3_migrates_to_v4_with_empty_hourly_buckets() {
 #[test]
 fn the_v4_snapshot_reads_back() {
     use std::time::{Duration, UNIX_EPOCH};
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let s = store(&snapshot(4, dir.path()));
     block_on(s.migrate()).unwrap();
     let hours = block_on(s.host_hours("api.example.com", UNIX_EPOCH)).unwrap();
@@ -141,7 +141,7 @@ fn the_v4_snapshot_reads_back() {
 
 #[test]
 fn v4_migrates_to_v5_and_old_rows_name_no_machine() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = snapshot(4, dir.path());
     let s = store(&path);
     block_on(s.migrate()).unwrap();
@@ -159,7 +159,7 @@ fn v4_migrates_to_v5_and_old_rows_name_no_machine() {
 
 #[test]
 fn the_v5_snapshot_reads_back() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = snapshot(5, dir.path());
     block_on(store(&path).migrate()).unwrap();
     let db = rusqlite_open(&path);

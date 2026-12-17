@@ -648,7 +648,7 @@ pub async fn serve_full(
     }
 
     for dir in [&settings.data_dir, &settings.limits.spool_dir] {
-        std::fs::create_dir_all(dir)
+        security::create_dir(dir)
             .with_context(|| format!("cannot create folder {}", dir.display()))?;
     }
     security::strict_modes(&settings).map_err(|e| anyhow::anyhow!("refusing to start: {e}"))?;

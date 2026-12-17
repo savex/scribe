@@ -22,7 +22,7 @@ fn settings_in(dir: &std::path::Path) -> Settings {
 
 #[test]
 fn serve_reports_folders_it_cannot_create() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let blocker = dir.path().join("file");
     std::fs::write(&blocker, "").unwrap();
     let rt = tokio::runtime::Runtime::new().unwrap();
@@ -75,7 +75,7 @@ fn settings_with(dir: &std::path::Path, extra: &str) -> Settings {
 
 #[test]
 fn threat_lists_load_from_files_under_data_dir() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("threats")).unwrap();
     std::fs::write(
         dir.path().join("threats/d.txt"),
@@ -95,7 +95,7 @@ fn threat_lists_load_from_files_under_data_dir() {
 
 #[test]
 fn a_missing_threat_list_stops_scribed() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let s = settings_with(
         dir.path(),
         "[[policy.threat_lists]]\nname = 'gone'\npath = 'missing.txt'\nformat = 'domains'\n",
@@ -144,7 +144,7 @@ fn the_fallback_sensor_takes_over_when_the_native_one_fails() {
 
 #[test]
 fn alert_outputs_follow_the_alerts_section() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let clock: std::sync::Arc<dyn scribe_core::Clock> =
         std::sync::Arc::new(scribe_test_support::FakeClock::at_unix(1_800_000_000));
     let on = alert_outputs(&settings_in(dir.path()), clock.clone()).unwrap();
@@ -178,7 +178,7 @@ fn alert_outputs_follow_the_alerts_section() {
 
 #[test]
 fn set_secret_stores_piped_or_generated_keys() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("webhook.key");
     let reference = format!("file:{}", path.display());
     let r: scribe_secrets::SecretRef = reference.parse().unwrap();
@@ -210,7 +210,7 @@ fn set_secret_stores_piped_or_generated_keys() {
 
 #[test]
 fn the_pcap_sensor_gets_process_lookup_unless_turned_off() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let blind = || -> Box<dyn scribe_core::Sensor> {
         Box::new(scribe_test_support::FakeSensor::from_observations(vec![]).without_process_info())
     };

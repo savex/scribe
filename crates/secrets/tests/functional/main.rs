@@ -79,7 +79,7 @@ fn other_systems_stores_are_unsupported() {
 
 #[test]
 fn store_replaces_a_file_secret_privately() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let r = file(&dir.path().join("webhook.key"));
     store(&r, b"first").unwrap();
     assert_eq!(read(&r).unwrap().expose(), b"first");
@@ -101,7 +101,7 @@ fn store_replaces_a_file_secret_privately() {
 #[cfg(windows)]
 #[test]
 fn dpapi_round_trip_and_garbage() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("webhook.dpapi");
     let r: SecretRef = format!("dpapi:{}", path.display()).parse().unwrap();
     assert!(matches!(read(&r), Err(SecretError::NotFound(_))));
@@ -170,7 +170,7 @@ fn secret_service_explains_a_missing_bus() {
 
 #[test]
 fn a_missing_file_is_not_found() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     assert!(matches!(
         read(&file(&dir.path().join("none"))),
         Err(SecretError::NotFound(_))
@@ -179,7 +179,7 @@ fn a_missing_file_is_not_found() {
 
 #[test]
 fn a_key_is_created_once_and_read_back() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("url_hash.key");
     let first = read_or_create(&file(&path), 32).unwrap();
     assert_eq!(first.expose().len(), 64);
@@ -199,7 +199,7 @@ fn a_key_is_created_once_and_read_back() {
 
 #[test]
 fn one_trailing_newline_is_dropped() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("pg");
     std::fs::write(&path, "s3cret\r\n").unwrap();
     #[cfg(unix)]
@@ -210,7 +210,7 @@ fn one_trailing_newline_is_dropped() {
 #[cfg(unix)]
 #[test]
 fn files_others_can_read_or_change_are_refused() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("pg");
     std::fs::write(&path, "s3cret").unwrap();
     for mode in [0o644, 0o620, 0o604] {
@@ -229,7 +229,7 @@ fn files_others_can_read_or_change_are_refused() {
 #[cfg(unix)]
 #[test]
 fn keys_are_not_created_in_a_shared_directory() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     chmod(dir.path(), 0o777);
     let err = read_or_create(&file(&dir.path().join("k")), 32).unwrap_err();
     assert!(matches!(err, SecretError::Insecure { .. }), "{err}");
@@ -237,7 +237,7 @@ fn keys_are_not_created_in_a_shared_directory() {
 
 #[test]
 fn empty_files_and_directories_are_refused() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("empty");
     std::fs::write(&path, "\n").unwrap();
     #[cfg(unix)]

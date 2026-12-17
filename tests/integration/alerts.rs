@@ -45,7 +45,7 @@ fn receiver() -> (String, mpsc::UnboundedReceiver<(String, Vec<u8>)>) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn an_alert_reaches_a_signed_webhook() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let key = SecretRef::File(dir.path().join("webhook.key"));
     let secret = scribe_secrets::read_or_create(&key, 32).unwrap();
     let (url, mut received) = receiver();

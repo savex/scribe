@@ -198,7 +198,7 @@ pub struct Running {
 
 impl Running {
     pub async fn start(policy: AccessPolicy) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = scribe_test_support::tempdir().unwrap();
         let socket = endpoint(dir.path());
         let listener = transport::bind(&socket, &[]).unwrap();
         let routes = tonic::service::Routes::new(scribe_api::service(Mock { policy }));

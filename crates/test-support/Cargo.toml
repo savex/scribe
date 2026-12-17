@@ -27,6 +27,7 @@ scribe-core.workspace = true
 scribe-storage-api.workspace = true
 scribe-module-api.workspace = true
 serde.workspace = true
+tempfile.workspace = true
 serde_json.workspace = true
 ring.workspace = true
 scribe-api = { workspace = true, features = ["server"], optional = true }

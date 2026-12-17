@@ -45,6 +45,5 @@ toml = { workspace = true, optional = true }
 
 [dev-dependencies]
 scribe-test-support = { workspace = true, features = ["mock-api"] }
-tempfile.workspace = true
 serde_json.workspace = true
 scribe-ui-core.workspace = true

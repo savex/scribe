@@ -48,7 +48,7 @@ async fn a_second_server_on_the_same_name_is_refused() {
 
 #[tokio::test]
 async fn nothing_listening_fails_quickly() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let name = endpoint(dir.path());
     let started = std::time::Instant::now();
     let err = transport::connect(&name, ServerCheck::RootOrSelf, Duration::from_secs(2))

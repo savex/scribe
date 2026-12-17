@@ -68,7 +68,7 @@ fn short_hash_is_hmac_sha256_cut_to_six_digits() {
 
 #[test]
 fn hash_mode_creates_a_key_and_matches_repeated_queries() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let m = hash_module(dir.path());
     assert!(dir.path().join(scribe_module_url::KEY_FILE).is_file());
     let a = url_of(&m, "http://plain.example.com/download?id=42");
@@ -96,7 +96,7 @@ fn hash_mode_creates_a_key_and_matches_repeated_queries() {
         a
     );
     // Another install gets another key.
-    let other = tempfile::tempdir().unwrap();
+    let other = scribe_test_support::tempdir().unwrap();
     assert_ne!(
         url_of(
             &hash_module(other.path()),
@@ -108,7 +108,7 @@ fn hash_mode_creates_a_key_and_matches_repeated_queries() {
 
 #[test]
 fn hash_key_can_point_at_a_secret_file() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let key = dir.path().join("custom.key");
     let mut m = UrlModule::default();
     // A TOML literal string: Windows paths have backslashes, which a basic string reads as escapes.
@@ -146,7 +146,7 @@ fn a_bad_hash_key_reference_points_at_the_value() {
 
 #[test]
 fn switching_to_hash_while_running_loads_the_key() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let mut m = UrlModule::default();
     m.configure(&ConfigDoc::new("")).unwrap();
     let (mut ctx, _) = module_context(&FakeClock::default());

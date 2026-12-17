@@ -35,6 +35,5 @@ protox.workspace = true
 [dev-dependencies]
 scribe-module-url = { path = ".", features = ["server", "client"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time"] }
-tempfile.workspace = true
 scribe-module-conformance.workspace = true
 scribe-test-support.workspace = true

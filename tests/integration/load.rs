@@ -63,7 +63,7 @@ fn the_run_measurements_keep_a_fixed_size() {
 
 #[test]
 fn a_squeezed_run_stores_virtual_time_and_writes_samples() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let samples = dir.path().join("samples.csv");
     let data = dir.path().join("data");
     let report = run(&Options {

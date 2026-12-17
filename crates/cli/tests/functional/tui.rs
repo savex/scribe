@@ -456,7 +456,7 @@ fn view_settings_are_remembered_in_the_users_config_folder() {
         assert_eq!(prefs::path(Some("".into()), None, None), None);
     }
 
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let file = dir.path().join("cfg/scribe/tui.toml");
     assert_eq!(
         prefs::load(Some(&file)),

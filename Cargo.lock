@@ -2554,6 +2554,7 @@ dependencies = [
  "protox",
  "scribe-api",
  "scribe-core",
+ "scribe-test-support",
  "serde",
  "tempfile",
  "thiserror",
@@ -2583,7 +2584,6 @@ dependencies = [
  "scribe-ui-core",
  "serde",
  "serde_json",
- "tempfile",
  "tokio",
  "tokio-stream",
  "toml",
@@ -2634,7 +2634,6 @@ dependencies = [
  "scribe-test-support",
  "serde",
  "serde_json",
- "tempfile",
  "thiserror",
  "tokio",
  "tokio-stream",
@@ -2696,7 +2695,6 @@ dependencies = [
  "scribe-test-support",
  "serde",
  "serde_json",
- "tempfile",
  "tokio",
  "toml",
  "tonic",
@@ -2750,7 +2748,6 @@ dependencies = [
  "scribe-test-support",
  "serde",
  "serde_json",
- "tempfile",
  "tokio",
  "toml",
  "tonic",
@@ -2799,9 +2796,9 @@ version = "0.3.0-alpha.2"
 dependencies = [
  "libc",
  "ring",
+ "scribe-test-support",
  "secret-service",
  "security-framework",
- "tempfile",
  "thiserror",
  "windows-sys 0.61.2",
 ]
@@ -2817,7 +2814,6 @@ dependencies = [
  "scribe-sensor-pcap",
  "scribe-sensor-windows",
  "scribe-test-support",
- "tempfile",
 ]
 
 [[package]]
@@ -2897,7 +2893,6 @@ dependencies = [
  "scribe-storage-sqlite",
  "scribe-test-support",
  "serde_json",
- "tempfile",
  "tokio",
  "tracing",
 ]
@@ -2914,6 +2909,7 @@ dependencies = [
  "scribe-secrets",
  "scribe-storage-api",
  "scribe-storage-conformance",
+ "scribe-test-support",
  "serde_json",
  "tempfile",
  "tokio",
@@ -2932,7 +2928,6 @@ dependencies = [
  "scribe-storage-conformance",
  "scribe-test-support",
  "serde_json",
- "tempfile",
 ]
 
 [[package]]
@@ -2947,6 +2942,7 @@ dependencies = [
  "scribe-storage-conformance",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tokio-stream",
  "tonic",
@@ -3001,7 +2997,6 @@ dependencies = [
  "scribe-test-support",
  "serde",
  "serde_json",
- "tempfile",
  "tokio",
  "tokio-stream",
  "tonic",

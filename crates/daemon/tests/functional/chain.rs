@@ -41,7 +41,7 @@ fn sealed(dir: &std::path::Path) -> (Chain, Vec<StoredEvent>) {
 
 #[test]
 fn sealed_records_verify_and_continue_across_restarts() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let (chain, mut events) = sealed(dir.path());
     assert_eq!(chain.seq(), 4);
     assert!(verify(chain.key(), &events).is_empty());
@@ -66,7 +66,7 @@ fn sealed_records_verify_and_continue_across_restarts() {
 
 #[test]
 fn deleted_and_edited_records_show_up() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let (chain, events) = sealed(dir.path());
 
     let mut deleted = events.clone();
@@ -92,7 +92,7 @@ fn deleted_and_edited_records_show_up() {
 
 #[test]
 fn flows_are_not_part_of_the_chain() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let mut chain = Chain::open(dir.path()).unwrap();
     let mut events = vec![StoredEvent::Flow(
         scribe_test_support::flow("192.0.2.10:443").build(),
@@ -105,7 +105,7 @@ fn flows_are_not_part_of_the_chain() {
 #[test]
 fn the_state_file_survives_a_torn_slot_and_reads_the_old_format() {
     use scribe_daemon::chain::STATE_FILE;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join(STATE_FILE);
     let (mut chain, _) = sealed(dir.path()); // seq 4: both slots written at the first save
     chain.seal(&mut [audit(4, "more")]).unwrap(); // seq 5 into slot 1, in place
@@ -136,7 +136,7 @@ fn the_state_file_survives_a_torn_slot_and_reads_the_old_format() {
 
 #[test]
 fn the_chain_survives_the_storage_codec() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let (chain, events) = sealed(dir.path());
     let decoded: Vec<StoredEvent> = events
         .iter()
@@ -152,11 +152,11 @@ fn strict_modes_refuse_writable_config_and_data_dir() {
     use scribe_daemon::config::load_settings;
     use scribe_daemon::security::strict_modes;
     use std::os::unix::fs::PermissionsExt;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let data = dir.path().join("data");
-    std::fs::create_dir(&data).unwrap();
+    scribe_daemon::security::create_dir(&data).unwrap();
     let config = dir.path().join("scribe.toml");
-    std::fs::write(
+    scribe_test_support::write_private(
         &config,
         format!("data_dir = '{}'\n[log]\nfile = ''\n", data.display()),
     )
@@ -176,4 +176,19 @@ fn strict_modes_refuse_writable_config_and_data_dir() {
         err.contains("data_dir") && err.contains("chmod go-w"),
         "{err}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn folders_scribed_creates_are_0750_whatever_the_umask() {
+    use scribe_daemon::security::create_dir;
+    use std::os::unix::fs::PermissionsExt;
+    let dir = scribe_test_support::tempdir().unwrap();
+    let spool = dir.path().join("data").join("spool");
+    create_dir(&spool).unwrap();
+    create_dir(&spool).unwrap(); // already there: fine
+    for path in [dir.path().join("data"), spool] {
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o750, "{} mode {mode:o}", path.display());
+    }
 }

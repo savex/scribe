@@ -128,7 +128,7 @@ async fn ui_core_shows_every_scenario_over_the_mock_api() {
         "module-failed",
         "version-mismatch",
     ] {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = scribe_test_support::tempdir().unwrap();
         let socket = endpoint(dir.path());
         let scenario = Scenario::named(&repo_root(), name).unwrap();
         let server = (!scenario.refuses_connections)
@@ -206,7 +206,7 @@ async fn ui_core_shows_every_scenario_over_the_mock_api() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ui_core_control_calls_change_the_mock() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let socket = endpoint(dir.path());
     let server =
         MockApiServer::start(Scenario::named(&repo_root(), "typical").unwrap(), &socket).unwrap();
@@ -470,7 +470,7 @@ mod real {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn get_config_shows_the_running_config_without_secrets() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = scribe_test_support::tempdir().unwrap();
         let key = dir.path().join("hook.key");
         {
             use std::io::Write;

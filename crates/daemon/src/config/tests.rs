@@ -430,7 +430,7 @@ mod functional {
 
     #[test]
     fn discovery_order() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = scribe_test_support::tempdir().unwrap();
         let flag = dir.path().join("flag.toml");
         let env = dir.path().join("env.toml");
         let default = dir.path().join("default.toml");
@@ -465,7 +465,7 @@ mod functional {
 
     #[test]
     fn loads_files_and_built_in_defaults() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = scribe_test_support::tempdir().unwrap();
         let path = dir.path().join("scribe.toml");
         std::fs::write(&path, "profile = \"home\"\n").unwrap();
         let (config, text) = load(&Source::File(path), &ctx()).unwrap();

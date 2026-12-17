@@ -8,6 +8,7 @@
 //!   `MisbehavingModule`
 //! - [`packets`] — Ethernet/IP/TCP/UDP, TLS, DNS and HTTP builders plus a pcap writer
 //! - [`fixtures`] — the pcap fixtures in `testdata/pcap/` and fuzz seeds, built from code
+//! - [`tmp`] — [`tempdir`] (`0700`) and [`write_private`] (`0600`), whatever the umask
 //!
 //! Regenerate fixtures with `cargo run -p scribe-test-support --bin gen-fixtures`.
 
@@ -20,6 +21,7 @@ pub mod modules;
 pub mod packets;
 pub mod sensor;
 pub mod storage;
+pub mod tmp;
 
 pub use alerts::RecordingAlertSink;
 pub use clock::{FakeClock, ScaledClock};
@@ -31,6 +33,7 @@ pub use modules::{
 };
 pub use sensor::{flow, FakeSensor, FlowBuilder};
 pub use storage::{FaultySink, MemorySink, MemoryStore};
+pub use tmp::{tempdir, write_private};
 
 use std::path::PathBuf;
 

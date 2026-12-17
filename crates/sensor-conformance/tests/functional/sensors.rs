@@ -330,7 +330,7 @@ fn kperf_step10_probes_count() {
             other => panic!("not counters: {other:?}"),
         }
     };
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let file = dir.path().join("f");
     std::fs::write(&file, b"x").unwrap();
 

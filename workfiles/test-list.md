@@ -75,7 +75,7 @@ Every test follows these rules; review checks them.
 
 | # | Rule | How |
 |---|---|---|
-| I-1 | Own files | `tempfile::tempdir()` per test; snapshots are copied in before use; never a fixed path such as `/tmp/x.db` |
+| I-1 | Own files | `scribe_test_support::tempdir()` per test (`0700` whatever the umask; plain `tempfile::tempdir()` is refused by clippy); snapshots are copied in before use; never a fixed path such as `/tmp/x.db` |
 | I-2 | Own ports | Bind `127.0.0.1:0` and read the port back; never a fixed port |
 | I-3 | Own time | `FakeClock`; no `sleep` to wait for something. Waiting on a child process polls with a deadline |
 | I-4 | No process-wide state | No `std::env::set_var`, no global panic hook changes, no `static mut`; child processes get their environment through `Command::env` |

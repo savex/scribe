@@ -97,7 +97,7 @@ fn the_builtin_list_finds_public_doh_and_can_be_turned_off() {
 
 #[test]
 fn names_come_from_the_config_and_a_file() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("resolvers.txt");
     let mut f = std::fs::File::create(&path).unwrap();
     writeln!(f, "# office\nfile.example.net\nnot a name").unwrap();

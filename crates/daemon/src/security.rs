@@ -2,6 +2,7 @@
 //! config file or `data_dir` can be changed by other users. `file:` secrets are checked when read
 //! (`scribe-secrets`). Windows ACLs are checked by the installer (phase 13).
 
+use std::io;
 use std::path::Path;
 
 use crate::config::{Settings, Source};
@@ -18,6 +19,20 @@ pub fn strict_modes(settings: &Settings) -> Result<(), String> {
     } else {
         Err(problems.join("; "))
     }
+}
+
+/// Create `path` and any missing parents as `0750` on Unix whatever the umask, so a folder scribed
+/// makes itself passes [`strict_modes`] (under umask `002` `create_dir_all` gives `0775`). Folders
+/// that already exist keep their mode.
+pub fn create_dir(path: &Path) -> io::Result<()> {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o750);
+    }
+    builder.create(path)
 }
 
 #[cfg(unix)]

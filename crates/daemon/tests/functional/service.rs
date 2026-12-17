@@ -40,14 +40,14 @@ mod unix {
 
     #[test]
     fn unknown_users_are_refused() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = scribe_test_support::tempdir().unwrap();
         let err = drop_to("no-such-user-scribe-test", dir.path()).unwrap_err();
         assert!(err.contains("no such user"), "{err}");
     }
 
     #[test]
     fn running_as_the_user_already_is_fine() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = scribe_test_support::tempdir().unwrap();
         assert!(
             drop_to(&me(), dir.path()).unwrap().is_none(),
             "nothing to keep"
@@ -60,7 +60,7 @@ mod unix {
         if unsafe { libc::geteuid() } == 0 {
             return; // as root the owner check below would pass for root itself
         }
-        let dir = tempfile::tempdir().unwrap();
+        let dir = scribe_test_support::tempdir().unwrap();
         let err = drop_to("root", dir.path()).unwrap_err();
         assert!(err.contains("chown -R root"), "{err}");
     }
@@ -77,7 +77,7 @@ fn privileges_keeper_restarts_capture_as_a_user() {
 
     // SAFETY: plain libc calls; results checked.
     assert_eq!(unsafe { libc::geteuid() }, 0, "run as root");
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = std::ffi::CString::new(dir.path().as_os_str().as_bytes()).unwrap();
     let nobody = unsafe { libc::getpwnam(c"nobody".as_ptr()) };
     assert!(!nobody.is_null());
@@ -129,7 +129,7 @@ fn privileges_keeper_restarts_capture_as_a_user() {
 #[test]
 fn systemd_notifications_reach_the_socket() {
     use std::os::unix::net::UnixDatagram;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = scribe_test_support::tempdir().unwrap();
     let path = dir.path().join("notify.sock");
     let socket = UnixDatagram::bind(&path).unwrap();
     scribe_daemon::service::notify_socket(path.as_os_str(), "READY=1\nSTATUS=capturing").unwrap();
