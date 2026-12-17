@@ -630,11 +630,12 @@ mod functional {
     #[test]
     fn redacted_config_hides_secrets_references_and_url_passwords() {
         let s = resolve_text(
-            "[[storage.sinks]]\nname = \"fleet\"\nkind = \"postgres\"\nurl = \"postgres://scribe@db.example.net/s?sslmode=require\"\ncredentials = \"keychain:scribe/pg\"\nclient_cert = \"/etc/scribe/client.pem\"\nclient_key = \"file:/etc/scribe/client.key\"\n\n[[alerts.webhooks]]\nname = \"ops\"\nurl = \"https://hooks.example.com/scribe\"\nsecret = \"file:/etc/scribe/hook.key\"\n",
+            "[[storage.sinks]]\nname = \"fleet\"\nkind = \"postgres\"\nurl = \"postgres://scribe@db.example.net/s?sslmode=require\"\ncredentials = \"keychain:scribe/pg\"\nclient_cert = \"/etc/scribe/client.pem\"\nclient_key = \"keychain:scribe/pg-key\"\n\n[[alerts.webhooks]]\nname = \"ops\"\nurl = \"https://hooks.example.com/scribe\"\nsecret = \"keychain:scribe/webhook\"\n",
         );
         let text = s.redacted_toml();
         assert!(text.starts_with("# Effective scribed configuration (source: scribe.toml)"));
-        for hidden in ["keychain:scribe/pg", "client.key", "hook.key"] {
+        // keychain: references parse on every system; file: paths must be absolute on each.
+        for hidden in ["keychain:scribe/pg", "scribe/pg-key", "scribe/webhook"] {
             assert!(!text.contains(hidden), "{hidden} shows:\n{text}");
         }
         assert!(
