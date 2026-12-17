@@ -3,6 +3,7 @@
 Goal: build, test and run scribe on a real Windows PC from the Mac (or Linux) over SSH, for things
 CI can't easily show: the ETW sensor live, the service as `NT SERVICE\scribed`, the MSI, Npcap.
 Claude Code sessions use the same path (`scripts/remote/windows.sh …` through their shell).
+The Linux counterpart is [linux-remote-host.md](linux-remote-host.md).
 
 Scripts:
 

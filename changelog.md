@@ -11,6 +11,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- `workfiles/linux-remote-host.md`: a Linux PC as a remote build and test host over SSH (key-only
+  sshd, ufw, passwordless sudo, no sleep or automatic updates, toolchain), syncing with
+  `git ls-files` through rsync, `linux.sh --native check` and the privileged tests there; first run
+  recorded (2026-12-17).
 - `scribe tui` (phase 16 step 2): a full-screen terminal UI over the local API, as in the
   mockup: 5-line summary, pages for keys, hosts (details, search), alerts, programs and each
   module, switches with a 3 s countdown, status bar, key line, mouse clicks; `--page`,
