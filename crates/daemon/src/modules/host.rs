@@ -167,11 +167,8 @@ impl ModuleHost {
                 state: state.remove(id).unwrap_or_default(),
                 data_dir: self.data_dir.clone(),
                 probes: self.probes.clone().filter(|_| {
-                    slot.module
-                        .manifest()
-                        .needs
-                        .privileges
-                        .contains(&Privilege::Bpf)
+                    let needs = &slot.module.manifest().needs.privileges;
+                    needs.contains(&Privilege::Bpf) || needs.contains(&Privilege::RootCounters)
                 }),
             };
             let started = guarded(|| slot.module.start(ctx)).unwrap_or_else(|why| {

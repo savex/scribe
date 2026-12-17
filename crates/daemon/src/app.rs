@@ -223,10 +223,16 @@ pub fn run_until(
 /// Opens storage, starts the platform sensor and runs the capture pipeline until `shutdown`
 /// completes.
 pub async fn serve(settings: Settings, shutdown: impl Future<Output = ()>) -> anyhow::Result<()> {
-    let sensor = platform_sensor(&settings, privileged_helper(&settings)?);
+    let helper = privileged_helper(&settings)?;
+    #[cfg(unix)]
+    let probes = helper.as_ref().map(|h| h.probe_host());
+    #[cfg(not(unix))]
+    let probes = None;
+    let sensor = platform_sensor(&settings, helper);
     let options = ServeOptions {
         commands: None,
         api_socket: Some(settings.api_socket.clone()),
+        probes,
         ..ServeOptions::default()
     };
     serve_full(settings, sensor, options, shutdown).await
@@ -243,6 +249,9 @@ pub struct ServeOptions {
     /// The time-squeezed soak passes a faster one (`scribe-load --time-scale`). Timers that pace
     /// work (batch window, retention runs, retries) stay on real time.
     pub clock: Option<Arc<dyn Clock>>,
+    /// The probe host for modules where it isn't the Linux one: macOS's root helper
+    /// (`tcp_stats`, kperf step 12). Tests pass a fake.
+    pub probes: Option<Arc<dyn scribe_module_api::ProbeHost>>,
 }
 
 impl std::fmt::Debug for ServeOptions {
@@ -251,6 +260,7 @@ impl std::fmt::Debug for ServeOptions {
             .field("commands", &self.commands.is_some())
             .field("api_socket", &self.api_socket)
             .field("clock", &self.clock.as_ref().map(|_| "custom"))
+            .field("probes", &self.probes.is_some())
             .finish()
     }
 }
@@ -618,6 +628,7 @@ pub async fn serve_full(
         mut commands,
         api_socket,
         clock,
+        probes,
     } = options;
     info!(version = VERSION, "scribed starting");
     for line in settings.summary() {
@@ -704,6 +715,9 @@ pub async fn serve_full(
         host = host.with_probes(Arc::new(scribe_sensor_linux::probes::LinuxProbeHost::new(
             runner,
         )));
+    }
+    if let Some(probes) = probes {
+        host = host.with_probes(probes);
     }
     let mut state = BTreeMap::new();
     for id in host.ids() {

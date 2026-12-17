@@ -48,7 +48,8 @@ fn u64_at(b: &[u8], at: usize) -> Option<u64> {
 
 /// TCP counters from a `struct tcpstat`: (sent, retransmitted, connect drops, timeouts).
 ///
-/// macOS 27 shows these counters only to root: other users get a `tcpstat` of zeros (checked on
+/// macOS 27 shows these counters only to root (scribed as `[daemon] user` asks the root helper,
+/// probe `tcp_stats`, step 12): other users get a `tcpstat` of zeros (checked on
 /// 27.2.1, where `netstat -s -p tcp` reads 0 packets sent without sudo). A struct whose
 /// connection attempts and packets sent are both 0 is therefore read as no counters at all,
 /// never as an idle system: a computer that has sent nothing over TCP since boot can't be told

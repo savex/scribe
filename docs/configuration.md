@@ -153,6 +153,11 @@ times and sizes, programs started and signals, and tracepoint counts. It writes 
 `interval`, read back with `scribe metrics show`, `scribe hosts
 --quality` and `scribe kperf status`.
 
+On macOS the system TCP counters (segments sent and retransmitted, connect drops, timeouts) are
+shown to root only. scribed installed as a service runs as `_scribe` and asks its root helper for
+them; started by hand as another user, it logs no TCP counters (UDP, interface and the other
+sections still log). `scribe kperf status` shows where they come from under `tcp_stats`.
+
 ```toml
 [modules]
 enabled = ["url", "kperf"]

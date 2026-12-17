@@ -46,7 +46,7 @@ jobs:
           bin=$(cargo test -p scribe-sensor-conformance --test functional --no-run --locked --message-format=json \
             | jq -r 'select(.reason == "compiler-artifact" and .target.name == "functional" and .executable != null) | .executable')
           echo "bin=$bin" >> "$GITHUB_OUTPUT"
-          if [[ "$RUNNER_OS" == "Linux" ]]; then
+          if [[ "$RUNNER_OS" != "Windows" ]]; then
             daemon=$(cargo test -p scribe-daemon --test functional --no-run --locked --message-format=json \
               | jq -r 'select(.reason == "compiler-artifact" and .target.name == "functional" and .executable != null) | .executable')
             echo "daemon=$daemon" >> "$GITHUB_OUTPUT"
@@ -116,6 +116,10 @@ jobs:
         # systemd; install and remove the .rpm in a container.
         if: runner.os == 'Linux'
         run: scripts/ci/package-check.sh target/debug
+
+      - name: TCP statistics through the root helper (macOS, kperf step 12)
+        if: runner.os == 'macOS'
+        run: sudo "${{ steps.build.outputs.daemon }}" --ignored --exact helper::the_root_helper_reads_tcp_statistics
 
       - name: Capture after dropping root (Linux)
         if: runner.os == 'Linux'

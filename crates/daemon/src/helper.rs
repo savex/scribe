@@ -2,13 +2,17 @@
 //!
 //! With `[daemon] user` set, scribed started as root on macOS spawns itself as
 //! `scribed --privileged-helper` before it drops to that user. The helper stays root and answers
-//! three requests over a socket pair, nothing else:
+//! four requests over a socket pair, nothing else:
 //!
 //! | Request | Answer | Why it needs root |
 //! |---|---|---|
 //! | `Snapshot` | every TCP / UDP socket with its pid (`libproc`) | other users' sockets |
 //! | `Path { pid }` | the executable of `pid` | other users' processes |
 //! | `Open { interface }` | a BPF descriptor, configured by libpcap, passed with `SCM_RIGHTS` | `/dev/bpf*` |
+//! | `TcpStats` | `sysctl net.inet.tcp.stats` (`struct tcpstat`) as the kernel gives it, at most [`MAX_RAW`] bytes | macOS 27 shows it to root only |
+//!
+//! `TcpStats` reaches modules as the probe [`TCP_STATS`] of [`HelperClient::probe_host`] (kperf
+//! spec 13, step 12); kperf parses the struct.
 //!
 //! Every packet is read and parsed by the unprivileged scribed ([`scribe_sensor_pcap::bpf`]); the
 //! helper does no work per packet and parses no traffic. It exits when scribed closes its end
@@ -26,6 +30,8 @@ use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 
 use scribe_core::SensorError;
+use scribe_module_api::probe::{MAX_RAW, TCP_STATS};
+use scribe_module_api::{Probe, ProbeError, ProbeHost, ProbeOptions, ProbeReading};
 use scribe_process::{SocketEntry, SocketTable, Transport};
 use scribe_sensor_pcap::bpf::HandOver;
 use serde::{Deserialize, Serialize};
@@ -44,6 +50,7 @@ enum Request {
     Snapshot,
     Path { pid: u32 },
     Open { interface: Option<String> },
+    TcpStats,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -70,6 +77,9 @@ enum Answer {
         linktype: i32,
         buffer_len: usize,
     },
+    TcpStats {
+        bytes: Vec<u8>,
+    },
     Failed {
         permission: bool,
         message: String,
@@ -81,6 +91,8 @@ pub trait Privileged {
     fn snapshot(&mut self) -> io::Result<Vec<SocketEntry>>;
     fn process_path(&self, pid: u32) -> Option<String>;
     fn open_capture(&mut self, interface: Option<&str>) -> Result<HandOver, SensorError>;
+    /// `struct tcpstat` as `sysctl net.inet.tcp.stats` gives it.
+    fn tcp_stats(&self) -> io::Result<Vec<u8>>;
 }
 
 fn write_frame(stream: &mut UnixStream, value: &impl Serialize) -> io::Result<()> {
@@ -216,6 +228,17 @@ pub fn serve(mut stream: UnixStream, privileged: &mut dyn Privileged) -> io::Res
                 let path = privileged.process_path(pid);
                 write_frame(&mut stream, &Answer::Path { path })?;
             }
+            Request::TcpStats => {
+                let answer = match privileged.tcp_stats() {
+                    Ok(bytes) if bytes.len() <= MAX_RAW => Answer::TcpStats { bytes },
+                    Ok(bytes) => failed(SensorError::Io(io::Error::other(format!(
+                        "tcpstat of {} bytes, at most {MAX_RAW}",
+                        bytes.len()
+                    )))),
+                    Err(e) => failed(SensorError::Io(e)),
+                };
+                write_frame(&mut stream, &answer)?;
+            }
             Request::Open { interface } => {
                 if interface.as_ref().is_some_and(|i| i.len() > MAX_INTERFACE) {
                     send_marker(&stream, None)?;
@@ -342,6 +365,20 @@ impl HelperClient {
         }
     }
 
+    /// `struct tcpstat`, read by the helper as root.
+    pub fn tcp_stats(&self) -> io::Result<Vec<u8>> {
+        match self.ask(&Request::TcpStats)?.1 {
+            Answer::TcpStats { bytes } if bytes.len() <= MAX_RAW => Ok(bytes),
+            Answer::Failed { message, .. } => Err(io::Error::other(message)),
+            other => Err(unexpected(&other)),
+        }
+    }
+
+    /// The probe host modules get on macOS: [`TCP_STATS`] only, read through the helper.
+    pub fn probe_host(self: &Arc<Self>) -> Arc<dyn ProbeHost> {
+        Arc::new(HelperProbes(self.clone()))
+    }
+
     /// The pcap sensor's opener: every capture start goes through the helper.
     pub fn opener(self: &Arc<Self>) -> scribe_sensor_pcap::Opener {
         let client = self.clone();
@@ -370,6 +407,33 @@ fn unexpected(answer: &Answer) -> io::Error {
     io::Error::other(format!(
         "unexpected answer from the privileged helper: {answer:?}"
     ))
+}
+
+struct HelperProbes(Arc<HelperClient>);
+
+impl ProbeHost for HelperProbes {
+    fn open(&self, name: &str, _options: &ProbeOptions) -> Result<Box<dyn Probe>, ProbeError> {
+        if name != TCP_STATS {
+            return Err(ProbeError::Unknown(name.to_owned()));
+        }
+        let mut probe = TcpStatsProbe(self.0.clone());
+        // One read now, so a helper that can't answer fails the open rather than every read.
+        probe
+            .read()
+            .map_err(|e| ProbeError::Unavailable(e.to_string()))?;
+        Ok(Box::new(probe))
+    }
+}
+
+struct TcpStatsProbe(Arc<HelperClient>);
+
+impl Probe for TcpStatsProbe {
+    fn read(&mut self) -> Result<ProbeReading, ProbeError> {
+        self.0
+            .tcp_stats()
+            .map(ProbeReading::Raw)
+            .map_err(|e| ProbeError::Read(e.to_string()))
+    }
 }
 
 struct HelperTable(Arc<HelperClient>);
@@ -427,6 +491,33 @@ impl Privileged for OsPrivileged {
     fn open_capture(&mut self, interface: Option<&str>) -> Result<HandOver, SensorError> {
         scribe_sensor_pcap::bpf::open_for_handover(interface)
     }
+
+    fn tcp_stats(&self) -> io::Result<Vec<u8>> {
+        sysctl_bytes(c"net.inet.tcp.stats")
+    }
+}
+
+/// A sysctl's value as bytes, at most [`MAX_RAW`].
+#[cfg(target_os = "macos")]
+fn sysctl_bytes(name: &std::ffi::CStr) -> io::Result<Vec<u8>> {
+    let mut buf = vec![0u8; MAX_RAW];
+    let mut len = buf.len();
+    // SAFETY: a NUL-terminated name and a buffer of `len` bytes the kernel writes at most `len`
+    // of; no new value is set.
+    let rc = unsafe {
+        libc::sysctlbyname(
+            name.as_ptr(),
+            buf.as_mut_ptr().cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    buf.truncate(len);
+    Ok(buf)
 }
 
 /// `scribed --privileged-helper`: serve requests on standard input until it closes.

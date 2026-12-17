@@ -312,6 +312,8 @@ pub struct KperfModule {
     sections: Sections,
     /// Kernel probes (Linux with eBPF), behind a lock for the same reason as `reader`.
     probes: Mutex<probes::Probes>,
+    /// macOS: `struct tcpstat` through the root helper (step 12).
+    tcp_stats: Mutex<probes::TcpStats>,
     /// Behind a lock only because `Module` is `Sync`; only the module host's thread reads.
     reader: Mutex<Reader>,
     /// This interval's timings, filled by the flow hook on the pipeline's thread.
@@ -347,6 +349,10 @@ pub struct KperfModule {
     live: Mutex<live::LiveState>,
     /// Whether this is Linux: `syscalls`, `fs` and `tracepoints` need its kernel probes.
     linux: bool,
+    /// Whether this is macOS's own reader ([`Default`]; [`Self::as_macos`] in tests): the TCP
+    /// counters come through the root helper when there is one. Modules with a scripted reader
+    /// act the same on every system.
+    macos: bool,
     /// `[modules.kperf.tracepoints] allow`.
     tracepoints: Vec<String>,
 }
@@ -360,7 +366,9 @@ struct TickCounts {
 
 impl Default for KperfModule {
     fn default() -> Self {
-        Self::with_readers(os_reader(), os_socket_reader())
+        let mut m = Self::with_readers(os_reader(), os_socket_reader());
+        m.macos = cfg!(target_os = "macos");
+        m
     }
 }
 
@@ -412,6 +420,7 @@ impl KperfModule {
             runq_scope: section.runq_scope,
             sections: section.sections,
             probes: Mutex::new(probes::Probes::default()),
+            tcp_stats: Mutex::new(probes::TcpStats::default()),
             reader: Mutex::new(reader),
             quality: Mutex::new(quality::Quality::default()),
             socket_reader: Mutex::new(socket_reader),
@@ -434,6 +443,7 @@ impl KperfModule {
             capture_max: DEFAULT_CAPTURE_MAX,
             live: Mutex::new(live::LiveState::default()),
             linux: cfg!(target_os = "linux"),
+            macos: false,
             tracepoints: DEFAULT_TRACEPOINTS.map(str::to_owned).to_vec(),
         }
     }
@@ -441,7 +451,20 @@ impl KperfModule {
     /// As on Linux, whatever this system is: tests of the probe sections on any system.
     pub fn as_linux(mut self) -> Self {
         self.linux = true;
+        self.macos = false;
         self
+    }
+
+    /// As on macOS, whatever this system is: tests of the root helper's TCP counters.
+    pub fn as_macos(mut self) -> Self {
+        self.linux = false;
+        self.macos = true;
+        self
+    }
+
+    /// Whether the TCP counters should come through the root helper (macOS, `net` not off).
+    fn wants_tcp_stats(&self) -> bool {
+        self.macos && self.sections.net != Mode::Off
     }
 
     /// The step 10 probes the logged sections want, with their options.
@@ -481,6 +504,20 @@ impl KperfModule {
     /// The system's counters, without touching health (live views read between ticks).
     fn read_counters(&mut self) -> Snapshot {
         let mut snap = (self.reader.get_mut().unwrap_or_else(|p| p.into_inner()))();
+        let tcpstat = self
+            .tcp_stats
+            .get_mut()
+            .unwrap_or_else(|p| p.into_inner())
+            .read();
+        if let Some(bytes) = tcpstat {
+            let [sent, resent, drops, timeouts] = macos::parse_tcpstat(&bytes);
+            if sent.is_some() {
+                snap.tcp_out_segs = sent;
+                snap.tcp_retrans_segs = resent;
+                snap.tcp_connect_fails = drops;
+                snap.tcp_timeouts = timeouts;
+            }
+        }
         snap.interfaces =
             select_interfaces(std::mem::take(&mut snap.interfaces), self.max_interfaces);
         snap.disks = select_disks(std::mem::take(&mut snap.disks), MAX_DISKS);
@@ -554,6 +591,13 @@ impl KperfModule {
         let Some((host, now)) = self.ctx.as_ref().map(|c| (c.probes.clone(), c.now())) else {
             return;
         };
+        let wants_tcp_stats = self.wants_tcp_stats();
+        self.tcp_stats
+            .get_mut()
+            .unwrap_or_else(|p| p.into_inner())
+            .sync(host.as_deref(), wants_tcp_stats);
+        // macOS's host is the root helper, with `tcp_stats` only: the kernel probes see none.
+        let host = host.filter(|_| !self.macos);
         let (runq, retrans) = self.wanted_probes();
         self.probes().sync(host.as_deref(), runq, retrans);
         let (want_perf, want_drops) = self.wanted_perf();
@@ -725,9 +769,10 @@ impl KperfModule {
 
     /// Take a reading as the baseline for the next interval.
     fn baseline(&mut self, now: SystemTime) {
+        // Probes first: the first reading already has the root helper's TCP counters.
+        self.sync_probes();
         let snap = self.read();
         self.prev = Some((now, snap));
-        self.sync_probes();
         if self.hosts {
             if let Some(warning) = self.read_sockets(true) {
                 if self.health == ModuleHealth::Healthy {
@@ -879,6 +924,9 @@ impl Module for KperfModule {
         } else {
             Vec::new()
         };
+        if self.wants_tcp_stats() {
+            self.manifest.needs.privileges.push(Privilege::RootCounters);
+        }
         self.sync_probes();
         Ok(Reload::Live)
     }
@@ -895,6 +943,10 @@ impl Module for KperfModule {
         self.paused = true;
         self.prev = None;
         self.probes().close();
+        self.tcp_stats
+            .get_mut()
+            .unwrap_or_else(|p| p.into_inner())
+            .close();
         self.close_perf();
         self.live_state().close();
         self.quality().clear();
@@ -913,6 +965,10 @@ impl Module for KperfModule {
         self.prev = None;
         self.checks.clear();
         self.probes().close();
+        self.tcp_stats
+            .get_mut()
+            .unwrap_or_else(|p| p.into_inner())
+            .close();
         self.close_perf();
         self.live_state().close();
         self.quality().clear();
@@ -976,6 +1032,11 @@ impl Module for KperfModule {
                 "tcp_retransmit": retrans_probe.describe(),
                 "perf": perf_state.perf.state.describe(),
                 "skb_drop": perf_state.drops.state.describe(),
+                "tcp_stats": match self.tcp_stats.lock().unwrap_or_else(|p| p.into_inner()).state() {
+                    // scribed runs as root (or not as `[daemon] user`): sysctl answers directly.
+                    probes::ProbeState::NoHost => "no root helper: read directly".to_owned(),
+                    state => state.describe(),
+                },
             },
             "perf": self.perf,
             "perf_cgroups": self.perf_cgroups,
@@ -1301,7 +1362,12 @@ impl Live for KperfModule {
                 notes: vec!["kperf is paused (scribed is hibernating)".into()],
             });
         }
-        let host = self.ctx.as_ref().and_then(|c| c.probes.clone());
+        // macOS's host is the root helper (`tcp_stats` only): live probes see none.
+        let host = self
+            .ctx
+            .as_ref()
+            .and_then(|c| c.probes.clone())
+            .filter(|_| !self.macos);
         let perf_on = self.perf;
         let hardware = self.perf_hardware == PerfHardware::Auto;
         let cgroups = self.perf_cgroups.clone();

@@ -1,6 +1,15 @@
 //! macOS parsers, from byte fixtures laid out at the SDK's offsets.
 
+use std::sync::Arc;
+use std::time::Duration;
+
+use scribe_core::Clock;
+use scribe_module_api::probe::TCP_STATS;
+use scribe_module_api::{ConfigDoc, Module, Privilege, ProbeError, ProbeReading, Source};
 use scribe_module_kperf::macos::{parse_iflist2, parse_tcpstat, parse_udpstat, snapshot_from};
+use scribe_module_kperf::{KperfModule, Snapshot};
+use scribe_test_support::clock::FakeClock;
+use scribe_test_support::modules::{module_context, FakeProbeHost, RecordingEmitter};
 
 fn put32(b: &mut [u8], at: usize, v: u32) {
     b[at..at + 4].copy_from_slice(&v.to_ne_bytes());
@@ -172,4 +181,111 @@ mod system {
             .flatten())
         .is_none());
     }
+}
+
+/// A `struct tcpstat` as root sees it: `sent` segments, `resent` of them again.
+fn tcpstat(sent: u32, resent: u32) -> Vec<u8> {
+    let mut b = vec![0u8; 512];
+    put32(&mut b, 0, 9); // connection attempts
+    put32(&mut b, 16, 2); // connect drops
+    put32(&mut b, 60, sent);
+    put32(&mut b, 72, resent);
+    b
+}
+
+/// kperf as on macOS, run as `[daemon] user`: its own sysctl reads give no TCP counters (zeros,
+/// read as none), only UDP.
+fn unprivileged(
+    config: &str,
+    probes: Option<&FakeProbeHost>,
+) -> (KperfModule, FakeClock, Arc<RecordingEmitter>) {
+    let mut m = KperfModule::with_reader(Box::new(|| Snapshot {
+        udp_rcvbuf_errors: Some(0),
+        ..Snapshot::default()
+    }))
+    .as_macos();
+    m.configure(&ConfigDoc::new(config)).unwrap();
+    let clock = FakeClock::at_unix(1_800_000_000);
+    let (mut ctx, emitter) = module_context(&clock);
+    ctx.probes = probes.map(|p| Arc::new(p.clone()) as _);
+    m.start(ctx).unwrap();
+    (m, clock, emitter)
+}
+
+fn value(emitter: &RecordingEmitter, name: &str) -> Option<f64> {
+    emitter
+        .metrics()
+        .iter()
+        .find(|s| s.name == name && s.labels.is_empty())
+        .map(|s| s.value)
+}
+
+#[test]
+fn tcp_counters_come_from_the_root_helper() {
+    let probes = FakeProbeHost::default();
+    probes.queue(TCP_STATS, ProbeReading::Raw(tcpstat(10_000, 10)));
+    probes.queue(TCP_STATS, ProbeReading::Raw(tcpstat(16_000, 70)));
+    let (mut m, clock, emitter) = unprivileged("", Some(&probes));
+    assert!(m
+        .manifest()
+        .needs
+        .privileges
+        .contains(&Privilege::RootCounters));
+    let opened: Vec<String> = probes.opened().into_iter().map(|(n, _)| n).collect();
+    assert_eq!(opened, [TCP_STATS], "the helper's host serves nothing else");
+    clock.advance(Duration::from_secs(60));
+    m.tick(clock.now());
+    assert_eq!(value(&emitter, "kperf.tcp_out_segs"), Some(100.0));
+    assert_eq!(value(&emitter, "kperf.tcp_retrans_segs"), Some(1.0));
+    assert_eq!(value(&emitter, "kperf.tcp_retrans_ratio"), Some(0.01));
+    assert_eq!(m.details().unwrap()["probes"]["tcp_stats"], "loaded");
+    m.pause();
+    assert_eq!(probes.open_now(), 0, "hibernation closes it");
+}
+
+#[test]
+fn without_the_helper_or_with_net_off_nothing_is_asked() {
+    // No helper (scribed runs as root and reads sysctl itself): no TCP counters from it.
+    let (mut m, clock, emitter) = unprivileged("", None);
+    clock.advance(Duration::from_secs(60));
+    m.tick(clock.now());
+    assert_eq!(value(&emitter, "kperf.tcp_out_segs"), None);
+    assert_eq!(
+        m.details().unwrap()["probes"]["tcp_stats"],
+        "no root helper: read directly"
+    );
+    // net off: no privilege declared, the probe isn't opened.
+    let probes = FakeProbeHost::default();
+    let (m, _, _) = unprivileged("[modules.kperf.sections]\nnet = \"off\"\n", Some(&probes));
+    assert!(!m
+        .manifest()
+        .needs
+        .privileges
+        .contains(&Privilege::RootCounters));
+    assert!(probes.opened().is_empty());
+    // Not on macOS: never declared.
+    let mut linux = KperfModule::with_reader(Box::new(Snapshot::default)).as_linux();
+    linux.configure(&ConfigDoc::new("")).unwrap();
+    assert!(!linux
+        .manifest()
+        .needs
+        .privileges
+        .contains(&Privilege::RootCounters));
+}
+
+#[test]
+fn a_refused_or_failing_helper_leaves_the_direct_reading() {
+    let probes = FakeProbeHost::default();
+    probes.refuse(TCP_STATS, ProbeError::Unavailable("helper gone".into()));
+    let (mut m, clock, emitter) = unprivileged("", Some(&probes));
+    clock.advance(Duration::from_secs(60));
+    m.tick(clock.now());
+    assert_eq!(value(&emitter, "kperf.tcp_out_segs"), None);
+    assert_eq!(
+        value(&emitter, "kperf.udp_rcvbuf_errors"),
+        Some(0.0),
+        "the rest still logs"
+    );
+    let state = m.details().unwrap()["probes"]["tcp_stats"].clone();
+    assert!(state.as_str().unwrap().contains("helper gone"), "{state}");
 }

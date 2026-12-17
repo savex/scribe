@@ -11,9 +11,10 @@
 //!
 //! `runqlat` failing to open where there is a host (no eBPF, no capabilities, an old kernel) is a
 //! health warning; kperf goes on without it. Without `tcp_retransmit` the socket counters stand
-//! in, without a warning. Systems without a probe host (macOS, Windows) have neither, silently. Probes are closed while hibernating and opened again on waking.
+//! in, without a warning. Systems without a probe host (macOS, Windows) have neither, silently; macOS's
+//! host (the root helper) serves only `tcp_stats` ([`TcpStats`]). Probes are closed while hibernating and opened again on waking.
 
-use scribe_module_api::probe::{HISTOGRAM_BUCKETS, RUNQLAT, TCP_RETRANSMIT};
+use scribe_module_api::probe::{HISTOGRAM_BUCKETS, RUNQLAT, TCP_RETRANSMIT, TCP_STATS};
 use scribe_module_api::{Probe, ProbeHost, ProbeOptions, ProbeReading, Retransmit};
 
 use crate::snapshot::Sample;
@@ -255,4 +256,67 @@ pub fn histogram_samples(slots: &[u64]) -> Vec<Sample> {
         });
     }
     out
+}
+
+/// macOS: `struct tcpstat` through the root helper (step 12). macOS 27 shows it to root only, so
+/// scribed running as `[daemon] user` reads zeros itself; with the helper's probe open, the TCP
+/// counters (segments sent and retransmitted, connect drops, timeouts) come from it instead.
+#[derive(Default)]
+pub struct TcpStats {
+    probe: Option<Box<dyn Probe>>,
+    state: ProbeState,
+}
+
+impl TcpStats {
+    /// Opens the probe when `wanted` and closed, closes it when not. Without a host (scribed runs
+    /// as root, or not on macOS) nothing opens and the counters come from `sysctl` directly.
+    pub fn sync(&mut self, host: Option<&dyn ProbeHost>, wanted: bool) {
+        if !wanted {
+            self.close();
+            return;
+        }
+        if self.probe.is_some() {
+            return;
+        }
+        let Some(host) = host else {
+            self.state = ProbeState::NoHost;
+            return;
+        };
+        match host.open(TCP_STATS, &ProbeOptions::default()) {
+            Ok(p) => {
+                self.probe = Some(p);
+                self.state = ProbeState::Loaded;
+            }
+            Err(e) => self.state = ProbeState::Failed(e.to_string()),
+        }
+    }
+
+    pub fn close(&mut self) {
+        self.probe = None;
+        self.state = ProbeState::Off;
+    }
+
+    pub fn state(&self) -> &ProbeState {
+        &self.state
+    }
+
+    /// The struct, when the probe is open and answers; a failed read keeps the probe open and
+    /// says why in the state (the helper may come back), and the counters read directly stand.
+    pub fn read(&mut self) -> Option<Vec<u8>> {
+        let result = self.probe.as_mut()?.read();
+        match result {
+            Ok(ProbeReading::Raw(bytes)) => {
+                self.state = ProbeState::Loaded;
+                Some(bytes)
+            }
+            Ok(other) => {
+                self.state = ProbeState::Failed(format!("unexpected reading {other:?}"));
+                None
+            }
+            Err(e) => {
+                self.state = ProbeState::Failed(e.to_string());
+                None
+            }
+        }
+    }
 }

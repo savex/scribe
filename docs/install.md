@@ -61,8 +61,8 @@ sudo scripts/install/macos.sh install
 ```
 
 Either way, scribed starts under launchd, opens packet capture and continues as the hidden user
-`_scribe`; a small helper stays root only to open the capture device and look up which program owns
-a connection. Data goes to `/Library/Application Support/scribe/data`.
+`_scribe`; a small helper stays root only to open the capture device, look up which program owns
+a connection and read the TCP counters macOS shows to root only (for `kperf`). Data goes to `/Library/Application Support/scribe/data`.
 
 **Upgrading from a release where scribed ran as root:** your config is kept, so scribed keeps
 running as root until you move the data and set the user (the installer prints this too):

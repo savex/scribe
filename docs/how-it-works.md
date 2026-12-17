@@ -92,7 +92,8 @@ batches), and none were lost at either rate.
 - **Rights are dropped** where the system allows: on Linux the service runs in a systemd sandbox
   as the user `scribe` with only the capture rights; on Windows it runs as its own service account,
   not SYSTEM; on macOS it runs as the user `_scribe`, with a small root helper that only opens the
-  capture device and reads which program owns a connection.
+  capture device, reads which program owns a connection and, for `kperf`, copies the system TCP
+  counters that macOS shows to root only.
 - **Files are private.** scribed creates its database, spool and logs readable only by itself and
   its group.
 

@@ -4,8 +4,10 @@
 //! and gives back a [`Probe`] that the module reads without privileges. Dropping the probe
 //! detaches it.
 //!
-//! The daemon offers a host only to modules whose manifest declares [`Privilege::Bpf`]
-//! ([`crate::Privilege`]), and only on systems with one (Linux).
+//! The daemon offers a host only to modules whose manifest declares [`Privilege::Bpf`] or
+//! [`Privilege::RootCounters`] ([`crate::Privilege`]), and only on systems with one: Linux (the
+//! eBPF and perf probes below), and macOS with the root helper of the privilege split
+//! ([`TCP_STATS`] only).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -45,7 +47,13 @@ pub const PROC_EVENTS: &str = "proc_events";
 /// as `<subsystem>:<name>`; one that couldn't be opened gives `missing/<subsystem>:<name>` with
 /// the OS error number.
 pub const TRACEPOINTS: &str = "tracepoints";
-/// The probes a host knows.
+/// macOS: the system's `struct tcpstat` (`sysctl net.inet.tcp.stats`) as the kernel gives it, read
+/// by the root helper ([`ProbeReading::Raw`]); macOS 27 shows it to root only. Not in [`PROBES`]:
+/// only the macOS host serves it.
+pub const TCP_STATS: &str = "tcp_stats";
+/// Largest [`ProbeReading::Raw`] a host hands over (a `struct tcpstat` is under 1 KiB).
+pub const MAX_RAW: usize = 4096;
+/// The probes the Linux host knows.
 pub const PROBES: [&str; 9] = [
     RUNQLAT,
     TCP_RETRANSMIT,
@@ -92,6 +100,9 @@ pub enum ProbeReading {
     /// events for [`PERF`]. A count missing from one reading has no value this time (a perf group
     /// that ran under 10 % of the time).
     Counters(BTreeMap<String, u64>),
+    /// A kernel struct as the system gives it ([`TCP_STATS`]), at most [`MAX_RAW`] bytes; the
+    /// module parses it, the privileged side only copies it.
+    Raw(Vec<u8>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -26,6 +26,9 @@ pub struct RecordKind {
 pub enum Privilege {
     Bpf,
     Perfmon,
+    /// Counters the system shows to root only (macOS 27's `struct tcpstat`), read by the root
+    /// helper through the probe host ([`crate::probe::TCP_STATS`]).
+    RootCounters,
     EtwProvider(&'static str),
 }
 

@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), without the macOS root helper; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) done 2026-12-16 (CI green), its cgroup counters done 2026-12-16 (CI green), step 7's live view done 2026-12-16 (CI green), step 8's captures done 2026-12-16 (CI green), step 9's `cpu`, `mem` and `disk` done 2026-12-16 (CI green), step 10's kernel probes done 2026-12-16 (CI green on the kernel matrix), step 11's summary implemented 2026-12-16 (CLI; the TUI and desktop pages come with phase 16) (sections and `off` / `demand` / `log` were already there from step 1) (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), the macOS root helper in step 12; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) done 2026-12-16 (CI green), its cgroup counters done 2026-12-16 (CI green), step 7's live view done 2026-12-16 (CI green), step 8's captures done 2026-12-16 (CI green), step 9's `cpu`, `mem` and `disk` done 2026-12-16 (CI green), step 10's kernel probes done 2026-12-16 (CI green on the kernel matrix), step 11's summary done 2026-12-16 (CI green; the TUI and desktop pages come with phase 16), step 12's macOS root helper for `tcpstat` done 2026-12-16 (root test passed locally) (sections and `off` / `demand` / `log` were already there from step 1) (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -1006,3 +1006,27 @@ check came with step 1; this step adds the live stream and opening on demand.
 - **Checked:** the counters from fixed samples (missing stays missing, `(other)` is never top,
   weighted median, slowest resolver), the live view (first frame empty, off note, series),
   logging (demand only; `summary = "off"`; `demand` refused), the CLI table.
+
+**Step 12 (2026-12-16):** the macOS root helper serves `struct tcpstat` (step 1's decision, moved
+out of step 4).
+
+- **Helper:** a fourth request `TcpStats` without input: `sysctlbyname("net.inet.tcp.stats")` as
+  root, the bytes copied back (at most `MAX_RAW`, 4 KiB; `struct tcpstat` is under 1 KiB). The
+  helper parses nothing.
+- **To the module:** through the probe host, as on Linux, rather than a new channel: probe
+  `tcp_stats` giving `ProbeReading::Raw`, served by `HelperClient::probe_host` (the daemon passes
+  it as `ServeOptions::probes` when the helper runs, i.e. started as root with `[daemon] user`).
+  Modules get it by declaring the new `Privilege::RootCounters`; kperf does on macOS with `net`
+  not `off`. The helper's host knows nothing else (`Unknown`), so on macOS kperf hands it to no
+  other probe (runq, perf, step 10's): those keep "not on this system".
+- **kperf:** opens `tcp_stats` before the first reading, then each reading (ticks and live views)
+  takes sent, retransmitted, connect drops and timeouts from it when it parses (`parse_tcpstat`;
+  zeros still mean none). A refused open or failing read leaves the direct `sysctl` values (zeros
+  → none as before) and says why in `scribe kperf status` (`probes.tcp_stats`: `loaded`, `failed:
+  …`, `no root helper: read directly` when scribed runs as root or by hand); closed on
+  hibernation.
+- **Checked:** the protocol with a fake root side (struct handed over, oversized and failing
+  answers, unknown probes refused); kperf with a fake host (rates from the helper's struct, nothing
+  asked with `net = "off"` or off macOS, a refused helper keeps the rest logging); the real helper
+  as root (`helper::the_root_helper_reads_tcp_statistics`, ignored; Sensor tests run it on macOS;
+  passed locally with sudo on macOS 27.2, 2026-12-16).

@@ -11,6 +11,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- kperf step 12: on macOS, scribed running as `_scribe` gets the system TCP counters (shown to root
+  only) from its root helper, so they are logged again; `scribe kperf status` shows the source
+  under `tcp_stats`. Module API: probe `tcp_stats`, `ProbeReading::Raw`, `Privilege::RootCounters`.
 - kperf summary (step 11): `scribe kperf summary [--watch]` shows up to three counters from
   each section (the `summary` live view, also for captures); `summary = "log"` (default) stores
   them every interval as `kperf.summary {section, counter}` for the sections on demand.
