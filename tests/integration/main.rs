@@ -8,6 +8,8 @@ mod api;
 #[cfg(unix)]
 mod cli;
 mod daemon;
+#[cfg(unix)]
+mod elevation;
 mod enrich;
 mod load;
 mod storage;

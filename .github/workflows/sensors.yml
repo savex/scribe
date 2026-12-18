@@ -126,6 +126,26 @@ jobs:
         # Alone in its process: the test drops the privileges of the whole test binary.
         run: sudo "${{ steps.build.outputs.daemon }}" --ignored --exact service::privileges_keeper_restarts_capture_as_a_user
 
+      - name: polkit elevation (Linux, ui-spec 2.4)
+        # scribed asks the runner's polkitd about a control call from a user outside scribe-admin:
+        # refused without a rule (no agent to ask), allowed with a test rule, audited with
+        # elevated=polkit. After the package checks, which want no policy file left behind.
+        if: runner.os == 'Linux'
+        run: |
+          dpkg -s polkitd >/dev/null 2>&1 || { sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends polkitd; }
+          sudo install -m 0644 packaging/linux/io.github.savex.scribe.policy /usr/share/polkit-1/actions/
+          id -u scribe-polkit-test >/dev/null 2>&1 || sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin scribe-polkit-test
+          sudo systemctl restart polkit
+          bin=$(cargo test -p scribe-tests --test integration --no-run --locked --message-format=json \
+            | jq -r 'select(.reason == "compiler-artifact" and .target.name == "integration" and .executable != null) | .executable')
+          sudo "$bin" --ignored --exact elevation::polkit::polkit_decides_a_control_call_from_a_scribe_member
+
+      - name: polkit elevation clean-up (Linux)
+        if: always() && runner.os == 'Linux'
+        run: |
+          sudo rm -f /usr/share/polkit-1/actions/io.github.savex.scribe.policy /etc/polkit-1/rules.d/49-scribe-polkit-test.rules
+          ! id -u scribe-polkit-test >/dev/null 2>&1 || sudo userdel scribe-polkit-test
+
   # The eBPF sensor on each kernel of the matrix: virtme-ng boots an Ubuntu mainline build under KVM
   # with the runner's filesystem as a copy-on-write root, so the test binaries built here run as root
   # in the guest (scripts/ci/kernel-check.sh). 5.8 is the oldest supported on x86_64.

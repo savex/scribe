@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  The Authorization Services right for scribe control calls (ui-spec 2.4): what the rule
+  authenticate-admin asks (an administrator's name and password), kept 5 minutes for the program
+  that asked. scribe tui obtains it and sends it with the call; scribed checks it. Written by the
+  .pkg and scripts/install/macos.sh with
+    security authorizationdb write io.github.savex.scribe.control < this file
+  and removed on uninstall. Members of scribe-admin and root are never asked.
+-->
+<plist version="1.0">
+<dict>
+  <key>class</key>
+  <string>user</string>
+  <key>group</key>
+  <string>admin</string>
+  <key>authenticate-user</key>
+  <true/>
+  <key>shared</key>
+  <false/>
+  <key>timeout</key>
+  <integer>300</integer>
+  <key>allow-root</key>
+  <true/>
+  <key>session-owner</key>
+  <false/>
+  <key>comment</key>
+  <string>Control scribe (mode, hibernate, baseline, alerts, reset): an administrator's password, kept 5 minutes.</string>
+  <key>version</key>
+  <integer>1</integer>
+</dict>
+</plist>

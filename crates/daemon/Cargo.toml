@@ -61,6 +61,7 @@ tracing-appender.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 scribe-sensor-linux.workspace = true
 tracing-journald.workspace = true
+zbus.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 tracing-oslog.workspace = true

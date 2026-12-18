@@ -9,6 +9,8 @@
 #     (_scribe's), /Library/Logs/scribe; the config from /usr/local/share/scribe/scribe.toml only
 #     if there is none yet (upgrades keep it: one without `user = "_scribe"` keeps running as
 #     root, see scripts/install/macos.sh for the move)
+#   - the Authorization Services right io.github.savex.scribe.control (control calls after an
+#     administrator's password, ui-spec 2.4)
 #   - the LaunchDaemon loaded and running (the LaunchAgent for `scribe notify` is loaded by each
 #     user: launchctl bootstrap gui/$(id -u) /Library/LaunchAgents/io.github.savex.scribe-notify.plist)
 set -euo pipefail
@@ -82,6 +84,10 @@ else
 fi
 # /var/run is emptied at boot: scribed creates /var/run/scribe with the scribe group itself.
 if [[ -d /var/run/scribe ]]; then chgrp scribe /var/run/scribe; fi
+
+# Control calls from scribe members after an administrator's password (ui-spec 2.4).
+security authorizationdb write io.github.savex.scribe.control <"$SHARE/io.github.savex.scribe.control.plist" >/dev/null ||
+  echo "scribe: could not add the authorization right io.github.savex.scribe.control" >&2
 
 launchctl bootstrap system "/Library/LaunchDaemons/$LABEL.plist"
 for _ in $(seq 30); do

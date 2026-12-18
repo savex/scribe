@@ -2646,6 +2646,7 @@ dependencies = [
  "tracing-oslog",
  "tracing-subscriber",
  "windows-service",
+ "zbus",
 ]
 
 [[package]]
@@ -3000,6 +3001,7 @@ dependencies = [
  "tokio",
  "tokio-stream",
  "tonic",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -33,6 +33,7 @@ LOGS=/var/log/scribe
 UNIT=/etc/systemd/system/scribed.service
 USER_UNIT=/etc/systemd/user/scribe-notify.service
 TMPFILES=/etc/tmpfiles.d/scribe.conf
+POLKIT=/usr/share/polkit-1/actions/io.github.savex.scribe.policy
 ACCOUNT=scribe
 
 DRY=""
@@ -127,11 +128,12 @@ install_scribed() {
   need_root install
   need_systemd
   [[ -n $DRY ]] || no_package
-  local bins unit user_unit config owner
+  local bins unit user_unit policy config owner
   bins=$(find_bins "$from")
   [[ -n $from ]] || check_fresh "$bins"
   unit=$(find_file "$bins" service/scribed.service packaging/linux/scribed.service)
   user_unit=$(find_file "$bins" service/scribe-notify.service packaging/linux/scribe-notify.service)
+  policy=$(find_file "$bins" service/io.github.savex.scribe.policy packaging/linux/io.github.savex.scribe.policy)
   config=$(find_file "$bins" scribe.toml config/scribe.toml)
   say "installing $("$bins/scribed" --version) from $bins"
 
@@ -189,6 +191,13 @@ install_scribed() {
   run install -d -m 0755 "$(dirname "$USER_UNIT")"
   run install -m 0644 -o root -g root "$user_unit" "$USER_UNIT"
   run systemctl daemon-reload
+
+  # Control calls from scribe members after an administrator's password (ui-spec 2.4); polkit
+  # reads new policy files by itself.
+  say "polkit action $POLKIT"
+  run install -d -m 0755 "$(dirname "$POLKIT")"
+  run install -m 0644 -o root -g root "$policy" "$POLKIT"
+
   run systemctl enable --now scribed
 
   if [[ -z $DRY ]]; then
@@ -201,7 +210,7 @@ install_scribed() {
   fi
   say "scribed is running as ${owner}"
   echo "    status:        scribe status   (as root, or a member of the scribe group)"
-  echo "    give access:   usermod -aG scribe <name>   (scribe-admin for control calls)"
+  echo "    give access:   usermod -aG scribe <name>   (control calls: an administrator's password through polkit, or scribe-admin)"
   echo "    notifications: systemctl --user enable --now scribe-notify   (as each desktop user)"
 }
 
@@ -220,7 +229,7 @@ uninstall_scribed() {
   if [[ -n $DRY ]] || systemctl list-unit-files scribed.service >/dev/null 2>&1; then
     run systemctl disable --now scribed || true
   fi
-  run rm -f "$UNIT" "$USER_UNIT" "$TMPFILES"
+  run rm -f "$UNIT" "$USER_UNIT" "$TMPFILES" "$POLKIT"
   [[ -n $DRY || -d /run/systemd/system ]] && run systemctl daemon-reload
   run rm -f "$BIN/scribed" "$BIN/scribe"
   if [[ -n $purge ]]; then

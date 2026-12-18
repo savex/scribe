@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  scribe control calls (ui-spec 2.4): scribed asks polkit about this action when a user outside
+  root and the scribe-admin group makes one (mode, hibernate, wake up, reset, baseline edits,
+  acknowledge, captures). An administrator's password, kept 5 minutes. Members of scribe-admin and
+  root are never asked. To turn it off, return polkit.Result.NO for this action in a rule under
+  /etc/polkit-1/rules.d/.
+  The owner annotation lets scribed ask after it left root ([daemon] user = "scribe"); a scribed
+  running as another user needs that user here.
+-->
+<policyconfig>
+  <vendor>scribe</vendor>
+  <vendor_url>https://github.com/savex/scribe</vendor_url>
+  <action id="io.github.savex.scribe.control">
+    <description>Control scribe (mode, hibernate, baseline, alerts, reset)</description>
+    <message>Authentication is required to control scribe</message>
+    <defaults>
+      <allow_any>auth_admin_keep</allow_any>
+      <allow_inactive>auth_admin_keep</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.owner">unix-user:scribe</annotate>
+  </action>
+</policyconfig>

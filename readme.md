@@ -144,7 +144,8 @@ scribed --config /etc/scribe/scribe.toml   # run until stopped
 ```
 
 Daily use (`scribe` talks to `scribed` over a local socket; members of the `scribe` group may read,
-root and `scribe-admin` may also change things):
+root and `scribe-admin` may also change things, `scribe` members from `scribe tui` after an
+administrator's password):
 
 ```sh
 scribe status                       # is scribed running, and how busy is it?

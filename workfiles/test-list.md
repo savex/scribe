@@ -195,6 +195,7 @@ Grouped by area. Rows that cover many existing tests list the test names in the 
 | FUN-D06 | `hibernate_is_capped_and_alerts` | `--for` capped by `max_hibernate`; `hibernated` alert; nothing recorded | `FakeClock` | < 10 ms | Phase 5 |
 | FUN-D07 | `strict_modes_refuse_writable_files` | Start refused for group / other-writable config, `data_dir`, `file:` credential | Temp dir | < 10 ms | Phase 5 (Unix) |
 | FUN-D08 | `audit_chain_detects_tampering` | Sequence + `prev_hmac` catch a deleted and an edited row | Temp dir | 20 ms | Phase 5 |
+| FUN-D09 | `elevation::every_system_has_its_authoriser`; Linux `elevation::polkit::*` (2); macOS `elevation::macos::*` (2, plus one ignored: securityd takes ~5 s on a made-up form and slows the trust-store tests, run in the manual checklist) | What scribed makes of the OS's answers (ui-spec 2.4): polkit authorized / challenge without an agent / dismissed / no; the `unix-process` subject (pid, start time, uid; none without pid or start time); Authorization results; an external form of the wrong length refused before asking (ignored: a made-up form refused by securityd without a prompt) | In memory | < 10 ms | Exists (phase 16 step 3) |
 
 **CLI and local API**
 
@@ -208,6 +209,7 @@ Grouped by area. Rows that cover many existing tests list the test names in the 
 | FUN-API02 | `socket::oversized_messages_are_refused_and_the_server_keeps_serving`, `many_clients_are_served_at_once`, stale / live socket handling, `bind_leaves_the_socket_open_to_its_group` | Oversized messages cut off; concurrent clients; live socket refused, stale one replaced; the socket `0660` with the `scribe` group, its folder `0750` | Temp socket | 0.1 s | Exists (slow-call and stream caps set in `limits`, not exercised) |
 | FUN-API03 | `module-url api::*` (3) | URL module service: defaults and caps, host normalised, identity required; `scribe url` output | In memory | < 10 ms | Exists |
 | FUN-API03 | `export_streams_to_the_caller` | Export streamed; daemon never writes a client path | Temp socket | 50 ms | Phase 10 |
+| FUN-API04 | `elevation::*` (11) | The access policy's elevation with fake authorisers (ui-spec 2.4): root and admin members never asked, read calls never ask, an OS yes gives `elevated=…`, every refusal kind as `permission denied` with `scribe-elevation` metadata, no authoriser as before, the proof handed over and an oversized one refused unasked, a UAC-elevated Administrator noted, no identity unauthenticated; `/proc/<pid>/stat` start time (field 22 after the last `)`), recorded at connect on Linux | In memory | < 10 ms | Exists (phase 16 step 3) |
 
 **Enrichment and sensors (decoding only)**
 
@@ -298,6 +300,7 @@ Grouped by area. Rows that cover many existing tests list the test names in the 
 | FUN-UI04 | `ui::*` (14) | Keys to requests: mode countdown then `SetMode`, view switches, refusals up front (reader, no change, not connected), alerts / programs / hosts keys, pages, kperf keys only on its page, an alert burst costs one redraw per interval | `FakeClock` | < 10 ms | Exists |
 | FUN-UI05 | `conn::*` (4) | Back-off 1, 2, 5 s; another `api_version` named; missing daemon unreachable; the driver reconnects after a restart and follows the alert stream again, refuses actions while away | Temp socket, `MockApiServer` | 0.5 s | Exists |
 | FUN-UI06 | `scribe-cli` `tui::every_screen_matches_the_expected_one`, `the_typical_screen_has_its_parts_where_the_mockup_has_them`, `small_terminals_drop_columns_and_shrink_the_summary`, `ascii_leaves_only_ascii` | `scribe tui` on ratatui's `TestBackend`: every page of every mock scenario equals its screen in `testdata/ui/tui/` (written by `scripts/gen-tui-screens.sh`), parts where the mockup has them, flags column under 80 columns, 2-line summary under 24 rows, list rows follow the height, tiny terminals don't panic, `--ascii` leaves only ASCII | In memory, `FakeClock`, reads repo | 0.2 s | Exists |
+| FUN-UI08 | `elevation::*` (6) | Elevation in `scribe-ui-core` (ui-spec 2.4): how each system elevates a user outside the admin group (polkit with the policy file, Authorization Services in a GUI session, an elevated terminal on Windows); "asking…" for control switches and actions only when they elevate; the Keys page line; dismissed / denied / no-agent refusals keep the controls (no agent names `pkttyagent --process <pid>`), unavailable and older daemons' refusals make them read-only | In memory, `FakeClock` | < 10 ms | Exists (phase 16 step 3) |
 | FUN-UI07 | `scribe-cli` `tui::no_color_draws_without_colours_and_critical_items_are_red`, `terminal_keys_become_ui_keys`, `clicks_on_tabs_keys_and_rows`, `view_settings_are_remembered_in_the_users_config_folder`, `a_page_switch_and_its_countdown_show_in_the_status_bar`; `cli::parses_the_tui_flags`, `scribe::the_tui_without_a_terminal_says_what_to_use_and_exits_1` | Critical items red, `NO_COLOR` without colours and the same text; keys, Ctrl-C, Windows key releases ignored; clicks on tabs, key line and rows (select, open); `tui.toml` path per system, round trip, bad values read as defaults, freeze not kept; countdown in the status bar then applied; flags; no terminal → exit 1 | Temp dir, child process | 0.1 s | Exists |
 
 ### 5.3 Integration
@@ -325,6 +328,7 @@ Grouped by area. Rows that cover many existing tests list the test names in the 
 | INT-20 | `an_unclean_stop_is_audited_and_the_chain_verifies` | Two daemon runs → audit chain | Unclean stop audited; the chain of both runs verifies | Temp dir | 100 ms | Exists |
 | INT-21 | `load::a_short_load_run_stores_every_new_flow` | Load sensor → `serve_with` pipeline → SQLite, measured | 200 new flows in 1 s all stored; CPU and memory measured on Unix | Temp dir | 1.3 s | Exists (`tests/integration/load.rs`; full runs with `scribe-load`, [load-test.md](load-test.md)) |
 | INT-21b | `load::a_load_run_with_kperf_logs_its_sections`, `load::kperf_sections_are_checked` | `scribe-load --kperf`: kperf beside the load, only the sections asked for logged | Two virtual minutes at ×60: nothing lost, kperf metric rows stored; unknown sections and `default` with others refused | Temp dir | 2 s | Exists (`tests/integration/load.rs`, kperf spec 12.5) |
+| INT-23 | `elevation::*` (4), `ui::real::an_elevated_control_action_says_asking_then_what_happened` | `FakeSensor` → daemon with a fake authoriser → real socket → client / `scribe-ui-core` driver | An OS yes allowed and audited `elevated=polkit` with the connecting pid (root never asked); a refusal's kind and reason reach the client and the audit; the macOS proof travels in `scribe-authorization-bin` metadata (an oversized one refused); admin members never asked; through the driver: "asking", the no-agent hint without read-only controls, then the change | Temp dir + socket | 0.2 s | Exists (Unix; phase 16 step 3) |
 | INT-22 | `ui::real::list_processes_and_host_filters_on_a_running_daemon`, `ui::real::get_config_shows_the_running_config_without_secrets` | `FakeSensor` → daemon → SQLite → `ListProcesses`, `ListHosts` sort / filter / process, `GetConfig` | Per-program totals, sorts and pages, new hosts falling after a baseline edit, the five filters, invalid sort / filter refused; the config TOML with the webhook secret as `<set>` | Temp dir + socket | 0.1 s | Exists (Unix) |
 | INT-18 | → INT-09 | The test-side frame reader was replaced by the pcap sensor's replay in phase 6 | — | — | — | Merged into INT-09 |
 
@@ -373,13 +377,13 @@ from phase 5 it uses the real pipeline with `FakeSensor`, a temporary SQLite sta
 | Test approach section | Covered by |
 |---|---|
 | 3 Isolation doubles | All tags; rules in section 3 |
-| 4 UI | FUN-UI01 – UI07, INT-17, INT-22, SMK-16; browser tests in section 8 |
+| 4 UI | FUN-UI01 – UI08, INT-17, INT-22, INT-23, SMK-16; browser tests in section 8 |
 | 5.1 Decoding | FUN-E01 – E07, FUN-SN01 – SN04, SMK-13 |
 | 5.2 OS hookup | Section 8 (privileged) |
 | 6 Daemon | FUN-CF*, FUN-D*, FUN-M04, INT-02, INT-05 – INT-11, SCN-* |
 | 7 Storage | FUN-S*, FUN-SM*, INT-01, INT-03, INT-04, INT-15 |
 | 7a Modules | FUN-M01 – M08, INT-05 – INT-07, INT-09, SCN-17, SCN-23, SCN-27 |
-| 9 Security | FUN-D07, D08, FUN-CL04, FUN-API01 – 03, FUN-A02, A04, FUN-S11, INT-16 |
+| 9 Security | FUN-D07, D08, D09, FUN-CL04, FUN-API01 – 04, FUN-A02, A04, FUN-S11, INT-16, INT-23 |
 
 ## 7. Changes needed to reach this list
 
@@ -399,6 +403,7 @@ These stages keep their own time budgets (test approach section 11) and never bl
 | Stage | Tests | Budget |
 |---|---|---|
 | Privileged sensor conformance | `pcap_sensor_conforms` and `ebpf_sensor_conforms` (both pass in the Linux build container, kernel 6.18 arm64: `scripts/build/linux.sh run --privileged cargo test -p scribe-sensor-conformance --test functional -- --ignored`; the eBPF one checks pid and path of TLS, HTTP, TCP and UDP flows; both green on the Ubuntu x86_64 runner in Sensor tests run `45658825832`) and the native sensors on each OS (`etw_sensor_conforms` on the Windows runner: ETW alone, pid and path of each case, 5 s per event; `pcap_sensor_conforms` and `etw_sensor_with_npcap_conforms` (the Npcap mode: process, first bytes and flows over Npcap's loopback adapter; added 2026-12-17, green on the remote Windows PC with Npcap 1.10.7 three runs in a row after the join hold went from 1.5 s to 3 s, 5 s just after a start) there only with Npcap); Linux kernel matrix 5.8, 5.15, 6.1, 6.18 in job `kernels` (all green in run `45712541202`) (virtme-ng guests, `scripts/ci/kernel-check.sh`: eBPF and pcap conformance plus `service::privileges_keeper_restarts_capture_as_a_user`; pcap only on a kernel without BTF) | < 2 h |
+| Privileged elevation (Linux) | `elevation::polkit::polkit_decides_a_control_call_from_a_scribe_member` (integration, `#[ignore]`): scribed as root asks the runner's polkitd about `scribe mode` run as a plain test user; refused without a rule (no agent), allowed with a JavaScript rule, audited `elevated=polkit`. Sensor tests step *polkit elevation*; passed on the Linux PC (Ubuntu 24.04, polkit 124) on 2026-12-17. macOS's Authorization Services prompt: manual checklist in [status.md](status.md) | < 10 s |
 | End-to-end | `tests/e2e/` on installed packages | 1–2 days with the release checklist |
 | Fuzzing | `fuzz/` targets, 30 min each | < 2 h |
 | Performance, soak, volume | 1,000 connections/s; 24 h soak; 10M events | Before release |

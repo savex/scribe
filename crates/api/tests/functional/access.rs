@@ -13,6 +13,7 @@ fn caller(privileged: bool, groups: &[&str]) -> Caller {
         pid: Some(4242),
         privileged,
         groups: groups.iter().map(|g| (*g).to_owned()).collect(),
+        ..Caller::default()
     }
 }
 

@@ -52,6 +52,7 @@ fn request(r: ListRequest) -> tonic::Request<ListRequest> {
         pid: Some(1),
         privileged: false,
         groups: vec![],
+        ..Caller::default()
     });
     request
 }

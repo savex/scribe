@@ -3,6 +3,7 @@
 
 mod app;
 mod chain;
+mod elevation;
 #[cfg(unix)]
 mod helper;
 mod logging;

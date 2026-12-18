@@ -19,6 +19,13 @@ serde_json.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+] }
+
 [dev-dependencies]
 scribe-test-support = { workspace = true, features = ["mock-api"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }

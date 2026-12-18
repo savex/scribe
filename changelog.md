@@ -11,6 +11,23 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Elevation for control calls (phase 16 step 3, ui-spec 2.4): a user in the `scribe` group but
+  not in `scribe-admin` may change the mode, hibernate, edit the baseline, acknowledge alerts and
+  reset once the OS says yes. Linux: scribed asks polkit (`CheckAuthorization` over `zbus`) for
+  action `io.github.savex.scribe.control` about the calling process (pid, start time and uid from
+  the connection), so the user's polkit agent asks for an administrator's password
+  (`auth_admin_keep`); `scribe tui` names `pkttyagent --process <pid>` when no agent answered.
+  macOS: `scribe tui` obtains the Authorization Services right of the same name (an
+  administrator's password, kept 5 minutes) and sends its external form with the call, only to a
+  scribed run by root; scribed checks it without interaction. Windows: `scribe tui` tells whether
+  this terminal may control (SYSTEM, an elevated Administrator or `scribe-admin`) instead of
+  *unknown*. Root and `scribe-admin` are never asked. Audit records name how a call was elevated
+  (`elevated=polkit` / `authorization` / `uac`); a refusal carries its kind to the client
+  (`scribe-elevation` metadata). Additive: `API_VERSION` stays 1. The polkit policy ships in the
+  `.deb` / `.rpm`, the Linux archives and `scripts/install/linux.sh`; the right is written by the
+  `.pkg` and `scripts/install/macos.sh` and removed on uninstall. Tests: functional (fake
+  authorisers), INT-23 over the real socket, the privileged polkit test in Sensor tests (Linux),
+  a manual macOS checklist in `workfiles/status.md`; reviewed in `workfiles/security-review.md`.
 - `workfiles/linux-remote-host.md`: a Linux PC as a remote build and test host over SSH (key-only
   sshd, ufw, passwordless sudo, no sleep or automatic updates, toolchain), syncing with
   `git ls-files` through rsync, `linux.sh --native check` and the privileged tests there; first run
@@ -417,6 +434,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
 
 ### Fixed
+- `scribe_test_support::tmp::tempdir`: clippy `-D warnings` on Windows no longer fails on an unused
+  `mut` (only Unix sets the folder's mode).
 - scribed refused to start on a `data_dir` it had just created when started under umask `002`: it made
   the folder with the umask's mode (`0775`), then its own StrictModes check refused it. `data_dir` and
   the spool folder are now created `0750` whatever the umask (what the systemd unit's `UMask=0027`

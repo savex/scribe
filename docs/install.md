@@ -6,6 +6,10 @@ Installing sets up both, starts scribed at boot, and creates two groups:
 - `scribe`: members may read (`scribe status`, `hosts`, `alerts`).
 - `scribe-admin`: members may also change things (mode, known hosts, pause).
 
+Members of `scribe` may also change things from `scribe tui` after an administrator's password: the
+install adds the polkit policy (Linux) or the Authorization Services right (macOS) for that, and
+uninstalling removes it (see [Who may call what](api.md#who-may-call-what)).
+
 Downloads are on the [releases page](https://github.com/savex/scribe/releases). Check a download
 before you install it: see [Checking a download](../packaging/README.md#checking-a-download).
 

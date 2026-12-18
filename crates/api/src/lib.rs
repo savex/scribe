@@ -13,7 +13,10 @@ pub mod pb {
 
 #[cfg(feature = "server")]
 pub mod access;
+#[cfg(all(target_os = "macos", any(feature = "server", feature = "client")))]
+pub mod authorization;
 mod convert;
+pub mod elevation;
 pub mod limits;
 #[cfg(any(feature = "server", feature = "client"))]
 pub mod transport;

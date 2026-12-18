@@ -20,6 +20,10 @@ pub const BACKOFF: [Duration; 3] = [
 /// How long connecting and each call may take.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// How long an elevated control call may take: past scribed's own call limit (30 s), which holds
+/// its polkit prompt, so scribed's answer arrives first.
+pub const CONTROL_TIMEOUT: Duration = Duration::from_secs(40);
+
 /// The waits between attempts: each failure moves one step on, success starts again.
 #[derive(Debug, Clone)]
 pub struct Backoff {

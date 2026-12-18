@@ -108,14 +108,13 @@ pub async fn run(socket: &Path, args: &TuiArgs) -> Result<ExitCode, Failure> {
     let prefs_path = prefs::user_path();
     let settings = prefs::load(prefs_path.as_deref());
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let mut ui = Ui::new(
-        Flavor::Terminal,
-        clock.clone(),
-        settings,
-        access::detect(ADMIN_GROUP),
-    );
+    let access = access::detect(ADMIN_GROUP);
     let mut options = Options::new(socket.to_owned());
     options.clock = clock.clone();
+    // Outside the admin group: scribed asks polkit (Linux), or this program obtains the
+    // Authorization Services right (macOS), for each control call (ui-spec 2.4).
+    options.elevation = access.elevation();
+    let mut ui = Ui::new(Flavor::Terminal, clock.clone(), settings, access);
     let (handle, mut events) = driver::spawn(options);
     send(&handle, ui.start());
 

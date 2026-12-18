@@ -38,6 +38,7 @@ LABEL=io.github.savex.scribed
 DAEMON=/Library/LaunchDaemons/$LABEL.plist
 AGENT=/Library/LaunchAgents/io.github.savex.scribe-notify.plist
 SHARE=/usr/local/share/scribe
+RIGHT=io.github.savex.scribe.control
 PKG_ID=io.github.savex.scribe
 ACCOUNT=_scribe
 DATA="$SUPPORT/data"
@@ -167,12 +168,13 @@ install_scribed() {
     esac
   done
   need_root install
-  local bins daemon agent config
+  local bins daemon agent config right
   bins=$(find_bins "$from")
   [[ -n $from ]] || check_fresh "$bins"
   daemon=$(find_file "$bins" "service/$LABEL.plist" "packaging/macos/$LABEL.plist")
   agent=$(find_file "$bins" service/io.github.savex.scribe-notify.plist packaging/macos/io.github.savex.scribe-notify.plist)
   config=$(find_file "$bins" scribe.toml config/scribe.toml)
+  right=$(find_file "$bins" "service/$RIGHT.plist" "packaging/macos/$RIGHT.plist")
   say "installing $("$bins/scribed" --version) from $bins"
   if xattr -p com.apple.quarantine "$bins/scribed" >/dev/null 2>&1; then
     echo "    note: $bins/scribed is quarantined (downloaded from an archive, which isn't notarized:"
@@ -233,6 +235,14 @@ install_scribed() {
     run chgrp scribe /var/run/scribe
   fi
 
+  # Control calls from scribe members after an administrator's password (ui-spec 2.4).
+  say "authorization right $RIGHT"
+  if [[ -n $DRY ]]; then
+    echo "    security authorizationdb write $RIGHT < $right"
+  else
+    security authorizationdb write "$RIGHT" <"$right" >/dev/null 2>&1 || die "cannot add the authorization right $RIGHT"
+  fi
+
   say "launchd"
   run install -m 0644 -o root -g wheel "$daemon" "$DAEMON"
   run install -m 0644 -o root -g wheel "$agent" "$AGENT"
@@ -249,7 +259,7 @@ install_scribed() {
   fi
   say "scribed is running"
   echo "    status:        scribe status   (with sudo, or as a member of the scribe group)"
-  echo "    give access:   sudo dseditgroup -o edit -a <name> -t user scribe   (scribe-admin for control calls)"
+  echo "    give access:   sudo dseditgroup -o edit -a <name> -t user scribe   (control calls: an administrator's password in scribe tui, or scribe-admin)"
   echo "    notifications: launchctl bootstrap gui/\$(id -u) $AGENT   (as each desktop user)"
 }
 
@@ -269,6 +279,9 @@ uninstall_scribed() {
     unloaded
   fi
   run rm -f "$DAEMON" "$AGENT" "$BIN/scribed" "$BIN/scribe"
+  if [[ -n $DRY ]] || security authorizationdb read "$RIGHT" >/dev/null 2>&1; then
+    run security authorizationdb remove "$RIGHT"
+  fi
   # Installed from the .pkg: its shared files and the receipt, so Installer sees no scribe left.
   if [[ -n $DRY || -d $SHARE ]]; then run rm -rf "$SHARE"; fi
   if [[ -n $DRY ]] || pkgutil --pkg-info "$PKG_ID" >/dev/null 2>&1; then run pkgutil --forget "$PKG_ID"; fi

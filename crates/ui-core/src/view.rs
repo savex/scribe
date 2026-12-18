@@ -622,6 +622,11 @@ pub fn keys_page(tabs: &[Tab], current: &dyn Fn(SwitchKey) -> String, access: &A
     ];
     if let Some(why) = access.refusal() {
         keys.push(("control".into(), format!("read only: {why}")));
+    } else if let Some(by) = access.elevation() {
+        keys.push((
+            "control".into(),
+            format!("after an administrator's password ({by}), asked at each switch or action"),
+        ));
     }
     KeysPage {
         pages: tabs

@@ -13,6 +13,8 @@ use std::path::Path;
 /// removed when dropped. Use it instead of `tempfile::tempdir()`, which clippy refuses here
 /// (`clippy.toml`).
 pub fn tempdir() -> io::Result<tempfile::TempDir> {
+    // Only Unix changes it (the mode); elsewhere `mut` would be unused.
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
     {

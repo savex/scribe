@@ -57,6 +57,7 @@ sudo grep -q '^user = "scribe"$' /etc/scribe/scribe.toml || fail 'the config doe
 [[ $(stat -c '%U:%G %a' /var/lib/scribe) == "scribe:scribe 750" ]] || fail "/var/lib/scribe is $(stat -c '%U:%G %a' /var/lib/scribe)"
 [[ $(stat -c '%G' /run/scribe) == scribe ]] || fail "/run/scribe belongs to group $(stat -c '%G' /run/scribe)"
 getent group scribe-admin >/dev/null || fail "no group scribe-admin"
+[[ -f /usr/share/polkit-1/actions/io.github.savex.scribe.policy ]] || fail "the polkit action is missing"
 
 # A new login (sudo -u) picks up the group the running session doesn't have yet.
 sudo usermod -aG scribe "$me"
@@ -95,7 +96,8 @@ echo "::group::.deb purge"
 sudo apt-get purge -y -q scribe
 echo "::endgroup::"
 ! systemctl is-active --quiet scribed || fail "scribed still runs after the purge"
-for p in /usr/bin/scribed /usr/bin/scribe /usr/lib/systemd/system/scribed.service /etc/scribe /var/lib/scribe /var/log/scribe; do
+for p in /usr/bin/scribed /usr/bin/scribe /usr/lib/systemd/system/scribed.service /etc/scribe /var/lib/scribe /var/log/scribe \
+  /usr/share/polkit-1/actions/io.github.savex.scribe.policy; do
   sudo test ! -e "$p" || fail "$p left after the purge"
 done
 ! getent passwd scribe >/dev/null || fail "user scribe left"

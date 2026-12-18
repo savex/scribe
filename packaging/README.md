@@ -99,6 +99,13 @@ upgrade and uninstall the MSI (`scripts/ci/msi-check.ps1`).
 The packages install these files with a hardened unit (Linux), the `scribe` and `scribe-admin` groups
 and the right file modes.
 
+**Elevation for control calls:** the `.deb` / `.rpm`, the Linux archives and `install.sh` add the polkit
+policy [linux/io.github.savex.scribe.policy](linux/io.github.savex.scribe.policy) to
+`/usr/share/polkit-1/actions/`; the `.pkg` and `install.sh` on macOS write the right in
+[macos/io.github.savex.scribe.control.plist](macos/io.github.savex.scribe.control.plist) with
+`security authorizationdb write io.github.savex.scribe.control`. By hand: copy the policy, or run that
+command with the plist on its standard input.
+
 ## Desktop notifications (`scribe notify`)
 
 scribed runs as a system service, which can't show notifications in a desktop session on any of the

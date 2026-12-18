@@ -4,6 +4,7 @@ pub mod api;
 pub mod app;
 pub mod chain;
 pub mod config;
+pub mod elevation;
 #[cfg(unix)]
 pub mod helper;
 pub mod logging;

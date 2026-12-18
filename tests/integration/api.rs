@@ -122,12 +122,24 @@ impl Daemon {
         extra: &str,
         sensor: Box<dyn Sensor>,
     ) -> Self {
+        Self::start_authorised(dir, mode, extra, sensor, None).await
+    }
+
+    /// Starts scribed with `authoriser` asked about control calls from outside the admin group.
+    pub(crate) async fn start_authorised(
+        dir: tempfile::TempDir,
+        mode: &str,
+        extra: &str,
+        sensor: Box<dyn Sensor>,
+        authoriser: Option<std::sync::Arc<dyn scribe_api::access::Authoriser>>,
+    ) -> Self {
         let socket = dir.path().join("run/api.sock");
         let (commands, rx) = mpsc::channel(8);
         let (stop, stopped) = oneshot::channel::<()>();
         let options = ServeOptions {
             commands: Some(rx),
             api_socket: Some(socket.clone()),
+            authoriser,
             ..ServeOptions::default()
         };
         let task = tokio::spawn(serve_full(

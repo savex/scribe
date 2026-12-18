@@ -1,10 +1,19 @@
 //! Whether this user may make control calls (ui-spec 2.4), so an action is refused up front with
 //! the reason instead of failing at scribed. scribed decides in the end: a refusal from it is
-//! remembered, so the next control action is refused up front too. Elevation (polkit,
-//! Authorization Services, UAC) is ui-spec step 3; until then a user outside the admin group is
-//! told how to get the right.
+//! remembered, so the next control action is refused up front too, unless asking again may help
+//! (a dismissed prompt, no polkit agent yet).
+//!
+//! A user outside root and the admin group may still make control calls after the OS says yes
+//! ([`Access::Elevate`]): on Linux scribed asks polkit (the user's agent shows the prompt; in a
+//! terminal without one, `pkttyagent`); on macOS this program obtains the Authorization Services
+//! right (a password prompt, so only in a GUI session) and sends it with the call. On Windows a
+//! control call needs an elevated terminal (UAC) or the admin group.
 
+use scribe_api::elevation::Elevation;
 use serde::Serialize;
+
+/// The polkit policy the packages install (Linux): without it polkit doesn't know the action.
+pub const POLKIT_POLICY: &str = "/usr/share/polkit-1/actions/io.github.savex.scribe.policy";
 
 /// What this user may do with control calls.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -12,9 +21,11 @@ use serde::Serialize;
 pub enum Access {
     /// root / Administrator, or a member of the admin group.
     Allowed,
+    /// Allowed once the OS says yes (a password prompt), asked through `by`.
+    Elevate(Elevation),
     /// Not allowed, and why (shown in the status bar).
     Refused(String),
-    /// Not known here (Windows until step 3); scribed's answer decides.
+    /// Not known here; scribed's answer decides.
     Unknown,
 }
 
@@ -26,16 +37,40 @@ impl Access {
             _ => None,
         }
     }
+
+    /// How a control call is elevated, if it needs to be.
+    pub fn elevation(&self) -> Option<Elevation> {
+        match self {
+            Access::Elevate(by) => Some(*by),
+            _ => None,
+        }
+    }
 }
 
-/// The message for a user outside `admin_group`.
+/// The message for a user outside `admin_group` who can't be elevated here.
 pub fn not_admin(user: &str, admin_group: &str) -> String {
     let fix = if cfg!(windows) {
-        "start scribe from an elevated terminal".to_owned()
+        format!("start scribe from an elevated terminal (Run as administrator) or join the {admin_group} group")
     } else {
         format!("use sudo or join the {admin_group} group")
     };
     format!("{user} is not root and not in the {admin_group} group: {fix}")
+}
+
+/// The status-bar line while a control call waits for the OS.
+pub fn asking(by: Elevation) -> &'static str {
+    match by {
+        Elevation::Polkit => "asking polkit (the password prompt is your polkit agent's)…",
+        Elevation::Authorization => "asking for an administrator's password…",
+        Elevation::Uac => "waiting for UAC…",
+    }
+}
+
+/// What to do when polkit found no agent to ask: `pid` is this program's.
+pub fn no_agent_hint(pid: u32) -> String {
+    format!(
+        "no polkit agent to ask for a password: run `pkttyagent --process {pid}` in another terminal and try again (or use sudo, or join the admin group)"
+    )
 }
 
 /// This process's access to control calls, with `admin_group` as `[api] admin_group` names it.
@@ -44,10 +79,30 @@ pub fn detect(admin_group: &str) -> Access {
     {
         unix::detect(admin_group)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        windows::detect(admin_group)
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = admin_group;
         Access::Unknown
+    }
+}
+
+/// For a user outside the admin group: how this system elevates, given whether polkit's policy
+/// is installed (Linux) and whether a password prompt can be shown (macOS GUI session).
+pub fn elevation_here(user: &str, admin_group: &str, polkit_policy: bool, gui: bool) -> Access {
+    if cfg!(target_os = "linux") && polkit_policy {
+        Access::Elevate(Elevation::Polkit)
+    } else if cfg!(target_os = "macos") && gui {
+        Access::Elevate(Elevation::Authorization)
+    } else if cfg!(target_os = "macos") {
+        Access::Refused(format!(
+            "{user} is not root and not in the {admin_group} group, and there is no GUI session for the password prompt (SSH?): use sudo or join the {admin_group} group"
+        ))
+    } else {
+        Access::Refused(not_admin(user, admin_group))
     }
 }
 
@@ -55,7 +110,7 @@ pub fn detect(admin_group: &str) -> Access {
 mod unix {
     use std::ffi::{CStr, CString};
 
-    use super::{not_admin, Access};
+    use super::{elevation_here, Access, POLKIT_POLICY};
 
     const BUFFER: usize = 16 * 1024;
 
@@ -75,14 +130,34 @@ mod unix {
             return Access::Unknown;
         };
         let Some(admin) = group_id(admin_group) else {
-            return Access::Refused(format!(
-                "there is no {admin_group} group on this computer: use sudo"
-            ));
+            // No admin group: the OS may still elevate.
+            return match elevation_here(
+                &user,
+                admin_group,
+                std::path::Path::new(POLKIT_POLICY).exists(),
+                gui_session(),
+            ) {
+                Access::Refused(_) => Access::Refused(format!(
+                    "there is no {admin_group} group on this computer: use sudo"
+                )),
+                other => other,
+            };
         };
         if groups_of(&user, gid).contains(&admin) {
-            Access::Allowed
-        } else {
-            Access::Refused(not_admin(&user, admin_group))
+            return Access::Allowed;
+        }
+        let polkit = std::path::Path::new(POLKIT_POLICY).exists();
+        elevation_here(&user, admin_group, polkit, gui_session())
+    }
+
+    fn gui_session() -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            scribe_api::authorization::has_gui_session()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
         }
     }
 
@@ -148,5 +223,79 @@ mod unix {
                 return vec![gid];
             }
         }
+    }
+}
+
+#[cfg(windows)]
+mod windows {
+    //! The token of this process, as scribed's pipe reads it: SYSTEM or an enabled (elevated)
+    //! Administrators group may make control calls, and so may members of the admin group.
+
+    use std::ffi::c_void;
+    use std::ptr::{null, null_mut};
+
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::ConvertStringSidToSidW;
+    use windows_sys::Win32::Security::{CheckTokenMembership, LookupAccountNameW};
+
+    use super::{not_admin, Access};
+
+    const SID_SYSTEM: &str = "S-1-5-18";
+    const SID_ADMINISTRATORS: &str = "S-1-5-32-544";
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    /// Whether this thread's token holds the SID, enabled.
+    fn member(sid: *mut c_void) -> bool {
+        let mut is = 0;
+        // SAFETY: a null token means this thread's (an impersonation copy of the process token).
+        unsafe { CheckTokenMembership(null_mut(), sid, &mut is) != 0 && is != 0 }
+    }
+
+    fn member_of_sid(text: &str) -> bool {
+        let mut sid = null_mut();
+        // SAFETY: `sid` is allocated by the call and freed below.
+        if unsafe { ConvertStringSidToSidW(wide(text).as_ptr(), &mut sid) } == 0 {
+            return false;
+        }
+        let yes = member(sid);
+        // SAFETY: allocated by ConvertStringSidToSidW.
+        unsafe { LocalFree(sid) };
+        yes
+    }
+
+    fn member_of_group(name: &str) -> bool {
+        let name = wide(name);
+        let mut sid = vec![0u64; 16];
+        let mut sid_len = (sid.len() * 8) as u32;
+        let mut domain = vec![0u16; 256];
+        let mut domain_len = domain.len() as u32;
+        let mut kind = 0;
+        // SAFETY: the buffers are as large as the lengths given.
+        let found = unsafe {
+            LookupAccountNameW(
+                null(),
+                name.as_ptr(),
+                sid.as_mut_ptr().cast(),
+                &mut sid_len,
+                domain.as_mut_ptr(),
+                &mut domain_len,
+                &mut kind,
+            )
+        } != 0;
+        found && member(sid.as_mut_ptr().cast())
+    }
+
+    pub fn detect(admin_group: &str) -> Access {
+        if member_of_sid(SID_SYSTEM)
+            || member_of_sid(SID_ADMINISTRATORS)
+            || member_of_group(admin_group)
+        {
+            return Access::Allowed;
+        }
+        let user = std::env::var("USERNAME").unwrap_or_else(|_| "this user".into());
+        Access::Refused(not_admin(&user, admin_group))
     }
 }

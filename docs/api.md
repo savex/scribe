@@ -23,11 +23,29 @@ The system tells scribed who is calling; no tokens or passwords.
 
 | Caller | May |
 |---|---|
-| Members of `scribe` | read calls |
+| Members of `scribe` | read calls; control calls from `scribe tui` after an administrator's password (Linux, macOS) |
 | Members of `scribe-admin` (`[api] admin_group`), root, Administrators | read and control calls |
 | Anyone else | can't open the socket |
 
 Every control call is stored as an audit event, refused ones too.
+
+**Elevation.** A member of `scribe` who isn't root or in `scribe-admin` may still make a control call
+once the system says yes; root and `scribe-admin` are never asked.
+
+- **Linux:** scribed asks polkit about the calling process (action `io.github.savex.scribe.control`,
+  policy in `/usr/share/polkit-1/actions/`). Your polkit agent asks for an administrator's password,
+  which polkit then keeps for a few minutes. With no agent (an SSH session), run
+  `pkttyagent --process <pid>` in another terminal; `scribe tui` names the pid. This applies to the
+  `scribe` command too.
+- **macOS:** `scribe tui` asks for an administrator's password (Authorization Services right
+  `io.github.savex.scribe.control`, kept 5 minutes) and sends the proof with the call, only to a
+  scribed run by root; scribed checks it without asking again. Without a desktop session (SSH) use
+  `sudo` or join `scribe-admin`.
+- **Windows:** start the terminal as administrator (Run as administrator); scribed asks nothing.
+
+The audit event names how the call was allowed (`elevated=polkit`, `authorization` or `uac`). A refusal
+is `permission denied` with the metadata `scribe-elevation` saying why: `denied`, `dismissed`,
+`no-agent`, `no-proof`, `unavailable` or `timeout`.
 
 ## Conventions
 

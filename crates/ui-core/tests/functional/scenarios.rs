@@ -56,12 +56,17 @@ pub fn serve(ui: &mut Ui, scenario: &Scenario, requests: Vec<Request>) {
 
 /// A `Ui` that took in what a driver reports for `name`.
 pub fn ui_for(name: &str, clock: &FakeClock) -> (Ui, Scenario) {
+    ui_with(name, clock, Access::Allowed)
+}
+
+/// [`ui_for`] with another access to control calls.
+pub fn ui_with(name: &str, clock: &FakeClock, access: Access) -> (Ui, Scenario) {
     let scenario = Scenario::named(&repo(), name).unwrap();
     let mut ui = Ui::new(
         Flavor::Desktop,
         Arc::new(clock.clone()),
         ViewSettings::default(),
-        Access::Allowed,
+        access,
     );
     daemon(&scenario).connect(&mut ui, clock.now());
     (ui, scenario)

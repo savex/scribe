@@ -6,6 +6,7 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+use scribe_api::elevation::{refusal_of, Refusal, PROOF_KEY};
 use scribe_api::pb;
 use scribe_api::pb::scribe_client::ScribeClient;
 use serde::Serialize;
@@ -214,16 +215,23 @@ fn names_are(hosts: &[String]) -> String {
     }
 }
 
-/// The message for a refused or failed call, and whether it was a refusal of the caller.
-fn failure(action: &Action, e: &tonic::Status) -> Outcome {
+/// The outcome of a refused or failed call: the message, and whether to refuse the next control
+/// call up front (scribed refused the caller, and asking again won't help).
+pub fn failure(action: &Action, e: &tonic::Status) -> Outcome {
     let name = action.name();
     let text = e.message();
     match e.code() {
-        tonic::Code::PermissionDenied => Outcome {
-            message: Message::warn(format!("{name}: {text}")),
-            effect: Effect {
-                refused: Some(text.trim_start_matches("permission denied: ").to_owned()),
-                ..Default::default()
+        tonic::Code::PermissionDenied => match refusal_of(e) {
+            // Asking again may help: say what happened, and don't refuse the next one up front.
+            Some(kind) if kind.may_retry() => {
+                Outcome::just(Message::warn(format!("{name}: {}", retry_text(kind, text))))
+            }
+            _ => Outcome {
+                message: Message::warn(format!("{name}: {text}")),
+                effect: Effect {
+                    refused: Some(text.trim_start_matches("permission denied: ").to_owned()),
+                    ..Default::default()
+                },
             },
         },
         tonic::Code::Unimplemented => Outcome::just(Message::warn(format!(
@@ -238,9 +246,85 @@ fn failure(action: &Action, e: &tonic::Status) -> Outcome {
     }
 }
 
+/// The status-bar text for an elevation refusal that may go another way next time.
+fn retry_text(kind: Refusal, text: &str) -> String {
+    // scribed's message ends with ", and <why>".
+    let why = text.rsplit_once(", and ").map_or(text, |(_, why)| why);
+    match kind {
+        Refusal::NoAgent => crate::access::no_agent_hint(std::process::id()),
+        Refusal::Dismissed => "not done: the password prompt was dismissed".into(),
+        Refusal::Timeout => format!("not done: {why}"),
+        _ => format!("refused: {why}"),
+    }
+}
+
+/// Obtains the Authorization Services right for `action` (macOS; a password prompt unless it is
+/// held) and returns its external form, or the outcome to report when it can't be had.
+#[cfg(target_os = "macos")]
+pub async fn authorization_proof(
+    action: &Action,
+    auth: std::sync::Arc<std::sync::Mutex<scribe_api::authorization::Client>>,
+) -> Result<Vec<u8>, Box<Outcome>> {
+    use scribe_api::authorization::AuthError;
+    let name = action.name();
+    let got = tokio::task::spawn_blocking(move || {
+        let mut client = auth
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        client.proof()
+    })
+    .await;
+    match got {
+        Ok(Ok(proof)) => Ok(proof),
+        Ok(Err(AuthError::Canceled)) => Err(Box::new(Outcome::just(Message::warn(format!(
+            "{name}: not done: the password prompt was dismissed"
+        ))))),
+        Ok(Err(AuthError::Denied)) => Err(Box::new(Outcome::just(Message::warn(format!(
+            "{name}: refused: the administrator password was not accepted"
+        ))))),
+        Ok(Err(AuthError::NoInteraction)) => {
+            let why =
+                "no GUI session for the password prompt (SSH?): use sudo or join the admin group";
+            Err(Box::new(Outcome {
+                message: Message::warn(format!("{name}: {why}")),
+                effect: Effect {
+                    refused: Some(why.into()),
+                    ..Default::default()
+                },
+            }))
+        }
+        Ok(Err(e)) => Err(Box::new(Outcome::just(Message::error(format!(
+            "{name}: {e}"
+        ))))),
+        Err(e) => Err(Box::new(Outcome::just(Message::error(format!(
+            "{name}: {e}"
+        ))))),
+    }
+}
+
+/// Attaches the macOS authorization's external form, when there is one, to `message`.
+fn request<T>(message: T, proof: Option<&[u8]>) -> tonic::Request<T> {
+    let mut request = tonic::Request::new(message);
+    if let Some(proof) = proof {
+        request
+            .metadata_mut()
+            .insert_bin(PROOF_KEY, tonic::metadata::MetadataValue::from_bytes(proof));
+    }
+    request
+}
+
 /// Makes the call(s) for `action` and says what happened.
 pub async fn run(action: &Action, client: &mut ScribeClient<Channel>) -> Outcome {
-    match run_inner(action, client).await {
+    run_with(action, client, None).await
+}
+
+/// [`run`], sending `proof` (the macOS authorization's external form) with each control call.
+pub async fn run_with(
+    action: &Action,
+    client: &mut ScribeClient<Channel>,
+    proof: Option<&[u8]>,
+) -> Outcome {
+    match run_inner(action, client, proof).await {
         Ok(outcome) => outcome,
         Err(e) => failure(action, &e),
     }
@@ -249,11 +333,12 @@ pub async fn run(action: &Action, client: &mut ScribeClient<Channel>) -> Outcome
 async fn run_inner(
     action: &Action,
     client: &mut ScribeClient<Channel>,
+    proof: Option<&[u8]>,
 ) -> Result<Outcome, tonic::Status> {
     Ok(match action {
         Action::Acknowledge { id } => {
             let reply = client
-                .ack_alert(pb::AckAlertRequest { id: *id })
+                .ack_alert(request(pb::AckAlertRequest { id: *id }, proof))
                 .await?
                 .into_inner();
             Outcome {
@@ -270,7 +355,7 @@ async fn run_inner(
         }
         Action::BaselineAdd { hosts } | Action::BaselineRemove { hosts } => {
             let add = matches!(action, Action::BaselineAdd { .. });
-            let request = if add {
+            let edit = if add {
                 pb::EditBaselineRequest {
                     add: hosts.clone(),
                     remove: vec![],
@@ -281,7 +366,10 @@ async fn run_inner(
                     remove: hosts.clone(),
                 }
             };
-            let reply = client.edit_baseline(request).await?.into_inner();
+            let reply = client
+                .edit_baseline(self::request(edit, proof))
+                .await?
+                .into_inner();
             let changed = if add { &reply.added } else { &reply.removed };
             let text = match (changed.as_slice(), add) {
                 ([], true) => format!("{} already on the baseline", names_are(&reply.unchanged)),
@@ -318,7 +406,7 @@ async fn run_inner(
         }
         Action::SetMode { mode } => {
             let reply = client
-                .set_mode(pb::SetModeRequest { mode: mode.clone() })
+                .set_mode(request(pb::SetModeRequest { mode: mode.clone() }, proof))
                 .await?
                 .into_inner();
             Outcome::just(Message::ok(format!(
@@ -328,7 +416,7 @@ async fn run_inner(
         }
         Action::Hibernate { for_s } => {
             let status = client
-                .hibernate(pb::HibernateRequest { for_s: *for_s })
+                .hibernate(request(pb::HibernateRequest { for_s: *for_s }, proof))
                 .await?
                 .into_inner();
             let until = status
@@ -346,7 +434,10 @@ async fn run_inner(
             }
         }
         Action::Wakeup => {
-            let status = client.wakeup(pb::WakeupRequest {}).await?.into_inner();
+            let status = client
+                .wakeup(request(pb::WakeupRequest {}, proof))
+                .await?
+                .into_inner();
             Outcome {
                 message: Message::ok("woke up: recording again (Wakeup, audited)"),
                 effect: Effect {
@@ -361,11 +452,14 @@ async fn run_inner(
             config,
         } => {
             let reply = client
-                .reset(pb::ResetRequest {
-                    counters: *counters,
-                    caches: *caches,
-                    config: *config,
-                })
+                .reset(request(
+                    pb::ResetRequest {
+                        counters: *counters,
+                        caches: *caches,
+                        config: *config,
+                    },
+                    proof,
+                ))
                 .await?
                 .into_inner();
             let mut text = format!("reset {} (Reset, audited)", reply.done.join(", "));
@@ -401,13 +495,16 @@ async fn run_inner(
             for_ms,
         } => {
             let c = client
-                .start_capture(pb::StartCaptureRequest {
-                    module: module.clone(),
-                    views: views.clone(),
-                    every_ms: *every_ms,
-                    for_ms: *for_ms,
-                    dry_run: false,
-                })
+                .start_capture(request(
+                    pb::StartCaptureRequest {
+                        module: module.clone(),
+                        views: views.clone(),
+                        every_ms: *every_ms,
+                        for_ms: *for_ms,
+                        dry_run: false,
+                    },
+                    proof,
+                ))
                 .await?
                 .into_inner();
             let what = if c.views.is_empty() {
@@ -425,7 +522,7 @@ async fn run_inner(
         }
         Action::StopCapture => {
             let c = client
-                .stop_capture(pb::StopCaptureRequest {})
+                .stop_capture(request(pb::StopCaptureRequest {}, proof))
                 .await?
                 .into_inner();
             Outcome::just(Message::ok(format!(

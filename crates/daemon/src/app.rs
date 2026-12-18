@@ -233,6 +233,7 @@ pub async fn serve(settings: Settings, shutdown: impl Future<Output = ()>) -> an
         commands: None,
         api_socket: Some(settings.api_socket.clone()),
         probes,
+        authoriser: crate::elevation::os(),
         ..ServeOptions::default()
     };
     serve_full(settings, sensor, options, shutdown).await
@@ -252,6 +253,10 @@ pub struct ServeOptions {
     /// The probe host for modules where it isn't the Linux one: macOS's root helper
     /// (`tcp_stats`, kperf step 12). Tests pass a fake.
     pub probes: Option<Arc<dyn scribe_module_api::ProbeHost>>,
+    /// Asked about control calls from callers outside root and the admin group (ui-spec 2.4).
+    /// [`serve`] passes the OS's ([`crate::elevation::os`]); `None` refuses them, so tests never
+    /// reach the real polkit unless they pass it.
+    pub authoriser: Option<Arc<dyn scribe_api::access::Authoriser>>,
 }
 
 impl std::fmt::Debug for ServeOptions {
@@ -261,6 +266,7 @@ impl std::fmt::Debug for ServeOptions {
             .field("api_socket", &self.api_socket)
             .field("clock", &self.clock.as_ref().map(|_| "custom"))
             .field("probes", &self.probes.is_some())
+            .field("authoriser", &self.authoriser.is_some())
             .finish()
     }
 }
@@ -641,6 +647,7 @@ pub async fn serve_full(
         api_socket,
         clock,
         probes,
+        authoriser,
     } = options;
     info!(version = VERSION, "scribed starting");
     for line in settings.summary() {
@@ -866,6 +873,7 @@ pub async fn serve_full(
                 policy: scribe_api::access::AccessPolicy {
                     admin_group: admin_group.clone(),
                 },
+                authoriser: authoriser.clone(),
                 layout: Layout::of(&settings),
                 audit_key: writer.chain.key().clone(),
             };

@@ -129,7 +129,7 @@ mod client {
 #[cfg(feature = "server")]
 pub use crate::service;
 #[cfg(feature = "server")]
-pub use server::{bind, identify, serve};
+pub use server::{bind, identify, parse_start_time, serve, start_time};
 
 #[cfg(feature = "server")]
 mod server {
@@ -312,7 +312,32 @@ mod server {
             pid,
             privileged: uid == 0,
             groups: groups.into_iter().filter_map(group_name).collect(),
+            start_time: pid.and_then(start_time),
+            uac: false,
         }
+    }
+
+    /// The start time of process `pid` (Linux: `/proc/<pid>/stat` field 22, clock ticks since
+    /// boot), as polkit names a process. `None` elsewhere.
+    pub fn start_time(pid: i32) -> Option<u64> {
+        #[cfg(target_os = "linux")]
+        {
+            let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+            parse_start_time(&stat)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = pid;
+            None
+        }
+    }
+
+    /// Field 22 of a `/proc/<pid>/stat` line. The command name (field 2, in parentheses) may hold
+    /// spaces and parentheses, so fields are counted after its last `)`.
+    pub fn parse_start_time(stat: &str) -> Option<u64> {
+        let rest = &stat[stat.rfind(')')? + 1..];
+        // `rest` starts at field 3 (state), so field 22 is the 20th.
+        rest.split_whitespace().nth(19)?.parse().ok()
     }
 
     const NAME_BUFFER: usize = 16 * 1024;

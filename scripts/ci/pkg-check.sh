@@ -66,6 +66,8 @@ pkgutil --pkg-info io.github.savex.scribe >/dev/null || fail "no receipt for io.
 launchctl print system/io.github.savex.scribed >/dev/null || fail "the LaunchDaemon is not loaded"
 [[ -S /var/run/scribe/api.sock ]] || fail "scribed is not running (no API socket)"
 [[ -f /Library/LaunchAgents/io.github.savex.scribe-notify.plist ]] || fail "the notify LaunchAgent is missing"
+right=$(security authorizationdb read io.github.savex.scribe.control 2>/dev/null) || fail "the authorization right is missing"
+grep -q '<integer>300</integer>' <<<"$right" || fail "the authorization right does not keep the password 5 minutes"
 mode=$(sudo stat -f '%Lp %Su:%Sg' "$config")
 [[ $mode == "640 root:scribe" ]] || fail "$config is $mode, not 640 root:scribe"
 # The privilege split: scribed as _scribe, its helper (capture, socket table) as root.
@@ -93,6 +95,7 @@ for f in /usr/local/bin/scribed /usr/local/bin/scribe /usr/local/share/scribe \
   sudo test ! -e "$f" || fail "$f left after uninstall --purge"
 done
 ! pkgutil --pkg-info io.github.savex.scribe >/dev/null 2>&1 || fail "the receipt is left"
+! security authorizationdb read io.github.savex.scribe.control >/dev/null 2>&1 || fail "the authorization right is left"
 ! dseditgroup -o read scribe >/dev/null 2>&1 || fail "group scribe left"
 ! id -u _scribe >/dev/null 2>&1 || fail "user _scribe left"
 echo "pkg check passed"

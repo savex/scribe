@@ -54,6 +54,10 @@ contents:
   - src: packaging/linux/scribe.tmpfiles
     dst: /usr/lib/tmpfiles.d/scribe.conf
     file_info: { mode: 0644 }
+  # Control calls from scribe members after an administrator's password (ui-spec 2.4).
+  - src: packaging/linux/io.github.savex.scribe.policy
+    dst: /usr/share/polkit-1/actions/io.github.savex.scribe.policy
+    file_info: { mode: 0644 }
 
   - dst: /etc/scribe
     type: dir

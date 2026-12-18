@@ -365,7 +365,7 @@ On Linux (eBPF) and Windows (ETW) scribed knows the program directly and these o
 | Option | Default | What it does |
 |---|---|---|
 | `socket` | `""` (system default) | Where the `scribe` command finds scribed. |
-| `admin_group` | `scribe-admin` | Members may change things (mode, known hosts, pause). Root and Administrators always may. |
+| `admin_group` | `scribe-admin` | Members may change things (mode, known hosts, pause). Root and Administrators always may. Members of `scribe` may after an administrator's password (polkit, Authorization Services; [api.md](api.md#who-may-call-what)). |
 
 Members of the `scribe` group may read (status, hosts, alerts, export). Everyone else can't reach
 scribed at all. Every change is logged, refused ones too.

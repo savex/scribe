@@ -48,10 +48,12 @@ package() {
   cp "$ROOT/packaging/README.md" "$out/service/"
   case $target in
     *linux*)
-      cp "$ROOT/packaging/linux/scribed.service" "$ROOT/packaging/linux/scribe-notify.service" "$out/service/"
+      cp "$ROOT/packaging/linux/scribed.service" "$ROOT/packaging/linux/scribe-notify.service" \
+        "$ROOT/packaging/linux/io.github.savex.scribe.policy" "$out/service/"
       cp "$ROOT/scripts/install/linux.sh" "$out/install.sh" ;;
     *apple*)
-      cp "$ROOT/packaging/macos/io.github.savex.scribed.plist" "$ROOT/packaging/macos/io.github.savex.scribe-notify.plist" "$out/service/"
+      cp "$ROOT/packaging/macos/io.github.savex.scribed.plist" "$ROOT/packaging/macos/io.github.savex.scribe-notify.plist" \
+        "$ROOT/packaging/macos/io.github.savex.scribe.control.plist" "$out/service/"
       cp "$ROOT/scripts/install/macos.sh" "$out/install.sh" ;;
     *windows*)
       cp "$ROOT/packaging/windows/install-service.ps1" "$ROOT/packaging/windows/install-notify.ps1" "$out/"

@@ -4,6 +4,7 @@
 
 #[cfg(unix)]
 mod access;
+mod elevation;
 mod mock;
 mod pipe;
 #[cfg(unix)]

@@ -57,6 +57,7 @@ install -m 0644 "$ROOT/packaging/macos/io.github.savex.scribe-notify.plist" "$ro
 share=$root/usr/local/share/scribe
 install -m 0644 "$ROOT/config/scribe.toml" "$ROOT/readme.md" "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$share/"
 install -m 0644 "$ROOT/packaging/README.md" "$share/packaging.md"
+install -m 0644 "$ROOT/packaging/macos/io.github.savex.scribe.control.plist" "$share/"
 install -m 0755 "$ROOT/scripts/install/macos.sh" "$share/uninstall.sh"
 
 # Extended attributes (quarantine, provenance) would become ._* files in the payload.

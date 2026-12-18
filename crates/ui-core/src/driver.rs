@@ -2,20 +2,26 @@
 //! connection to scribed, polls `GetStatus` at the refresh interval, follows `WatchAlerts`, runs
 //! what the UI asks for ([`Request`]) and reports [`Event`]s. A lost connection (scribed
 //! restarted) is opened again with the back-off, then the alerts are listed and followed again.
+//!
+//! Actions run in tasks of their own, so polling goes on while a control call waits for a
+//! password prompt (ui-spec 2.4); an elevated one gets a connection with a longer call limit and,
+//! on macOS, the Authorization Services right obtained first.
 
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use scribe_api::elevation::Elevation;
 use scribe_api::pb;
 use scribe_api::pb::scribe_client::ScribeClient;
+use scribe_api::ServerCheck;
 use scribe_core::{Clock, SystemClock};
 use tokio::sync::mpsc;
 use tokio_stream::StreamExt;
 use tonic::transport::Channel;
 
 use crate::action::{self, Action, Outcome};
-use crate::conn::{self, Backoff, ConnState, OpenError, CALL_TIMEOUT};
+use crate::conn::{self, Backoff, ConnState, OpenError, CALL_TIMEOUT, CONTROL_TIMEOUT};
 use crate::data::{Event, HostCounts, ALERTS_KEPT, HOST_COUNTS_EVERY};
 use crate::Message;
 
@@ -46,6 +52,9 @@ pub struct Options {
     pub timeout: Duration,
     /// Stamps statuses (rates are worked out between two of them).
     pub clock: Arc<dyn Clock>,
+    /// How control calls are elevated ([`crate::access::Access::elevation`]); `None` sends them
+    /// as they are.
+    pub elevation: Option<Elevation>,
 }
 
 impl Options {
@@ -56,6 +65,7 @@ impl Options {
             backoff: Backoff::default(),
             timeout: CALL_TIMEOUT,
             clock: Arc::new(SystemClock),
+            elevation: None,
         }
     }
 }
@@ -93,6 +103,13 @@ struct Driver {
     options: Options,
     requests: mpsc::UnboundedReceiver<Request>,
     events: mpsc::UnboundedSender<Event>,
+    /// Outcomes of actions running in their own tasks.
+    done_tx: mpsc::UnboundedSender<Outcome>,
+    done_rx: mpsc::UnboundedReceiver<Outcome>,
+    /// The authorization this program holds (macOS): obtained once, it holds for the right's
+    /// 5 minutes without another prompt.
+    #[cfg(target_os = "macos")]
+    auth: Arc<std::sync::Mutex<scribe_api::authorization::Client>>,
 }
 
 impl Driver {
@@ -124,6 +141,11 @@ impl Driver {
                     }
                     Some(_) => {}
                 },
+                Some(outcome) = self.done_rx.recv() => {
+                    if !self.emit(Event::Done(Box::new(outcome))) {
+                        return false;
+                    }
+                }
             }
         }
     }
@@ -244,23 +266,23 @@ impl Driver {
                         Ok(false) => return End::Closed,
                         Err(why) => return End::Lost(why),
                     },
-                    Some(Request::Act(action)) => {
-                        let outcome = action::run(&action, &mut client).await;
-                        if !self.emit(Event::Done(Box::new(outcome))) {
-                            return End::Closed;
-                        }
-                        match self.poll(&mut client).await {
-                            Ok(true) => {}
-                            Ok(false) => return End::Closed,
-                            Err(why) => return End::Lost(why),
-                        }
-                    }
+                    Some(Request::Act(action)) => self.start_action(action, &client),
                     Some(read) => {
                         if !self.read(&mut client, read).await {
                             return End::Closed;
                         }
                     }
                 },
+                Some(outcome) = self.done_rx.recv() => {
+                    if !self.emit(Event::Done(Box::new(outcome))) {
+                        return End::Closed;
+                    }
+                    match self.poll(&mut client).await {
+                        Ok(true) => {}
+                        Ok(false) => return End::Closed,
+                        Err(why) => return End::Lost(why),
+                    }
+                }
             }
         }
     }
@@ -277,6 +299,64 @@ impl Driver {
             Err(e) if is_lost(&e) => Err(e.message().to_owned()),
             Err(e) => Ok(self.say_failed("status", &e)),
         }
+    }
+
+    /// Starts `action` in a task of its own; its outcome comes back through `done_rx`.
+    fn start_action(&self, action: Action, client: &ScribeClient<Channel>) {
+        let mut client = client.clone();
+        let done = self.done_tx.clone();
+        let elevation = self.options.elevation.filter(|_| action.is_control());
+        let socket = self.options.socket.clone();
+        #[cfg(target_os = "macos")]
+        let auth = self.auth.clone();
+        tokio::spawn(async move {
+            let outcome = match elevation {
+                None => action::run(&action, &mut client).await,
+                Some(by) => {
+                    // A prompt may take a while: a connection with a longer call limit. The
+                    // macOS authorization is a bearer token while it lasts: it goes only to a
+                    // scribed run by root, never to a server this user could run.
+                    let carries_proof = by == Elevation::Authorization;
+                    let check = if carries_proof {
+                        ServerCheck::Root
+                    } else {
+                        ServerCheck::RootOrSelf
+                    };
+                    let mut client =
+                        match scribe_api::transport::connect(&socket, check, CONTROL_TIMEOUT).await
+                        {
+                            Ok(c) => c,
+                            Err(e) if carries_proof => {
+                                let message = Message::error(format!(
+                                    "{}: not sending the authorization: {e}",
+                                    action.name()
+                                ));
+                                let _ = done.send(Outcome {
+                                    message,
+                                    effect: Default::default(),
+                                });
+                                return;
+                            }
+                            Err(_) => client,
+                        };
+                    let proof: Option<Vec<u8>> = match by {
+                        #[cfg(target_os = "macos")]
+                        Elevation::Authorization => {
+                            match action::authorization_proof(&action, auth).await {
+                                Ok(proof) => Some(proof),
+                                Err(outcome) => {
+                                    let _ = done.send(*outcome);
+                                    return;
+                                }
+                            }
+                        }
+                        _ => None,
+                    };
+                    action::run_with(&action, &mut client, proof.as_deref()).await
+                }
+            };
+            let _ = done.send(outcome);
+        });
     }
 
     /// Runs a read request and reports its answer; a failed read is a status-bar message.
@@ -326,10 +406,15 @@ async fn run(
     requests: mpsc::UnboundedReceiver<Request>,
     events: mpsc::UnboundedSender<Event>,
 ) {
+    let (done_tx, done_rx) = mpsc::unbounded_channel();
     Driver {
         options,
         requests,
         events,
+        done_tx,
+        done_rx,
+        #[cfg(target_os = "macos")]
+        auth: Default::default(),
     }
     .run()
     .await;

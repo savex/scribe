@@ -9,10 +9,13 @@ wrong. This page explains who can do what, and how scribe protects itself and it
 |---|---|
 | root, Administrators | everything |
 | `scribe-admin` group | change the mode, edit known hosts, acknowledge alerts, reset, pause and wake scribed |
-| `scribe` group | read status, hosts, alerts and history |
+| `scribe` group | read status, hosts, alerts and history; the changes above after an administrator's password (polkit on Linux, Authorization Services on macOS, from `scribe tui`) |
 | anyone else | nothing: they can't open scribed's socket or pipe |
 
-There are no passwords or tokens: the system tells scribed who is calling. There is no network port;
+There are no passwords or tokens of scribe's own: the system tells scribed who is calling, and when a
+`scribe` member asks for a change it is the system (polkit, Authorization Services) that asks for an
+administrator's password and tells scribed the answer. On macOS the proof goes only to a scribed run
+by root. There is no network port;
 the API is reachable only from the same computer. Every change, and every refused attempt, is
 recorded.
 

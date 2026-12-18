@@ -45,15 +45,21 @@ struct Running {
 
 impl Running {
     fn start(socket: &Path) -> Self {
+        Self::start_as(socket, Access::Allowed)
+    }
+
+    /// With `access` as `access::detect` would give it (and its elevation for the driver).
+    fn start_as(socket: &Path, access: Access) -> Self {
         let mut options = Options::new(socket.to_owned());
         options.refresh = Duration::from_millis(200);
         options.backoff = Backoff::new(&[Duration::from_millis(50), Duration::from_millis(100)]);
+        options.elevation = access.elevation();
         let (handle, events) = driver::spawn(options);
         let mut ui = Ui::new(
             Flavor::Terminal,
             Arc::new(SystemClock),
             ViewSettings::default(),
-            Access::Allowed,
+            access,
         );
         for r in ui.start() {
             handle.send(r);
@@ -315,8 +321,12 @@ async fn ui_core_control_calls_change_the_mock() {
 
 #[cfg(unix)]
 mod real {
+    use scribe_api::access::{Elevation, Refusal, Verdict};
     use scribe_api::pb;
     use scribe_test_support::flow;
+
+    use super::*;
+    use crate::elevation::Fake;
 
     use crate::api::{eventually, my_admin_group, two_flows, Daemon};
 
@@ -509,6 +519,60 @@ mod real {
         );
         assert!(!config.toml.contains("hook.key"), "{}", config.toml);
         assert!(config.toml.contains("mode = \"learn\""), "{}", config.toml);
+        daemon.stop().await;
+    }
+
+    /// ui-spec 2.4 through the driver: the status bar says it is asking, a "no agent" refusal
+    /// points to `pkttyagent` without making the controls read-only, and the next try goes
+    /// through.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_elevated_control_action_says_asking_then_what_happened() {
+        if crate::api::is_root() {
+            return;
+        }
+        let fake = Fake::new(vec![
+            Verdict::Refused(
+                Refusal::NoAgent,
+                "polkit found no authentication agent to ask for a password".into(),
+            ),
+            Verdict::Allowed(Elevation::Polkit),
+        ]);
+        let daemon = Daemon::start_authorised(
+            scribe_test_support::tempdir().unwrap(),
+            "caution",
+            "[api]\nadmin_group = 'scribe-test-no-such-group'",
+            Box::new(scribe_test_support::FakeSensor::from_observations(vec![])),
+            Some(fake.clone() as Arc<dyn scribe_api::access::Authoriser>),
+        )
+        .await;
+        let mut run = Running::start_as(&daemon.socket, Access::Elevate(Elevation::Polkit));
+        run.until("connected", |ui| ui.model.status().is_some())
+            .await;
+
+        let requests = run.ui.act(Action::SetMode {
+            mode: "alert".into(),
+        });
+        assert!(
+            message(&run.ui).is_some_and(|m| m.starts_with("mode: asking polkit")),
+            "{:?}",
+            message(&run.ui)
+        );
+        run.send(requests);
+        run.until("the no-agent hint", |ui| {
+            message(ui).is_some_and(|m| m.contains("pkttyagent --process"))
+        })
+        .await;
+        assert_eq!(*run.ui.access(), Access::Elevate(Elevation::Polkit));
+
+        let requests = run.ui.act(Action::SetMode {
+            mode: "alert".into(),
+        });
+        run.send(requests);
+        run.until("mode changed", |ui| {
+            message(ui).is_some_and(|m| m.contains("caution → alert"))
+        })
+        .await;
+        assert_eq!(fake.asked.lock().unwrap().len(), 2);
         daemon.stop().await;
     }
 }

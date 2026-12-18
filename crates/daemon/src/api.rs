@@ -3,14 +3,16 @@
 //! Pipeline state comes from the main loop through [`Command::Describe`]; storage is read directly
 //! (it is shared with the loop), so listing hosts or alerts never holds up capture.
 //! Control calls (mode, ack, baseline edits, reset, hibernate, wakeup) need root or the admin
-//! group; each one, and each refusal, is logged and stored as an `audit` event.
+//! group, or the OS's yes through the [`Authoriser`] (polkit, Authorization Services; ui-spec
+//! 2.4); each one, and each refusal, is logged and stored as an `audit` event, an elevated one
+//! naming how (`elevated=polkit`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use scribe_api::access::{Access, AccessPolicy};
+use scribe_api::access::{Access, AccessPolicy, Authoriser};
 use scribe_api::pb;
 use scribe_api::pb::scribe_server::Scribe;
 use scribe_core::AttributionStats;
@@ -588,6 +590,9 @@ pub struct Api {
     pub alerts: broadcast::Sender<AlertRecord>,
     pub stopping: watch::Receiver<bool>,
     pub policy: AccessPolicy,
+    /// Asked about control calls from callers outside root and the admin group; `None` refuses
+    /// them ([`crate::elevation::os`] in production).
+    pub authoriser: Option<Arc<dyn Authoriser>>,
     pub layout: Layout,
     /// The audit chain key, for `VerifyAudit`.
     pub audit_key: ring::hmac::Key,
@@ -623,12 +628,17 @@ impl Api {
             .map_err(|_| stopping())
     }
 
-    /// The caller of a control call, described for logs and audit events. A refusal is logged
-    /// and stored as an `audit` event before it is returned.
+    /// The caller of a control call, described for logs and audit events (with `elevated=…`
+    /// when the OS allowed it). A refusal is logged and stored as an `audit` event before it is
+    /// returned.
     async fn control<T>(&self, request: &Request<T>, call: &str) -> Result<String, RpcStatus> {
-        match self.policy.check(request, Access::Control) {
-            Ok(caller) => {
-                let who = caller.describe();
+        let granted = self
+            .policy
+            .authorise(request, Access::Control, self.authoriser.as_deref())
+            .await;
+        match granted {
+            Ok(grant) => {
+                let who = grant.describe();
                 info!(caller = %who, call, "control call");
                 Ok(who)
             }

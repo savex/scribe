@@ -699,7 +699,10 @@ impl Ui {
                         continue;
                     };
                     match action::check(&action, &self.model, &self.access) {
-                        Ok(()) => requests.push(Request::Act(action)),
+                        Ok(()) => {
+                            said.extend(self.asking(&action));
+                            requests.push(Request::Act(action));
+                        }
                         Err(message) => said.push(message),
                     }
                 }
@@ -768,12 +771,28 @@ impl Ui {
     /// work, else sent to the driver.
     pub fn act(&mut self, action: Action) -> Vec<Request> {
         match action::check(&action, &self.model, &self.access) {
-            Ok(()) => vec![Request::Act(action)],
+            Ok(()) => {
+                if let Some(message) = self.asking(&action) {
+                    self.say(message);
+                }
+                vec![Request::Act(action)]
+            }
             Err(message) => {
                 self.say(message);
                 vec![]
             }
         }
+    }
+
+    /// The status-bar line while a control call waits for the OS's yes (ui-spec 2.4), when it
+    /// will.
+    fn asking(&self, action: &Action) -> Option<Message> {
+        let by = self.access.elevation().filter(|_| action.is_control())?;
+        Some(Message::info(format!(
+            "{}: {}",
+            action.name(),
+            crate::access::asking(by)
+        )))
     }
 
     /// Export to `path` (written by this program as the user).

@@ -150,6 +150,37 @@ notification and Secret Service code included. Tests per tag: 16 smoke, 430 func
 **Also fixed:** `specs.md` §9.2 *Environment variables* and §9.3 *Build options* had been deleted by an
 earlier edit (`111411c`); they are restored.
 
+## Phase 16 step 3: manual macOS checklist (elevation)
+
+Hosted runners have no GUI session to answer the Authorization Services prompt, so this is checked
+by hand on a Mac with the `.pkg` (or `scripts/install/macos.sh`) installed, as a user in `scribe`
+but not in `scribe-admin` (`dseditgroup -o checkmember -m "$USER" scribe-admin` says no), from a
+Terminal in the console session. Not run yet (2026-12-17).
+
+1. `security authorizationdb read io.github.savex.scribe.control` shows `class user`, `group admin`,
+   `timeout 300`.
+2. `scribe tui`: the Keys page (`?`) says control works *after an administrator's password
+   (authorization)*.
+3. `m` (mode), wait for the countdown: the status bar says *asking for an administrator's
+   password…* and the system dialog appears; the summary keeps refreshing behind it.
+4. Cancel the dialog: *mode: not done: the password prompt was dismissed*; the controls stay usable.
+5. `m` again, enter an administrator's name and password: *mode: caution → alert (SetMode,
+   audited)*. This also checks that scribed, running as `_scribe`, accepts the external form; if it
+   doesn't, the message ends in *the authorization sent is not a valid one* (record it in
+   [security-review.md](security-review.md), *Not unprivileged-checkable on macOS*).
+6. Within 5 minutes, `h` (hibernate): no dialog, it applies. After 5 minutes the dialog comes back.
+7. `sudo grep -h 'control call' /var/log/scribe/*`: the calls name the user with
+   `elevated=authorization` (the audit records say the same).
+8. Over SSH to the same Mac (`ssh localhost`), `scribe tui`: the Keys page says control is read only
+   (*no GUI session for the password prompt (SSH?): use sudo or join the scribe-admin group*), and
+   `m` is refused up front with that reason.
+9. As a member of `scribe-admin` (or with `sudo scribe tui`): no dialog at any step, and no
+   `elevated=` in the log.
+10. `cargo nextest run -p scribe-daemon --test functional --run-ignored only -E 'test(made_up)'`:
+    passes without any dialog (securityd refuses a made-up external form; about 5 s).
+11. `sudo /usr/local/share/scribe/uninstall.sh uninstall`: the right is gone
+    (`security authorizationdb read io.github.savex.scribe.control` fails).
+
 ## Product modules
 
 | Module | Plan phase | Completion | What exists | What's missing | Test coverage |
@@ -174,8 +205,8 @@ earlier edit (`111411c`); they are restored.
 | Local API (`crates/api`) and `cli` | 10, 11 | **100%** | gRPC protocol (no `protoc` needed), Unix socket and Windows named pipe with caller identity, access policy, limits; every `scribe` command incl. `scribe daemon …`, `scribe modules`, `scribe audit verify`, `scribe url list`, `scribe alerts --watch`, `scribe notify`, `--json`, `--watch` | — | **94%** (261/279) `api`, **85%** (910/1075) `cli`; the named pipe runs only on the Windows CI runner |
 | Alert outputs (`crates/alerts`) | 11 | **100%** | Dispatcher (queue and rate limit per output), log, signed webhook; desktop notifications through `scribe notify` | — | **96%** (288/300) |
 | Outgoing HTTPS (`crates/net`) | 11 | **100%** | HTTP/1.1 client on rustls: https only except loopback, OS trust store or pin, same-origin redirects, timeouts, size cap; webhook signature | Proxies (not planned) | **90%** (482/534) |
-| `ui-core` (`scribe-ui-core`) | 16 | **~90%** of step 1 | Shared crate for `scribe tui` and the desktop app (2026-12-17): connection with back-off and version check, polling and the alert stream, host pages, view models for every page, switch countdowns, actions with up-front refusals; API `ListProcesses`, `GetConfig`, `ListHosts` sort / filter / process (storage conformance case `list_hosts_sorts_and_filters`); CLI `programs`, `hosts --sort/--only/--process`, `daemon config` | Meters the API doesn't report yet (queues, scribed's CPU / memory), host addresses, `SetModuleConfig`, elevation (step 3); Windows access detection | not measured yet |
-| UI: `scribe tui` | 16 | **~90%** | `crates/cli/src/tui` (2026-12-17): every page of `scribe-ui-core` drawn with ratatui as in the mockup, keys, mouse, countdowns, search, host details, `NO_COLOR`, `--ascii`, small terminals, terminal restored on exit / panic / signals, view switches in `tui.toml`; expected screens for every mock scenario in `testdata/ui/tui/` | Elevation (step 3); module pages' own lists (step 6); per-host sparklines and the summary's meters (API); cost not measured | not measured yet |
+| `ui-core` (`scribe-ui-core`) | 16 | **~90%** of step 1 | Shared crate for `scribe tui` and the desktop app (2026-12-17): connection with back-off and version check, polling and the alert stream, host pages, view models for every page, switch countdowns, actions with up-front refusals; API `ListProcesses`, `GetConfig`, `ListHosts` sort / filter / process (storage conformance case `list_hosts_sorts_and_filters`); CLI `programs`, `hosts --sort/--only/--process`, `daemon config` ; elevation (step 3, 2026-12-17): `Access::Elevate` (polkit on Linux, Authorization Services on macOS), Windows access from the token, "asking…" messages, actions in their own task, refusals that may go another way keep the controls | Meters the API doesn't report yet (queues, scribed's CPU / memory), host addresses, `SetModuleConfig` | not measured yet |
+| UI: `scribe tui` | 16 | **~90%** | `crates/cli/src/tui` (2026-12-17): every page of `scribe-ui-core` drawn with ratatui as in the mockup, keys, mouse, countdowns, search, host details, `NO_COLOR`, `--ascii`, small terminals, terminal restored on exit / panic / signals, view switches in `tui.toml`; expected screens for every mock scenario in `testdata/ui/tui/` ; control after an administrator's password (step 3: polkit / Authorization Services, `pkttyagent` hint, elevated terminal on Windows) | Module pages' own lists (step 6); per-host sparklines and the summary's meters (API); cost not measured; the macOS prompt checked by hand only (checklist below) | not measured yet |
 | UI: desktop (Tauri) | 16 | **0%** | Test folders; mock API data in the protocol's JSON, checked against it; `MockApiServer` / `scribe-mock-api` serve it | Everything | n/a |
 | Packaging | 13 | **~90%** | Release archives with checksums, signed with minisign plus build-provenance attestations (Release job; key `AE1E21F523BB4022` in `packaging/minisign.pub`; signed with it in dry run `45930941832`), a hardened systemd unit (green in Sensor tests run `45927716545`: eBPF capture and a curl attributed under it, `systemd-analyze security` 3.8), service files (systemd unit, launchd plist, Windows install script) and `scribe notify` login files; `.deb` / `.rpm` with nfpm (`packaging/linux/nfpm.yaml`, `scripts/build/linux-packages.sh`, in Release; green in Sensor tests run `45920143732`: the .deb installed with systemd, scribed as `scribe`, a group member reads the status, reinstall keeps the config and restarts, purge leaves nothing; the .rpm installed and removed in Fedora 44); MSI with WiX 6 (`packaging/windows/scribe.wxs`, `scripts/build/windows-msi.ps1`, in Release; green in Sensor tests run `45924956173`: install as NT SERVICE\scribed with ETW on the PATH, a second build upgrades keeping `scribe.toml`, uninstall removes service, programs and PATH entry); manual install / uninstall scripts `scripts/install/` (green on Linux, macOS and Windows in Sensor tests run `45751039049`: install, a `scribe` group member reads the status, upgrade keeps the config, `--purge` leaves nothing); release smoke test (now also a Postgres sink config: releases build with `postgres`); the universal macOS `.pkg`, signed with Developer ID and notarized in Release when the owner's Apple secrets are set (`scripts/build/macos-pkg.sh`; unsigned build inspected locally, 2026-11-29); OpenPGP-signed `.deb` / `.rpm` (signing and `scripts/ci/package-signature-check.sh` checked in a container with a throwaway key, 2026-11-29) ; green in Sensor tests run `46307759734` (the `.pkg` installed, upgraded and removed on macOS) and Release dry run `46307762308` (signed packages checked, `.pkg` installed on the runner) | the owner's package and Apple keys (signing and notarization not run with real keys yet); attestations and a signed publish first run on the next tag | n/a |
 
@@ -199,7 +230,7 @@ The coverage targets in the test approach (≥ 80% for `core` and the daemon con
 
 ## What this means
 
-- **Phases 0, 0b, 1–11 (7B, 8A, 9B) are done: milestone M1 is complete, M2 is complete (7B, 8A, 9B; the Npcap mode of 8A checked 2026-12-17 on the Windows PC with Npcap 1.10.7: `etw_sensor_with_npcap_conforms` found half the connections without their process and passes after a longer join hold).** Phase 12 (Postgres) is done too (2026-11-29). Remaining effort (updated 2026-12-17): 17–25.5 days (20.5–30.5 with buffer): the rest of phase 13 (1 day, the owner's keys), phase 14 (2–3.5 days, fuzz runs and the real-time soak; the encrypted DNS detector is done since 2026-12-14), phase 15, the kernel metrics module (`kperf`, ~95%, 0.5–1 day left: the manual PMU check and a root load run on Linux, [kperf-spec.md](kperf-spec.md)) and phase 16, the user interfaces (`scribe tui` and the desktop app, 13.5–20 days left, draft spec [ui-spec.md](ui-spec.md), choices decided 2026-12-14, TUI first; step 1, `scribe-ui-core` and its API additions, and step 2, `scribe tui`, done 2026-12-17), with the Linux sensor as option 7B (`libbpf-rs`, C eBPF programs) and macOS on option 9B; option 9A (Network Extension, 13–17 days) stays outside the totals.
+- **Phases 0, 0b, 1–11 (7B, 8A, 9B) are done: milestone M1 is complete, M2 is complete (7B, 8A, 9B; the Npcap mode of 8A checked 2026-12-17 on the Windows PC with Npcap 1.10.7: `etw_sensor_with_npcap_conforms` found half the connections without their process and passes after a longer join hold).** Phase 12 (Postgres) is done too (2026-11-29). Remaining effort (updated 2026-12-17): 14–21.5 days (17–26 with buffer): the rest of phase 13 (1 day, the owner's keys), phase 14 (2–3.5 days, fuzz runs and the real-time soak; the encrypted DNS detector is done since 2026-12-14), phase 15, the kernel metrics module (`kperf`, ~95%, 0.5–1 day left: the manual PMU check and a root load run on Linux, [kperf-spec.md](kperf-spec.md)) and phase 16, the user interfaces (`scribe tui` and the desktop app, 10.5–16 days left, draft spec [ui-spec.md](ui-spec.md), choices decided 2026-12-14, TUI first; step 1, `scribe-ui-core` and its API additions, step 2, `scribe tui`, and step 3, elevation for control calls, done 2026-12-17), with the Linux sensor as option 7B (`libbpf-rs`, C eBPF programs) and macOS on option 9B; option 9A (Network Extension, 13–17 days) stays outside the totals.
 - **`scribed` runs end to end with the pcap sensor, is controlled through `scribe` and tells people:** log, signed webhooks and desktop notifications (`scribe notify`), threat lists from files or checked downloads, secrets in the OS key stores.
 - **Next steps:**
   1. M1 tagged as `v0.3.0-alpha.2` (2026-11-25, Bump version; Tests green in run `45533785706`). The Network Extension entitlement is needed only if option 9A is picked later.

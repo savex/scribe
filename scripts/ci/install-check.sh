@@ -48,6 +48,12 @@ else
   grep -Eq '^root +[^ ]*/scribed --privileged-helper' <<<"$procs" || fail "no privileged helper running as root"
   ! grep -Ev -- '--privileged-helper' <<<"$procs" | grep -Eq '^root +[^ ]*/scribed( |$)' || fail "a scribed other than the helper runs as root"
 fi
+# Control calls after an administrator's password (ui-spec 2.4).
+if [[ $(uname -s) == Linux ]]; then
+  [[ -f /usr/share/polkit-1/actions/io.github.savex.scribe.policy ]] || fail "the polkit action is missing"
+else
+  security authorizationdb read io.github.savex.scribe.control >/dev/null 2>&1 || fail "the authorization right is missing"
+fi
 group=$(stat -c %G "$run" 2>/dev/null || stat -f %Sg "$run")
 [[ $group == scribe ]] || fail "$run belongs to group '$group', not scribe"
 status=$(sudo -u "$me" "$bin/scribe" status)
@@ -65,10 +71,12 @@ sudo "$script" uninstall --purge
 sudo test ! -e "$config" || fail "$config left after --purge"
 if [[ $(uname -s) == Linux ]]; then
   [[ ! -e /etc/systemd/system/scribed.service ]] || fail "unit left"
+  [[ ! -e /usr/share/polkit-1/actions/io.github.savex.scribe.policy ]] || fail "polkit action left"
   ! id -u scribe >/dev/null 2>&1 || fail "user scribe left"
   ! getent group scribe >/dev/null || fail "group scribe left"
 else
   [[ ! -e /Library/LaunchDaemons/io.github.savex.scribed.plist ]] || fail "LaunchDaemon left"
+  ! security authorizationdb read io.github.savex.scribe.control >/dev/null 2>&1 || fail "authorization right left"
   ! id -u _scribe >/dev/null 2>&1 || fail "user _scribe left"
   ! dseditgroup -o read scribe >/dev/null 2>&1 || fail "group scribe left"
 fi

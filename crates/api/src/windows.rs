@@ -27,8 +27,9 @@ use windows_sys::Win32::Security::Authorization::{
     SE_KERNEL_OBJECT,
 };
 use windows_sys::Win32::Security::{
-    GetTokenInformation, LookupAccountNameW, LookupAccountSidW, TokenGroups, TokenUser,
-    OWNER_SECURITY_INFORMATION, SECURITY_ATTRIBUTES, SID_AND_ATTRIBUTES, TOKEN_GROUPS, TOKEN_USER,
+    GetTokenInformation, LookupAccountNameW, LookupAccountSidW, TokenElevationType,
+    TokenElevationTypeFull, TokenGroups, TokenUser, OWNER_SECURITY_INFORMATION,
+    SECURITY_ATTRIBUTES, SID_AND_ATTRIBUTES, TOKEN_GROUPS, TOKEN_USER,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken};
 
@@ -431,12 +432,19 @@ mod server {
                 names.push(name);
             }
         }
+        // Elevated through UAC: the full half of a split token (the built-in Administrator and
+        // SYSTEM have an unsplit one, `TokenElevationTypeDefault`).
+        let uac = token_info(&token, TokenElevationType)
+            .map(|buf| buf[0] as u32 as i32 == TokenElevationTypeFull)
+            .unwrap_or(false);
         Ok(Caller {
             user,
             uid: None,
             pid: Some(pid as i32),
             privileged,
             groups: names,
+            start_time: None,
+            uac,
         })
     }
 
