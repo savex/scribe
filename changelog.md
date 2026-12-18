@@ -453,6 +453,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
 
 ### Fixed
+- UI tests workflow: a step name with `: ` in it made the file invalid YAML, so GitHub refused the
+  workflow (run `50396917742`); the name is quoted now.
 - `scribe_test_support::tmp::tempdir`: clippy `-D warnings` on Windows no longer fails on an unused
   `mut` (only Unix sets the folder's mode).
 - scribed refused to start on a `data_dir` it had just created when started under umask `002`: it made
