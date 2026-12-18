@@ -556,6 +556,20 @@ pub struct Tab {
     pub key: String,
     pub label: String,
     pub active: bool,
+    /// Where the desktop's navigation lists it (the TUI's tab row ignores it).
+    pub section: Section,
+}
+
+/// A navigation section of the desktop window (ui-spec 4: a Modules section).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Section {
+    /// Hosts, Alerts, Programs.
+    Main,
+    /// One page per enabled module.
+    Modules,
+    /// Keys and Settings.
+    More,
 }
 
 /// The HIEW-style key line.

@@ -11,6 +11,22 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Desktop app skeleton (phase 16 step 4, ui-spec 4): `scribe-desktop`, a Tauri 2 window over the
+  local API that draws the same `scribe-ui-core` view models as `scribe tui`: navigation with a
+  Modules section, the 5-line summary, banners, the host / alert / program lists and the Keys page,
+  the status bar with a meter per switch countdown (Apply now / Cancel), the key line; every key
+  works as in the TUI, clicks send the key they stand for; light / dark from the system; minimum
+  900 × 600; view switches remembered in `view.json`. Command layer `crates/ui-desktop`
+  (`scribe-ui-desktop`, no Tauri, in the main workspace and its fast run); the Tauri shell
+  `ui/src-tauri/` is a workspace of its own (minimum Rust 1.94 for Tauri 2.13 and its dialog
+  plugin; the main workspace stays at 1.89) and `ui/src/` a Svelte 5 + Vite + TypeScript front
+  end. Security: the web view may call only the app's five commands and listen to its `screen`
+  event (no `core:default`), the save dialog for export is opened by the app, no shell / fs / http
+  / updater / notification plugins, CSP `default-src 'self'` without inline script or style.
+  `Tab.section` (main / modules / more) in `scribe-ui-core`'s screen. Tests: FUN-UI09 against
+  `MockApiServer`, a view-model fixture written by `scribe-ui-core`
+  (`ui/tests/mocks/view-models/typical.json`), Vitest drawing the skeleton from it. Host details,
+  module pages, Settings, tray and `scribe://` links are step 5.
 - Elevation for control calls (phase 16 step 3, ui-spec 2.4): a user in the `scribe` group but
   not in `scribe-admin` may change the mode, hibernate, edit the baseline, acknowledge alerts and
   reset once the OS says yes. Linux: scribed asks polkit (`CheckAuthorization` over `zbus`) for
@@ -302,6 +318,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- UI tests workflow: a *Front end* job (Node 24: svelte-check, Vitest, Vite build; Playwright only
+  once its tests exist) and a *Desktop app* job building and linting the Tauri app on Linux with
+  WebKitGTK; the JavaScript and the Tauri crate stay out of the Tests workflow.
 - `scripts/check-test-tags.sh` reads nextest's one-line listing with awk instead of JSON with
   Python, so it runs in Git Bash on Windows without Python; ignored tests still count.
 - `scripts/remote/windows-host.ps1 -NoSleep` keeps sshd reachable: also no network adapter power-off,

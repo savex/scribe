@@ -1,7 +1,8 @@
 # User interfaces (`scribe tui` and the desktop app) — draft spec
 
 **Status:** Draft (2026-12-14), plan phase 16, **steps 1–3 done 2026-12-17** (`crates/ui-core` with the API
-additions of 2.5, `scribe tui`, and elevation for control calls; gaps in section 8's notes). Every value here is **Proposed** until the phase
+additions of 2.5, `scribe tui`, and elevation for control calls), **step 4 done 2026-12-18** (the desktop
+skeleton: `crates/ui-desktop`, `ui/src-tauri/`, `ui/src/`); gaps in section 8's notes. Every value here is **Proposed** until the phase
 starts; the choices in section 10 were decided on 2026-12-14 (the recommendations were accepted). Supersedes the short notes in
 [specs.md](specs.md) 6.4 and the *UI (after M3)* paragraph of the plan.
 
@@ -136,7 +137,7 @@ JSON in step with `proto/`.
 
 | Item | Value |
 |---|---|
-| Where | `ui/` (already holds the test plan and mocks): `ui/src-tauri/` (Rust, uses `scribe-ui-core`), `ui/src/` (front end) |
+| Where | `ui/` (already holds the test plan and mocks): `ui/src-tauri/` (Tauri shell, a workspace of its own), its command layer `crates/ui-desktop` (uses `scribe-ui-core`), `ui/src/` (front end) |
 | Framework | Tauri 2; front end in TypeScript with **Svelte 5** + Vite (decision 1); Vitest + Testing Library and Playwright as `ui/tests/README.md` already plans |
 | IPC | Tauri commands return the view models of 2.3 as JSON; the front end only draws and sends keys / clicks. Events push status-bar messages and alert-stream updates |
 | Security | Tauri capabilities allow only the app's own commands plus the dialog (save file for export) and notification plugins; no shell, fs, http or updater plugins; strict CSP (`default-src 'self'`, no remote content, no inline script); the web view never sees the socket |
@@ -268,6 +269,44 @@ macOS checklist in `workfiles/status.md`; reviewed in [security-review.md](secur
 CLI wasn't changed: on Linux scribed asks polkit for its control commands too (an agent in a
 desktop session answers; the CLI's 10 s call limit can cut a slow prompt short), on macOS it sends
 no authorization, so `sudo` or the admin group stay its way (a follow-up).
+
+**Step 4 (done 2026-12-18).** The desktop skeleton. Layout of the Rust side: the command layer is
+a workspace crate, `scribe-ui-desktop` (`crates/ui-desktop`), with no Tauri in it: `Desktop`
+owns a `Ui` of flavour `Desktop` and the `scribe-ui-core` driver as `scribe tui` does; `key`
+(the web view's `KeyboardEvent.key` names through `key_from_dom`), `click_row`, `set_rows` and
+`export` each answer with the `Screen`, and a pump task pushes a `Screen` whenever
+`Ui::redraw_due` says so (data at the refresh interval, messages, countdowns at 200 ms, the
+alert stream); view switches in `view.json` in the app's config folder (`prefs`). It builds and
+is tested with the rest of the workspace (MSRV 1.89, the fast run). The Tauri shell
+`ui/src-tauri/` (`scribe-desktop`) is a workspace of its own, excluded from the main one, with its
+own `Cargo.lock` and minimum Rust **1.94** (Tauri 2.13 needs 1.92, tauri-plugin-dialog 2.9 needs
+1.94): the normal cargo checks never build WebKitGTK and never need Node; the UI tests workflow
+builds and lints it (job *Desktop app*, Linux). Commands `screen`, `key`, `click_row`,
+`set_rows`, `export` and one event, `screen`; `--socket`, else `SCRIBE_SOCKET`, else the OS
+default. Security: the commands have permissions of their own (`tauri-build` app manifest) and
+the one capability (`main`) grants exactly those plus `core:event:allow-listen` / `unlisten` — not
+`core:default`; plugins: only the dialog, and the app opens the save dialog itself, so the web
+view has no dialog permission and never names a path (the notification plugin is left out: the
+app does not notify, decision 5; `tauri-plugin-fs` is compiled in as a dependency of the dialog
+plugin but not registered); CSP `default-src 'self'`, `script-src` / `style-src 'self'`,
+`connect-src ipc: http://ipc.localhost`, `object-src` / `frame-src` / `worker-src 'none'`, no
+inline styles anywhere (the countdown meters are `<progress>`), `freezePrototype`,
+`withGlobalTauri` off; `devCsp` allows inline styles and Vite's socket for `tauri dev` only.
+Front end `ui/src/` (Svelte 5, Vite 8, TypeScript): navigation with a Modules section (from a
+new `Tab.section` in `scribe-ui-core`: main / modules / more), the 5-line summary, banners, the
+page, the status bar with a countdown meter per switch and *Apply now* / *Cancel*, the key line;
+clicks send the key they stand for, nothing takes focus, so every key reaches scribe (Ctrl / Cmd /
+Alt shortcuts stay the system's); light / dark from the system; minimum 900 × 600. Pages: the
+host, alert and program lists and Keys are drawn plainly; host details, module pages and Settings
+are placeholders (step 5). Tests: functional `scribe-ui-desktop` (FUN-UI09, against
+`MockApiServer`), the view-model fixture `ui/tests/mocks/view-models/typical.json` written by
+`scribe-ui-core` (checked by the same test, `SCRIBE_WRITE_VIEW_MODELS=1` writes it), and Vitest
+(`ui/tests/components/skeleton.test.ts`) drawing the skeleton from it. Checked by hand on macOS
+against `scribe-mock-api` (a debug `.app`): summary, lists, pages by key and click, two
+countdowns at once applied by themselves, the unreachable banner and the reconnect, `view.json`
+written on quit; dark mode (the Mac's setting) only. The mode switch went the step-3 way
+(Authorization Services prompt, not answered). The Keys page still lists `q quit`, which the
+desktop ignores (step 5).
 
 ## 9. Risks
 

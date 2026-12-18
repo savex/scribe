@@ -1,6 +1,9 @@
 [workspace]
 resolver = "2"
 members = ["crates/*", "tests"]
+# The Tauri app is a workspace of its own (WebKitGTK, its own minimum Rust); its command layer is
+# `crates/ui-desktop`.
+exclude = ["ui/src-tauri"]
 
 [workspace.package]
 version = "0.3.0-alpha.2"

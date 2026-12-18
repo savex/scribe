@@ -1,0 +1,25 @@
+[package]
+name = "scribe-ui-desktop"
+description = "The scribe desktop app's command layer without Tauri: keys and clicks in, view models out"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+scribe-core.workspace = true
+scribe-ui-core.workspace = true
+tokio = { workspace = true, features = ["rt", "time", "sync", "macros"] }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+scribe-test-support = { workspace = true, features = ["mock-api"] }
+scribe-api = { workspace = true, features = ["client"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+
+[[test]]
+name = "functional"
+path = "tests/functional/main.rs"

@@ -1,0 +1,348 @@
+//! The command layer against `MockApiServer` on a temp socket: the screen out, keys and clicks
+//! in, switches counting down and applied, screens pushed for data and the alert stream.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use scribe_api::pb;
+use scribe_test_support::mock_api::{MockApiServer, Scenario};
+use scribe_test_support::FakeClock;
+use scribe_ui_core::access::Access;
+use scribe_ui_core::conn::Backoff;
+use scribe_ui_core::driver::Options;
+use scribe_ui_core::settings::ViewSettings;
+use scribe_ui_core::view::{PageView, Screen, Section, Tone};
+use scribe_ui_desktop::{Desktop, Push};
+
+use crate::repo;
+
+const WAIT: Duration = Duration::from_secs(10);
+
+/// A socket in `dir`, or a fresh named pipe on Windows.
+fn endpoint(dir: &Path) -> PathBuf {
+    if cfg!(windows) {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        PathBuf::from(format!(
+            r"\\.\pipe\scribe-ui-desktop-test-{}-{n}",
+            std::process::id()
+        ))
+    } else {
+        dir.join("api.sock")
+    }
+}
+
+/// Screens the pump pushed, newest last.
+#[derive(Clone, Default)]
+struct Pushed(Arc<Mutex<Vec<Screen>>>);
+
+impl Pushed {
+    fn push(&self) -> Push {
+        let screens = self.0.clone();
+        Arc::new(move |s| screens.lock().unwrap().push(s))
+    }
+
+    fn count(&self) -> usize {
+        self.0.lock().unwrap().len()
+    }
+
+    /// Waits for a screen pushed after the first `after` that `ok` accepts; `clock`, when
+    /// given, moves on half a second each turn, so data redraws (coalesced to the refresh
+    /// interval of the fake time) come.
+    async fn wait(
+        &self,
+        after: usize,
+        clock: Option<&FakeClock>,
+        ok: impl Fn(&Screen) -> bool,
+    ) -> Screen {
+        tokio::time::timeout(WAIT, async {
+            loop {
+                if let Some(s) = self.0.lock().unwrap().iter().skip(after).find(|s| ok(s)) {
+                    return s.clone();
+                }
+                if let Some(c) = clock {
+                    c.advance(Duration::from_millis(500));
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the screen is pushed")
+    }
+
+    /// A screen pushed after the first `after`, without moving the clock.
+    async fn until(&self, after: usize, ok: impl Fn(&Screen) -> bool) -> Screen {
+        self.wait(after, None, ok).await
+    }
+}
+
+struct Session {
+    desktop: Desktop,
+    server: MockApiServer,
+    pushed: Pushed,
+    clock: FakeClock,
+    _dir: tempfile::TempDir,
+}
+
+/// The desktop session against the `typical` scenario, connected and with its host rows read.
+async fn typical() -> Session {
+    let dir = scribe_test_support::tempdir().unwrap();
+    let socket = endpoint(dir.path());
+    let scenario = Scenario::named(&repo(), "typical").unwrap();
+    let server = MockApiServer::start(scenario, &socket).unwrap();
+    let clock = FakeClock::at_unix(1_700_038_800);
+    let mut options = Options::new(socket);
+    options.refresh = Duration::from_millis(100);
+    options.backoff = Backoff::new(&[Duration::from_millis(50)]);
+    options.clock = Arc::new(clock.clone());
+    let pushed = Pushed::default();
+    let desktop = Desktop::start(
+        options,
+        ViewSettings::default(),
+        Access::Allowed,
+        pushed.push(),
+    );
+    pushed
+        .wait(0, Some(&clock), |s| {
+            s.status_bar.connected
+                && s.summary.is_some()
+                && matches!(&s.page, PageView::Hosts(h) if h.rows.iter().all(Option::is_some) && !h.rows.is_empty())
+        })
+        .await;
+    Session {
+        desktop,
+        server,
+        pushed,
+        clock,
+        _dir: dir,
+    }
+}
+
+fn hosts(s: &Screen) -> &scribe_ui_core::view::HostsPage {
+    match &s.page {
+        PageView::Hosts(h) => h,
+        other => panic!("not the host list: {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_screen_has_the_summary_navigation_status_bar_and_key_line() {
+    let s = typical().await;
+    let screen = s.desktop.screen();
+    let summary = screen.summary.as_ref().expect("summary");
+    assert_eq!(summary.header.mode, "caution");
+    assert_eq!(summary.lines().len(), 5);
+    assert!(screen.status_bar.connected);
+    assert!(
+        screen.status_bar.connection.starts_with("connected · "),
+        "{}",
+        screen.status_bar.connection
+    );
+
+    // Navigation: the main pages, a Modules section, then Keys and Settings (desktop only).
+    let in_section = |section: Section| -> Vec<&str> {
+        screen
+            .tabs
+            .iter()
+            .filter(|t| t.section == section)
+            .map(|t| t.label.as_str())
+            .collect()
+    };
+    assert_eq!(in_section(Section::Main), ["Hosts", "Alerts", "Programs"]);
+    assert!(!in_section(Section::Modules).is_empty());
+    assert_eq!(in_section(Section::More), ["Keys", "Settings"]);
+    assert_eq!(screen.tabs.iter().filter(|t| t.active).count(), 1);
+
+    // The key line: pages and the main switches; the desktop doesn't quit on q.
+    let keys: Vec<&str> = screen
+        .key_line
+        .items
+        .iter()
+        .map(|k| k.key.as_str())
+        .collect();
+    assert!(keys.contains(&"m") && keys.contains(&"h") && keys.contains(&"i"));
+    assert!(!keys.contains(&"q"));
+
+    // View models out as JSON, as the Tauri command returns them.
+    let json = serde_json::to_value(&screen).unwrap();
+    assert_eq!(json["page"]["page"], "hosts");
+    assert_eq!(json["tabs"][1]["section"], "main");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_view_switch_counts_down_and_enter_applies_it_now() {
+    let s = typical().await;
+    let screen = s.desktop.key("i");
+    assert_eq!(screen.status_bar.tone, Tone::Countdown);
+    assert_eq!(screen.status_bar.pending.len(), 1);
+    assert_eq!(screen.status_bar.pending[0].to, "5s");
+    assert!(
+        screen.status_bar.text.contains("Enter now · Esc cancel"),
+        "{}",
+        screen.status_bar.text
+    );
+    // Pressed again: the next value, the countdown starts over.
+    let screen = s.desktop.key("i");
+    assert_eq!(screen.status_bar.pending[0].to, "10s");
+    let screen = s.desktop.key("Enter");
+    assert!(screen.status_bar.pending.is_empty());
+    assert_eq!(screen.summary.unwrap().header.refresh, "10s");
+    assert_eq!(s.desktop.settings().refresh, "10s");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn escape_cancels_and_a_countdown_ends_by_itself_after_three_seconds() {
+    let s = typical().await;
+    s.desktop.key("s");
+    let screen = s.desktop.key("Escape");
+    assert!(screen.status_bar.pending.is_empty());
+    assert_eq!(screen.status_bar.tone, Tone::Warn);
+    assert_eq!(screen.status_bar.text, "switch cancelled");
+    assert_eq!(s.desktop.settings().sort, "last seen");
+
+    // Two switches together; the pump applies both when the clock passes 3 s.
+    s.desktop.key("s");
+    let screen = s.desktop.key("n");
+    assert_eq!(screen.status_bar.pending.len(), 2);
+    let before = s.pushed.count();
+    s.clock.advance(Duration::from_secs(3));
+    let screen = s
+        .pushed
+        .until(before, |sc| sc.status_bar.pending.is_empty())
+        .await;
+    assert_eq!(s.desktop.settings().sort, "connections");
+    assert_eq!(s.desktop.settings().names, "addresses");
+    assert!(
+        screen
+            .status_bar
+            .message
+            .as_ref()
+            .is_some_and(|m| m.text.contains(scribe_ui_core::JOIN)),
+        "applied together, said together: {:?}",
+        screen.status_bar.message
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_mode_switch_reaches_the_daemon() {
+    let s = typical().await;
+    s.desktop.key("m");
+    s.desktop.key("Enter");
+    let screen = s
+        .pushed
+        .wait(0, Some(&s.clock), |sc| {
+            sc.status_bar
+                .message
+                .as_ref()
+                .is_some_and(|m| m.text.contains("SetMode"))
+        })
+        .await;
+    assert_eq!(
+        screen.status_bar.message.unwrap().text,
+        "mode: caution → alert (SetMode, audited)"
+    );
+    assert_eq!(s.server.scenario().status.mode, "alert");
+    s.pushed
+        .wait(0, Some(&s.clock), |sc| {
+            sc.summary
+                .as_ref()
+                .is_some_and(|m| m.header.mode == "alert")
+        })
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn page_keys_rows_and_clicks_drive_the_page() {
+    let s = typical().await;
+    let screen = s.desktop.set_rows(3);
+    assert_eq!(hosts(&screen).rows.len(), 3);
+    let screen = s.desktop.click_row(1);
+    assert_eq!(hosts(&screen).selected, 1);
+    let screen = s.desktop.key("ArrowDown");
+    assert_eq!(hosts(&screen).selected, 2);
+    // A click on the selected row opens it, as Enter does.
+    let screen = s.desktop.click_row(2);
+    assert!(
+        matches!(screen.page, PageView::HostDetail(_)),
+        "{:?}",
+        screen.page
+    );
+    let screen = s.desktop.key("Escape");
+    assert!(matches!(screen.page, PageView::Hosts(_)));
+
+    // Digits open pages (1 is Keys, then Hosts, Alerts); ? the keys; unknown keys change nothing.
+    let screen = s.desktop.key("3");
+    assert!(matches!(screen.page, PageView::Alerts(_)));
+    let screen = s.desktop.key("?");
+    assert!(matches!(screen.page, PageView::Keys(_)));
+    let settings_key = screen
+        .tabs
+        .iter()
+        .find(|t| t.label == "Settings")
+        .unwrap()
+        .key
+        .clone();
+    let screen = s.desktop.key(&settings_key);
+    assert!(matches!(screen.page, PageView::Settings(_)));
+    let screen = s.desktop.key("Shift");
+    assert!(matches!(screen.page, PageView::Settings(_)));
+    let screen = s.desktop.key("q");
+    assert!(
+        matches!(screen.page, PageView::Settings(_)),
+        "q doesn't quit"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_streamed_alert_is_pushed() {
+    let s = typical().await;
+    s.desktop.key("3");
+    tokio::time::timeout(WAIT, async {
+        while s.server.watchers() == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let before = s.pushed.count();
+    s.server.raise(pb::Alert {
+        id: 3,
+        dst: "203.0.113.5:443".into(),
+        host: Some("new.example.net".into()),
+        reason: "unlisted_host".into(),
+        ..Default::default()
+    });
+    let screen = s
+        .pushed
+        .wait(before, Some(&s.clock), |sc| match &sc.page {
+            PageView::Alerts(a) => a.rows.iter().any(|r| r.id == 3),
+            _ => false,
+        })
+        .await;
+    match screen.page {
+        PageView::Alerts(a) => assert_eq!(a.rows[0].host, "new.example.net"),
+        _ => unreachable!(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn export_is_written_by_the_app_to_the_chosen_path() {
+    let s = typical().await;
+    let path = s._dir.path().join("export.json");
+    s.desktop.export(path.clone());
+    let screen = s
+        .pushed
+        .wait(0, Some(&s.clock), |sc| {
+            sc.status_bar
+                .message
+                .as_ref()
+                .is_some_and(|m| m.text.contains("export"))
+        })
+        .await;
+    let text = std::fs::read_to_string(&path).expect("written");
+    let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(json["hosts"].is_array(), "{json}");
+    assert!(screen.status_bar.message.is_some());
+}

@@ -1,0 +1,203 @@
+//! `scribe-ui-desktop`: the desktop app's command layer (ui-spec 4, phase 16 step 4), kept apart
+//! from Tauri so it builds and is tested with the rest of the workspace. The Tauri crate in
+//! `ui/src-tauri/` only turns its methods into commands and its pushes into events.
+//!
+//! A [`Desktop`] owns a [`Ui`] of the [`Flavor::Desktop`] kind and the `scribe-ui-core` driver,
+//! as `scribe tui` does: keys and clicks go in ([`Desktop::key`], [`Desktop::click_row`]), every
+//! call answers with the [`Screen`] to draw, and a pump task pushes a new [`Screen`] whenever
+//! `Ui::redraw_due` says so (data at the refresh interval, status-bar messages, countdowns, the
+//! alert stream). The web view never sees the socket: it gets view models only.
+
+pub mod prefs;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use scribe_core::Clock;
+use scribe_ui_core::access::Access;
+use scribe_ui_core::driver::{self, Handle, Options, Request};
+use scribe_ui_core::settings::ViewSettings;
+use scribe_ui_core::ui::{Flavor, Key, Ui};
+use scribe_ui_core::view::Screen;
+
+pub use scribe_ui_core;
+
+/// The group control calls need unless the daemon says otherwise (`[api] admin_group`).
+pub const ADMIN_GROUP: &str = "scribe-admin";
+/// Longest wait between pump turns; countdowns are pushed at this pace.
+pub const TICK: Duration = Duration::from_millis(200);
+/// Host rows the window shows at most (a front end asking for more gets this many).
+pub const MAX_ROWS: u64 = 200;
+
+/// Where pushed screens go (the Tauri crate emits them as the `screen` event).
+pub type Push = Arc<dyn Fn(Screen) + Send + Sync>;
+
+/// A key as the web view names it (`KeyboardEvent.key`): one character, or one of `Enter`,
+/// `Escape`, `ArrowUp`, `ArrowDown`, `PageUp`, `PageDown`, `Home`, `End`, `Backspace`, `F1`.
+/// Anything else is not a scribe key.
+pub fn key_from_dom(name: &str) -> Option<Key> {
+    let key = match name {
+        "Enter" => Key::Enter,
+        "Escape" | "Esc" => Key::Esc,
+        "ArrowUp" | "Up" => Key::Up,
+        "ArrowDown" | "Down" => Key::Down,
+        "PageUp" => Key::PageUp,
+        "PageDown" => Key::PageDown,
+        "Home" => Key::Home,
+        "End" => Key::End,
+        "Backspace" => Key::Backspace,
+        "F1" => Key::F1,
+        other => {
+            let mut chars = other.chars();
+            let c = chars.next()?;
+            if chars.next().is_some() || c.is_control() {
+                return None;
+            }
+            Key::Char(c)
+        }
+    };
+    Some(key)
+}
+
+struct State {
+    ui: Ui,
+    handle: Handle,
+}
+
+impl State {
+    fn send(&self, requests: Vec<Request>) {
+        for r in requests {
+            self.handle.send(r);
+        }
+    }
+
+    /// The screen after the user's own input (drawn at once, as the TUI does).
+    fn drawn_screen(&mut self) -> Screen {
+        let screen = self.ui.screen();
+        self.ui.drawn();
+        screen
+    }
+}
+
+/// The desktop app's session with scribed.
+pub struct Desktop {
+    state: Arc<Mutex<State>>,
+    pump: tokio::task::JoinHandle<()>,
+}
+
+impl Desktop {
+    /// Starts the driver and the pump on the current Tokio runtime. `options.clock` is the
+    /// clock of the whole session; `options.elevation` is set from `access`.
+    pub fn start(mut options: Options, settings: ViewSettings, access: Access, push: Push) -> Self {
+        let clock = options.clock.clone();
+        // Outside the admin group: scribed asks polkit (Linux), or this program obtains the
+        // Authorization Services right (macOS), for each control call (ui-spec 2.4).
+        options.elevation = access.elevation();
+        let mut ui = Ui::new(Flavor::Desktop, clock.clone(), settings, access);
+        let (handle, events) = driver::spawn(options);
+        let first = ui.start();
+        let state = State { ui, handle };
+        state.send(first);
+        let state = Arc::new(Mutex::new(state));
+        let pump = tokio::spawn(pump(state.clone(), events, clock, push));
+        Self { state, pump }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        lock(&self.state)
+    }
+
+    /// The screen now.
+    pub fn screen(&self) -> Screen {
+        self.lock().drawn_screen()
+    }
+
+    /// A key press (as [`key_from_dom`] reads it); an unknown key changes nothing.
+    pub fn key(&self, name: &str) -> Screen {
+        let mut state = self.lock();
+        if let Some(key) = key_from_dom(name) {
+            let requests = state.ui.key(key);
+            state.send(requests);
+        }
+        state.drawn_screen()
+    }
+
+    /// A click on row `index` of the page's list (from the top of the whole list).
+    pub fn click_row(&self, index: u64) -> Screen {
+        let mut state = self.lock();
+        let requests = state.ui.click_row(index);
+        state.send(requests);
+        state.drawn_screen()
+    }
+
+    /// How many list rows fit in the window (1 to [`MAX_ROWS`]).
+    pub fn set_rows(&self, rows: u64) -> Screen {
+        let mut state = self.lock();
+        let requests = state.ui.set_rows(rows.clamp(1, MAX_ROWS));
+        state.send(requests);
+        state.drawn_screen()
+    }
+
+    /// Export to `path`, written by this program as the user (the path comes from the save
+    /// dialog, never from the web view).
+    pub fn export(&self, path: PathBuf) -> Screen {
+        let mut state = self.lock();
+        let requests = state.ui.export(path);
+        state.send(requests);
+        state.drawn_screen()
+    }
+
+    /// The view switches now, to remember them.
+    pub fn settings(&self) -> ViewSettings {
+        self.lock().ui.settings().clone()
+    }
+}
+
+impl Drop for Desktop {
+    fn drop(&mut self) {
+        // The driver ends when its handle and event receiver go: both live in the pump's state.
+        self.pump.abort();
+    }
+}
+
+fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
+    state.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Feeds driver events to the `Ui`, applies countdowns that ended and pushes a screen whenever a
+/// redraw is due, until the driver ends.
+async fn pump(
+    state: Arc<Mutex<State>>,
+    mut events: tokio::sync::mpsc::UnboundedReceiver<scribe_ui_core::data::Event>,
+    clock: Arc<dyn Clock>,
+    push: Push,
+) {
+    loop {
+        let wait = lock(&state)
+            .ui
+            .next_wakeup()
+            .and_then(|t| t.duration_since(clock.now()).ok())
+            .map_or(TICK, |d| d.min(TICK));
+        tokio::select! {
+            event = events.recv() => match event {
+                Some(e) => {
+                    let mut s = lock(&state);
+                    let requests = s.ui.event(e);
+                    s.send(requests);
+                }
+                None => break,
+            },
+            _ = tokio::time::sleep(wait) => {}
+        }
+        let screen = {
+            let mut s = lock(&state);
+            let requests = s.ui.tick();
+            s.send(requests);
+            s.ui.redraw_due().then(|| s.ui.screen())
+        };
+        if let Some(screen) = screen {
+            push(screen);
+        }
+    }
+}

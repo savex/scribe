@@ -1,0 +1,82 @@
+// The skeleton renders from a view model (phase 16 step 4): the fixture is the `typical`
+// scenario's desktop screen made by scribe-ui-core (crates/ui-desktop functional test
+// `fixture`), so it can't drift from the Rust view models. The full suites are step 7.
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import Window from "../../src/lib/Window.svelte";
+import { scribeKey } from "../../src/lib/keys";
+import type { Screen } from "../../src/lib/types";
+import typical from "../mocks/view-models/typical.json";
+
+const fixture = typical as unknown as Screen;
+
+function draw(s: Screen = fixture) {
+  const onkey = vi.fn();
+  const onrow = vi.fn();
+  render(Window, { screen: s, onkey, onrow, onexport: vi.fn(), onrows: vi.fn() });
+  return { onkey, onrow };
+}
+
+describe("desktop skeleton", () => {
+  it("draws the summary, navigation, page, status bar and key line", () => {
+    draw();
+    const summary = screen.getByRole("region", { name: "Summary" });
+    expect(summary.querySelectorAll(".line")).toHaveLength(5);
+    expect(summary.textContent).toContain("mode caution");
+    expect(summary.textContent).toContain("18,342 total");
+
+    const nav = screen.getByRole("navigation", { name: "Pages" });
+    expect(within(nav).getByText("Modules")).toBeTruthy();
+    expect(within(nav).getByText("Url")).toBeTruthy();
+    expect(nav.querySelector('[aria-current="page"]')?.textContent).toContain("Hosts");
+
+    expect(screen.getByRole("region", { name: "Hosts" }).textContent).toContain("api.example.com");
+    expect(screen.getByRole("status").textContent).toContain("sink_spooling");
+    expect(screen.getByRole("status").textContent).toContain("connected · /var/run/scribe/api.sock");
+    const keys = screen.getByLabelText("Keys");
+    expect(keys.textContent).toContain("mMode");
+    expect(keys.textContent).not.toContain("Quit");
+  });
+
+  it("sends the key a click stands for, and row clicks by index", async () => {
+    const { onkey, onrow } = draw();
+    await fireEvent.click(within(screen.getByLabelText("Keys")).getByText("Mode"));
+    expect(onkey).toHaveBeenCalledWith("m");
+    await fireEvent.click(within(screen.getByRole("navigation")).getByText("Alerts"));
+    expect(onkey).toHaveBeenCalledWith("3");
+    await fireEvent.click(screen.getByText("api.example.com"));
+    expect(onrow).toHaveBeenCalledWith(0);
+  });
+
+  it("shows a countdown with its meter and the apply / cancel buttons", async () => {
+    const counting: Screen = {
+      ...fixture,
+      status_bar: {
+        ...fixture.status_bar,
+        pending: [{ key: "mode", label: "mode", from: "caution", to: "alert", ms_left: 2100 }],
+        text: "mode caution → alert in 3",
+        tone: "countdown",
+      },
+    };
+    const { onkey } = draw(counting);
+    const bar = screen.getByRole("status");
+    expect(bar.classList.contains("tone-countdown")).toBe(true);
+    expect(bar.textContent).toContain("in 3 s");
+    expect(bar.querySelector("progress")?.value).toBe(900);
+    await fireEvent.click(within(bar).getByText("Apply now ⏎"));
+    expect(onkey).toHaveBeenCalledWith("Enter");
+    await fireEvent.click(within(bar).getByText("Cancel esc"));
+    expect(onkey).toHaveBeenCalledWith("Escape");
+  });
+
+  it("passes scribe keys on and leaves system shortcuts alone", () => {
+    const k = (key: string, mods: Partial<KeyboardEvent> = {}) =>
+      scribeKey({ key, ctrlKey: false, metaKey: false, altKey: false, isComposing: false, ...mods });
+    expect(k("m")).toBe("m");
+    expect(k("Escape")).toBe("Escape");
+    expect(k("F1")).toBe("F1");
+    expect(k("Shift")).toBeNull();
+    expect(k("q", { metaKey: true })).toBeNull();
+    expect(k("r", { ctrlKey: true })).toBeNull();
+  });
+});

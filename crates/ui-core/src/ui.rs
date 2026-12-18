@@ -16,7 +16,9 @@ use crate::data::{Event, Model, RedrawGate, PAGE_SIZE};
 use crate::driver::Request;
 use crate::settings::ViewSettings;
 use crate::switch::{duration_of, hibernate_values, Apply, Press, SwitchKey, SwitchKind, Switches};
-use crate::view::{self, Banner, KeyItem, KeyLine, PageView, Screen, StatusBar, Summary, Tab};
+use crate::view::{
+    self, Banner, KeyItem, KeyLine, PageView, Screen, Section, StatusBar, Summary, Tab,
+};
 use crate::{Message, Messages};
 
 /// Which interface: the desktop app adds the Settings page and doesn't quit on `q`.
@@ -814,6 +816,11 @@ impl Ui {
                 key: Self::tab_key(i),
                 label: Self::page_label(p),
                 active: *p == self.page,
+                section: match p {
+                    Page::Hosts | Page::Alerts | Page::Programs => Section::Main,
+                    Page::Module(_) => Section::Modules,
+                    Page::Keys | Page::Settings => Section::More,
+                },
             })
             .collect();
         let status_bar = StatusBar::build(
