@@ -2,7 +2,8 @@
 
 **Status:** Draft (2026-12-14), plan phase 16, **steps 1–3 done 2026-12-17** (`crates/ui-core` with the API
 additions of 2.5, `scribe tui`, and elevation for control calls), **step 4 done 2026-12-18** (the desktop
-skeleton: `crates/ui-desktop`, `ui/src-tauri/`, `ui/src/`); gaps in section 8's notes. Every value here is **Proposed** until the phase
+skeleton: `crates/ui-desktop`, `ui/src-tauri/`, `ui/src/`); live-view additions from htop, atop and nettop
+added 2026-12-18 (2.6, steps 5b and 5c); gaps in section 8's notes. Every value here is **Proposed** until the phase
 starts; the choices in section 10 were decided on 2026-12-14 (the recommendations were accepted). Supersedes the short notes in
 [specs.md](specs.md) 6.4 and the *UI (after M3)* paragraph of the plan.
 
@@ -121,6 +122,37 @@ security review's style.
 The mock API scenarios and `MockApiServer` gain the same calls; the `ui_mocks` smoke test keeps the
 JSON in step with `proto/`.
 
+### 2.6 Live view (ideas from htop, atop and nettop, added 2026-12-18)
+
+The screens already read like `top` (summary in the header, a sorted live list, a key line). These
+additions borrow what those tools do around it: telling what changed since the last refresh from
+running totals, drilling down from a program to its connections, and keeping track of a row while
+the list re-sorts. All are **Proposed**. Tier A lives in `scribe-ui-core` only, so the TUI and the
+desktop get it together; tier B uses API calls that already exist; tier C needs daemon or API work
+and is not in the totals of section 8. New display settings are switches as in 2.2 (countdown,
+saved in the view settings); keys are chosen not to clash with the ones in use (`a b B c f h i j k
+m n o q s w z /`).
+
+| # | Tier | Feature | From | What | Key | Needs | Step |
+|---|---|---|---|---|---|---|---|
+| 1 | A | Rates since the last refresh | atop, nettop `d` | `conns/s` and `sent/s` from the difference between two polls, beside or instead of the totals | `d` switch: totals / per second | ui-core keeps the previous poll | 5b |
+| 2 | A | Active only | atop `a` | hide hosts and programs with nothing since the last refresh | `x` switch: all / active | rates (1) | 5b |
+| 3 | A | Follow the row | htop `F` | the cursor stays on the selected host or program when a live sort moves it | `F` | stable row ids in the page model | 5b |
+| 4 | A | Sort column in the header | htop `<` `>` `I` | arrow on the sorted column (`conns▼`); `<` `>` step through the sort values, `r` reverses; on the desktop a click on a header sorts | `<` `>` `r` | `sort` switch gains a direction | 5b |
+| 5 | A | Colour past a limit | atop | a summary item turns warning / error when it crosses a limit: `dropped` > 0, a store not `ok`, `quic held` rising, a sensor not `ok`, spool growing | — | limits in `format`, a tone per summary item | 5b |
+| 6 | A | Trend lines | — | the last 30 polls as a sparkline after `new/s` in the summary and as a column on hosts and programs | — | ring buffer per row in ui-core, capped with the host window | 5b |
+| 7 | A | Mark rows, act on all | htop Space `U` | mark rows, then `b` / `B` / `a` act on every marked row (one confirmation, one audited call each) | Space, `U` unmark all | marks in the page model | 5b |
+| 8 | B | Program → host tree | nettop, htop `t` | on Programs, `→` / `←` open and close a program's hosts in place, with their counters and flags; Enter still opens the full host list | `→` `←` | `ListHosts(process)` | 5c |
+| 9 | B | Group by domain | — | fold `api.example.com` and `docs.example.com` under `example.com` with summed counters | `g` switch: hosts / domains | a public-suffix list (`psl` crate or a bundled list) | 5c |
+| 10 | B | Column sets | atop `g` `n` `d` views | per page: *traffic* (conns, sent, rates, trend), *security* (TLS / plain, SNI, ECH, flags, score), *quality* (handshake, DNS, RTT, retransmits from kperf) | `v` switch | kperf calls (phase 15) for *quality* | 6 |
+| 11 | C | History | `atop -r` | step through earlier intervals with `t` / `T`: lists as they were at a time (*what connected at 03:00?*) | `t` `T` | an API query at a point in time over `local-history` | after v1 |
+| 12 | C | In and out | nettop | `recv` next to `sent` | — | received byte counts from every sensor (check first) | after v1 |
+| 13 | C | Filter by interface | nettop | Wi-Fi / wired / VPN, hide loopback | `filter` values | the interface recorded per flow | after v1 |
+
+Rates (1) come first: the trend lines, active only and the *traffic* column set build on them.
+The TUI's expected screens (`testdata/ui/tui/`) and the view-model fixtures change with tier A, so
+it lands before step 7 freezes the screens in Playwright.
+
 ## 3. `scribe tui`
 
 | Item | Value |
@@ -198,10 +230,14 @@ JavaScript tests run only in the UI tests workflow.
 | 3 | Elevation (2.4): polkit (Linux), Authorization Services (macOS), UAC (Windows), access policy, audit field, policy files in the packages, tests | 3–4 |
 | 4 | Desktop skeleton: Tauri 2, capabilities, CSP, IPC over the view models, Svelte layout, summary, status bar, key line, switches | 2–3 |
 | 5 | Desktop pages and states, tray popover, `scribe://` links, start at login | 4–5 |
-| 6 | kperf pages in both (needs phase 15's calls) | 1.5–2 |
+| 5b | Live view tier A (2.6 items 1–7): rates, active only, follow, sort header, colour past a limit, trend lines, marks; both UIs, regenerated TUI screens and view models | 2–3 |
+| 5c | Live view tier B (2.6 items 8–9): program → host tree, group by domain | 1.5–2 |
+| 6 | kperf pages in both (needs phase 15's calls), with the column sets of 2.6 item 10 | 2–2.5 |
 | 7 | Vitest, Playwright with generated view models, `tauri-driver` smoke, UI tests workflow | 2–3 |
 | 8 | Packaging (6), Release workflow, user docs and screenshots | 2–3 |
-| | **Total** (≈ 4,500 Rust + 3,500 TypeScript / Svelte prod, ≈ 2,500 test) | **20.5–28** |
+| | **Total** (≈ 5,300 Rust + 3,900 TypeScript / Svelte prod, ≈ 2,900 test) | **25–33.5** |
+
+Tier C of 2.6 (history, in and out, interface filter) is not in the total: it needs daemon and API work and comes after v1.
 
 Steps 1–3 can start any time after phase 14 (they need nothing from phase 15) and give a usable
 TUI on their own; step 6 waits for phase 15.

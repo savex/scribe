@@ -318,6 +318,11 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- UI spec: live-view additions borrowed from htop, atop and nettop (`workfiles/ui-spec.md` 2.6): rates
+  since the last refresh, active only, follow the row, sort column in the header, colour past a limit,
+  trend lines and marked rows (step 5b); program → host tree and grouping by domain (step 5c); column
+  sets with kperf's quality columns (step 6); history, in / out and an interface filter after v1. Phase 16
+  grows to 25–33.5 days (12–19 left); plan and status updated.
 - UI tests workflow: a *Front end* job (Node 24: svelte-check, Vitest, Vite build; Playwright only
   once its tests exist) and a *Desktop app* job building and linting the Tauri app on Linux with
   WebKitGTK; the JavaScript and the Tauri crate stay out of the Tests workflow.
