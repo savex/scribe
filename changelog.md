@@ -12,8 +12,6 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 
 ## [0.4.0-rc.1] - 2026-12-19
 
-## [0.3.0-rc.1] - 2026-12-19
-
 ### Added
 - Desktop app skeleton (phase 16 step 4, ui-spec 4): `scribe-desktop`, a Tauri 2 window over the
   local API that draws the same `scribe-ui-core` view models as `scribe tui`: navigation with a
@@ -553,6 +551,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (the umask left it without group write).
 - scribed restarted as root (Linux, `[daemon] user`) no longer refuses `audit.key` and other `file:` secrets
   in a `data_dir` that belongs to that user: a secret owned by its folder's owner is accepted.
+
+## [0.3.0-rc.1] - 2026-12-19
+
+Tagged by mistake and never released: its changes are listed under 0.4.0-rc.1.
 
 ## [0.3.0-alpha.2] - 2026-11-25
 
