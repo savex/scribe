@@ -318,6 +318,12 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- Release keys (phase 13): the package OpenPGP key `packaging/scribe-packages.asc` (RSA 4096,
+  `scribe packages <info@actuallytested.dev>`, fingerprint `F5A14FC9F1E2D9BD396256DC93F1CB352FAA4FAA`),
+  a new password-protected Ed25519 minisign key `A0FF8FD7761B2C11` in `packaging/minisign.pub`
+  (replaces `AE1E21F523BB4022`, whose secret was on GitHub), and the Apple team `3Y7CQWTSRS` in
+  `packaging/macos/team-id`; a rehearsal with the real keys signed the packages, notarized the
+  `.pkg` and signed `SHA256SUMS` on the owner's Mac (2026-12-19).
 - Releases are signed on the owner's Mac, with no signing key stored on GitHub: the Release workflow
   now ends at a draft release with the attested archives and MSI; `scripts/release/sign-local.sh <tag>`
   checks the attestations, builds and gpg-signs the `.deb` / `.rpm` (a smartcard key works), builds,
@@ -473,6 +479,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
 
 ### Fixed
+- `macos-pkg.sh` printed the signature report on standard output with the package path, so
+  `sign-local.sh` failed after a signed, notarized build; the report goes to standard error now.
 - `packaging/postgres/roles.sql`: two runs at once (two admins, or the two role tests in the Postgres
   job) could both find a role missing and the second `CREATE ROLE` failed; the role block now takes an
   advisory lock first (Tests run `50504248805`).

@@ -6,7 +6,7 @@
 #
 # The folders hold scribed and scribe for aarch64- and x86_64-apple-darwin (release builds or
 # extracted release archives). Writes dist/scribe-<version>-universal-apple-darwin.pkg and prints its
-# path. <version> defaults to SCRIBE_VERSION, else the one this checkout builds.
+# path (the only line on standard output). <version> defaults to SCRIBE_VERSION, else the one this checkout builds.
 #
 # Installs /usr/local/bin/scribed and scribe (joined with lipo), the LaunchDaemon and the
 # `scribe notify` LaunchAgent, and /usr/local/share/scribe/ (the default config, docs and
@@ -93,7 +93,7 @@ else
 fi
 productbuild --distribution "$work/distribution.xml" --package-path "$work" \
   --resources "$ROOT/packaging/macos/resources" ${sign[@]+"${sign[@]}"} "$out" >/dev/null
-[[ ${#sign[@]} == 0 ]] || pkgutil --check-signature "$out" | sed 's/^/    /'
+[[ ${#sign[@]} == 0 ]] || pkgutil --check-signature "$out" | sed 's/^/    /' >&2
 
 notary=()
 if [[ -n ${SCRIBE_NOTARY_PROFILE:-} ]]; then
@@ -114,7 +114,7 @@ if [[ ${#notary[@]} -gt 0 ]]; then
   fi
   xcrun stapler staple "$out" >/dev/null
   xcrun stapler validate "$out" >/dev/null
-  spctl --assess --type install --verbose=2 "$out" 2>&1 | sed 's/^/    /'
+  spctl --assess --type install --verbose=2 "$out" 2>&1 | sed 's/^/    /' >&2
   say "notarized and stapled"
 fi
 say "packaged ${out#"$ROOT"/}"

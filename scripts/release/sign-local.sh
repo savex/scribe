@@ -224,7 +224,7 @@ if [[ -n $team || -n $test_keys ]]; then
     -u SCRIBE_KEYCHAIN SCRIBE_SIGN_APP="$app" SCRIBE_SIGN_INSTALLER="$installer" \
     SCRIBE_NOTARY_PROFILE="${team:+${SCRIBE_NOTARY_PROFILE:-scribe-notary}}" \
     scripts/build/macos-pkg.sh "$work/scribe-$version-aarch64-apple-darwin" \
-    "$work/scribe-$version-x86_64-apple-darwin" "$version")
+    "$work/scribe-$version-x86_64-apple-darwin" "$version" | tail -1)
   [[ -f $pkg ]] || die "macos-pkg.sh made no .pkg: $pkg"
   mv "$pkg" "$out/"
   say "packaged  $(basename "$pkg")${team:+ (signed, notarized)}"
