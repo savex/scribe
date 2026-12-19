@@ -163,9 +163,14 @@ pkgs=$(cd "$ROOT" && env -u SCRIBE_PACKAGE_KEY scripts/build/linux-packages.sh "
 deb=$(grep '\.deb$' <<<"$pkgs")
 rpm=$(grep '\.rpm$' <<<"$pkgs")
 [[ -f $deb && -f $rpm ]] || die "linux-packages.sh made no .deb and .rpm: $pkgs"
-mv "$deb" "$rpm" "$out/"
-deb=$out/$(basename "$deb")
-rpm=$out/$(basename "$rpm")
+# The package versions keep `~` (it sorts a pre-release before the release in dpkg and rpm), but
+# GitHub turns `~` in asset names into `.`, so the files are named with `-` instead.
+deb_name=$(basename "$deb" | tr '~' '-')
+rpm_name=$(basename "$rpm" | tr '~' '-')
+mv "$deb" "$out/$deb_name"
+mv "$rpm" "$out/$rpm_name"
+deb=$out/$deb_name
+rpm=$out/$rpm_name
 
 keyring=$work/keyring.gpg
 gpg --batch --dearmor <"$gpg_pub" >"$keyring"
@@ -249,8 +254,20 @@ ls -l "$out" | sed 's/^/    /' >&2
 
 # ---- upload ------------------------------------------------------------------------------------
 if [[ -n $upload ]]; then
+  for f in "$out"/*; do
+    case $(basename "$f") in
+      *[!A-Za-z0-9._-]*) die "$(basename "$f"): GitHub would rename it (only letters, digits, . _ - keep)" ;;
+    esac
+  done
   signed=("$deb" "$rpm" "$out/scribe-packages.asc" "$out/SHA256SUMS" "$out/SHA256SUMS.minisig")
   for p in "$out"/*.pkg; do [[ -f $p ]] && signed+=("$p"); done
+  # A rerun replaces what an earlier run uploaded, whatever its names were.
+  old_assets=$(gh release view "$tag" -R "$repo" --json assets -q '.assets[].name' \
+    | grep -E '\.(deb|rpm|pkg)$|^SHA256SUMS|^scribe-packages\.asc$' || true)
+  for a in $old_assets; do
+    gh release delete-asset "$tag" "$a" -R "$repo" --yes >/dev/null
+    say "removed   $a (from an earlier run)"
+  done
   say "uploading the signed files to the draft $tag"
   gh release upload "$tag" -R "$repo" "${signed[@]}" --clobber
   gh workflow run release-check.yml -R "$repo" --ref main -f tag="$tag"

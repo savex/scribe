@@ -10,6 +10,16 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 
 ## [Unreleased]
 
+### Changed
+- Plan and status: phase 13 done with the first signed release `v0.4.0-rc.1` (2026-12-19, Release
+  check `50518943168` green); remaining effort 17–27 person-days with buffer.
+
+### Fixed
+- `sign-local.sh`: the `.deb` and `.rpm` of a pre-release are named with `-` instead of `~`
+  (`scribe_0.4.0-rc.1_amd64.deb`), because GitHub turns `~` in asset names into `.` and the files
+  no longer matched `SHA256SUMS`; a rerun removes the signed files an earlier run put on the draft,
+  and names GitHub would change are refused before uploading.
+
 ## [0.4.0-rc.1] - 2026-12-19
 
 ### Added
