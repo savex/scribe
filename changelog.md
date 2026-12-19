@@ -10,6 +10,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 
 ## [Unreleased]
 
+## [0.3.0-rc.1] - 2026-12-19
+
 ### Added
 - Desktop app skeleton (phase 16 step 4, ui-spec 4): `scribe-desktop`, a Tauri 2 window over the
   local API that draws the same `scribe-ui-core` view models as `scribe tui`: navigation with a
@@ -927,7 +929,8 @@ design documents and phase 0.
 ### Removed
 - `config/scribe.example.toml`, replaced by `config/scribe.toml`.
 
-[Unreleased]: https://github.com/savex/scribe/compare/v0.3.0-alpha.2...HEAD
+[Unreleased]: https://github.com/savex/scribe/compare/v0.3.0-rc.1...HEAD
+[0.3.0-rc.1]: https://github.com/savex/scribe/releases/tag/v0.3.0-rc.1
 [0.3.0-alpha.2]: https://github.com/savex/scribe/releases/tag/v0.3.0-alpha.2
 [0.2.0]: https://github.com/savex/scribe/releases/tag/v0.2.0
 [0.1.0-alpha.1]: https://github.com/savex/scribe/releases/tag/v0.1.0-alpha.1
