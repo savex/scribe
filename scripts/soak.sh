@@ -52,7 +52,8 @@ start() {
   fi
   cargo build --release -q -p scribe-tests --bin scribe-load
   rm -rf "$dir/data" "$dir/result.txt" "$dir/samples.csv" "$dir/pid"
-  mkdir -p "$dir/data"
+  # scribed refuses a data_dir that others can write to; under umask 002 mkdir makes it 775.
+  mkdir -p -m 750 "$dir/data"
   cp target/release/scribe-load "$dir/scribe-load"
   # A wrapper shell runs the tool and appends its exit code to the report.
   RESULT=$dir/result.txt nohup bash -c '"$@"; echo "exit $?" >>"$RESULT"' soak "$dir/scribe-load" --rate "$rate" \

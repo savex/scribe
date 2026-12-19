@@ -318,6 +318,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- Fuzzing: six more clean Fuzz workflow runs on 2026-12-19 (`c913c08`, 3,695 M inputs); 7 in a row, NFR-11 met.
+- Security review: the desktop app of phase 16 step 4 (capabilities, plugins, CSP, command input, export,
+  settings) reviewed in `workfiles/security-review.md`; open: a navigation guard with step 5's `scribe://`
+  links and a `cargo deny` / `npm audit` step for the app's own dependencies (step 7).
 - `scribe kperf status` prints `perf: counters … · PMU … · drops …` when `perf = true` (the PMU state
   was only in `--json`). Phase 15 done: the manual PMU check on hardware Linux and a root
   `scribe-load --kperf` run on Linux (kperf spec 11 and 13, load-test.md); plan and status updated.
@@ -461,6 +465,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
 
 ### Fixed
+- `scripts/soak.sh`: under umask 002 the data folder came out group-writable (775) and scribe-load
+  refused to start; it is created 0750 now.
 - `scribe tui` and the desktop app: a status-bar message that arrived between data redraws (an
   action's result: export, mode, acknowledge) waited for the refresh interval and, at 5 or 10 s,
   could end before it was ever drawn; a message that comes or goes now redraws at once (not while

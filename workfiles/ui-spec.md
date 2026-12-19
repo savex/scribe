@@ -233,7 +233,7 @@ JavaScript tests run only in the UI tests workflow.
 | 5b | Live view tier A (2.6 items 1–7): rates, active only, follow, sort header, colour past a limit, trend lines, marks; both UIs, regenerated TUI screens and view models | 2–3 |
 | 5c | Live view tier B (2.6 items 8–9): program → host tree, group by domain | 1.5–2 |
 | 6 | kperf pages in both (needs phase 15's calls), with the column sets of 2.6 item 10 | 2–2.5 |
-| 7 | Vitest, Playwright with generated view models, `tauri-driver` smoke, UI tests workflow | 2–3 |
+| 7 | Vitest, Playwright with generated view models, `tauri-driver` smoke, UI tests workflow (with `cargo deny` on `ui/src-tauri` and `npm audit`, security review 2026-12-18) | 2–3 |
 | 8 | Packaging (6), Release workflow, user docs and screenshots | 2–3 |
 | | **Total** (≈ 5,300 Rust + 3,900 TypeScript / Svelte prod, ≈ 2,900 test) | **25–33.5** |
 

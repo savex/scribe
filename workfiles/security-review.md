@@ -16,7 +16,7 @@
 | Message size, call timeouts, concurrent streams | Met: 4 MiB, 30 s, 16 calls and 8 streams per connection | `crates/api/src/limits.rs` |
 | `export` streams; the daemon never writes a client path | Met; the CLI writes the file `0600` as the caller | `daemon/src/api.rs` `export`, `cli/src/commands.rs` |
 | Silencing controls admin only, audited, bounded, alerting | Met: every control call goes through `control()` (refusals audited); `max_hibernate`; `hibernated` alert | `daemon/src/api.rs`, `pipeline/mod.rs` |
-| UI read-only, elevation, CSP | Read-only and elevation **met** (phase 16 step 3, 2026-12-17; reviewed in *Elevation for control calls* below); the desktop app's capabilities and CSP open (step 4) | `crates/api/src/access.rs`, `crates/daemon/src/elevation.rs` |
+| UI read-only, elevation, CSP | Read-only and elevation **met** (phase 16 step 3, 2026-12-17; reviewed in *Elevation for control calls* below); the desktop app's capabilities and CSP **met** (step 4, 2026-12-18; reviewed in *Desktop app* below); the tray, `scribe://` links and start at login come with step 5 | `crates/api/src/access.rs`, `crates/daemon/src/elevation.rs` |
 
 ## macOS Network Extension (XPC)
 
@@ -63,8 +63,10 @@ Not applicable: option 9B (pcap + `libproc`) was chosen; the requirements stay f
 
 1. ~~macOS privilege split~~ done 2026-12-15 (root helper; see *Parsers run after privileges are dropped*). Root side checked on a Mac (arm64) on 2026-12-15: `pcap_sensor_conforms_through_a_handed_over_device` passed twice as root (the whole sensor suite through a read-only BPF descriptor). CI: Sensors run `49617998961` (2026-12-15, `88f5e1e`) green on every system; on macOS the hand-over test passed as root, and the install-script and `.pkg` checks saw scribed as `_scribe` and the helper as root (install, upgrade, `--purge`). Tests run `49614164886` green on Linux and Windows (its macOS job was dropped by GitHub: no arm64 runner within 15 min).
 2. `storage.encrypt` (phase 13).
-3. UI security (phase 16): elevation done and reviewed (step 3, below); the desktop app's capabilities and CSP with step 4.
-4. ~~Fuzzing~~ done: Fuzz run `49421848556` (2026-12-14, commit `9d13a15`): 30 min per target, no crashes; TLS ClientHello 256 M inputs, HTTP request 196 M, DNS message 145 M, QUIC Initial 138 M (735 M in all). Before each release, as the plan says.
+3. UI security (phase 16): elevation done and reviewed (step 3, below); the desktop app's capabilities and CSP reviewed 2026-12-18 (step 4, below); step 5 adds the tray, `scribe://` links (with a navigation guard) and start at login, to be reviewed then.
+4. ~~Fuzzing~~ done: Fuzz run `49421848556` (2026-12-14, commit `9d13a15`): 30 min per target, no crashes; TLS ClientHello 256 M inputs, HTTP request 196 M, DNS message 145 M, QUIC Initial 138 M (735 M in all). Six more runs one after another on 2026-12-19 (commit `c913c08`, runs `50423751386`, `50427432952`, `50430736037`, `50433905196`, `50436975536`, `50439962226`), all clean: 3,695 M inputs (HTTP request 1,308 M, TLS ClientHello 1,244 M, DNS message 622 M, QUIC Initial 521 M); with the first, 7 clean runs in a row, the release criterion of NFR-11. Before each release, as the plan says.
+5. The desktop app's own dependencies (`ui/src-tauri/Cargo.lock`, `ui/package-lock.json`) are outside the main
+   workspace's `cargo deny`: a `cargo deny` and `npm audit` step in the UI tests workflow (phase 16 step 7).
 
 ## Elevation for control calls (phase 16 step 3)
 
@@ -86,4 +88,25 @@ must hold to, checked in the code and tests. Design: [ui-spec.md](ui-spec.md) 2.
 | A made-up external form costs time | **Accepted.** securityd takes about 5 s to refuse 32 bytes that no authorization was externalized as (measured on the local Mac), and other securityd callers on the Mac are slower meanwhile (the trust-store test beside it went from ~5 s to over 15 s, so that check is an ignored test now). scribed checks in `spawn_blocking`, inside the 30 s call limit and the 16 calls per connection; a `scribe` member could keep a few blocking threads busy, nothing more (the same member can already open connections up to the limits) | `crates/daemon/src/elevation.rs` |
 | Retained authorization | **Accepted.** `auth_admin_keep` (Linux) and the right's 5 minutes (macOS) let further control calls through without a prompt: on Linux for the caller's session (polkit keeps a process subject's authorization for its session), on macOS for the program holding the authorization. The same model as `sudo`'s timestamp; administrators can make the action `auth_admin` or `no` with a polkit rule, or change the right with `security authorizationdb` | policy file, right plist |
 | Dependencies | No new crates: `zbus` 6.5 (already built for the Secret Service) with the same features; the Authorization Services calls are six `extern "C"` functions of `Security.framework` | `Cargo.toml`, `crates/api/src/authorization.rs` |
+
+## Desktop app (phase 16 step 4)
+
+2026-12-18, the skeleton as committed in `48d1bb3` (`ui/src-tauri/`, `ui/src/`, `crates/ui-desktop`).
+Design: [ui-spec.md](ui-spec.md) 2.4 and 4.
+
+| Requirement | Result | Where |
+|---|---|---|
+| The web view never sees the socket | Met: the Rust side owns the `scribe-ui-core` driver; the web view gets `Screen` JSON through one event and five commands | `ui/src-tauri/src/main.rs`, `crates/ui-desktop` |
+| Only the app's own commands | Met: one capability, `main`, with exactly `allow-screen`, `allow-key`, `allow-click-row`, `allow-set-rows`, `allow-export` (the app manifest in `build.rs`) and `core:event:allow-listen` / `unlisten`; no `core:default`, no window, path, menu or webview permissions | `capabilities/main.json`, `build.rs` |
+| No shell, fs, http, updater; notifications stay with `scribe notify` | Met: the only plugin is the dialog, and the save dialog is opened from Rust, so the web view has no dialog permission and never names a path; `tauri-plugin-fs` is compiled in as the dialog's dependency but not registered | `Cargo.toml`, `main.rs` `export` |
+| Command input can't do more than a key press | Met: `key` takes a `KeyboardEvent.key` name and turns it into one `Key` (single non-control characters and a fixed list of named keys; anything else is ignored); `click_row` an index the `Ui` bounds-checks; `set_rows` clamped to 1–200; `export` takes no argument | `crates/ui-desktop/src/lib.rs` `key_from_dom`, `set_rows` |
+| Control calls elevated, never by the web view | Met: the same `Ui` and driver as `scribe tui`: read-only by default, elevation by scribed asking the OS (step 3); nothing in the web view can set `elevated` | `scribe-ui-core` |
+| Strict CSP, no remote content, no inline script | Met: `default-src 'self'`, `script-src` / `style-src` / `img-src` / `font-src 'self'`, `connect-src ipc: http://ipc.localhost`, `object-src` / `frame-src` / `worker-src 'none'`, `base-uri` / `form-action 'none'`; the built assets have no inline styles (meters are `<progress>`) or scripts; fonts and icons are bundled | `tauri.conf.json`, `ui/src/app.css` |
+| No script injection from data | Met: host names, alert notes and every other string from scribed are drawn as text (Svelte escapes it); no `{@html}`, `innerHTML`, `eval` or links in `ui/src/` | `ui/src/lib/*.svelte` |
+| Prototype pollution, global API | Met: `freezePrototype` on, `withGlobalTauri` off (the front end imports `@tauri-apps/api` from its own bundle) | `tauri.conf.json` |
+| Development settings stay in development | Met: `devCsp` (inline styles, Vite's socket on 127.0.0.1:5173) applies to `tauri dev` only; release builds use `frontendDist` | `tauri.conf.json` |
+| Navigation away from the app | **Met for step 4, guard in step 5.** The front end has no links or forms, and a page from any other origin would get no IPC (the capability names no `remote` URLs). Step 5 brings `scribe://` links: it adds an `on_navigation` guard that allows only the app's own origin | — |
+| Export written as the user | Met: the dialog's path, written by the app with mode `0600` on a new file (`write_private`, as `scribe export`). **Accepted:** an existing file chosen in the dialog is truncated and keeps its own mode; the user picked it in the save dialog | `scribe-ui-core` `action::export` |
+| Settings file | Met: `view.json` in the app's config folder holds only view settings (refresh, sort, filter, window, names, freeze), read through `ViewSettings::checked`; no secrets or socket paths | `crates/ui-desktop/src/prefs.rs` |
+| Dependencies | Tauri 2.13 and its dialog plugin in their own workspace and `Cargo.lock` (`ui/src-tauri/`); the main workspace's `cargo deny` doesn't cover them yet: **open**, add a `cargo deny` / `npm audit` step to the UI tests workflow (step 7) | `ui/src-tauri/Cargo.lock`, `ui/package-lock.json` |
 
