@@ -6,7 +6,7 @@ members = ["crates/*", "tests"]
 exclude = ["ui/src-tauri"]
 
 [workspace.package]
-version = "0.3.0-rc.1"
+version = "0.4.0-rc.1"
 edition = "2021"
 rust-version = "1.89"
 # Nothing is published to crates.io: releases ship binaries (deny.toml treats the crates as private).
