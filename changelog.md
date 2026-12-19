@@ -465,6 +465,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
 
 ### Fixed
+- `packaging/postgres/roles.sql`: two runs at once (two admins, or the two role tests in the Postgres
+  job) could both find a role missing and the second `CREATE ROLE` failed; the role block now takes an
+  advisory lock first (Tests run `50504248805`).
 - `scripts/soak.sh`: under umask 002 the data folder came out group-writable (775) and scribe-load
   refused to start; it is created 0750 now.
 - `scribe tui` and the desktop app: a status-bar message that arrived between data redraws (an

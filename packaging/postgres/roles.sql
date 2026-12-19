@@ -36,6 +36,9 @@
 
 DO $$
 BEGIN
+    -- Roles belong to the whole server: two runs at once would both find a role missing and the
+    -- second CREATE ROLE would fail. The lock makes a second run wait until the first commits.
+    PERFORM pg_advisory_xact_lock(hashtext('scribe roles.sql'));
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'scribe_writer') THEN
         CREATE ROLE scribe_writer NOLOGIN;
     END IF;
