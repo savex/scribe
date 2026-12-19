@@ -318,6 +318,14 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- Releases are signed on the owner's Mac, with no signing key stored on GitHub: the Release workflow
+  now ends at a draft release with the attested archives and MSI; `scripts/release/sign-local.sh <tag>`
+  checks the attestations, builds and gpg-signs the `.deb` / `.rpm` (a smartcard key works), builds,
+  signs and notarizes the `.pkg` from the login keychain, signs `SHA256SUMS` with a password-protected
+  Ed25519 minisign key, uploads to the draft and starts the new **Release check** workflow
+  (`release-check.yml`, `scripts/release/check.sh`); the dry run tests the script with throwaway keys.
+  `macos-pkg.sh` takes a notarytool keychain profile (`SCRIBE_NOTARY_PROFILE`). The release secrets
+  (`MINISIGN_SECRET_KEY`, `PACKAGE_GPG_*`, `MACOS_DEVELOPER_ID_*`, `APPLE_NOTARY_*`) are no longer used.
 - Fuzzing: six more clean Fuzz workflow runs on 2026-12-19 (`c913c08`, 3,695 M inputs); 7 in a row, NFR-11 met.
 - Security review: the desktop app of phase 16 step 4 (capabilities, plugins, CSP, command input, export,
   settings) reviewed in `workfiles/security-review.md`; open: a navigation guard with step 5's `scribe://`

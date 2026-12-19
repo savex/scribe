@@ -56,7 +56,7 @@ Not applicable: option 9B (pcap + `libproc`) was chosen; the requirements stay f
 |---|---|
 | Audit chain with HMAC links; stops and crashes recorded; heartbeats | Met (phases 5, 10, 12) |
 | No TCP listener | Met: no `TcpListener` outside the sensor conformance suite's test traffic |
-| Signed `SHA256SUMS`, provenance, signed packages | Met in the Release workflow; real keys are the owner's (phase 13) |
+| Signed `SHA256SUMS`, provenance, signed packages | Met; since 2026-12-19 every signature is made on the owner's Mac (`scripts/release/sign-local.sh`), so no signing key is stored on GitHub and a compromised workflow or account can't sign. Attestations cover the files CI builds (archives, MSI); the packages made from them at signing are covered by the signatures. Real keys are the owner's (phase 13) |
 | `cargo deny`; Actions pinned by SHA; `permissions:` in every workflow | Met: every `uses:` pinned, every workflow sets `permissions:`; `cargo deny` caught RUSTSEC-2026-0649 on 2026-12-14 (fixed in `8c072b8`) |
 
 ## Still open after this review

@@ -21,12 +21,14 @@
 #   SCRIBE_NOTARY_KEY, SCRIBE_NOTARY_KEY_ID, SCRIBE_NOTARY_ISSUER
 #                          an App Store Connect API key (.p8 file, key ID, issuer ID): the signed
 #                          .pkg is notarized with notarytool and the ticket stapled
+#   SCRIBE_NOTARY_PROFILE  instead of the three above: a notarytool keychain profile
+#                          (`xcrun notarytool store-credentials`), as scripts/release/sign-local.sh uses
 set -euo pipefail
 # Runs under macOS's bash 3.2 too: empty arrays are expanded as ${a[@]+"${a[@]}"} (set -u).
 # shellcheck source=common.sh
 source "$(dirname "$0")/common.sh"
 
-[[ $# -ge 2 ]] || { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[[ $# -ge 2 ]] || { sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 [[ $(uname -s) == Darwin ]] || die "macos-pkg.sh runs on macOS (pkgbuild, productbuild, lipo)"
 arm=$(cd "$1" && pwd)
 intel=$(cd "$2" && pwd)
@@ -93,17 +95,21 @@ productbuild --distribution "$work/distribution.xml" --package-path "$work" \
   --resources "$ROOT/packaging/macos/resources" ${sign[@]+"${sign[@]}"} "$out" >/dev/null
 [[ ${#sign[@]} == 0 ]] || pkgutil --check-signature "$out" | sed 's/^/    /'
 
-if [[ -n ${SCRIBE_NOTARY_KEY:-} ]]; then
-  [[ -n ${SCRIBE_SIGN_APP:-} && -n ${SCRIBE_SIGN_INSTALLER:-} ]] || die "notarization needs SCRIBE_SIGN_APP and SCRIBE_SIGN_INSTALLER"
+notary=()
+if [[ -n ${SCRIBE_NOTARY_PROFILE:-} ]]; then
+  notary=(--keychain-profile "$SCRIBE_NOTARY_PROFILE")
+elif [[ -n ${SCRIBE_NOTARY_KEY:-} ]]; then
   : "${SCRIBE_NOTARY_KEY_ID:?SCRIBE_NOTARY_KEY needs SCRIBE_NOTARY_KEY_ID}" "${SCRIBE_NOTARY_ISSUER:?SCRIBE_NOTARY_KEY needs SCRIBE_NOTARY_ISSUER}"
+  notary=(--key "$SCRIBE_NOTARY_KEY" --key-id "$SCRIBE_NOTARY_KEY_ID" --issuer "$SCRIBE_NOTARY_ISSUER")
+fi
+if [[ ${#notary[@]} -gt 0 ]]; then
+  [[ -n ${SCRIBE_SIGN_APP:-} && -n ${SCRIBE_SIGN_INSTALLER:-} ]] || die "notarization needs SCRIBE_SIGN_APP and SCRIBE_SIGN_INSTALLER"
   say "notarizing (this waits for Apple)"
-  result=$(xcrun notarytool submit "$out" --key "$SCRIBE_NOTARY_KEY" --key-id "$SCRIBE_NOTARY_KEY_ID" \
-    --issuer "$SCRIBE_NOTARY_ISSUER" --wait --timeout 30m --output-format json) || true
+  result=$(xcrun notarytool submit "$out" "${notary[@]}" --wait --timeout 30m --output-format json) || true
   status=$(plutil -extract status raw -o - - <<<"$result" 2>/dev/null || echo unknown)
   id=$(plutil -extract id raw -o - - <<<"$result" 2>/dev/null || echo "")
   if [[ $status != Accepted ]]; then
-    [[ -n $id ]] && xcrun notarytool log "$id" --key "$SCRIBE_NOTARY_KEY" \
-      --key-id "$SCRIBE_NOTARY_KEY_ID" --issuer "$SCRIBE_NOTARY_ISSUER" >&2 || true
+    [[ -n $id ]] && xcrun notarytool log "$id" "${notary[@]}" >&2 || true
     die "notarization: $status ($result)"
   fi
   xcrun stapler staple "$out" >/dev/null

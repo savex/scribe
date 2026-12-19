@@ -125,12 +125,15 @@ read scribed's socket (the `scribe` group).
 ## Checking a download
 
 Each release has `SHA256SUMS`, signed with minisign (`SHA256SUMS.minisig`, public key
-[`minisign.pub`](minisign.pub)), and a GitHub build-provenance attestation for every file:
+[`minisign.pub`](minisign.pub)). The archives and the MSI also have a GitHub build-provenance
+attestation: this repository's Release workflow built them. The `.deb`, `.rpm` and `.pkg` are made
+from those archives on the owner's Mac when the release is signed (below), so they are covered by
+the signatures, not by an attestation:
 
 ```sh
 minisign -Vm SHA256SUMS -p minisign.pub              # the signature
 sha256sum -c SHA256SUMS --ignore-missing             # the files you downloaded (shasum -a 256 -c on macOS)
-gh attestation verify scribe_<version>_amd64.deb -R savex/scribe   # built by this repository's Release workflow
+gh attestation verify scribe-<version>-x86_64-unknown-linux-gnu.tar.gz -R savex/scribe   # built by the Release workflow
 ```
 
 The `.deb` and `.rpm` are also signed with OpenPGP (key `scribe-packages.asc` in the release and in
@@ -144,54 +147,77 @@ scripts/ci/package-signature-check.sh scribe-packages.asc scribe_<version>_amd64
 The macOS `.pkg` carries Apple's checks: `pkgutil --check-signature <pkg>` names the Developer ID, and
 `spctl --assess --type install -v <pkg>` says `source=Notarized Developer ID`.
 
-**Setting up the key (once, by the repository owner):**
+## Signing a release (the repository owner, on a Mac)
+
+No signing key is stored on GitHub (decided 2026-12-19). The Release workflow tests, builds the
+archives and the MSI, gives each file a build-provenance attestation and leaves them in a **draft**
+release. The owner signs on their Mac with `scripts/release/sign-local.sh`, which:
+
+1. downloads the draft's files and checks their attestations (built by `release.yml` from that tag);
+2. builds the `.deb` and `.rpm` from the Linux archive and signs them with gpg (so a key on a
+   smartcard such as a YubiKey works; gpg asks for the passphrase or PIN);
+3. builds the universal `.pkg` from the two macOS archives, signs it with the Developer ID
+   certificates in the login keychain and notarizes it;
+4. writes `SHA256SUMS` and signs it with minisign (it asks for the key's password);
+5. uploads the signed files to the draft and starts **Release check** (`release-check.yml`), which
+   checks the draft on Linux and macOS as a user would.
+
+Then publish the draft: `gh release edit <tag> --draft=false`.
+
+### Setting up (once)
+
+**Tools:** `brew install gh gnupg minisign rpm`, and Xcode's command line tools.
+
+**Package key (OpenPGP):** RSA 4096, because rpm on RHEL 8 and older can't check Ed25519:
 
 ```sh
-minisign -G -W -p packaging/minisign.pub -s ~/scribe-minisign.key   # -W: no password (CI has no prompt)
-gh secret set MINISIGN_SECRET_KEY < ~/scribe-minisign.key
-git add packaging/minisign.pub
-```
-
-**The package key (once, by the repository owner):** an RSA 4096 key that only signs (RSA, because rpm on
-RHEL 8 and older can't check Ed25519):
-
-```sh
-gpg --quick-gen-key "scribe packages <you@example.com>" rsa4096 sign 5y
+gpg --quick-gen-key "scribe packages <info@actuallytested.dev>" rsa4096 sign 5y
 gpg --armor --export "scribe packages" > packaging/scribe-packages.asc
-gpg --armor --export-secret-keys "scribe packages" | gh secret set PACKAGE_GPG_KEY
-gh secret set PACKAGE_GPG_PASSPHRASE          # the passphrase you chose (skip if none)
+gpg --armor --export-secret-keys "scribe packages" > scribe-packages-secret.asc   # to an offline backup, then delete
 git add packaging/scribe-packages.asc
 ```
 
-**Apple signing and notarization (once, by the repository owner; needs the Apple Developer Program):**
-
-1. In the developer account, create a *Developer ID Application* and a *Developer ID Installer*
-   certificate, and export each with its private key from Keychain Access as a `.p12` with a password.
-2. In App Store Connect (Users and Access > Integrations > App Store Connect API), create a key with the
-   *Developer* role and download its `.p8`; note the key ID and the issuer ID.
-3. Store them as secrets and name the team (the 10-character Team ID in the certificates' names):
+**minisign key:** Ed25519 (`-E`; minisign 2 otherwise makes an SLH-DSA key that the minisign of the
+Linux distributions can't check), with a password:
 
 ```sh
-base64 -i developer-id-application.p12 | gh secret set MACOS_DEVELOPER_ID_APP_P12
-gh secret set MACOS_DEVELOPER_ID_APP_PASSWORD
-base64 -i developer-id-installer.p12 | gh secret set MACOS_DEVELOPER_ID_INSTALLER_P12
-gh secret set MACOS_DEVELOPER_ID_INSTALLER_PASSWORD
-gh secret set APPLE_NOTARY_KEY < AuthKey_<KEYID>.p8
-gh secret set APPLE_NOTARY_KEY_ID          # the key ID
-gh secret set APPLE_NOTARY_ISSUER          # the issuer ID
-echo <TEAMID> > packaging/macos/team-id && git add packaging/macos/team-id
+minisign -G -E -p packaging/minisign.pub -s ~/.minisign/scribe.key
+git add packaging/minisign.pub
 ```
 
-Locally, `scripts/build/macos-pkg.sh` signs and notarizes when `SCRIBE_SIGN_APP`, `SCRIBE_SIGN_INSTALLER`
-and `SCRIBE_NOTARY_KEY` / `_KEY_ID` / `_ISSUER` are set (its header lists them).
+`sign-local.sh` reads `~/.minisign/scribe.key` (or `SCRIBE_MINISIGN_KEY`). Keep a backup offline.
 
-Keep `scribe-minisign.key` offline (or delete it: the secret is the copy CI uses). Until
-`minisign.pub` is in the repository, releases go out unsigned with a warning; once it is there, a release
-without the secret fails. The same holds for `scribe-packages.asc` and `PACKAGE_GPG_KEY`, and for
-`macos/team-id` and the Apple secrets (until `team-id` exists, releases have no `.pkg`). A dry run (Release, dispatched with *dry run* on a branch) builds, packages and
-signs that branch without publishing (with throwaway keys if the secrets are missing; the `.pkg`
-then unsigned) and leaves the files
-as the run's artifact `release-dry-run`.
+**Apple (needs the Apple Developer Program):**
+
+1. On developer.apple.com create a *Developer ID Application* and a *Developer ID Installer*
+   certificate (CSR from Keychain Access) and install both: they stay in your login keychain.
+2. In App Store Connect (Users and Access > Integrations > App Store Connect API) create a key with the
+   *Developer* role, download its `.p8`, note the key ID and the issuer ID, and store it in the keychain
+   for notarytool (then delete the `.p8`, or keep it offline):
+
+```sh
+xcrun notarytool store-credentials scribe-notary --key AuthKey_<KEYID>.p8 --key-id <KEYID> --issuer <ISSUER>
+echo <TEAMID> > packaging/macos/team-id && git add packaging/macos/team-id   # the 10 characters in the certificates' names
+```
+
+Until `team-id` exists, releases have no `.pkg`. Other identities or a profile name other than
+`scribe-notary`: `SCRIBE_SIGN_APP`, `SCRIBE_SIGN_INSTALLER`, `SCRIBE_NOTARY_PROFILE`.
+
+### Each release
+
+```sh
+gh workflow run bump-version.yml -f bump=minor            # or push a v* tag; the Release workflow makes the draft
+gh run watch $(gh run list --workflow release.yml -L 1 --json databaseId -q '.[0].databaseId')
+scripts/release/sign-local.sh v<version>                  # signs, uploads, starts Release check
+gh run watch $(gh run list --workflow release-check.yml -L 1 --json databaseId -q '.[0].databaseId')
+gh release edit v<version> --draft=false
+```
+
+A rerun of `sign-local.sh` replaces the signed files on the draft. A dry run (Release, dispatched with
+*dry run* on a branch) builds that branch, runs `sign-local.sh --from … --test-keys` on a macOS runner
+(throwaway keys, unsigned `.pkg`, installed and removed there), checks the result on Linux and leaves
+the files as the run's artifact `release-dry-run`. The same works locally on build files you have:
+`scripts/release/sign-local.sh --from <folder> --test-keys --out <folder>`.
 
 ## The systemd sandbox
 

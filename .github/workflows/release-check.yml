@@ -1,0 +1,71 @@
+# Manual (started by scripts/release/sign-local.sh): checks a draft release after the owner signed it
+# on their Mac, as a user would, before it is published (plan phase 13):
+#   Linux  SHA256SUMS against packaging/minisign.pub, every file against SHA256SUMS, the .deb / .rpm
+#          OpenPGP signatures against packaging/scribe-packages.asc (scripts/release/check.sh), and the
+#          build-provenance attestations of the files this repository's Release workflow built
+#   macOS  the .pkg installed, upgraded and removed, with Developer ID signatures and a stapled
+#          notarization ticket (scripts/ci/pkg-check.sh --notarized); skipped while
+#          packaging/macos/team-id is missing
+# No secret is used: the signing keys never leave the owner's Mac.
+name: Release check
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Draft release to check, e.g. v1.2.0"
+        required: true
+        type: string
+
+permissions:
+  contents: write # reading a draft release needs it; nothing is written
+  attestations: read
+
+env:
+  TAG: ${{ inputs.tag }}
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  linux:
+    name: Signatures and checksums
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Download the draft
+        run: |
+          [[ $(gh release view "$TAG" --json isDraft -q .isDraft) == true ]] || { echo "::error::$TAG is not a draft"; exit 1; }
+          gh release download "$TAG" -D release
+
+      - name: Signatures and checksums
+        run: |
+          sudo apt-get update -q >/dev/null
+          sudo apt-get install -yq --no-install-recommends minisign rpm >/dev/null
+          scripts/release/check.sh release packaging/scribe-packages.asc packaging/minisign.pub
+
+      - name: Build provenance of the built files
+        run: |
+          for f in release/*.tar.gz release/*.zip release/*.msi; do
+            gh attestation verify "$f" -R "$GH_REPO" --signer-workflow "$GH_REPO/.github/workflows/release.yml" \
+              --source-ref "refs/tags/$TAG" >/dev/null
+            echo "ok  $(basename "$f") (attested)"
+          done
+
+  macos:
+    name: macOS installer
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Install, upgrade and remove the .pkg
+        run: |
+          if [[ ! -f packaging/macos/team-id ]]; then
+            echo "::warning::no packaging/macos/team-id: this release has no .pkg"; exit 0
+          fi
+          gh release download "$TAG" -D release -p '*.pkg'
+          scripts/ci/pkg-check.sh --notarized release/*.pkg

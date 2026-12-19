@@ -67,8 +67,10 @@ are written in Rust, which rules out most memory bugs, and are tested with rando
 
 ## Releases
 
-Every released file is listed in `SHA256SUMS`, which is signed with minisign, and has a GitHub
-attestation that proves which workflow built it. See
+Every released file is listed in `SHA256SUMS`, which is signed with minisign. The `.deb` and `.rpm`
+are also signed with OpenPGP, and the macOS `.pkg` with an Apple Developer ID and notarized. All of
+these signatures are made on the maintainer's computer, so no signing key is stored on GitHub. The
+archives and the MSI also have a GitHub attestation that proves which workflow built them. See
 [Checking a download](../packaging/README.md#checking-a-download). The tests also check dependencies for known
 problems and licences (`cargo deny`).
 
