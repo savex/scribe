@@ -17,7 +17,8 @@ use scribe_ui_desktop::{Desktop, Push};
 
 use crate::repo;
 
-const WAIT: Duration = Duration::from_secs(10);
+/// Under nextest's 6 s limit, so a screen that never comes fails with what was pushed.
+const WAIT: Duration = Duration::from_secs(4);
 
 /// A socket in `dir`, or a fresh named pipe on Windows.
 fn endpoint(dir: &Path) -> PathBuf {
@@ -69,7 +70,17 @@ impl Pushed {
             }
         })
         .await
-        .expect("the screen is pushed")
+        .unwrap_or_else(|_| {
+            let screens = self.0.lock().unwrap();
+            let messages: Vec<&str> = screens
+                .iter()
+                .filter_map(|s| s.status_bar.message.as_ref().map(|m| m.text.as_str()))
+                .collect();
+            panic!(
+                "no such screen pushed: {} screens, messages {messages:?}",
+                screens.len()
+            )
+        })
     }
 
     /// A screen pushed after the first `after`, without moving the clock.

@@ -97,6 +97,9 @@ pub struct Ui {
     alert_selected: usize,
     program_selected: usize,
     gate: RedrawGate,
+    /// The status-bar message on the last screen drawn (its text and end), so a new message or
+    /// one that ended redraws at once instead of waiting for the data interval.
+    drawn_message: Option<(String, SystemTime)>,
     quit: bool,
 }
 
@@ -131,6 +134,7 @@ impl Ui {
             alert_selected: 0,
             program_selected: 0,
             gate: RedrawGate::default(),
+            drawn_message: None,
             quit: false,
         }
     }
@@ -334,7 +338,13 @@ impl Ui {
         let now = self.now();
         let dirty = self.model.is_dirty();
         if !self.switches.is_empty() {
-            self.gate.drawn(now);
+            self.drawn_at(now);
+            return true;
+        }
+        // A status-bar message that came or went: at once (an action's result lasts 3–6 s,
+        // which a 5 or 10 s refresh would miss), except while frozen.
+        if !self.settings.frozen() && self.message_on_screen(now) != self.drawn_message {
+            self.drawn_at(now);
             return true;
         }
         let due = self.gate.due(
@@ -345,6 +355,7 @@ impl Ui {
         );
         if due {
             self.model.drawn();
+            self.drawn_message = self.message_on_screen(now);
         }
         due
     }
@@ -352,8 +363,19 @@ impl Ui {
     /// A redraw after the user's own input (keys redraw at once).
     pub fn drawn(&mut self) {
         let now = self.now();
+        self.drawn_at(now);
+    }
+
+    fn drawn_at(&mut self, now: SystemTime) {
         self.gate.drawn(now);
         self.model.drawn();
+        self.drawn_message = self.message_on_screen(now);
+    }
+
+    /// The status-bar message a screen drawn at `now` shows, with when it ends.
+    fn message_on_screen(&self, now: SystemTime) -> Option<(String, SystemTime)> {
+        let text = self.messages.current(now)?.text.clone();
+        Some((text, self.messages.expires()?))
     }
 
     /// A key press.

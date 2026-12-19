@@ -433,6 +433,35 @@ fn an_alert_burst_costs_one_redraw_per_interval() {
 }
 
 #[test]
+fn a_result_message_redraws_at_once_and_again_when_it_ends() {
+    let (mut ui, _, clock) = typical();
+    ui.key(Key::Char('i')); // refresh 2 s → 5 s
+    clock.advance(Duration::from_secs(3));
+    ui.tick();
+    ui.key(Key::Char('i')); // → 10 s
+    clock.advance(Duration::from_secs(3));
+    ui.tick();
+    clock.advance(Duration::from_secs(6)); // the switch message is gone
+    ui.drawn();
+    assert!(!ui.redraw_due(), "nothing new");
+    // An action's result right after a key's redraw: shown now, not after the 10 s interval
+    // (it would have ended by then).
+    ui.event(Event::Done(Box::new(action::Outcome {
+        message: scribe_ui_core::Message::ok("exported 5 hosts and 3 baseline entries"),
+        effect: Default::default(),
+    })));
+    assert!(ui.redraw_due(), "the message redraws at once");
+    assert_eq!(
+        ui.screen().status_bar.text,
+        "exported 5 hosts and 3 baseline entries"
+    );
+    assert!(!ui.redraw_due(), "once");
+    clock.advance(Duration::from_secs(5));
+    assert!(ui.redraw_due(), "the message ended: the bar clears now");
+    assert!(!ui.redraw_due());
+}
+
+#[test]
 fn the_redraw_gate_waits_for_the_interval() {
     let clock = FakeClock::default();
     let mut gate = RedrawGate::default();

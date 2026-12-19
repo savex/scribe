@@ -461,6 +461,12 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
 
 ### Fixed
+- `scribe tui` and the desktop app: a status-bar message that arrived between data redraws (an
+  action's result: export, mode, acknowledge) waited for the refresh interval and, at 5 or 10 s,
+  could end before it was ever drawn; a message that comes or goes now redraws at once (not while
+  frozen). Found as a flaky desktop test (`export_is_written_by_the_app_to_the_chosen_path`, about 1
+  run in 30 on Linux, where its fake clock runs 25 times faster); the test's wait is now under
+  nextest's limit and reports what was pushed.
 - kperf perf counters (Linux): under counter multiplexing (another program holding hardware counters)
   each interval was scaled by the cumulative `time_enabled / time_running`, which re-scaled the whole
   history and pulled the ratios towards it (IPC 12 % and the cache-miss ratio 86 % low on an
