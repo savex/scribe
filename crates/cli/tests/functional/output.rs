@@ -576,6 +576,20 @@ mod metrics {
              conditions: none\n\
              stored: 3 kperf series in the last day\n"
         );
+        // With `perf = true`: the counters, the PMU and the drop probe.
+        let mut with_perf = details.clone();
+        with_perf["perf"] = true.into();
+        with_perf["pmu"] = "yes".into();
+        with_perf["probes"]["perf"] = "loaded".into();
+        with_perf["probes"]["skb_drop"] = "loaded".into();
+        let text = output::kperf_status(&module, &with_perf, &stored);
+        assert!(
+            text.contains(
+                "probes: runqlat off · tcp_retransmit loaded\n\
+                 perf: counters loaded · PMU yes · drops loaded\n"
+            ),
+            "{text}"
+        );
         let text = output::kperf_status(&module, &serde_json::Value::Null, &Err("x".into()));
         assert!(text.contains("reports no details"), "{text}");
     }

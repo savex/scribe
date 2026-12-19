@@ -881,6 +881,16 @@ pub fn kperf_status(
         text(&probes["runqlat"]),
         text(&probes["tcp_retransmit"]),
     );
+    // `perf = true` (Linux): the counters, whether the hardware ones run, the drop probe.
+    if details["perf"].as_bool() == Some(true) {
+        let _ = writeln!(
+            out,
+            "perf: counters {} · PMU {} · drops {}",
+            text(&probes["perf"]),
+            text(&details["pmu"]),
+            text(&probes["skb_drop"]),
+        );
+    }
     match details["last_tick_ms"].as_i64() {
         Some(ms) => {
             let _ = writeln!(

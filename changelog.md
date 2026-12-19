@@ -318,6 +318,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   Windows job runs the pcap test only where Npcap is installed.
 
 ### Changed
+- `scribe kperf status` prints `perf: counters … · PMU … · drops …` when `perf = true` (the PMU state
+  was only in `--json`). Phase 15 done: the manual PMU check on hardware Linux and a root
+  `scribe-load --kperf` run on Linux (kperf spec 11 and 13, load-test.md); plan and status updated.
 - UI spec: live-view additions borrowed from htop, atop and nettop (`workfiles/ui-spec.md` 2.6): rates
   since the last refresh, active only, follow the row, sort column in the header, colour past a limit,
   trend lines and marked rows (step 5b); program → host tree and grouping by domain (step 5c); column
@@ -458,6 +461,11 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `NT SERVICE\scribed` (service SID), with the ETW session through Performance Log Users (specs NFR-8).
 
 ### Fixed
+- kperf perf counters (Linux): under counter multiplexing (another program holding hardware counters)
+  each interval was scaled by the cumulative `time_enabled / time_running`, which re-scaled the whole
+  history and pulled the ratios towards it (IPC 12 % and the cache-miss ratio 86 % low on an
+  i9-14900KF). Each reading now adds its own span scaled by that span's times
+  (`sensor-linux::perf::Scaled`); found by the manual PMU check.
 - UI tests workflow: a step name with `: ` in it made the file invalid YAML, so GitHub refused the
   workflow (run `50396917742`); the name is quoted now.
 - `scribe_test_support::tmp::tempdir`: clippy `-D warnings` on Windows no longer fails on an unused

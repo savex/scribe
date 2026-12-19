@@ -1,6 +1,6 @@
 # Kernel metrics module (`kperf`) — draft spec
 
-**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), the macOS root helper in step 12; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) done 2026-12-16 (CI green), its cgroup counters done 2026-12-16 (CI green), step 7's live view done 2026-12-16 (CI green), step 8's captures done 2026-12-16 (CI green), step 9's `cpu`, `mem` and `disk` done 2026-12-16 (CI green), step 10's kernel probes done 2026-12-16 (CI green on the kernel matrix), step 11's summary done 2026-12-16 (CI green; the TUI and desktop pages come with phase 16), step 12's macOS root helper for `tcpstat` done 2026-12-16 (root test passed locally) and step 13's tests (section 9's smoke and scenario tests, `scribe-load --kperf`) done 2026-12-17 (sections and `off` / `demand` / `log` were already there from step 1) (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
+**Status:** steps 1, 2, 3a and 3 done 2026-12-15; step 4 (`ProbeHost`) done 2026-12-15 (kernel matrix green), the macOS root helper in step 12; step 5 (reading metrics back) done 2026-12-16 (CI green), step 6 (health checks) done 2026-12-16 (CI green), step 4b (perf events) done 2026-12-16 (CI green), its cgroup counters done 2026-12-16 (CI green), step 7's live view done 2026-12-16 (CI green), step 8's captures done 2026-12-16 (CI green), step 9's `cpu`, `mem` and `disk` done 2026-12-16 (CI green), step 10's kernel probes done 2026-12-16 (CI green on the kernel matrix), step 11's summary done 2026-12-16 (CI green; the TUI and desktop pages come with phase 16), step 12's macOS root helper for `tcpstat` done 2026-12-16 (root test passed locally) and step 13's tests (section 9's smoke and scenario tests, `scribe-load --kperf`) done 2026-12-17 (sections and `off` / `demand` / `log` were already there from step 1); the manual PMU check (question 6) and the root load run on Linux done 2026-12-18, **phase 15 done** (multiplexing fix in section 13) (`crates/module-kperf`; what was found and decided is in section 13). Draft (2026-12-01), plan phase 15. Every value here is **Proposed** until the phase starts;
 the open questions were answered on 2026-12-14 (section 11). Section 12 (sections from the perf-tools
 map, live / logged / capture modes, summary page) was accepted on 2026-12-14 and takes precedence
 over sections 1–3 where they differ.
@@ -358,6 +358,20 @@ didn't exist when that guess was made.
    within 10 % of a run with fewer events (multiplexing). Kernel, CPU and results go into
    `workfiles/status.md`. The probe from 2026-12-01 is checked in as `scripts/dev/perf-probe.c`
    for this.
+   **Done 2026-12-18** on bare metal: Intel Core i9-14900KF (hybrid: PMUs `cpu_core` and
+   `cpu_atom`, no `cpu`), Ubuntu kernel 6.8.0-137, `perf_event_paranoid` 4, scribed started as root
+   with `[daemon] user` set, `perf = true`, `cpu = "log"`. `scribe kperf status`: `pmu yes`
+   (legacy hardware events opened per CPU land on that CPU's PMU, so the hybrid split needs
+   nothing). Idle: IPC 0.98–1.14, cache-miss ratio 0.08–0.26, branch-miss ratio 0.024–0.033. Busy
+   loops on all 32 CPUs moved them (shell loops forking `date`: IPC 0.83, cache misses 0.043; awk
+   loops: IPC 2.04, cache misses 0.35, branch misses 0.000), CPU 0.6 → 99 %. No stall series (the
+   CPU has no generic stall events, as expected). **Multiplexing** (the awk load alone, then with
+   `perf stat -a` holding 14 hardware events): the first run was **12 % low on IPC and 86 % low on
+   the cache-miss ratio** with `perf stat`'s own figures matching the run alone (IPC 2.05, misses
+   0.36): see section 13. After the fix: IPC 2.033–2.048 alone, 2.038–2.049 multiplexed; cache
+   misses 0.345–0.383 alone, 0.311–0.366 multiplexed (`perf stat`: 0.357). stress-ng wasn't
+   installed on that PC; busy loops stood in for it. (`scripts/dev/perf-probe.c` isn't in the
+   repository; `perf stat` served as the reference.)
 7. **Debian / Ubuntu `perf_event_paranoid` 3–4:** explained below; **plan:** the keeper tries one
    software counter at start; `EACCES` refuses `perf = true` with the reason and the fix.
 
@@ -1056,6 +1070,19 @@ out of step 4).
   difference against a run without `--kperf`. INT-21b runs two virtual minutes of it.
 - **Measured** (macOS 27.2.1, M2 Max, release, 50 new flows/s, 10 s interval): 1.49 % with the
   defaults, 1.48 % with every OS-table section logged, against 0.96–1.41 % without kperf: within
-  the spread, NFR-2 holds. The Linux probe sections still need a root run on Linux.
-- **Left:** the manual PMU check on hardware Linux (section 11); per-host srtt on macOS and
-  Windows (later, section 11).
+  the spread, NFR-2 holds. Linux (2026-12-18, bare-metal i9-14900KF, kernel 6.8, as root so the
+  probes load, release, 50 new flows/s, 10 s interval): 1.2–1.4 % without kperf (three runs),
+  1.5 % with the defaults (180 rows), 1.8 % with every section including the `fs`, `syscalls`
+  and `tracepoints` probes (730 rows); nothing lost; NFR-2 holds. The probes' in-kernel time runs
+  in the traced programs and isn't in scribed's figure.
+- **Left:** per-host srtt on macOS and Windows (later, section 11). The manual PMU check was
+  done 2026-12-18 (section 11, question 6).
+
+**Multiplexing fix (2026-12-18, found by the PMU check).** `sensor-linux::perf` read cumulative
+counts and scaled them by the cumulative `time_enabled / time_running`. When multiplexing starts
+after a while (another program takes counters), that factor rises and the difference between two
+readings re-scales the whole history too, pulling each interval's ratios towards the history's.
+Now each CPU's group keeps its previous reading (`Scaled`) and adds what was counted since, scaled
+by that span's own times; a span that ran under 10 % gives no values and carries over into the next
+reading. `scribe kperf status` also prints `perf: counters … · PMU … · drops …` when `perf = true`
+(the PMU state was only in `--json`).

@@ -8,9 +8,9 @@
 //! counters and its ratio is measured over the same time. Two more pairs count the cycles stalled
 //! in the front end and the back end (`stalled_frontend` / `stalled_backend`, each with its own
 //! `cycles`); many PMUs have no such events (most Intel CPUs), so each opens only where it can and
-//! its absence changes nothing else. Values are scaled by
-//! `time_enabled / time_running`; a group that ran under 10 % of the time on any CPU gives no
-//! values in that reading.
+//! its absence changes nothing else. What each reading adds is scaled by the `time_enabled /
+//! time_running` of its own span (multiplexing), not the cumulative factor; a group that ran under
+//! 10 % of the span on any CPU gives no values in that reading, and the span carries over.
 //!
 //! Decoding, scaling and the CPU list build on every system, so their tests run anywhere; the
 //! syscalls are Linux only.
@@ -155,41 +155,71 @@ pub fn decode_group(bytes: &[u8]) -> Option<GroupRead> {
     })
 }
 
-/// The group's values scaled to the time it was enabled; `None` when it ran under
-/// [`MIN_RUNNING`] of it (or not at all). A group never enabled yet counts zeros.
-pub fn scaled(read: &GroupRead) -> Option<Vec<u64>> {
-    if read.enabled == 0 {
-        return Some(read.values.clone());
-    }
-    if read.running == 0 || (read.running as f64) < MIN_RUNNING * read.enabled as f64 {
-        return None;
-    }
-    let factor = read.enabled as f64 / read.running as f64;
-    Some(
-        read.values
-            .iter()
-            .map(|v| (*v as f64 * factor).round() as u64)
-            .collect(),
-    )
+/// One CPU's group, scaled reading by reading: each reading adds what was counted since the
+/// previous one, scaled by that span's own `time_enabled / time_running`. Scaling the cumulative
+/// counts by the cumulative factor instead re-scales the whole history whenever multiplexing
+/// starts or stops, and pulls every interval's ratios towards it (found on a hybrid
+/// i9-14900KF, 2026-12-18: IPC 12 % low, the cache-miss ratio 86 % low while another program held
+/// counters).
+#[derive(Debug, Clone, Default)]
+pub struct Scaled {
+    last: Option<GroupRead>,
+    totals: Vec<u64>,
 }
 
-/// Adds one reading per CPU of `group` into `out`: nothing for the whole group when any CPU's
-/// reading is missing or ran too little, so a cumulative sum never mixes CPUs in and out.
+impl Scaled {
+    /// The running totals after `read`; `None` when the group ran under [`MIN_RUNNING`] of the
+    /// span since the last accepted reading (that span then carries over into the next one, so
+    /// nothing is lost). A span never enabled adds its counts unscaled (zeros).
+    pub fn update(&mut self, read: &GroupRead) -> Option<&[u64]> {
+        let (enabled, running, values) = match &self.last {
+            Some(last) if last.values.len() == read.values.len() => (
+                read.enabled.saturating_sub(last.enabled),
+                read.running.saturating_sub(last.running),
+                read.values
+                    .iter()
+                    .zip(&last.values)
+                    .map(|(now, before)| now.saturating_sub(*before))
+                    .collect::<Vec<_>>(),
+            ),
+            _ => (read.enabled, read.running, read.values.clone()),
+        };
+        let factor = if enabled == 0 {
+            1.0
+        } else if running == 0 || (running as f64) < MIN_RUNNING * enabled as f64 {
+            return None;
+        } else {
+            enabled as f64 / running as f64
+        };
+        if self.totals.len() != values.len() {
+            self.totals = vec![0; values.len()];
+        }
+        for (total, v) in self.totals.iter_mut().zip(values) {
+            *total = total.saturating_add((v as f64 * factor).round() as u64);
+        }
+        self.last = Some(read.clone());
+        Some(&self.totals)
+    }
+}
+
+/// Adds one CPU's scaled totals (from [`Scaled::update`]) per CPU of `group` into `out`: nothing
+/// for the whole group when any CPU's are missing, so a cumulative sum never mixes CPUs in and
+/// out.
 pub fn add_group(
     out: &mut BTreeMap<String, u64>,
     group: &[(&str, u32, u64)],
-    per_cpu: &[Option<GroupRead>],
+    per_cpu: &[Option<Vec<u64>>],
 ) {
     let mut sums = vec![0u64; group.len()];
-    for read in per_cpu {
-        let Some(values) = read.as_ref().and_then(scaled) else {
+    for values in per_cpu {
+        let Some(values) = values else {
             return;
         };
         if values.len() != group.len() {
             return;
         }
         for (sum, v) in sums.iter_mut().zip(values) {
-            *sum = sum.saturating_add(v);
+            *sum = sum.saturating_add(*v);
         }
     }
     for ((name, _, _), sum) in group.iter().zip(sums) {
@@ -363,6 +393,23 @@ mod linux {
         events: &'static [(&'static str, u32, u64)],
         cgroup: Option<String>,
         per_cpu: Vec<Vec<OwnedFd>>,
+        scaled: Vec<Scaled>,
+    }
+
+    impl Set {
+        fn new(
+            events: &'static [(&'static str, u32, u64)],
+            cgroup: Option<String>,
+            per_cpu: Vec<Vec<OwnedFd>>,
+        ) -> Set {
+            let scaled = vec![Scaled::default(); per_cpu.len()];
+            Set {
+                events,
+                cgroup,
+                per_cpu,
+                scaled,
+            }
+        }
     }
 
     /// The counters of every online CPU.
@@ -385,11 +432,7 @@ mod linux {
         }
         let mut sets = Vec::new();
         match open_everywhere(SOFTWARE, Target::System, &cpus) {
-            Ok(per_cpu) => sets.push(Set {
-                events: SOFTWARE,
-                cgroup: None,
-                per_cpu,
-            }),
+            Ok(per_cpu) => sets.push(Set::new(SOFTWARE, None, per_cpu)),
             Err(e)
                 if e.raw_os_error() == Some(libc::EACCES)
                     || e.raw_os_error() == Some(libc::EPERM) =>
@@ -404,11 +447,11 @@ mod linux {
             let opened: std::io::Result<Vec<Set>> = HARDWARE
                 .iter()
                 .map(|group| {
-                    Ok(Set {
-                        events: group,
-                        cgroup: None,
-                        per_cpu: open_everywhere(group, Target::System, &cpus)?,
-                    })
+                    Ok(Set::new(
+                        group,
+                        None,
+                        open_everywhere(group, Target::System, &cpus)?,
+                    ))
                 })
                 .collect();
             pmu = Some(match opened {
@@ -417,11 +460,7 @@ mod linux {
                     // Optional: a PMU without stall events still counts the rest.
                     for group in STALLS {
                         if let Ok(per_cpu) = open_everywhere(group, Target::System, &cpus) {
-                            sets.push(Set {
-                                events: group,
-                                cgroup: None,
-                                per_cpu,
-                            });
+                            sets.push(Set::new(group, None, per_cpu));
                         }
                     }
                     true
@@ -446,11 +485,11 @@ mod linux {
             }
             for group in groups {
                 match open_everywhere(group, Target::Cgroup(&dir), &cpus) {
-                    Ok(per_cpu) => sets.push(Set {
-                        events: group,
-                        cgroup: Some(path.trim_matches('/').to_owned()),
+                    Ok(per_cpu) => sets.push(Set::new(
+                        group,
+                        Some(path.trim_matches('/').to_owned()),
                         per_cpu,
-                    }),
+                    )),
                     Err(e) => {
                         // ENOENT for a directory that exists: the kernel finds no perf_event
                         // controller on this cgroup's hierarchy (not built in, or not enabled
@@ -476,16 +515,20 @@ mod linux {
     impl PerfCounters {
         /// Every set's scaled sums over the CPUs, cgroup counters as `<event>@<path>`, plus
         /// [`PMU`] with hardware wanted and `missing@<path>` per cgroup not counted.
-        pub fn read(&self) -> BTreeMap<String, u64> {
+        pub fn read(&mut self) -> BTreeMap<String, u64> {
             let mut out = BTreeMap::new();
-            for set in &self.sets {
-                let reads: Vec<Option<GroupRead>> = set
+            for set in &mut self.sets {
+                let n = set.events.len();
+                let values: Vec<Option<Vec<u64>>> = set
                     .per_cpu
                     .iter()
-                    .map(|fds| read_group(&fds[0], set.events.len()))
+                    .zip(set.scaled.iter_mut())
+                    .map(|(fds, scaled)| {
+                        read_group(&fds[0], n).and_then(|r| scaled.update(&r).map(<[u64]>::to_vec))
+                    })
                     .collect();
                 let mut sums = BTreeMap::new();
-                add_group(&mut sums, set.events, &reads);
+                add_group(&mut sums, set.events, &values);
                 for (event, v) in sums {
                     out.insert(counter_key(&event, set.cgroup.as_deref()), v);
                 }
@@ -502,7 +545,7 @@ mod linux {
 
     /// Tracepoints counted on every online CPU (the `tracepoints` probe).
     pub struct Tracepoints {
-        counted: Vec<(String, u64, Vec<OwnedFd>)>,
+        counted: Vec<(String, u64, Vec<OwnedFd>, Vec<Scaled>)>,
         missing: Vec<(String, i32)>,
     }
 
@@ -556,7 +599,10 @@ mod linux {
                 .map(|&cpu| open(TYPE_TRACEPOINT, id, Target::System, cpu, None))
                 .collect();
             match opened {
-                Ok(fds) => out.counted.push((name.clone(), id, fds)),
+                Ok(fds) => {
+                    let scaled = vec![Scaled::default(); fds.len()];
+                    out.counted.push((name.clone(), id, fds, scaled));
+                }
                 Err(e)
                     if e.raw_os_error() == Some(libc::EACCES)
                         || e.raw_os_error() == Some(libc::EPERM) =>
@@ -573,12 +619,17 @@ mod linux {
 
     impl Tracepoints {
         /// Each tracepoint's count over the CPUs, plus `missing/<name>` = errno for the others.
-        pub fn read(&self) -> BTreeMap<String, u64> {
+        pub fn read(&mut self) -> BTreeMap<String, u64> {
             let mut out = BTreeMap::new();
-            for (name, id, fds) in &self.counted {
-                let reads: Vec<Option<GroupRead>> =
-                    fds.iter().map(|fd| read_group(fd, 1)).collect();
-                add_group(&mut out, &[(name.as_str(), TYPE_TRACEPOINT, *id)], &reads);
+            for (name, id, fds, scaled) in &mut self.counted {
+                let values: Vec<Option<Vec<u64>>> = fds
+                    .iter()
+                    .zip(scaled.iter_mut())
+                    .map(|(fd, s)| {
+                        read_group(fd, 1).and_then(|r| s.update(&r).map(<[u64]>::to_vec))
+                    })
+                    .collect();
+                add_group(&mut out, &[(name.as_str(), TYPE_TRACEPOINT, *id)], &values);
             }
             for (name, errno) in &self.missing {
                 out.insert(tracepoint_missing(name), *errno as u64);

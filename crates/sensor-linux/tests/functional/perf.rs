@@ -4,9 +4,8 @@
 use std::collections::BTreeMap;
 
 use scribe_sensor_linux::perf::{
-    add_group, attr, decode_group, denied, drop_counters, parse_cpu_list, reason_name, scaled,
-    sum_drops, GroupRead, ATTR_SIZE, DROPS_SIZE, DROP_OTHER, DROP_UNKNOWN, HARDWARE, SOFTWARE,
-    STALLS,
+    add_group, attr, decode_group, denied, drop_counters, parse_cpu_list, reason_name, sum_drops,
+    GroupRead, Scaled, ATTR_SIZE, DROPS_SIZE, DROP_OTHER, DROP_UNKNOWN, HARDWARE, SOFTWARE, STALLS,
 };
 
 fn word(b: &[u8], at: usize) -> u64 {
@@ -54,7 +53,7 @@ fn group_reads_decode_and_scale_to_the_enabled_time() {
             values: vec![10, 20]
         }
     );
-    assert_eq!(scaled(&read), Some(vec![20, 40]));
+    assert_eq!(Scaled::default().update(&read), Some(&[20u64, 40][..]));
     assert!(
         decode_group(&group_bytes(1, 1, &[1, 2])[..30]).is_none(),
         "short"
@@ -64,24 +63,56 @@ fn group_reads_decode_and_scale_to_the_enabled_time() {
         running: 99,
         values: vec![5],
     };
-    assert_eq!(scaled(&rarely), None, "ran under 10 % of the time");
+    assert_eq!(
+        Scaled::default().update(&rarely),
+        None,
+        "ran under 10 % of the time"
+    );
     let never_enabled = GroupRead {
         enabled: 0,
         running: 0,
         values: vec![0],
     };
-    assert_eq!(scaled(&never_enabled), Some(vec![0]));
+    assert_eq!(Scaled::default().update(&never_enabled), Some(&[0u64][..]));
+}
+
+#[test]
+fn each_span_is_scaled_by_its_own_running_time() {
+    let at = |enabled, running, cycles, instructions| GroupRead {
+        enabled,
+        running,
+        values: vec![cycles, instructions],
+    };
+    let mut s = Scaled::default();
+    // A long history counted all the time at IPC 1.
+    assert_eq!(
+        s.update(&at(1_000, 1_000, 1_000_000, 1_000_000)),
+        Some(&[1_000_000u64, 1_000_000][..])
+    );
+    // Then a span multiplexed half the time at IPC 2: the span alone is scaled by 2.
+    let totals = s
+        .update(&at(1_100, 1_050, 1_100_000, 1_200_000))
+        .unwrap()
+        .to_vec();
+    assert_eq!(totals, [1_200_000, 1_400_000]);
+    let ipc = (totals[1] - 1_000_000) as f64 / (totals[0] - 1_000_000) as f64;
+    assert!(
+        (ipc - 2.0).abs() < 1e-9,
+        "the span's own IPC, not the history's: {ipc}"
+    );
+    // A span that ran under 10 % gives nothing and carries over into the next one.
+    assert_eq!(s.update(&at(1_200, 1_055, 1_105_000, 1_210_000)), None);
+    let totals = s
+        .update(&at(1_300, 1_155, 1_205_000, 1_410_000))
+        .unwrap()
+        .to_vec();
+    // 200 enabled, 105 running since the last accepted reading: 105,000 cycles x 200 / 105.
+    assert_eq!(totals, [1_400_000, 1_800_000]);
 }
 
 #[test]
 fn groups_sum_over_cpus_or_give_nothing() {
-    let read = |a, b| {
-        Some(GroupRead {
-            enabled: 10,
-            running: 10,
-            values: vec![a, b],
-        })
-    };
+    let read = |a, b| Some(vec![a, b]);
     let mut out = BTreeMap::new();
     add_group(&mut out, SOFTWARE, &[read(5, 1), read(7, 2)]);
     assert_eq!(out["ctx_switches"], 12);

@@ -199,6 +199,22 @@ kperf's OS-table sections cost at most ~0.2 points, inside the run-to-run spread
 NFR-2 (< 2 % at 50/s) holds with every section macOS can log. The Linux probe sections (`syscalls`,
 `fs`, `disk` probes) need a run as root on Linux, where the probes load.
 
+### 2026-12-18 — kperf beside the load, as root (Linux, Intel i9-14900KF, bare metal, release build)
+
+Ubuntu, kernel 6.8.0-137, 32 CPUs; `sudo scribe-load --rate 50 --duration 60s`, kperf at its 10 s
+floor; as root, so the eBPF probes of `sched`, `disk`, `fs`, `syscalls` and `tracepoints` load:
+
+| Run | CPU (% of one core) | Peak memory | kperf rows |
+|---|---|---|---|
+| without kperf (three runs) | 1.2, 1.4, 1.4 | 18.1–18.5 MiB | — |
+| `--kperf default` | 1.5 | 29.3 MiB | 180 |
+| `--kperf net,sched,cpu,mem,disk,fs,syscalls,tracepoints` | 1.8 | 32.7 MiB | 730 |
+
+3,000 flows stored, nothing lost in every run. Every section costs about 0.4 points at 50/s; NFR-2
+(< 2 %) holds with all of them on. The probes' own time in the kernel runs in the traced programs'
+context and isn't counted in scribed's CPU. This is also the run on real Linux hardware that item 4
+below asked for: 1.2–1.4 % without kperf, as in the build container.
+
 
 1. ~~Host-update batching~~ done (above).
 2. ~~Profile~~ done (above); what is left is mostly SQLite doing the writes the data model asks for.
