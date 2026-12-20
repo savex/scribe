@@ -1,0 +1,30 @@
+scribe 0.1.0 - 09:00:00 up 1d 0:00, * running, mode caution, profile -, refresh 2s
+Flows:  18,342 total, 2.4 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic held
+Hosts:  5 total, 3 new, 2 plaintext, 1 unresolved, 1 alerts open, 1 acked
+Sensor: linux-ebpf ok  Mods: url
+Store:  state sqlite ok . local-history sqlite ok . central postgres degraded (spooling: 1,204 event
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
+----------------------------------------------------------------------------------------------------
+ program                                       hosts    conns     sent  new hosts  lastv trend
+ > /usr/bin/curl                                   1    1,400     6.5M             0s
+ > /opt/agent/bin/agent                            1        4      64B  1          30s
+ > C:\Program Files\Example Corp\Example Appl~     1        1     517B  1          1m
+ v /usr/lib/firefox/firefox                        2      133     513K  1          5m
+   ` api.example.com                                    1,532     7.0M             0s
+   ` docs.example.com                                       1     517B  new        5m
+ > /usr/bin/apt                                    1       12      20K             50m
+
+
+
+
+
+
+
+
+
+
+
+ 5 programs . sorted by last seen (< > r) . > its hosts here . Enter: hosts of this program . F fol~
+----------------------------------------------------------------------------------------------------
+ ! sink_spooling: central: spooling 1,204 events               connected . /var/run/scribe/api.sock
+1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

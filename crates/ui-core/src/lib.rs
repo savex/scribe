@@ -12,6 +12,7 @@
 //!   pages; [`format`] makes their strings.
 //! - [`live`]: rates, activity and trend lines from the totals of polls in a row, and sorting
 //!   on the client (ui-spec 2.6 tier A).
+//! - [`group`]: hosts folded by their registrable domain (public suffix list), counters added up
 //! - [`switch`]: the switch state machine (3 s countdown, cycle, Enter, Esc), driven by a
 //!   [`scribe_core::Clock`].
 //! - [`action`]: acknowledge, baseline, mode, hibernate, reset, export, module controls; each
@@ -32,6 +33,7 @@ pub mod conn;
 pub mod data;
 pub mod driver;
 pub mod format;
+pub mod group;
 pub mod live;
 pub mod replay;
 pub mod settings;

@@ -2,7 +2,7 @@
 
 **Status:** Draft (2026-12-14), plan phase 16, **steps 1–3 done 2026-12-17** (`crates/ui-core` with the API
 additions of 2.5, `scribe tui`, and elevation for control calls), **step 4 done 2026-12-18** (the desktop
-skeleton: `crates/ui-desktop`, `ui/src-tauri/`, `ui/src/`), **step 5b code done 2026-12-20** (live view tier A); live-view additions from htop, atop and nettop
+skeleton: `crates/ui-desktop`, `ui/src-tauri/`, `ui/src/`), **steps 5b and 5c code done 2026-12-20** (live view tiers A and B); live-view additions from htop, atop and nettop
 added 2026-12-18 (2.6, steps 5b and 5c); gaps in section 8's notes. Every value here is **Proposed** until the phase
 starts; the choices in section 10 were decided on 2026-12-14 (the recommendations were accepted). Supersedes the short notes in
 [specs.md](specs.md) 6.4 and the *UI (after M3)* paragraph of the plan.
@@ -441,6 +441,41 @@ user-run scribed). Tests: functional `scribe-ui-core` `live` (17), TUI screens
 `typical-live-*`, `typical-sort-reversed`, `typical-marks-confirm` (with 72 × 30, 100 × 20 and
 `--ascii`), four new view-model fixtures (`hosts-live`, `hosts-active`, `programs-live`,
 `alerts-marked`), `scribe-ui-desktop` live test against the mock, Vitest `live.test.ts`.
+
+**Step 5c (code done 2026-12-20).** Live view tier B (2.6 items 8–9) in `scribe-ui-core`, the same
+keys in both UIs (new: `Key::Right` / `Key::Left`, `ArrowRight` / `ArrowLeft` on the desktop).
+- **Program → host tree**: on Programs `→` opens the selected program's hosts under it (one
+  `ListHosts(process)` of `TREE_HOSTS` = 50 in the sort switch's order, re-read at each refresh
+  and after a new sort; `+N more · Enter: all of them` past that), `→` again steps into them, `←`
+  closes the tree (from the program or one of its hosts), Enter on a host opens its details,
+  Enter on the program still opens the full host list. The cursor, clicks and `F` move over
+  programs and their open hosts as one list (`ProgramRow.index`, `HostRow.index`). Each program
+  shows `▸` / `▾`; on the desktop a click on it opens or closes the tree.
+- **Group by domain** (`g`, switch `group`: hosts / domains): hosts fold under their registrable
+  domain (`group::domain_of`, the public suffix list compiled into the `psl` crate, 2.1, no MSRV
+  raise): `a.example.co.uk` under `example.co.uk`; addresses and names the list doesn't know stay
+  as they are, and a domain with one host shows the host. A group's row adds its hosts' counters
+  up (newest last seen, on the baseline only when all are, TLS / plaintext / unresolved / alert
+  when any is) and has its own rate and trend. Enter or `→` opens a group, `←` closes it (on a
+  host under it too), Space marks all its hosts, `b` / `B` on it act on all of them after one
+  confirmation. Like active only, the list is one read (`DOMAIN_LIMIT` = 2,000 hosts in the
+  sort's order, the cut said in the footer; with `x`, the active-only read), folded and sorted in
+  ui-core; the footer counts rows.
+
+Missing from the API, so done with what is there: `ListHosts(process)` filters the hosts by
+program but returns each host's totals over every program (the per-program counters are in the
+store, `process_hosts`, but no call returns them), so a tree's hosts show their totals and the
+footer says so; hosts by domain beyond 2,000 are not folded. Checked by hand on macOS against
+`scribe-mock-api --live typical`: the TUI in a pseudo-terminal (a tree opened, stepped into and
+closed; domains folded, opened, closed from a member, marked). Not yet by hand: the desktop app
+(the debug `.app` needs the screen; covered by the command-layer test against the mock and
+Vitest). Tests:
+functional `scribe-ui-core` `tree` (10: the domain of a name, folding and its sums and order,
+`g` with Enter / `→` / `←`, marks and `b` on a group, a group's rate, domains with active only
+and the 2,000 cut, opening and closing a tree, clicks and refreshes, `+N more`, the Keys page),
+TUI screens `typical-tree*` and `typical-domains*` (100 × 30, 72 × 30, `--ascii`), view-model
+fixtures `programs-tree` and `hosts-domains`, a `scribe-ui-desktop` test against the mock, Vitest
+`tree.test.ts`.
 
 ## 9. Risks
 

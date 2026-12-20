@@ -42,6 +42,8 @@ pub fn key_from_dom(name: &str) -> Option<Key> {
         "Escape" | "Esc" => Key::Esc,
         "ArrowUp" | "Up" => Key::Up,
         "ArrowDown" | "Down" => Key::Down,
+        "ArrowRight" | "Right" => Key::Right,
+        "ArrowLeft" | "Left" => Key::Left,
         "PageUp" => Key::PageUp,
         "PageDown" => Key::PageDown,
         "Home" => Key::Home,

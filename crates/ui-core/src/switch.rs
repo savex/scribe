@@ -26,6 +26,8 @@ pub enum SwitchKey {
     Rates,
     /// Every row or only those active since the last refresh (2.6 item 2).
     Active,
+    /// Hosts one per row or folded by domain (2.6 item 9).
+    Group,
     KperfSections,
     KperfCapture,
 }
@@ -39,7 +41,7 @@ pub enum SwitchKind {
 }
 
 impl SwitchKey {
-    pub const ALL: [SwitchKey; 12] = [
+    pub const ALL: [SwitchKey; 13] = [
         SwitchKey::Mode,
         SwitchKey::Hibernate,
         SwitchKey::Refresh,
@@ -50,6 +52,7 @@ impl SwitchKey {
         SwitchKey::Freeze,
         SwitchKey::Rates,
         SwitchKey::Active,
+        SwitchKey::Group,
         SwitchKey::KperfSections,
         SwitchKey::KperfCapture,
     ];
@@ -67,6 +70,7 @@ impl SwitchKey {
             SwitchKey::Freeze => 'z',
             SwitchKey::Rates => 'd',
             SwitchKey::Active => 'x',
+            SwitchKey::Group => 'g',
             SwitchKey::KperfSections => 'o',
             SwitchKey::KperfCapture => 'c',
         }
@@ -89,6 +93,7 @@ impl SwitchKey {
             SwitchKey::Freeze => "freeze",
             SwitchKey::Rates => "counters",
             SwitchKey::Active => "show",
+            SwitchKey::Group => "group",
             SwitchKey::KperfSections => "kperf section",
             SwitchKey::KperfCapture => "kperf capture",
         }
@@ -108,6 +113,7 @@ impl SwitchKey {
             SwitchKey::Freeze => &["live", "frozen"],
             SwitchKey::Rates => &["totals", "per second"],
             SwitchKey::Active => &["all", "active"],
+            SwitchKey::Group => &["hosts", "domains"],
             SwitchKey::KperfSections => &["off", "demand", "log"],
             SwitchKey::KperfCapture => &["off", "10s", "60s", "5m"],
         }
@@ -136,6 +142,7 @@ impl SwitchKey {
             SwitchKey::Freeze => "stop redrawing to read",
             SwitchKey::Rates => "conns and sent as totals or per second since the last refresh",
             SwitchKey::Active => "hide hosts and programs with nothing since the last refresh",
+            SwitchKey::Group => "fold hosts under their domain, counters added up",
             SwitchKey::KperfSections => "kperf page: section mode · needs scribe-admin",
             SwitchKey::KperfCapture => "kperf page: StartCapture every 1s · needs scribe-admin",
         }

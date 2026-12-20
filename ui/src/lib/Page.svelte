@@ -22,6 +22,13 @@
   }
   let { page, info, onkey, onrow, onsort, oncontrol, onexport, onautostart, onrows }: Props = $props();
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  // ▸ / ▾ before a program or a domain (2.6 items 8–9): select its row, then → or ←. A click on
+  // a row already selected would be Enter, so the row is clicked only when it isn't.
+  const toggle = (e: MouseEvent, index: number, selected: boolean, open: boolean) => {
+    e.stopPropagation();
+    if (!selected) onrow(index);
+    onkey(open ? "ArrowLeft" : "ArrowRight");
+  };
   const ariaSort = (c: Column) => (c.sorted === "asc" ? "ascending" : c.sorted === "desc" ? "descending" : undefined);
 
   // Host rows that fit: the list's height over one row's (CSS --row, 30 px).
@@ -77,6 +84,7 @@
     <h2>
       Hosts{#if page.total !== null}<span class="pill p-mut">{page.total}</span>{/if}
       {#if page.active_only}<span class="pill p-acc">active</span>{/if}
+      {#if page.domains}<span class="pill p-acc">by domain</span>{/if}
       {#if page.marked > 0}<span class="pill p-acc">{page.marked} marked</span>{/if}
       {#if page.following}<span class="pill p-acc">following {page.following}</span>{/if}
       {#if page.editing !== null}<span class="search">/ {page.editing}▏</span>{:else if page.search}<span class="search">“{page.search}”</span>{/if}
@@ -94,7 +102,9 @@
               {#if row}
                 <tr class="click" class:sel={row.selected} class:marked={row.marked} onclick={() => onrow(row.index)}>
                   <td class="mark">{row.marked ? "●" : ""}</td>
-                  <td>{row.name}</td>
+                  <td class:member={row.depth > 0}>
+                    {#if row.group !== null}<button class="disclose" aria-expanded={row.open} aria-label={row.open ? `Close ${row.name}` : `Open ${row.name}`} onclick={(e) => toggle(e, row.index, row.selected, row.open)}>{row.open ? "▾" : "▸"}</button>{/if}{row.name}{#if row.group !== null}<span class="pill p-mut">{row.group} hosts</span>{/if}
+                  </td>
                   <td class="num">{page.per_second ? row.conns_rate : row.conns}</td>
                   <td class="num">{page.per_second ? row.sent_rate : row.sent}</td>
                   <td>{row.last}</td>
@@ -147,10 +157,10 @@
       <table>
         {@render head(page.columns)}
         <tbody>
-          {#each page.rows as row, i (row.path)}
-            <tr class="click" class:sel={row.selected} onclick={() => onrow(i)}>
+          {#each page.rows as row (row.path)}
+            <tr class="click" class:sel={row.selected} onclick={() => onrow(row.index)}>
               <td class="mark"></td>
-              <td title={row.path}>{row.name}</td>
+              <td title={row.path}><button class="disclose" aria-expanded={row.open} aria-label={row.open ? `Close the hosts of ${row.name}` : `Open the hosts of ${row.name}`} onclick={(e) => toggle(e, row.index, row.selected, row.open)}>{row.open ? "▾" : "▸"}</button>{row.name}</td>
               <td class="num">{row.hosts}</td>
               <td class="num">{page.per_second ? row.conns_rate : row.conns}</td>
               <td class="num">{page.per_second ? row.sent_rate : row.sent}</td>
@@ -158,6 +168,27 @@
               <td>{row.last}</td>
               <td class="trend c-acc">{row.trend}</td>
             </tr>
+            {#if row.open && row.tree_loading}
+              <tr class="tree-note"><td class="mark"></td><td colspan={page.columns.length} class="member c-mut">loading…</td></tr>
+            {/if}
+            {#each row.tree as host (host.name)}
+              <tr class="click tree" class:sel={host.selected} onclick={() => onrow(host.index)}>
+                <td class="mark"></td>
+                <td class="member">{host.name}</td>
+                <td class="num"></td>
+                <td class="num">{page.per_second ? host.conns_rate : host.conns}</td>
+                <td class="num">{page.per_second ? host.sent_rate : host.sent}</td>
+                <td>
+                  {#if host.new}<span class="pill p-warn">new</span>{/if}
+                  {#if host.alerted}<span class="pill p-err">alert</span>{/if}
+                </td>
+                <td>{host.last}</td>
+                <td class="trend c-acc">{host.trend}</td>
+              </tr>
+            {/each}
+            {#if row.tree_more}
+              <tr class="tree-note"><td class="mark"></td><td colspan={page.columns.length} class="member c-mut">{row.tree_more}</td></tr>
+            {/if}
           {/each}
         </tbody>
       </table>

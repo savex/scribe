@@ -713,6 +713,11 @@ pub fn keys_page(
             "< > / r".into(),
             "sort by the column before / after · reverse the order".into(),
         ),
+        (
+            "→ / ←".into(),
+            "open / close a program's hosts (Programs) or a domain's hosts (Hosts by domain) in place"
+                .into(),
+        ),
         ("? F1".into(), "this page".into()),
     ];
     if quits {
@@ -912,6 +917,12 @@ pub struct HostRow {
     pub new: bool,
     pub alerted: bool,
     pub selected: bool,
+    /// 0 for a row of the list, 1 for a host under an open domain or program (2.6 items 8–9).
+    pub depth: u8,
+    /// A domain's row (`g`): its hosts, counters added up; `None` for a host.
+    pub group: Option<u64>,
+    /// A domain whose hosts are listed under it.
+    pub open: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -922,6 +933,8 @@ pub struct HostsPage {
     pub per_second: bool,
     /// Only active hosts (`x`).
     pub active_only: bool,
+    /// Folded by domain (`g`, 2.6 item 9).
+    pub domains: bool,
     /// Marked hosts, on screen or not.
     pub marked: u64,
     /// The host the cursor follows (`F`).
@@ -1002,6 +1015,9 @@ pub fn host_row(
         new: !h.on_list,
         alerted,
         selected,
+        depth: 0,
+        group: None,
+        open: false,
     }
 }
 
@@ -1115,6 +1131,9 @@ pub struct AlertsPage {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ProgramRow {
+    /// Its row on the page (programs and their open trees' hosts counted together): what a
+    /// click sends.
+    pub index: u64,
     pub path: String,
     /// The path's last part.
     pub name: String,
@@ -1130,6 +1149,15 @@ pub struct ProgramRow {
     pub has_new: bool,
     pub last: String,
     pub selected: bool,
+    /// Its hosts are listed under it (`→`, 2.6 item 8).
+    pub open: bool,
+    /// Those hosts, `depth` 1, with each host's totals over every program (the API filters
+    /// hosts by program but doesn't split their counters); `index` is the row on the page.
+    pub tree: Vec<HostRow>,
+    /// The tree is being read.
+    pub tree_loading: bool,
+    /// More hosts than the tree lists: `+12 more · Enter: all of them`.
+    pub tree_more: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1149,6 +1177,7 @@ pub struct ProgramsPage {
 
 pub fn program_row(p: &pb::Process, now_ms: i64, selected: bool, live: &RowLive) -> ProgramRow {
     ProgramRow {
+        index: 0,
         path: p.path.clone(),
         name: format::program_name(&p.path).to_owned(),
         hosts: format::number(p.hosts),
@@ -1167,6 +1196,10 @@ pub fn program_row(p: &pb::Process, now_ms: i64, selected: bool, live: &RowLive)
         has_new: p.new_hosts > 0,
         last: age_ms(now_ms, p.last_seen_ms),
         selected,
+        open: false,
+        tree: Vec::new(),
+        tree_loading: false,
+        tree_more: None,
     }
 }
 

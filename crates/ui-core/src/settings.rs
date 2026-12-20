@@ -20,6 +20,8 @@ pub struct ViewSettings {
     pub rates: String,
     /// `all` or `active` (2.6 item 2).
     pub active: String,
+    /// `hosts` or `domains` (2.6 item 9).
+    pub group: String,
     /// The sort runs the other way (`r`, 2.6 item 4): fewest, oldest or Z first.
     pub reverse: bool,
     /// Not remembered: a UI always starts live.
@@ -37,6 +39,7 @@ impl Default for ViewSettings {
             names: "names".into(),
             rates: "totals".into(),
             active: "all".into(),
+            group: "hosts".into(),
             reverse: false,
             freeze: "live".into(),
         }
@@ -56,6 +59,7 @@ impl ViewSettings {
             SwitchKey::Freeze,
             SwitchKey::Rates,
             SwitchKey::Active,
+            SwitchKey::Group,
         ] {
             let value = self.get(key).unwrap_or_default().to_owned();
             if !key.values().contains(&value.as_str()) {
@@ -76,6 +80,7 @@ impl ViewSettings {
             SwitchKey::Freeze => &self.freeze,
             SwitchKey::Rates => &self.rates,
             SwitchKey::Active => &self.active,
+            SwitchKey::Group => &self.group,
             _ => return None,
         })
     }
@@ -91,6 +96,7 @@ impl ViewSettings {
             SwitchKey::Freeze => &mut self.freeze,
             SwitchKey::Rates => &mut self.rates,
             SwitchKey::Active => &mut self.active,
+            SwitchKey::Group => &mut self.group,
             _ => return,
         };
         *field = value.to_owned();
@@ -118,6 +124,11 @@ impl ViewSettings {
     /// Lists hide rows with nothing since the last refresh.
     pub fn active_only(&self) -> bool {
         self.active == "active"
+    }
+
+    /// Hosts folded by domain.
+    pub fn domains(&self) -> bool {
+        self.group == "domains"
     }
 
     pub fn addresses(&self) -> bool {

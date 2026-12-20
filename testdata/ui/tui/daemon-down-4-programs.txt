@@ -24,7 +24,7 @@
 
 
 
- sorted by last seen (< > r) · Enter: hosts of this program · F follow
+ sorted by last seen (< > r) · → its hosts here · Enter: hosts of this program · F follow
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ready                                                            can't reach scribed · retry in 2s
 1Keys   2Hosts  3Alerts 4Procs  mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

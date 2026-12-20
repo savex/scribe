@@ -6,11 +6,11 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres degraded 
  1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  program                                       hosts    conns     sent  new hosts  last▼ trend
- /usr/bin/curl                                     1    1,400     6.5M             0s
- /opt/agent/bin/agent                              1        4      64B  1          30s
- C:\Program Files\Example Corp\Example Applic…     1        1     517B  1          1m
- /usr/lib/firefox/firefox                          2      133     513K  1          5m
- /usr/bin/apt                                      1       12      20K             50m
+ ▸ /usr/bin/curl                                   1    1,400     6.5M             0s
+ ▸ /opt/agent/bin/agent                            1        4      64B  1          30s
+ ▸ C:\Program Files\Example Corp\Example Appl…     1        1     517B  1          1m
+ ▸ /usr/lib/firefox/firefox                        2      133     513K  1          5m
+ ▸ /usr/bin/apt                                    1       12      20K             50m
 
 
 
@@ -24,7 +24,7 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres degraded 
 
 
 
- 5 programs · sorted by last seen (< > r) · Enter: hosts of this program · F follow
+ 5 programs · sorted by last seen (< > r) · → its hosts here · Enter: hosts of this program · F fol…
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ! sink_spooling: central: spooling 1,204 events               connected · /var/run/scribe/api.sock
 1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

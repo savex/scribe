@@ -9,6 +9,7 @@ mod format;
 mod live;
 mod scenarios;
 mod switch;
+mod tree;
 mod uac;
 mod ui;
 

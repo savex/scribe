@@ -222,7 +222,8 @@ Both have the same live-view keys, after htop, atop and nettop: `d` shows connec
 per second instead of totals, `x` hides hosts and programs with nothing new, `F` keeps the cursor
 on its row while the order changes, `<` `>` change the sort column and `r` reverses it (on the
 desktop a click on a column header does the same), Space marks rows and `U` clears the marks, so
-`b` / `B` / `a` act on all of them after one confirmation. Items past a limit (drops, a sensor or
+`b` / `B` / `a` act on all of them after one confirmation, `→` / `←` open and close a program's
+hosts in place, and `g` folds hosts under their domain. Items past a limit (drops, a sensor or
 store not `ok`, a growing spool) turn yellow or red, and hosts, programs and new flows per second
 have trend lines.
 

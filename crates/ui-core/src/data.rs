@@ -23,6 +23,9 @@ pub const HOST_COUNTS_EVERY: Duration = Duration::from_secs(10);
 /// Hosts read for the active-only list (ui-spec 2.6 item 2): the most recently seen first, so
 /// the active ones lead; more active hosts than this in one refresh are cut (the footer says so).
 pub const ACTIVE_LIMIT: u64 = 500;
+/// Hosts read for the list folded by domain (2.6 item 9), in the sort switch's order: more than
+/// this are cut (the footer says so).
+pub const DOMAIN_LIMIT: u64 = 2_000;
 
 /// Which hosts the host list shows (the `ListHosts` arguments but the page).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
@@ -41,11 +44,24 @@ pub struct HostQuery {
     /// Only hosts active since the last refresh (`x`): one read of the [`ACTIVE_LIMIT`] most
     /// recently seen hosts, filtered and sorted here.
     pub active: bool,
+    /// Folded by domain (`g`): one read of the [`DOMAIN_LIMIT`] first hosts (with `x`, the
+    /// active-only read), folded and sorted here.
+    pub domains: bool,
 }
 
 impl HostQuery {
     /// The request for the page at `offset` (of scribed's order).
     pub fn request(&self, offset: u64) -> pb::ListHostsRequest {
+        if self.domains && !self.active {
+            return pb::ListHostsRequest {
+                name_contains: self.name_contains.clone(),
+                offset: 0,
+                limit: DOMAIN_LIMIT,
+                sort: self.sort.clone(),
+                filter: self.filter.clone(),
+                process: self.process.clone(),
+            };
+        }
         if self.active {
             return pb::ListHostsRequest {
                 name_contains: self.name_contains.clone(),
@@ -68,7 +84,12 @@ impl HostQuery {
 
     /// Whether rows map to scribed's order from its end.
     fn reads_backwards(&self) -> bool {
-        self.reverse && !self.active
+        self.reverse && !self.one_read()
+    }
+
+    /// The whole list is one read, filtered, folded and sorted here (active only, domains).
+    pub fn one_read(&self) -> bool {
+        self.active || self.domains
     }
 }
 
@@ -107,7 +128,7 @@ impl HostWindow {
     /// Reversed, row `i` is scribed's row `total - 1 - i`, so the pages come from the end once
     /// the first one told the total. The active list is one read.
     pub fn wanted(&self, first: u64, rows: u64) -> Vec<u64> {
-        if self.query.active {
+        if self.query.one_read() {
             return vec![0];
         }
         let ahead = if self.total.is_some() { PAGE_SIZE } else { 0 };

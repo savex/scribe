@@ -18,6 +18,11 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   warning or error (underlined or bold without colour), trend lines after `new/s` and on hosts and
   programs, and Space / `U` marks so `b` / `B` / `a` act on every marked host or alert after one
   confirmation. `scribe-mock-api --live` moves its traffic every second.
+- Live view tier B (phase 16 step 5c, ui-spec 2.6 items 8–9) in both UIs: on Programs `→` lists a
+  program's hosts under it and `←` closes them (on the desktop, a click on ▸ / ▾); the `g` switch
+  folds hosts under their domain (`api.example.com` and `docs.example.com` under `example.com`,
+  public suffix list from the `psl` crate) with counters added up, opened and closed with Enter,
+  `→` and `←`, and Space / `b` / `B` on a domain act on all its hosts.
 - Desktop app pages and tray (phase 16 step 5, ui-spec 4–5): an Overview start page (connections,
   hosts, new, open alerts and data sent; connections per hour over 24 h for every host; the five
   busiest hosts; the latest alerts; a daemon card; the first-launch text), a host drawer beside the

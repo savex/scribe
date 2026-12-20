@@ -191,6 +191,7 @@
     "following": null,
     "rows": [
       {
+        "index": 0,
         "path": "/usr/bin/curl",
         "name": "curl",
         "hosts": "1",
@@ -204,9 +205,14 @@
         "new_hosts": "",
         "has_new": false,
         "last": "0s",
-        "selected": true
+        "selected": true,
+        "open": false,
+        "tree": [],
+        "tree_loading": false,
+        "tree_more": null
       },
       {
+        "index": 1,
         "path": "/opt/agent/bin/agent",
         "name": "agent",
         "hosts": "1",
@@ -220,9 +226,14 @@
         "new_hosts": "1",
         "has_new": true,
         "last": "30s",
-        "selected": false
+        "selected": false,
+        "open": false,
+        "tree": [],
+        "tree_loading": false,
+        "tree_more": null
       },
       {
+        "index": 2,
         "path": "C:\\Program Files\\Example Corp\\Example Application With Long Name\\bin\\example.exe",
         "name": "example.exe",
         "hosts": "1",
@@ -236,9 +247,14 @@
         "new_hosts": "1",
         "has_new": true,
         "last": "1m",
-        "selected": false
+        "selected": false,
+        "open": false,
+        "tree": [],
+        "tree_loading": false,
+        "tree_more": null
       },
       {
+        "index": 3,
         "path": "/usr/lib/firefox/firefox",
         "name": "firefox",
         "hosts": "2",
@@ -252,9 +268,14 @@
         "new_hosts": "1",
         "has_new": true,
         "last": "5m",
-        "selected": false
+        "selected": false,
+        "open": false,
+        "tree": [],
+        "tree_loading": false,
+        "tree_more": null
       },
       {
+        "index": 4,
         "path": "/usr/bin/apt",
         "name": "apt",
         "hosts": "1",
@@ -268,14 +289,18 @@
         "new_hosts": "",
         "has_new": false,
         "last": "50m",
-        "selected": false
+        "selected": false,
+        "open": false,
+        "tree": [],
+        "tree_loading": false,
+        "tree_more": null
       }
     ],
     "selected": 0,
     "total": 5,
     "loading": false,
     "empty": null,
-    "footer": "sorted by last seen (< > r) · Enter: hosts of this program · F follow"
+    "footer": "sorted by last seen (< > r) · → its hosts here · Enter: hosts of this program · F follow"
   },
   "banners": [],
   "status_bar": {

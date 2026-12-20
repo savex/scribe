@@ -142,3 +142,11 @@ th.num .th { width: 100%; text-align: right; }
 th.mark, td.mark { width: 18px; padding: 0 0 0 6px; color: var(--accent); }
 tr.marked td { color: var(--accent); }
 td.trend, .topinfo .trend { font-family: var(--mono); letter-spacing: -1px; }
+
+/* Phase 16 step 5c: live view tier B (ui-spec 2.6 items 8–9): a program's hosts in place, hosts by domain. */
+button.disclose { border: 0; padding: 0 6px 0 0; background: transparent; color: var(--sec); font: inherit; border-radius: 0; }
+button.disclose:hover { color: var(--text); background: transparent; }
+td.member { padding-left: 26px; }
+td.member::before { content: "└ "; color: var(--muted); }
+tr.tree td { font-size: 13px; }
+tr.tree-note td.member::before { content: ""; }

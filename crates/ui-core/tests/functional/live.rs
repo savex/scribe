@@ -19,14 +19,14 @@ use scribe_ui_core::view::{AlertsPage, HostsPage, PageView, ProgramsPage, Summar
 use crate::scenarios::{daemon, ui_for, SCENARIO_NOW};
 
 /// A desktop `Ui` on the Hosts page over a replayed daemon whose counters the test moves.
-struct Live {
-    ui: Ui,
-    daemon: Daemon,
-    clock: FakeClock,
+pub(crate) struct Live {
+    pub(crate) ui: Ui,
+    pub(crate) daemon: Daemon,
+    pub(crate) clock: FakeClock,
 }
 
 impl Live {
-    fn new(name: &str) -> Self {
+    pub(crate) fn new(name: &str) -> Self {
         let clock = FakeClock::at_unix(SCENARIO_NOW);
         let (ui, scenario) = ui_for(name, &clock);
         Self {
@@ -36,28 +36,28 @@ impl Live {
         }
     }
 
-    fn now_ms(&self) -> i64 {
+    pub(crate) fn now_ms(&self) -> i64 {
         epoch_ms(self.clock.now())
     }
 
-    fn serve(&mut self, requests: Vec<Request>) -> Vec<Request> {
+    pub(crate) fn serve(&mut self, requests: Vec<Request>) -> Vec<Request> {
         let now = self.clock.now();
         self.daemon.serve(&mut self.ui, requests.clone(), now);
         requests
     }
 
-    fn key(&mut self, key: Key) -> Vec<Request> {
+    pub(crate) fn key(&mut self, key: Key) -> Vec<Request> {
         let requests = self.ui.key(key);
         self.serve(requests)
     }
 
-    fn go(&mut self, page: Page) {
+    pub(crate) fn go(&mut self, page: Page) {
         let requests = self.ui.go(page);
         self.serve(requests);
     }
 
     /// A view switch pressed `times` and applied at once (Enter).
-    fn switch(&mut self, key: char, times: usize) {
+    pub(crate) fn switch(&mut self, key: char, times: usize) {
         for _ in 0..times {
             self.ui.key(Key::Char(key));
         }
@@ -65,7 +65,7 @@ impl Live {
     }
 
     /// The refresh after `secs`: a status, then the page read again, as the driver does.
-    fn poll(&mut self, secs: u64) {
+    pub(crate) fn poll(&mut self, secs: u64) {
         self.clock.advance(Duration::from_secs(secs));
         let status = self.daemon.status.clone();
         let requests = self
@@ -75,7 +75,7 @@ impl Live {
     }
 
     /// Host `name` made `conns` more connections and sent `bytes` more, just now.
-    fn bump(&mut self, name: &str, conns: u64, bytes: u64) {
+    pub(crate) fn bump(&mut self, name: &str, conns: u64, bytes: u64) {
         let now = self.now_ms();
         let h = self
             .daemon
@@ -88,7 +88,7 @@ impl Live {
         h.last_seen_ms = now;
     }
 
-    fn bump_program(&mut self, path: &str, conns: u64, bytes: u64) {
+    pub(crate) fn bump_program(&mut self, path: &str, conns: u64, bytes: u64) {
         let now = self.now_ms();
         let p = self
             .daemon
@@ -101,14 +101,14 @@ impl Live {
         p.last_seen_ms = now;
     }
 
-    fn hosts(&self) -> HostsPage {
+    pub(crate) fn hosts(&self) -> HostsPage {
         match self.ui.screen().page {
             PageView::Hosts(p) => p,
             other => panic!("not the host list: {other:?}"),
         }
     }
 
-    fn names(&self) -> Vec<String> {
+    pub(crate) fn names(&self) -> Vec<String> {
         self.hosts()
             .rows
             .into_iter()
@@ -117,7 +117,7 @@ impl Live {
             .collect()
     }
 
-    fn selected(&self) -> String {
+    pub(crate) fn selected(&self) -> String {
         let page = self.hosts();
         page.rows
             .into_iter()
@@ -127,21 +127,21 @@ impl Live {
             .unwrap_or_default()
     }
 
-    fn programs(&self) -> ProgramsPage {
+    pub(crate) fn programs(&self) -> ProgramsPage {
         match self.ui.screen().page {
             PageView::Programs(p) => p,
             other => panic!("not the program list: {other:?}"),
         }
     }
 
-    fn alerts(&self) -> AlertsPage {
+    pub(crate) fn alerts(&self) -> AlertsPage {
         match self.ui.screen().page {
             PageView::Alerts(p) => p,
             other => panic!("not the alert list: {other:?}"),
         }
     }
 
-    fn summary(&self) -> Summary {
+    pub(crate) fn summary(&self) -> Summary {
         self.ui.screen().summary.unwrap()
     }
 }
@@ -152,7 +152,7 @@ fn epoch_ms(t: SystemTime) -> i64 {
         .as_millis() as i64
 }
 
-fn acts(requests: &[Request]) -> Vec<Action> {
+pub(crate) fn acts(requests: &[Request]) -> Vec<Action> {
     requests
         .iter()
         .filter_map(|r| match r {

@@ -10,6 +10,8 @@ fn named_keys_and_single_characters_are_scribe_keys() {
         ("Escape", Key::Esc),
         ("ArrowUp", Key::Up),
         ("ArrowDown", Key::Down),
+        ("ArrowRight", Key::Right),
+        ("ArrowLeft", Key::Left),
         ("PageUp", Key::PageUp),
         ("PageDown", Key::PageDown),
         ("Home", Key::Home),
@@ -27,7 +29,7 @@ fn named_keys_and_single_characters_are_scribe_keys() {
 
 #[test]
 fn other_keys_are_not_scribe_keys() {
-    for name in ["", "Shift", "Meta", "Tab", "F5", "ArrowLeft", "\u{7}", "ab"] {
+    for name in ["", "Shift", "Meta", "Tab", "F5", "\u{7}", "ab"] {
         assert_eq!(key_from_dom(name), None, "{name:?}");
     }
 }

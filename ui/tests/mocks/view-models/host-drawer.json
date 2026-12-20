@@ -188,6 +188,7 @@
     ],
     "per_second": false,
     "active_only": false,
+    "domains": false,
     "marked": 0,
     "following": null,
     "rows": [
@@ -209,7 +210,10 @@
         "plaintext": false,
         "new": false,
         "alerted": false,
-        "selected": true
+        "selected": true,
+        "depth": 0,
+        "group": null,
+        "open": false
       },
       {
         "index": 1,
@@ -233,7 +237,10 @@
         "plaintext": true,
         "new": true,
         "alerted": true,
-        "selected": false
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false
       },
       {
         "index": 2,
@@ -255,7 +262,10 @@
         "plaintext": false,
         "new": true,
         "alerted": false,
-        "selected": false
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false
       },
       {
         "index": 3,
@@ -277,7 +287,10 @@
         "plaintext": false,
         "new": true,
         "alerted": false,
-        "selected": false
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false
       },
       {
         "index": 4,
@@ -299,7 +312,10 @@
         "plaintext": true,
         "new": false,
         "alerted": true,
-        "selected": false
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false
       }
     ],
     "first": 0,

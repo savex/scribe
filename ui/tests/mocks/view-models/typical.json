@@ -212,7 +212,10 @@
         "plaintext": false,
         "new": false,
         "alerted": false,
-        "selected": false
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false
       },
       {
         "index": 1,
@@ -234,7 +237,10 @@
         "plaintext": true,
         "new": false,
         "alerted": true,
-        "selected": false
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false
       },
       {
         "index": 2,
@@ -258,7 +264,10 @@
         "plaintext": true,
         "new": true,
         "alerted": true,
-        "selected": false
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false
       },
       {
         "index": 3,
@@ -280,7 +289,10 @@
         "plaintext": false,
         "new": true,
         "alerted": false,
-        "selected": false
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false
       },
       {
         "index": 4,
@@ -302,7 +314,10 @@
         "plaintext": false,
         "new": true,
         "alerted": false,
-        "selected": false
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false
       }
     ],
     "latest_alerts": [

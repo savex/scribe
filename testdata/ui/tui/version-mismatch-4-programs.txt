@@ -24,7 +24,7 @@
 
 
 
- sorted by last seen (< > r) · Enter: hosts of this program · F follow
+ sorted by last seen (< > r) · → its hosts here · Enter: hosts of this program · F follow
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ready                                                                         API version mismatch
 1Keys   2Hosts  3Alerts 4Procs  mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

@@ -13,6 +13,7 @@ use scribe_ui_core::data::Event;
 use scribe_ui_core::replay::Daemon;
 use scribe_ui_core::settings::ViewSettings;
 use scribe_ui_core::ui::{Flavor, Key, Page, Ui};
+use scribe_ui_core::view::PageView;
 
 use crate::repo;
 
@@ -21,7 +22,7 @@ const SCENARIO_NOW: u64 = 1_700_038_800;
 
 /// Each fixture: its file, its scenario, and what is done after connecting.
 #[allow(clippy::type_complexity)]
-const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 14] = [
+const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 16] = [
     // The screen the app starts on.
     ("typical", "typical", |_, _, _| {}),
     ("hosts", "typical", |ui, d, _| go(ui, d, Page::Hosts)),
@@ -74,6 +75,36 @@ const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 14] = [
             let reads = ui.key(Key::Char(key));
             d.serve(ui, reads, clock.now());
         }
+    }),
+    // Tier B (2.6 items 8–9): firefox's hosts open under it, the cursor on the first; hosts
+    // folded by domain with example.com open.
+    ("programs-tree", "typical", |ui, d, clock| {
+        go(ui, d, Page::Programs);
+        while !matches!(ui.screen().page, PageView::Programs(ref p)
+            if p.rows.iter().any(|r| r.selected && r.path == "/usr/lib/firefox/firefox"))
+        {
+            let reads = ui.key(Key::Down);
+            d.serve(ui, reads, clock.now());
+        }
+        for key in [Key::Right, Key::Right] {
+            let reads = ui.key(key);
+            d.serve(ui, reads, clock.now());
+        }
+    }),
+    ("hosts-domains", "typical", |ui, d, clock| {
+        go(ui, d, Page::Hosts);
+        for key in [Key::Char('g'), Key::Enter, Key::Home] {
+            let reads = ui.key(key);
+            d.serve(ui, reads, clock.now());
+        }
+        while !matches!(ui.screen().page, PageView::Hosts(ref p)
+            if p.rows.iter().flatten().any(|r| r.selected && r.group.is_some()))
+        {
+            let reads = ui.key(Key::Down);
+            d.serve(ui, reads, clock.now());
+        }
+        let reads = ui.key(Key::Right);
+        d.serve(ui, reads, clock.now());
     }),
 ];
 

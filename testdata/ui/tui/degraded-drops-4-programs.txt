@@ -24,7 +24,7 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres degraded 
 
 
 
- 0 programs · sorted by last seen (< > r) · Enter: hosts of this program · F follow
+ 0 programs · sorted by last seen (< > r) · → its hosts here · Enter: hosts of this program · F fol…
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ! drops: 1,532 events dropped (state store buffer full) · si… connected · /var/run/scribe/api.sock
 1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

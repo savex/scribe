@@ -118,6 +118,37 @@ impl Shot {
         self.serve(reads);
     }
 
+    /// Moves the Programs cursor onto `path`.
+    fn select_program(&mut self, path: &str) {
+        self.key(Key::Home);
+        for _ in 0..20 {
+            if let scribe_ui_core::view::PageView::Programs(p) = self.ui.screen().page {
+                if p.rows.iter().any(|r| r.selected && r.path == path) {
+                    return;
+                }
+            }
+            self.key(Key::Down);
+        }
+        panic!("no program {path}");
+    }
+
+    /// Moves the Hosts cursor onto the row whose name (as drawn) holds `text`.
+    fn select_row_containing(&mut self, text: &str) {
+        self.key(Key::Home);
+        for _ in 0..20 {
+            if let scribe_ui_core::view::PageView::Hosts(p) = self.ui.screen().page {
+                let on = p.rows.iter().flatten().any(|r| {
+                    r.selected && format!("{} ({})", r.name, r.group.unwrap_or(0)).contains(text)
+                });
+                if on {
+                    return;
+                }
+            }
+            self.key(Key::Down);
+        }
+        panic!("no row {text}");
+    }
+
     fn go(&mut self, page: Page) {
         let reads = self.ui.go(page);
         self.serve(reads);
@@ -285,6 +316,39 @@ fn live_screens() -> Vec<(String, String)> {
     ascii.traffic(6);
     ascii.key(Key::Char('>'));
     out.push(("typical-live-ascii.txt".into(), ascii.text()));
+    out.extend(tree_screens());
+    out
+}
+
+/// Live view tier B (step 5c): a program's hosts in place, hosts folded by domain.
+fn tree_screens() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (file, width, height, ascii) in [
+        ("typical-tree.txt", 100, 30, false),
+        ("typical-tree-narrow-72x30.txt", 72, 30, false),
+        ("typical-tree-ascii.txt", 100, 30, true),
+    ] {
+        let mut tree = Shot::sized("typical", width, height);
+        tree.look.ascii = ascii;
+        tree.go(Page::Programs);
+        tree.select_program("/usr/lib/firefox/firefox");
+        tree.key(Key::Right);
+        tree.key(Key::Right);
+        out.push((file.into(), tree.text()));
+    }
+    for (file, width, height, ascii) in [
+        ("typical-domains.txt", 100, 30, false),
+        ("typical-domains-narrow-72x30.txt", 72, 30, false),
+        ("typical-domains-ascii.txt", 100, 30, true),
+    ] {
+        let mut domains = Shot::sized("typical", width, height);
+        domains.look.ascii = ascii;
+        domains.key(Key::Char('g'));
+        domains.key(Key::Enter);
+        domains.select_row_containing("example.com (3)");
+        domains.key(Key::Right);
+        out.push((file.into(), domains.text()));
+    }
     out
 }
 
@@ -468,6 +532,14 @@ fn terminal_keys_become_ui_keys() {
     assert_eq!(
         input::read(&key(KeyCode::PageDown), &areas),
         Some(Input::Key(Key::PageDown))
+    );
+    assert_eq!(
+        input::read(&key(KeyCode::Right), &areas),
+        Some(Input::Key(Key::Right))
+    );
+    assert_eq!(
+        input::read(&key(KeyCode::Left), &areas),
+        Some(Input::Key(Key::Left))
     );
     assert_eq!(input::read(&key(KeyCode::F(5)), &areas), None);
     let ctrl_c = Event::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));

@@ -9,8 +9,9 @@ use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 use scribe_ui_core::format::{self, Severity};
 use scribe_ui_core::view::{
-    AlertRow, AlertsPage, Banner, Column, HostDetail, HostsPage, KeysPage, ModulePage,
-    OverviewPage, PageView, ProgramsPage, Screen, SettingsPage, StatusBar, Summary, Tone,
+    AlertRow, AlertsPage, Banner, Column, HostDetail, HostRow, HostsPage, KeysPage, ModulePage,
+    OverviewPage, PageView, ProgramRow, ProgramsPage, Screen, SettingsPage, StatusBar, Summary,
+    Tone,
 };
 
 /// Terminals narrower than this lose the flags column (ui-spec 3).
@@ -114,6 +115,8 @@ impl Look {
                 '✓' => '+',
                 '●' | '◐' => '*',
                 '▸' => '>',
+                '▾' => 'v',
+                '└' => '`',
                 '▏' => '_',
                 c if c.is_ascii() => c,
                 _ => '?',
@@ -735,7 +738,7 @@ fn hosts_page(
         };
         let text = format!(
             "{}{}{}  {}",
-            pad(&r.name, name_w),
+            pad(&tree_name(r), name_w),
             lpad(conns, 9),
             lpad(sent, 9),
             pad(&r.last, 6)
@@ -793,7 +796,8 @@ fn hosts_page(
         None => {
             let mut parts = Vec::new();
             if let Some(total) = p.total {
-                parts.push(format!("{} hosts", format::number(total)));
+                let what = if p.domains { "rows" } else { "hosts" };
+                parts.push(format!("{} {what}", format::number(total)));
             }
             if let Some(process) = &p.process {
                 parts.push(format!("of {process} (Esc: all)"));
@@ -806,6 +810,16 @@ fn hosts_page(
         }
     };
     with_footer(lines, footer, height)
+}
+
+/// A host row's name as the list shows it: a domain with its host count and `▸` / `▾`, a host
+/// under an open domain or program indented with `└`.
+fn tree_name(r: &HostRow) -> String {
+    match r.group {
+        Some(n) => format!("{} {} ({n})", if r.open { "▾" } else { "▸" }, r.name),
+        None if r.depth > 0 => format!("  └ {}", r.name),
+        None => r.name.clone(),
+    }
 }
 
 fn host_detail(p: &HostDetail, look: Look, width: usize) -> Vec<Line<'static>> {
@@ -1011,39 +1025,108 @@ fn programs_page(
     } else if let Some(empty) = &p.empty {
         lines.push(Line::from(look.span(format!("  {empty}"), look.dim())));
     }
+    // Each program, then its open tree's hosts (2.6 item 8), as one list of rows.
+    let mut items: Vec<ProgramLine> = Vec::new();
+    for r in &p.rows {
+        items.push(ProgramLine::Program(r));
+        if r.open && r.tree_loading {
+            items.push(ProgramLine::Note("  └ loading…".into()));
+        }
+        items.extend(r.tree.iter().map(ProgramLine::Host));
+        if let Some(more) = &r.tree_more {
+            items.push(ProgramLine::Note(format!("  └ {more}")));
+        }
+    }
     let room = list_room(height);
-    let first = scroll(p.selected.unwrap_or(0), room);
-    for (i, r) in p.rows.iter().enumerate().skip(first).take(room) {
-        areas.rows.push((top + lines.len() as u16, i as u64));
-        let (conns, sent) = if p.per_second {
-            (&r.conns_rate, &r.sent_rate)
-        } else {
-            (&r.conns, &r.sent)
+    let selected_line = items
+        .iter()
+        .position(|l| match l {
+            ProgramLine::Program(r) => r.selected,
+            ProgramLine::Host(h) => h.selected,
+            ProgramLine::Note(_) => false,
+        })
+        .unwrap_or(0);
+    let first = scroll(selected_line, room);
+    let mut row_index = items[..first.min(items.len())]
+        .iter()
+        .filter(|l| !matches!(l, ProgramLine::Note(_)))
+        .count() as u64;
+    for item in items.iter().skip(first).take(room) {
+        let (cells, selected, has_new, new_text, trend_values) = match item {
+            ProgramLine::Note(text) => {
+                lines.push(Line::from(look.span(format!(" {text}"), look.dim())));
+                continue;
+            }
+            ProgramLine::Program(r) => {
+                let (conns, sent) = if p.per_second {
+                    (&r.conns_rate, &r.sent_rate)
+                } else {
+                    (&r.conns, &r.sent)
+                };
+                let name = format!("{} {}", if r.open { "▾" } else { "▸" }, r.path);
+                (
+                    format!(
+                        " {}{}{}{}  ",
+                        pad(&name, path_w),
+                        lpad(&r.hosts, 6),
+                        lpad(conns, 9),
+                        lpad(sent, 9)
+                    ),
+                    r.selected,
+                    r.has_new,
+                    r.new_hosts.clone(),
+                    &r.trend_values,
+                )
+            }
+            ProgramLine::Host(h) => {
+                let (conns, sent) = if p.per_second {
+                    (&h.conns_rate, &h.sent_rate)
+                } else {
+                    (&h.conns, &h.sent)
+                };
+                (
+                    format!(
+                        " {}{}{}{}  ",
+                        pad(&tree_name(h), path_w),
+                        lpad("", 6),
+                        lpad(conns, 9),
+                        lpad(sent, 9)
+                    ),
+                    h.selected,
+                    !h.flags.is_empty(),
+                    h.flags.join(" "),
+                    &h.trend_values,
+                )
+            }
         };
-        let text = format!(
-            " {}{}{}{}  ",
-            pad(&r.path, path_w),
-            lpad(&r.hosts, 6),
-            lpad(conns, 9),
-            lpad(sent, 9)
-        );
-        let new = pad(if r.has_new { &r.new_hosts } else { "" }, 11);
-        let last = pad(&r.last, 6);
+        areas.rows.push((top + lines.len() as u16, row_index));
+        row_index += 1;
+        let last = match item {
+            ProgramLine::Program(r) => &r.last,
+            ProgramLine::Host(h) => &h.last,
+            ProgramLine::Note(_) => unreachable!(),
+        };
+        let new = pad(if has_new { &new_text } else { "" }, 11);
+        let last = pad(last, 6);
         let trend = if wide {
-            trend_cells(&r.trend_values, look)
+            trend_cells(trend_values, look)
         } else {
             String::new()
         };
-        if r.selected {
+        if selected {
             lines.push(Line::from(look.span(
-                pad(&format!("{text}{new}{last}{trend}"), width),
+                pad(&format!("{cells}{new}{last}{trend}"), width),
                 look.selected(),
             )));
             continue;
         }
+        let new_style = match item {
+            ProgramLine::Host(h) if h.alerted => look.error(),
+            _ => look.warn(),
+        };
         lines.push(Line::from(vec![
-            look.span(text, Style::default()),
-            look.span(new, look.warn()),
+            look.span(cells, Style::default()),
+            look.span(new, new_style),
             look.span(last, Style::default()),
             look.span(trend, look.accent()),
         ]));
@@ -1057,6 +1140,13 @@ fn programs_page(
     }
     footer.push_str(&p.footer);
     with_footer(lines, footer_line(&footer, width, look), height)
+}
+
+/// One line of the Programs page: a program, a host of its open tree, or a note under it.
+enum ProgramLine<'a> {
+    Program(&'a ProgramRow),
+    Host(&'a HostRow),
+    Note(String),
 }
 
 fn module_page(p: &ModulePage, look: Look, width: usize) -> Vec<Line<'static>> {

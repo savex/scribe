@@ -229,19 +229,22 @@ fn order(
 /// Sorts hosts as scribed's `ListHosts` does (most or newest first, ties by name; names A to Z),
 /// the other way round when `reverse`.
 pub fn sort_hosts(hosts: &mut [pb::Host], by: SortBy, reverse: bool) {
-    hosts.sort_by(|a, b| {
-        order(
-            by,
-            reverse,
-            || match by {
-                SortBy::LastSeen => b.last_seen_ms.cmp(&a.last_seen_ms),
-                SortBy::Connections => b.conn_count.cmp(&a.conn_count),
-                SortBy::Sent => b.bytes_out.cmp(&a.bytes_out),
-                SortBy::Name => Ordering::Equal,
-            },
-            || a.name.cmp(&b.name),
-        )
-    });
+    hosts.sort_by(|a, b| host_order(a, b, by, reverse));
+}
+
+/// The order of two hosts in [`sort_hosts`].
+pub fn host_order(a: &pb::Host, b: &pb::Host, by: SortBy, reverse: bool) -> Ordering {
+    order(
+        by,
+        reverse,
+        || match by {
+            SortBy::LastSeen => b.last_seen_ms.cmp(&a.last_seen_ms),
+            SortBy::Connections => b.conn_count.cmp(&a.conn_count),
+            SortBy::Sent => b.bytes_out.cmp(&a.bytes_out),
+            SortBy::Name => Ordering::Equal,
+        },
+        || a.name.cmp(&b.name),
+    )
 }
 
 /// Sorts programs as scribed's `ListProcesses` does, the other way round when `reverse`.

@@ -33,9 +33,11 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// A page of hosts for `r`, sorted as scribed sorts (filters: none).
+    /// A page of hosts for `r`, sorted as scribed sorts; only a program's hosts with `process`
+    /// (other filters: none).
     pub fn hosts_page(&self, r: &pb::ListHostsRequest) -> pb::HostPage {
         let mut hosts = self.hosts.clone();
+        hosts.retain(|h| r.process.is_empty() || h.processes.contains(&r.process));
         hosts.sort_by(|a, b| {
             let by = match r.sort.as_str() {
                 "last_seen" => b.last_seen_ms.cmp(&a.last_seen_ms),

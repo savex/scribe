@@ -2,7 +2,7 @@
 //! [`Model`]. Keys and driver events go in; [`Request`]s for the driver and a [`Screen`] come
 //! out. Time comes from a [`Clock`], so countdowns and message lifetimes are testable.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -13,8 +13,9 @@ use serde::Serialize;
 
 use crate::access::Access;
 use crate::action::{self, Action};
-use crate::data::{Event, HostQuery, Model, RedrawGate, ACTIVE_LIMIT, PAGE_SIZE};
+use crate::data::{Event, HostQuery, Model, RedrawGate, ACTIVE_LIMIT, DOMAIN_LIMIT, PAGE_SIZE};
 use crate::driver::Request;
+use crate::group::{self, Folded, Row};
 use crate::live::{self, SortBy, Tracker};
 use crate::settings::ViewSettings;
 use crate::switch::{duration_of, hibernate_values, Apply, Press, SwitchKey, SwitchKind, Switches};
@@ -61,6 +62,10 @@ pub enum Key {
     End,
     Backspace,
     F1,
+    /// Opens a program's or a domain's hosts in place (ui-spec 2.6 items 8–9).
+    Right,
+    /// Closes them.
+    Left,
 }
 
 /// Rows a list shows until the interface says how many fit.
@@ -72,6 +77,10 @@ pub const OVERVIEW_EVERY: Duration = Duration::from_secs(30);
 
 /// How long an action on marked rows waits for its confirmation (ui-spec 2.6 item 7).
 pub const CONFIRM_FOR: Duration = Duration::from_secs(5);
+
+/// Hosts a program's tree on Programs lists (2.6 item 8), in the sort switch's order; Enter
+/// opens all of them on Hosts.
+pub const TREE_HOSTS: u64 = 50;
 
 /// An action on marked rows waiting for its one confirmation: the key that asked (pressed again,
 /// or Enter, confirms), the actions, and the question.
@@ -170,6 +179,22 @@ pub struct Ui {
     /// Readings of host and program rows: rates, activity, trends (ui-spec 2.6).
     live_hosts: Tracker,
     live_programs: Tracker,
+    /// Readings of the hosts in programs' trees, by program and host. `ListHosts(process)`
+    /// gives each host's totals over every program (the API has no per-program split), read
+    /// only on Programs, so they are kept apart from the host list's readings.
+    live_tree: Tracker,
+    /// Domains whose hosts are listed under them (`g`, 2.6 item 9), the folded rows of the host
+    /// list, and the read they were folded from (folded again when a domain opens or closes).
+    open_domains: BTreeSet<String>,
+    folded: Folded,
+    fold_source: Option<(pb::ListHostsRequest, Vec<pb::Host>)>,
+    /// The domains read came back full: more hosts than [`DOMAIN_LIMIT`].
+    domain_cut: bool,
+    /// Programs whose hosts are listed under them on Programs (2.6 item 8), their hosts, and
+    /// the cursor's host in the selected program's tree (`None`: on the program).
+    open_programs: BTreeSet<String>,
+    trees: BTreeMap<String, pb::HostPage>,
+    tree_selected: Option<usize>,
     /// Marked hosts (by name) and alerts (by id) (2.6 item 7).
     marked_hosts: BTreeSet<String>,
     marked_alerts: BTreeSet<u64>,
@@ -205,6 +230,7 @@ impl Ui {
             filter: settings.host_filter().into(),
             reverse: settings.reverse,
             active: settings.active_only(),
+            domains: settings.domains(),
             ..Default::default()
         });
         Self {
@@ -230,6 +256,14 @@ impl Ui {
             overview_read: None,
             live_hosts: Tracker::default(),
             live_programs: Tracker::default(),
+            live_tree: Tracker::default(),
+            open_domains: BTreeSet::new(),
+            folded: Folded::default(),
+            fold_source: None,
+            domain_cut: false,
+            open_programs: BTreeSet::new(),
+            trees: BTreeMap::new(),
+            tree_selected: None,
             marked_hosts: BTreeSet::new(),
             marked_alerts: BTreeSet::new(),
             follow_host: None,
@@ -363,7 +397,9 @@ impl Ui {
                 requests.into_iter().map(Request::Hosts).collect()
             }
             (Page::Programs, _) if refresh || self.model.processes.is_none() => {
-                vec![Request::Processes(pb::ListProcessesRequest::default())]
+                let mut requests = vec![Request::Processes(pb::ListProcessesRequest::default())];
+                requests.extend(self.tree_reads());
+                requests
             }
             (Page::Settings, _) if refresh => vec![Request::Config],
             (Page::Overview, _) => {
@@ -432,14 +468,54 @@ impl Ui {
                     unreachable!()
                 };
                 let now = self.now();
+                if self.open_programs.contains(&request.process)
+                    && request == self.tree_request(&request.process)
+                {
+                    for h in &page.items {
+                        self.live_tree.record(
+                            &tree_key(&request.process, &h.name),
+                            now,
+                            h.conn_count,
+                            h.bytes_out,
+                        );
+                    }
+                    self.trees.insert(request.process.clone(), page);
+                    self.clamp_tree_cursor();
+                    self.model.mark_dirty();
+                    return vec![];
+                }
                 for h in &page.items {
                     self.live_hosts
                         .record(&h.name, now, h.conn_count, h.bytes_out);
                 }
-                if self.model.hosts.query().active && self.model.hosts.query().request(0) == request
-                {
+                let q = self.model.hosts.query().clone();
+                let whole = q.one_read() && q.request(0) == request;
+                if q.active && whole {
                     self.active_cut = page.items.len() as u64 >= ACTIVE_LIMIT;
                     page = self.active_page(page);
+                }
+                if q.domains && whole {
+                    if !q.active {
+                        self.domain_cut = page.items.len() as u64 >= DOMAIN_LIMIT;
+                    }
+                    // Each group's readings, under a key of its own.
+                    let folded =
+                        group::fold(page.items.clone(), &BTreeSet::new(), SortBy::Name, false);
+                    for (row, h) in folded.rows.iter().zip(&folded.hosts) {
+                        if let Row::Group { domain, .. } = row {
+                            self.live_hosts.record(
+                                &group::tracker_key(domain),
+                                now,
+                                h.conn_count,
+                                h.bytes_out,
+                            );
+                        }
+                    }
+                    self.fold_source = Some((request.clone(), page.items.clone()));
+                    page = self.fold_page(page.items);
+                } else if !q.domains {
+                    self.folded = Folded::default();
+                    self.fold_source = None;
                 }
                 self.model.apply(Event::Hosts(request, page));
                 if self.list_waiting && self.model.hosts.total().is_some() {
@@ -458,6 +534,7 @@ impl Ui {
                 }
                 self.model.apply(event);
                 self.follow_program_row();
+                self.clamp_tree_cursor();
                 self.flush_model_messages();
                 return requests;
             }
@@ -685,14 +762,14 @@ impl Ui {
                 vec![]
             }
             Page::Programs => {
-                let n = self.program_list().len();
-                if (index as usize) >= n {
+                let rows = self.program_flat();
+                let Some(&(i, j)) = rows.get(index as usize) else {
                     return vec![];
-                }
-                if index as usize == self.program_selected {
+                };
+                if index as usize == self.program_cursor() {
                     return self.programs_key(Key::Enter);
                 }
-                self.program_selected = index as usize;
+                (self.program_selected, self.tree_selected) = (i, j);
                 vec![]
             }
             _ => vec![],
@@ -744,6 +821,11 @@ impl Ui {
     }
 
     fn hosts_key(&mut self, key: Key) -> Vec<Request> {
+        if self.detail.is_none() && self.model.hosts.query().domains {
+            if let Some(requests) = self.fold_key(key) {
+                return requests;
+            }
+        }
         match key {
             Key::Esc if self.detail.is_some() => {
                 self.detail = None;
@@ -859,6 +941,170 @@ impl Ui {
             }
             _ => vec![],
         }
+    }
+
+    /// Keys on a folded host list's group and member rows (2.6 item 9): Enter and `→` open a
+    /// group, Enter and `←` close it (`←` on a member closes its group), Space marks a group's
+    /// hosts, `b` / `B` act on them after one confirmation. `None`: the key works as on a host.
+    fn fold_key(&mut self, key: Key) -> Option<Vec<Request>> {
+        let row = self.folded.rows.get(self.host_selected as usize)?.clone();
+        match (key, row) {
+            (
+                Key::Enter | Key::Right,
+                Row::Group {
+                    domain,
+                    open: false,
+                    ..
+                },
+            ) => {
+                self.open_domains.insert(domain);
+                Some(self.refold())
+            }
+            (Key::Right, Row::Group { open: true, .. }) => Some(self.hosts_key(Key::Down)),
+            (
+                Key::Enter | Key::Left,
+                Row::Group {
+                    domain, open: true, ..
+                },
+            ) => {
+                self.open_domains.remove(&domain);
+                Some(self.refold())
+            }
+            (Key::Left, Row::Member { domain }) => {
+                self.open_domains.remove(&domain);
+                let requests = self.refold();
+                if let Some(row) = self.folded.position(&domain, true) {
+                    self.host_selected = row as u64;
+                    self.scroll_to_selection();
+                }
+                Some(requests)
+            }
+            (Key::Char(' '), Row::Group { hosts, .. }) => {
+                if hosts.iter().all(|h| self.marked_hosts.contains(h)) {
+                    for h in &hosts {
+                        self.marked_hosts.remove(h);
+                    }
+                } else {
+                    self.marked_hosts.extend(hosts);
+                }
+                Some(self.hosts_key(Key::Down))
+            }
+            (Key::Char(c @ ('b' | 'B')), Row::Group { domain, hosts, .. })
+                if self.marked_hosts.is_empty() =>
+            {
+                let n = hosts.len();
+                let (action, what) = if c == 'b' {
+                    (Action::BaselineAdd { hosts }, "add to the baseline")
+                } else {
+                    (Action::BaselineRemove { hosts }, "remove from the baseline")
+                };
+                Some(self.ask(
+                    c,
+                    vec![action],
+                    format!(
+                        "{what} the {} of {domain}? (one audited call)",
+                        hosts_word(n)
+                    ),
+                ))
+            }
+            _ => None,
+        }
+    }
+
+    /// Folds the last domains read again (a group opened or closed).
+    fn refold(&mut self) -> Vec<Request> {
+        if let Some((request, items)) = self.fold_source.clone() {
+            let page = self.fold_page(items);
+            self.model.apply(Event::Hosts(request, page));
+        }
+        self.model.mark_dirty();
+        vec![]
+    }
+
+    fn fold_page(&mut self, items: Vec<pb::Host>) -> pb::HostPage {
+        self.folded = group::fold(
+            items,
+            &self.open_domains,
+            SortBy::from_setting(&self.settings.sort),
+            self.settings.reverse,
+        );
+        pb::HostPage {
+            total: Some(self.folded.hosts.len() as u64),
+            items: self.folded.hosts.clone(),
+        }
+    }
+
+    /// The read of a program's hosts for its tree.
+    fn tree_request(&self, path: &str) -> pb::ListHostsRequest {
+        pb::ListHostsRequest {
+            name_contains: String::new(),
+            offset: 0,
+            limit: TREE_HOSTS,
+            sort: self.settings.host_sort().into(),
+            filter: "all".into(),
+            process: path.to_owned(),
+        }
+    }
+
+    /// The open trees read again (a refresh, a new sort).
+    fn tree_reads(&self) -> Vec<Request> {
+        if !self.model.conn.is_connected() {
+            return vec![];
+        }
+        self.open_programs
+            .iter()
+            .map(|p| Request::Hosts(self.tree_request(p)))
+            .collect()
+    }
+
+    /// A program's tree as listed: in the sort switch's order.
+    fn tree_hosts(&self, path: &str) -> Vec<pb::Host> {
+        let mut hosts = self
+            .trees
+            .get(path)
+            .map(|t| t.items.clone())
+            .unwrap_or_default();
+        live::sort_hosts(
+            &mut hosts,
+            SortBy::from_setting(&self.settings.sort),
+            self.settings.reverse,
+        );
+        hosts
+    }
+
+    /// The Programs page's rows: each program, then its open tree's hosts.
+    fn program_flat(&self) -> Vec<(usize, Option<usize>)> {
+        let mut rows = Vec::new();
+        for (i, p) in self.program_list().iter().enumerate() {
+            rows.push((i, None));
+            if self.open_programs.contains(&p.path) {
+                let n = self.trees.get(&p.path).map_or(0, |t| t.items.len());
+                rows.extend((0..n).map(|j| (i, Some(j))));
+            }
+        }
+        rows
+    }
+
+    /// The cursor's row among [`Self::program_flat`].
+    fn program_cursor(&self) -> usize {
+        self.program_flat()
+            .iter()
+            .position(|r| *r == (self.program_selected, self.tree_selected))
+            .unwrap_or(0)
+    }
+
+    /// Keeps the cursor on a host of its program's tree (it may have shrunk or closed).
+    fn clamp_tree_cursor(&mut self) {
+        let Some(j) = self.tree_selected else {
+            return;
+        };
+        let n = self
+            .program_list()
+            .get(self.program_selected)
+            .filter(|p| self.open_programs.contains(&p.path))
+            .and_then(|p| self.trees.get(&p.path))
+            .map_or(0, |t| t.items.len());
+        self.tree_selected = (n > 0).then(|| j.min(n - 1));
     }
 
     fn say_unmarked(&mut self, n: usize) {
@@ -1007,11 +1253,47 @@ impl Ui {
     }
 
     fn programs_key(&mut self, key: Key) -> Vec<Request> {
-        let items = self.program_list();
-        let selected_path = items.get(self.program_selected).map(|p| p.path.clone());
-        let total = items.len() as u64;
+        let selected_path = self
+            .program_list()
+            .get(self.program_selected)
+            .map(|p| p.path.clone());
+        let tree_host = match (&selected_path, self.tree_selected) {
+            (Some(path), Some(j)) => self.tree_hosts(path).get(j).map(|h| h.name.clone()),
+            _ => None,
+        };
         match key {
+            // A program's hosts in place (2.6 item 8): → opens, → again steps into them.
+            Key::Right => match selected_path {
+                Some(path) if self.tree_selected.is_none() => {
+                    if self.open_programs.insert(path.clone()) {
+                        self.model.mark_dirty();
+                        if self.model.conn.is_connected() {
+                            return vec![Request::Hosts(self.tree_request(&path))];
+                        }
+                    } else if self.trees.get(&path).is_some_and(|t| !t.items.is_empty()) {
+                        self.tree_selected = Some(0);
+                    }
+                    vec![]
+                }
+                _ => vec![],
+            },
+            // ← closes the program's tree (from the program or one of its hosts).
+            Key::Left => {
+                if let Some(path) = selected_path {
+                    if self.open_programs.remove(&path) {
+                        self.trees.remove(&path);
+                        self.tree_selected = None;
+                        self.model.mark_dirty();
+                    }
+                }
+                vec![]
+            }
+            Key::Enter if tree_host.is_some() => {
+                let name = tree_host.unwrap_or_default();
+                self.open_host(&name)
+            }
             Key::Char('F') => {
+                self.tree_selected = None;
                 self.follow_program = match self.follow_program.take() {
                     Some(_) => {
                         self.say(Message::info("follow: off"));
@@ -1043,8 +1325,16 @@ impl Ui {
                 None => vec![],
             },
             _ => {
-                self.program_selected =
-                    Self::move_by(self.program_selected as u64, total, key, self.rows) as usize;
+                let rows = self.program_flat();
+                let at = Self::move_by(
+                    self.program_cursor() as u64,
+                    rows.len() as u64,
+                    key,
+                    self.rows,
+                ) as usize;
+                if let Some(&(i, j)) = rows.get(at) {
+                    (self.program_selected, self.tree_selected) = (i, j);
+                }
                 if self.follow_program.is_some() {
                     self.follow_program = self
                         .program_list()
@@ -1133,6 +1423,7 @@ impl Ui {
         if let Some(i) = self.program_list().iter().position(|p| p.path == *path) {
             self.program_selected = i;
         }
+        self.clamp_tree_cursor();
     }
 
     /// `<` / `>`: the sort before or after the current one; the order stays as it is.
@@ -1181,19 +1472,33 @@ impl Ui {
     /// The sort or the active-only switch changed: the host list is read again in the new
     /// order, the program list re-sorted; the selection follows its row when `F` is on.
     fn list_order_changed(&mut self) -> Vec<Request> {
-        let (sort, filter, reverse, active) = (
+        let (sort, filter, reverse, active, domains) = (
             self.settings.host_sort().to_owned(),
             self.settings.host_filter().to_owned(),
             self.settings.reverse,
             self.settings.active_only(),
+            self.settings.domains(),
         );
         self.follow_program_row();
-        self.set_host_query(|q| {
+        let mut requests = self.set_host_query(|q| {
             q.sort = sort;
             q.filter = filter;
             q.reverse = reverse;
             q.active = active;
-        })
+            q.domains = domains;
+        });
+        // A new order folds the domains read again and reads the open trees in it.
+        if domains {
+            let page = self.fold_source.clone();
+            if let Some((request, items)) = page {
+                if self.model.hosts.query().request(0) == request {
+                    let page = self.fold_page(items);
+                    self.model.apply(Event::Hosts(request, page));
+                }
+            }
+        }
+        requests.extend(self.tree_reads());
+        requests
     }
 
     fn set_host_query(&mut self, change: impl FnOnce(&mut crate::data::HostQuery)) -> Vec<Request> {
@@ -1356,9 +1661,10 @@ impl Ui {
     fn view_changed(&mut self, key: SwitchKey) -> Vec<Request> {
         match key {
             SwitchKey::Refresh => vec![Request::SetRefresh(self.settings.refresh_interval())],
-            SwitchKey::Sort | SwitchKey::Filter | SwitchKey::Active => {
+            SwitchKey::Sort | SwitchKey::Filter | SwitchKey::Active | SwitchKey::Group => {
                 if key == SwitchKey::Active {
                     self.program_selected = 0;
+                    self.tree_selected = None;
                 }
                 self.list_order_changed()
             }
@@ -1607,6 +1913,8 @@ impl Ui {
             Page::Programs => {
                 let page = self.model.processes.as_ref();
                 let every = self.settings.refresh_interval();
+                let mut flat = 0u64;
+                let cursor = self.program_cursor();
                 let rows: Vec<_> = self
                     .program_list()
                     .into_iter()
@@ -1624,23 +1932,80 @@ impl Ui {
                             ),
                             marked: false,
                         };
-                        view::program_row(p, data_ms, i == self.program_selected, &live)
+                        let mut row = view::program_row(
+                            p,
+                            data_ms,
+                            i == self.program_selected && self.tree_selected.is_none(),
+                            &live,
+                        );
+                        row.index = flat;
+                        flat += 1;
+                        if self.open_programs.contains(&p.path) {
+                            row.open = true;
+                            row.tree_loading = !self.trees.contains_key(&p.path);
+                            let tree = self.trees.get(&p.path);
+                            row.tree_more = tree
+                                .and_then(|t| t.total)
+                                .filter(|&n| n > tree.map_or(0, |t| t.items.len() as u64))
+                                .map(|n| {
+                                    format!(
+                                        "+{} more · Enter: all of them",
+                                        crate::format::number(
+                                            n - tree.map_or(0, |t| t.items.len() as u64)
+                                        )
+                                    )
+                                });
+                            row.tree = self
+                                .tree_hosts(&p.path)
+                                .iter()
+                                .map(|h| {
+                                    let key = tree_key(&p.path, &h.name);
+                                    let tracker = &self.live_tree;
+                                    let live = RowLive {
+                                        rate: tracker.rate(&key),
+                                        trend: tracker.trend(&key),
+                                        active: live::active(
+                                            tracker.rose(&key),
+                                            h.last_seen_ms,
+                                            data_ms,
+                                            every,
+                                        ),
+                                        marked: false,
+                                    };
+                                    let mut host = view::host_row(
+                                        &self.model,
+                                        h,
+                                        flat,
+                                        flat as usize == cursor,
+                                        data_ms,
+                                        &live,
+                                    );
+                                    host.depth = 1;
+                                    flat += 1;
+                                    host
+                                })
+                                .collect();
+                        }
+                        row
                     })
                     .collect();
                 let active_only = self.settings.active_only();
                 let mut footer = format!(
-                    "sorted by {} (< > r) · Enter: hosts of this program · F follow",
+                    "sorted by {} (< > r) · → its hosts here · Enter: hosts of this program · F follow",
                     self.settings.sort
                 );
                 if active_only {
                     footer = format!("active since the last refresh (x) · {footer}");
+                }
+                if !self.open_programs.is_empty() {
+                    footer.push_str(" · under a program: each host's totals, ← closes");
                 }
                 PageView::Programs(view::ProgramsPage {
                     columns: view::program_columns(&self.settings),
                     per_second: self.settings.per_second(),
                     active_only,
                     following: self.follow_program.clone(),
-                    selected: (!rows.is_empty()).then_some(self.program_selected),
+                    selected: (!rows.is_empty()).then_some(cursor),
                     total: page.and_then(|p| p.total),
                     loading: page.is_none(),
                     empty: (page.is_some() && rows.is_empty()).then(|| {
@@ -1672,26 +2037,51 @@ impl Ui {
             .map(|(i, h)| {
                 let index = self.host_first + i as u64;
                 h.map(|h| {
+                    let fold = if q.domains {
+                        self.folded.rows.get(index as usize)
+                    } else {
+                        None
+                    };
+                    let (key, marked) = match fold {
+                        Some(Row::Group { domain, hosts, .. }) => (
+                            group::tracker_key(domain),
+                            hosts.iter().all(|m| self.marked_hosts.contains(m)),
+                        ),
+                        _ => (h.name.clone(), self.marked_hosts.contains(&h.name)),
+                    };
                     let tracker = &self.live_hosts;
                     let live = RowLive {
-                        rate: tracker.rate(&h.name),
-                        trend: tracker.trend(&h.name),
+                        rate: tracker.rate(&key),
+                        trend: tracker.trend(&key),
                         active: live::active(
-                            tracker.rose(&h.name),
+                            tracker.rose(&key),
                             h.last_seen_ms,
                             now_ms,
                             self.settings.refresh_interval(),
                         ),
-                        marked: self.marked_hosts.contains(&h.name),
+                        marked,
                     };
-                    view::host_row(
+                    let mut row = view::host_row(
                         &self.model,
                         h,
                         index,
                         index == self.host_selected,
                         now_ms,
                         &live,
-                    )
+                    );
+                    match fold {
+                        Some(Row::Group { hosts, open, .. }) => {
+                            row.group = Some(hosts.len() as u64);
+                            row.open = *open;
+                            if hosts.iter().any(|m| self.model.alerted(m)) && !row.alerted {
+                                row.alerted = true;
+                                row.flags.push("alert".into());
+                            }
+                        }
+                        Some(Row::Member { .. }) => row.depth = 1,
+                        _ => {}
+                    }
+                    row
                 })
             })
             .collect();
@@ -1734,6 +2124,26 @@ impl Ui {
                 }
             );
         }
+        if q.domains {
+            let groups = self
+                .folded
+                .rows
+                .iter()
+                .filter(|r| matches!(r, Row::Group { .. }))
+                .count();
+            footer = format!(
+                "by domain (g){} · {} · Enter or → open · ← close · {footer}",
+                if self.domain_cut && !q.active {
+                    format!(", the first {DOMAIN_LIMIT} hosts")
+                } else {
+                    String::new()
+                },
+                match groups {
+                    1 => "1 domain with several hosts".to_owned(),
+                    n => format!("{n} domains with several hosts"),
+                }
+            );
+        }
         if let Some(name) = &self.follow_host {
             footer = format!("following {name} (F) · {footer}");
         }
@@ -1744,6 +2154,7 @@ impl Ui {
             columns: view::host_columns(&self.settings),
             per_second: self.settings.per_second(),
             active_only: q.active,
+            domains: q.domains,
             marked: self.marked_hosts.len() as u64,
             following: self.follow_host.clone(),
             rows,
@@ -1825,4 +2236,9 @@ fn alerts_word(n: usize) -> String {
     } else {
         format!("{n} alerts")
     }
+}
+
+/// The key a program's tree host's readings are kept under.
+fn tree_key(path: &str, host: &str) -> String {
+    format!("{path}\u{0}{host}")
 }

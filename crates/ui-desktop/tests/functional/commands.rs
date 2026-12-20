@@ -471,3 +471,65 @@ async fn the_live_view_shows_the_mocks_traffic_and_a_header_click_sorts() {
         "not a sort value: nothing changes"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_programs_hosts_open_under_it_and_hosts_fold_by_domain_over_the_mock() {
+    let s = typical().await;
+    // Programs: firefox's hosts come from the mock's ListHosts(process).
+    let screen = s.desktop.key("5");
+    let after = s.pushed.count();
+    let firefox = "/usr/lib/firefox/firefox";
+    let mut screen = if matches!(&screen.page, PageView::Programs(p) if !p.rows.is_empty()) {
+        screen
+    } else {
+        s.pushed
+            .wait(
+                after,
+                Some(&s.clock),
+                |screen| matches!(&screen.page, PageView::Programs(p) if !p.rows.is_empty()),
+            )
+            .await
+    };
+    for _ in 0..10 {
+        let PageView::Programs(p) = &screen.page else {
+            panic!("not Programs")
+        };
+        if p.rows.iter().any(|r| r.selected && r.path == firefox) {
+            break;
+        }
+        screen = s.desktop.key("ArrowDown");
+    }
+    s.desktop.key("ArrowRight");
+    let after = s.pushed.count();
+    let opened = s
+        .pushed
+        .wait(after, Some(&s.clock), |screen| {
+            matches!(&screen.page, PageView::Programs(p)
+                if p.rows.iter().any(|r| r.path == firefox && r.tree.len() == 2))
+        })
+        .await;
+    let PageView::Programs(p) = &opened.page else {
+        panic!()
+    };
+    let row = p.rows.iter().find(|r| r.path == firefox).unwrap();
+    assert!(row.open && !row.tree_loading);
+    let screen = s.desktop.key("ArrowLeft");
+    let PageView::Programs(p) = &screen.page else {
+        panic!()
+    };
+    assert!(p.rows.iter().all(|r| !r.open));
+
+    // Hosts by domain: one read, example.com's three hosts folded.
+    s.desktop.key("3");
+    s.desktop.key("g");
+    s.desktop.key("Enter");
+    let after = s.pushed.count();
+    let folded = s
+        .pushed
+        .wait(after, Some(&s.clock), |screen| {
+            matches!(&screen.page, PageView::Hosts(h)
+                if h.domains && h.rows.iter().flatten().any(|r| r.group == Some(3)))
+        })
+        .await;
+    assert!(hosts(&folded).footer.contains("by domain (g)"));
+}

@@ -150,6 +150,12 @@ export interface HostRow {
   new: boolean;
   alerted: boolean;
   selected: boolean;
+  /** 0 for a row of the list, 1 for a host under an open domain or program (2.6 items 8–9). */
+  depth: number;
+  /** A domain's row (`g`): how many hosts it folds; null for a host. */
+  group: number | null;
+  /** A domain whose hosts are listed under it. */
+  open: boolean;
 }
 
 export interface AlertRow {
@@ -166,6 +172,8 @@ export interface AlertRow {
 }
 
 export interface ProgramRow {
+  /** Its row on the page, a program's open hosts counted in: what a click sends. */
+  index: number;
   path: string;
   name: string;
   hosts: string;
@@ -180,6 +188,13 @@ export interface ProgramRow {
   has_new: boolean;
   last: string;
   selected: boolean;
+  /** Its hosts are listed under it (→, 2.6 item 8). */
+  open: boolean;
+  /** Those hosts (each host's totals over every program), depth 1. */
+  tree: HostRow[];
+  tree_loading: boolean;
+  /** `+12 more · Enter: all of them`. */
+  tree_more: string | null;
 }
 
 export interface SwitchRow {
@@ -239,6 +254,8 @@ export interface HostsPage {
   columns: Column[];
   per_second: boolean;
   active_only: boolean;
+  /** Folded by domain (`g`, 2.6 item 9). */
+  domains: boolean;
   marked: number;
   following: string | null;
   rows: (HostRow | null)[];
