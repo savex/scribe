@@ -47,6 +47,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- Conventions skill: the live view's tier B values (step 5c: `g` group switch, `DOMAIN_LIMIT`,
+  `TREE_HOSTS`, `psl`, program trees showing hosts' totals).
 - Phase 14 done: the real-time 24 h soak on the Linux PC met NFR-5 (50 new flows/s, 4.32 M flows,
   none lost, 1.6 % of one core, resident memory +5.1 % and live heap +1 % second to last quarter,
   open files and spool flat); its samples and report in `workfiles/loadtests/2026-12-19-soak-linux`;
