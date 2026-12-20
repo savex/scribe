@@ -1,0 +1,428 @@
+{
+  "summary": {
+    "header": {
+      "version": "0.1.0",
+      "clock": "09:00:00",
+      "uptime": "1d 0:00",
+      "run_state": "hibernating",
+      "run_detail": "1h left",
+      "mode": "caution",
+      "profile": "",
+      "refresh": "2s",
+      "frozen": false,
+      "learn_left": null
+    },
+    "flows": {
+      "total": "18,342",
+      "new_per_s": "0.0",
+      "payloads_per_s": "0.0",
+      "dns_per_s": "0.0",
+      "dropped": "0",
+      "dropped_critical": false,
+      "quic_held": "0"
+    },
+    "hosts": {
+      "total": "5",
+      "new": "3",
+      "plaintext": "2",
+      "unresolved": "1",
+      "alerts_open": "2",
+      "alerts_acked": "1",
+      "alerts_critical": true
+    },
+    "sensor": {
+      "name": "linux-ebpf",
+      "health": "ok",
+      "attribution": null,
+      "critical": false
+    },
+    "store": {
+      "state": {
+        "name": "",
+        "kind": "sqlite",
+        "health": "ok",
+        "detail": "",
+        "critical": false
+      },
+      "sinks": [
+        {
+          "name": "local-history",
+          "kind": "sqlite",
+          "health": "ok",
+          "detail": "",
+          "critical": false
+        },
+        {
+          "name": "central",
+          "kind": "postgres",
+          "health": "degraded",
+          "detail": "spooling: 1,204 events",
+          "critical": true
+        }
+      ],
+      "modules": [
+        {
+          "id": "url",
+          "state": "paused",
+          "critical": false
+        }
+      ]
+    },
+    "critical": [
+      {
+        "kind": "hibernating",
+        "detail": "hibernating until 10:00 UTC"
+      }
+    ]
+  },
+  "tabs": [
+    {
+      "key": "1",
+      "label": "Keys",
+      "active": false,
+      "section": "more"
+    },
+    {
+      "key": "2",
+      "label": "Overview",
+      "active": true,
+      "section": "main"
+    },
+    {
+      "key": "3",
+      "label": "Hosts",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "4",
+      "label": "Alerts",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "5",
+      "label": "Programs",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "6",
+      "label": "Url",
+      "active": false,
+      "section": "modules"
+    },
+    {
+      "key": "7",
+      "label": "Settings",
+      "active": false,
+      "section": "more"
+    }
+  ],
+  "page": {
+    "page": "overview",
+    "kpis": [
+      {
+        "label": "Connections",
+        "value": "18,342",
+        "tone": ""
+      },
+      {
+        "label": "Per second",
+        "value": "0",
+        "tone": ""
+      },
+      {
+        "label": "Hosts",
+        "value": "5",
+        "tone": ""
+      },
+      {
+        "label": "New hosts",
+        "value": "3",
+        "tone": "warn"
+      },
+      {
+        "label": "Open alerts",
+        "value": "2",
+        "tone": "error"
+      }
+    ],
+    "chart": {
+      "window": "24h",
+      "sparkline": "▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁",
+      "values": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "total": "0"
+    },
+    "busiest": [
+      {
+        "index": 0,
+        "name": "api.example.com",
+        "conns": "1,532",
+        "requests": "0",
+        "sent": "7.0M",
+        "last": "0s",
+        "security": "tls",
+        "flags": [],
+        "plaintext": false,
+        "new": false,
+        "alerted": false,
+        "selected": false
+      },
+      {
+        "index": 1,
+        "name": "plain.example.com",
+        "conns": "12",
+        "requests": "40",
+        "sent": "20K",
+        "last": "50m",
+        "security": "tls·plain",
+        "flags": [
+          "alert"
+        ],
+        "plaintext": true,
+        "new": false,
+        "alerted": true,
+        "selected": false
+      },
+      {
+        "index": 2,
+        "name": "198.51.100.7",
+        "conns": "4",
+        "requests": "0",
+        "sent": "64B",
+        "last": "30s",
+        "security": "plain",
+        "flags": [
+          "new",
+          "unres",
+          "alert"
+        ],
+        "plaintext": true,
+        "new": true,
+        "alerted": true,
+        "selected": false
+      },
+      {
+        "index": 3,
+        "name": "an-extremely-long-subdomain-name-that-tests-truncation.region-1.service.example.net",
+        "conns": "1",
+        "requests": "0",
+        "sent": "517B",
+        "last": "1m",
+        "security": "tls",
+        "flags": [
+          "new"
+        ],
+        "plaintext": false,
+        "new": true,
+        "alerted": false,
+        "selected": false
+      },
+      {
+        "index": 4,
+        "name": "docs.example.com",
+        "conns": "1",
+        "requests": "0",
+        "sent": "517B",
+        "last": "5m",
+        "security": "tls",
+        "flags": [
+          "new"
+        ],
+        "plaintext": false,
+        "new": true,
+        "alerted": false,
+        "selected": false
+      }
+    ],
+    "latest_alerts": [
+      {
+        "id": 3,
+        "acknowledged": false,
+        "when": "0s",
+        "host": "",
+        "reason": "hibernated",
+        "score": "—",
+        "process": "—",
+        "note": null,
+        "selected": false
+      },
+      {
+        "id": 2,
+        "acknowledged": false,
+        "when": "2m",
+        "host": "198.51.100.7",
+        "reason": "raw_ip",
+        "score": "80",
+        "process": "/opt/agent/bin/agent",
+        "note": null,
+        "selected": false
+      },
+      {
+        "id": 1,
+        "acknowledged": true,
+        "when": "50m",
+        "host": "plain.example.com",
+        "reason": "plaintext",
+        "score": "60",
+        "process": "/usr/bin/apt",
+        "note": "http://plain.example.com/debian/dists/stable/InRelease?id=<redacted>",
+        "selected": false
+      }
+    ],
+    "daemon": [
+      {
+        "label": "State",
+        "value": "hibernating",
+        "tone": "accent"
+      },
+      {
+        "label": "Mode",
+        "value": "caution",
+        "tone": ""
+      },
+      {
+        "label": "Sensor",
+        "value": "linux-ebpf",
+        "tone": ""
+      },
+      {
+        "label": "state (sqlite)",
+        "value": "ok",
+        "tone": "ok"
+      },
+      {
+        "label": "local-history (sqlite)",
+        "value": "ok",
+        "tone": "ok"
+      },
+      {
+        "label": "central (postgres)",
+        "value": "degraded",
+        "tone": "warn"
+      },
+      {
+        "label": "Up",
+        "value": "1d 0:00",
+        "tone": ""
+      },
+      {
+        "label": "Version",
+        "value": "0.1.0",
+        "tone": ""
+      }
+    ],
+    "first_launch": null
+  },
+  "banners": [
+    {
+      "banner": "hibernating",
+      "until": "10:00:00 UTC",
+      "by": "root"
+    }
+  ],
+  "status_bar": {
+    "pending": [],
+    "message": null,
+    "critical": [
+      "hibernating: hibernating until 10:00 UTC"
+    ],
+    "connection": "connected · /var/run/scribe/api.sock",
+    "connected": true,
+    "text": "! hibernating: hibernating until 10:00 UTC",
+    "tone": "critical"
+  },
+  "key_line": {
+    "items": [
+      {
+        "key": "1",
+        "label": "Keys",
+        "active": false
+      },
+      {
+        "key": "2",
+        "label": "Overview",
+        "active": true
+      },
+      {
+        "key": "3",
+        "label": "Hosts",
+        "active": false
+      },
+      {
+        "key": "4",
+        "label": "Alerts",
+        "active": false
+      },
+      {
+        "key": "5",
+        "label": "Programs",
+        "active": false
+      },
+      {
+        "key": "6",
+        "label": "Url",
+        "active": false
+      },
+      {
+        "key": "7",
+        "label": "Settings",
+        "active": false
+      },
+      {
+        "key": "m",
+        "label": "Mode",
+        "active": false
+      },
+      {
+        "key": "i",
+        "label": "Intvl",
+        "active": false
+      },
+      {
+        "key": "h",
+        "label": "Hiber",
+        "active": false
+      }
+    ]
+  },
+  "tray": {
+    "state": "hibernating",
+    "label": "hibernating",
+    "mode": "caution",
+    "connections": "18,342",
+    "open_alerts": 2,
+    "latest": [
+      "",
+      "hibernated"
+    ],
+    "hibernating": true,
+    "detail": null
+  }
+}

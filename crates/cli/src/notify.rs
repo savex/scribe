@@ -27,6 +27,9 @@ use crate::client::{call_failure, transport_failure, Failure, CALL_TIMEOUT};
 pub struct Notification {
     pub title: String,
     pub body: String,
+    /// What a click opens: `scribe://alert/<id>`, which the desktop app registers (Linux; the
+    /// notifications of macOS and Windows open nothing yet).
+    pub link: Option<String>,
 }
 
 /// Where notifications go: the desktop ([`DesktopNotifier`]) or a test double.
@@ -74,6 +77,7 @@ pub fn notification(alert: &pb::Alert) -> Notification {
     Notification {
         title: format!("scribe: {}", reason_title(&alert.reason)),
         body: lines.join("\n"),
+        link: Some(format!("scribe://alert/{}", alert.id)),
     }
 }
 
@@ -84,6 +88,7 @@ pub fn summary(count: u64, max_per_minute: u32) -> Notification {
         body: format!(
             "Not shown one by one (at most {max_per_minute} a minute). Run `scribe alerts` to see them."
         ),
+        link: None,
     }
 }
 
@@ -297,12 +302,29 @@ pub struct DesktopNotifier;
 #[cfg(feature = "notify")]
 impl Notifier for DesktopNotifier {
     fn show(&mut self, n: &Notification) -> Result<(), String> {
-        notify_rust::Notification::new()
-            .appname("scribe")
-            .summary(&n.title)
-            .body(&n.body)
-            .show()
-            .map(drop)
-            .map_err(|e| e.to_string())
+        let mut note = notify_rust::Notification::new();
+        note.appname("scribe").summary(&n.title).body(&n.body);
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            let Some(link) = n.link.clone() else {
+                return note.show().map(drop).map_err(|e| e.to_string());
+            };
+            // A click on the notification (its "default" action) opens the link.
+            note.action("default", "Show");
+            let handle = note.show().map_err(|e| e.to_string())?;
+            // The answer comes when the notification closes: wait in a thread of its own (at
+            // most `max_per_minute` a minute are shown).
+            std::thread::spawn(move || {
+                handle.wait_for_action(|action| {
+                    if action == "default" {
+                        // The desktop app (scribe-desktop) is registered for scribe:// links.
+                        let _ = std::process::Command::new("xdg-open").arg(&link).spawn();
+                    }
+                });
+            });
+            Ok(())
+        }
+        #[cfg(not(all(unix, not(target_os = "macos"))))]
+        note.show().map(drop).map_err(|e| e.to_string())
     }
 }

@@ -10,7 +10,34 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 
 ## [Unreleased]
 
+### Added
+- Desktop app pages and tray (phase 16 step 5, ui-spec 4–5): an Overview start page (connections,
+  hosts, new, open alerts and data sent; connections per hour over 24 h for every host; the five
+  busiest hosts; the latest alerts; a daemon card; the first-launch text), a host drawer beside the
+  host list, module pages with details and conditions, and Settings (the config read only, mode,
+  hibernate for an hour or wake up, reset counters and clear caches after a second click, reload
+  config, export, start at login, About). A tray / menu-bar icon shows recording, hibernating,
+  degraded or not reachable; its popover has the state, mode, connections, open alerts, the latest
+  one, *Open scribe* and *Pause 1 h*; closing the window keeps the app in the tray.
+- `scribe://alert/<id>` and `scribe://host/<name>` links open the alert or the host in the desktop
+  app (one running app; a second start hands its link over); `scribe notify` puts the alert's link
+  on its notification and, on Linux, opens it when the notification is clicked.
+- Desktop app: start at login (off by default, per user, into the tray, `scribe-desktop --tray`);
+  on Windows, a control action the user may not make runs the `scribe.exe` beside the app through
+  UAC.
+- API: `ListHostHours` with an empty host adds every host's hourly counts up (additive; an older
+  scribed answers *host required*).
+
+### Security
+- Desktop app: a navigation guard keeps the web views on the app's own pages; `scribe://` links are
+  parsed strictly and only open a page; the tray popover has its own capability (its screen, its
+  two buttons); the deep-link, single-instance and autostart plugins are used from Rust only
+  (reviewed in `workfiles/security-review.md`).
+
 ### Changed
+- Docs: ui-spec step 5 notes, security review, test list (FUN-UI10), conventions, plan and status
+  (phase 16 ~55%, 14–22 person-days remaining with buffer).
+- UI tests workflow: the desktop job installs `libayatana-appindicator3-dev` for the tray icon.
 - Plan and status: phase 13 done with the first signed release `v0.4.0-rc.1` (2026-12-19, Release
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 

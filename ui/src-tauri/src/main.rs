@@ -1,24 +1,47 @@
-//! `scribe-desktop`: the desktop app (ui-spec 4). A Tauri 2 window over
+//! `scribe-desktop`: the desktop and tray app (ui-spec 4). A Tauri 2 window over
 //! `scribe_ui_desktop::Desktop`, which drives `scribe-ui-core` as `scribe tui` does: the commands
 //! return its view models as JSON, the `screen` event pushes new screens (data, status-bar
-//! messages, countdowns, the alert stream). The web view never sees scribed's socket.
+//! messages, countdowns, the alert stream) to the window and the tray popover. The web views
+//! never see scribed's socket.
 //!
-//! `scribe-desktop [--socket PATH]`; without it `SCRIBE_SOCKET`, else the OS default.
+//! Phase 16 step 5 added the tray icon (its picture shows the state) and popover, `scribe://`
+//! links (a notification click opens the alert; one running app, a second start hands its link
+//! over), start at login (off by default, into the tray) and a navigation guard.
+//!
+//! `scribe-desktop [--socket PATH] [--tray]`; without `--socket`, `SCRIBE_SOCKET`, else the OS
+//! default. `--tray` starts with the window hidden (start at login passes it).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use scribe_ui_desktop::scribe_ui_core::access;
 use scribe_ui_desktop::scribe_ui_core::driver::Options;
 use scribe_ui_desktop::scribe_ui_core::view::Screen;
-use scribe_ui_desktop::{prefs, Desktop, Push, ADMIN_GROUP};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use scribe_ui_desktop::{
+    desktop_access, navigation_allowed, prefs, Desktop, Push, ADMIN_GROUP, VERSION,
+};
+use serde::Serialize;
+use tauri::image::Image;
+use tauri::menu::{MenuBuilder, MenuItemBuilder};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{
+    AppHandle, Emitter, Manager, Rect, RunEvent, Runtime, State, WebviewUrl, WebviewWindowBuilder,
+    WindowEvent,
+};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_dialog::DialogExt;
 
-/// The window the screens are pushed to.
-const WINDOW: &str = "main";
+/// The main window and the tray popover.
+const MAIN: &str = "main";
+const POPOVER: &str = "tray";
+const TRAY: &str = "scribe";
+/// The popover's size in logical pixels.
+const POPOVER_SIZE: (f64, f64) = (300.0, 200.0);
+/// Vite's server, allowed only in debug builds (`tauri dev`).
+const DEV_ORIGIN: &str = "http://127.0.0.1:5173";
 
 struct App {
     desktop: Desktop,
@@ -45,6 +68,13 @@ fn set_rows(app: State<'_, App>, rows: u64) -> Screen {
     app.desktop.set_rows(rows)
 }
 
+/// A Settings or tray button (`pause_hour`, `wakeup`, `reset_counters`, `reset_caches`,
+/// `reload_config`); other names do nothing.
+#[tauri::command]
+fn control(app: State<'_, App>, name: String) -> Screen {
+    app.desktop.control(&name)
+}
+
 /// Asks for a file in the save dialog (the app opens it, so the web view never names a path),
 /// then exports to it as the user, as `scribe export` does.
 #[tauri::command]
@@ -64,6 +94,52 @@ async fn export(handle: AppHandle, app: State<'_, App>) -> Result<Screen, String
         Some(path) => app.desktop.export(path),
         None => app.desktop.screen(),
     })
+}
+
+/// What the Settings page's About shows besides the view models.
+#[derive(Serialize)]
+struct AppInfo {
+    version: &'static str,
+    /// Start at login is on; `None` when the OS's setting can't be read.
+    autostart: Option<bool>,
+}
+
+#[tauri::command]
+fn app_info(handle: AppHandle) -> AppInfo {
+    AppInfo {
+        version: VERSION,
+        autostart: handle.autolaunch().is_enabled().ok(),
+    }
+}
+
+/// Turns start at login on or off (into the tray); answers with the setting as the OS has it.
+#[tauri::command]
+fn set_autostart(handle: AppHandle, on: bool) -> Result<AppInfo, String> {
+    let launch = handle.autolaunch();
+    if on {
+        launch.enable()
+    } else {
+        launch.disable()
+    }
+    .map_err(|e| format!("start at login: {e}"))?;
+    Ok(app_info(handle))
+}
+
+/// The tray popover's *Open scribe*.
+#[tauri::command]
+fn show_main(handle: AppHandle) {
+    show_main_window(&handle);
+}
+
+fn show_main_window<R: Runtime>(handle: &AppHandle<R>) {
+    if let Some(popover) = handle.get_webview_window(POPOVER) {
+        let _ = popover.hide();
+    }
+    if let Some(main) = handle.get_webview_window(MAIN) {
+        let _ = main.unminimize();
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
 }
 
 /// `--socket PATH` (or `--socket=PATH`), else `SCRIBE_SOCKET`, else the OS default.
@@ -86,12 +162,113 @@ fn socket() -> PathBuf {
         )
 }
 
+/// The tray icon for a state of [`scribe_ui_desktop::scribe_ui_core::view::Tray`].
+fn tray_icon(state: &str) -> Option<Image<'static>> {
+    let bytes: &'static [u8] = match state {
+        "recording" => include_bytes!("../icons/tray/recording.png"),
+        "hibernating" => include_bytes!("../icons/tray/hibernating.png"),
+        "degraded" => include_bytes!("../icons/tray/degraded.png"),
+        _ => include_bytes!("../icons/tray/unreachable.png"),
+    };
+    Image::from_bytes(bytes).ok()
+}
+
+/// Shows the popover under the tray icon (over it when the icon is at the bottom of the screen,
+/// as on Windows), or hides it when it is showing. tray-icon gives the icon's place in physical
+/// pixels of the monitor it is on, so that monitor's scale sizes the popover; macOS places
+/// windows in points, so there the position goes in as logical.
+fn toggle_popover<R: Runtime>(handle: &AppHandle<R>, icon: Rect) {
+    let Some(popover) = handle.get_webview_window(POPOVER) else {
+        return;
+    };
+    if popover.is_visible().unwrap_or(false) {
+        let _ = popover.hide();
+        return;
+    }
+    let at = icon.position.to_physical::<f64>(1.0);
+    let size = icon.size.to_physical::<f64>(1.0);
+    let monitor = handle
+        .available_monitors()
+        .ok()
+        .and_then(|all| {
+            all.into_iter().find(|m| {
+                let (p, s) = (m.position(), m.size());
+                at.x >= f64::from(p.x)
+                    && at.x < f64::from(p.x) + f64::from(s.width)
+                    && at.y >= f64::from(p.y)
+                    && at.y < f64::from(p.y) + f64::from(s.height)
+            })
+        })
+        .or_else(|| popover.current_monitor().ok().flatten());
+    let Some(monitor) = monitor else {
+        let _ = popover.show();
+        return;
+    };
+    let scale = monitor.scale_factor();
+    let (left, top) = (
+        f64::from(monitor.position().x),
+        f64::from(monitor.position().y),
+    );
+    let (width, height) = (
+        f64::from(monitor.size().width),
+        f64::from(monitor.size().height),
+    );
+    let (w, h) = (POPOVER_SIZE.0 * scale, POPOVER_SIZE.1 * scale);
+    let x = (at.x + size.width / 2.0 - w / 2.0).clamp(left, (left + width - w).max(left));
+    let y = if at.y > top + height / 2.0 {
+        at.y - h
+    } else {
+        at.y + size.height
+    };
+    #[cfg(target_os = "macos")]
+    let _ = popover.set_position(tauri::LogicalPosition::new(x / scale, y / scale));
+    #[cfg(not(target_os = "macos"))]
+    let _ = popover.set_position(tauri::PhysicalPosition::new(x, y));
+    let _ = popover.show();
+    let _ = popover.set_focus();
+}
+
+/// The web views may only show the app's own pages (ui-spec 4 *Security*).
+fn navigation_guard<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
+    tauri::plugin::Builder::new("navigation-guard")
+        .on_navigation(|_, url| {
+            navigation_allowed(url.as_str(), cfg!(debug_assertions).then_some(DEV_ORIGIN))
+        })
+        .build()
+}
+
+/// Opens what a `scribe://` link names, then shows the window on it.
+fn open_link<R: Runtime>(handle: &AppHandle<R>, url: &str) {
+    let screen = handle.state::<App>().desktop.open_link(url);
+    let _ = handle.emit("screen", screen);
+    show_main_window(handle);
+}
+
 fn main() {
     let socket = socket();
+    let hidden = std::env::args().any(|a| a == "--tray");
     let app = tauri::Builder::default()
+        // First, so a second start hands its arguments (a scribe:// link) to the running app.
+        .plugin(tauri_plugin_single_instance::init(|handle, _args, _cwd| {
+            show_main_window(handle);
+        }))
+        .plugin(tauri_plugin_deep_link::init())
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec!["--tray"]),
+        ))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(navigation_guard())
         .invoke_handler(tauri::generate_handler![
-            screen, key, click_row, set_rows, export
+            screen,
+            key,
+            click_row,
+            set_rows,
+            control,
+            export,
+            app_info,
+            set_autostart,
+            show_main
         ])
         .setup(move |app| {
             let prefs_path = app
@@ -100,11 +277,87 @@ fn main() {
                 .ok()
                 .map(|d| d.join(prefs::FILE));
             let settings = prefs_path.as_deref().map(prefs::load).unwrap_or_default();
-            let handle = app.handle().clone();
-            let push: Push = Arc::new(move |s| {
-                let _ = handle.emit_to(WINDOW, "screen", s);
+
+            // The tray icon: a click shows the popover, the menu opens the window or quits.
+            let open = MenuItemBuilder::with_id("open", "Open scribe").build(app)?;
+            let quit = MenuItemBuilder::with_id("quit", "Quit scribe").build(app)?;
+            let menu = MenuBuilder::new(app).items(&[&open, &quit]).build()?;
+            let mut tray = TrayIconBuilder::with_id(TRAY)
+                .tooltip("scribe")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|handle, event| match event.id().as_ref() {
+                    "open" => show_main_window(handle),
+                    "quit" => handle.exit(0),
+                    _ => {}
+                })
+                .on_tray_icon_event(|icon, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        rect,
+                        ..
+                    } = event
+                    {
+                        toggle_popover(icon.app_handle(), rect);
+                    }
+                });
+            if let Some(icon) = tray_icon("unreachable") {
+                tray = tray.icon(icon);
+            }
+            tray.build(app)?;
+
+            // The popover: hidden until the icon is clicked, hidden again when it loses focus.
+            let popover =
+                WebviewWindowBuilder::new(app, POPOVER, WebviewUrl::App("tray.html".into()))
+                    .title("scribe")
+                    .inner_size(POPOVER_SIZE.0, POPOVER_SIZE.1)
+                    .resizable(false)
+                    .decorations(false)
+                    .always_on_top(true)
+                    .skip_taskbar(true)
+                    // A tray click doesn't make the app active on macOS: without this the
+                    // first click on the popover only focuses it.
+                    .accept_first_mouse(true)
+                    .visible(false)
+                    .build()?;
+            let hide = popover.clone();
+            popover.on_window_event(move |event| {
+                if let WindowEvent::Focused(false) = event {
+                    let _ = hide.hide();
+                }
             });
-            let access = access::detect(ADMIN_GROUP);
+
+            // Closing the window keeps the app in the tray; Quit is in the tray's menu.
+            if let Some(main) = app.get_webview_window(MAIN) {
+                let window = main.clone();
+                main.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                });
+                if hidden {
+                    let _ = main.hide();
+                }
+            }
+
+            // Screens go to the window and the popover; the tray icon follows the state.
+            let handle = app.handle().clone();
+            let shown_state = Arc::new(Mutex::new(String::new()));
+            let push: Push = Arc::new(move |s: Screen| {
+                let mut shown = shown_state.lock().unwrap_or_else(|e| e.into_inner());
+                if *shown != s.tray.state {
+                    if let Some(tray) = handle.tray_by_id(TRAY) {
+                        let _ = tray.set_icon(tray_icon(&s.tray.state));
+                        let _ = tray.set_tooltip(Some(format!("scribe: {}", s.tray.label)));
+                    }
+                    shown.clone_from(&s.tray.state);
+                }
+                drop(shown);
+                let _ = handle.emit("screen", s);
+            });
+            let access = desktop_access(access::detect(ADMIN_GROUP));
             let desktop = tauri::async_runtime::block_on(async move {
                 Desktop::start(Options::new(socket), settings, access, push)
             });
@@ -112,12 +365,34 @@ fn main() {
                 desktop,
                 prefs: prefs_path,
             });
+
+            // scribe:// links: registered at run time where the OS allows it (Linux; Windows in
+            // development: the installers register it), and the one the app was started with.
+            #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
+            if let Err(e) = app.deep_link().register_all() {
+                eprintln!("scribe-desktop: scribe:// links not registered: {e}");
+            }
+            let handle = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                for url in event.urls() {
+                    open_link(&handle, url.as_str());
+                }
+            });
+            if let Ok(Some(urls)) = app.deep_link().get_current() {
+                for url in urls {
+                    open_link(app.handle(), url.as_str());
+                }
+            }
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("the window opens");
-    app.run(|handle, event| {
-        if let RunEvent::Exit = event {
+    app.run(|handle, event| match event {
+        // The window was closed (hidden): the app goes on in the tray.
+        RunEvent::ExitRequested {
+            code: None, api, ..
+        } => api.prevent_exit(),
+        RunEvent::Exit => {
             let app = handle.state::<App>();
             if let Some(path) = &app.prefs {
                 if let Err(e) = prefs::save(path, &app.desktop.settings()) {
@@ -128,5 +403,6 @@ fn main() {
                 }
             }
         }
+        _ => {}
     });
 }

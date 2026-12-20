@@ -1,0 +1,152 @@
+{
+  "summary": null,
+  "tabs": [
+    {
+      "key": "1",
+      "label": "Keys",
+      "active": false,
+      "section": "more"
+    },
+    {
+      "key": "2",
+      "label": "Overview",
+      "active": true,
+      "section": "main"
+    },
+    {
+      "key": "3",
+      "label": "Hosts",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "4",
+      "label": "Alerts",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "5",
+      "label": "Programs",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "6",
+      "label": "Settings",
+      "active": false,
+      "section": "more"
+    }
+  ],
+  "page": {
+    "page": "overview",
+    "kpis": [
+      {
+        "label": "Connections",
+        "value": "—",
+        "tone": ""
+      },
+      {
+        "label": "Per second",
+        "value": "0.0",
+        "tone": ""
+      },
+      {
+        "label": "Hosts",
+        "value": "—",
+        "tone": ""
+      },
+      {
+        "label": "New hosts",
+        "value": "—",
+        "tone": ""
+      },
+      {
+        "label": "Open alerts",
+        "value": "0",
+        "tone": "ok"
+      }
+    ],
+    "chart": null,
+    "busiest": [],
+    "latest_alerts": [],
+    "daemon": [],
+    "first_launch": null
+  },
+  "banners": [
+    {
+      "banner": "unreachable",
+      "socket": "/var/run/scribe/api.sock",
+      "error": "connection refused",
+      "retry_in": "2s"
+    }
+  ],
+  "status_bar": {
+    "pending": [],
+    "message": null,
+    "critical": [],
+    "connection": "can't reach scribed · retry in 2s",
+    "connected": false,
+    "text": "ready",
+    "tone": "quiet"
+  },
+  "key_line": {
+    "items": [
+      {
+        "key": "1",
+        "label": "Keys",
+        "active": false
+      },
+      {
+        "key": "2",
+        "label": "Overview",
+        "active": true
+      },
+      {
+        "key": "3",
+        "label": "Hosts",
+        "active": false
+      },
+      {
+        "key": "4",
+        "label": "Alerts",
+        "active": false
+      },
+      {
+        "key": "5",
+        "label": "Programs",
+        "active": false
+      },
+      {
+        "key": "6",
+        "label": "Settings",
+        "active": false
+      },
+      {
+        "key": "m",
+        "label": "Mode",
+        "active": false
+      },
+      {
+        "key": "i",
+        "label": "Intvl",
+        "active": false
+      },
+      {
+        "key": "h",
+        "label": "Hiber",
+        "active": false
+      }
+    ]
+  },
+  "tray": {
+    "state": "unreachable",
+    "label": "not running",
+    "mode": "—",
+    "connections": "—",
+    "open_alerts": 0,
+    "latest": null,
+    "hibernating": false,
+    "detail": "can't reach scribed"
+  }
+}

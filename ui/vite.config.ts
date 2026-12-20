@@ -14,6 +14,8 @@ export default defineConfig({
     // No inline assets: the CSP allows nothing but the app's own files.
     assetsInlineLimit: 0,
     sourcemap: false,
+    // The main window and the tray popover (phase 16 step 5).
+    rollupOptions: { input: { main: "index.html", tray: "tray.html" } },
   },
   test: {
     environment: "jsdom",

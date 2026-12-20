@@ -1,0 +1,346 @@
+{
+  "summary": {
+    "header": {
+      "version": "0.1.0",
+      "clock": "09:00:00",
+      "uptime": "1d 0:00",
+      "run_state": "running",
+      "run_detail": "",
+      "mode": "caution",
+      "profile": "",
+      "refresh": "2s",
+      "frozen": false,
+      "learn_left": null
+    },
+    "flows": {
+      "total": "18,342",
+      "new_per_s": "2.4",
+      "payloads_per_s": "0.0",
+      "dns_per_s": "0.0",
+      "dropped": "0",
+      "dropped_critical": false,
+      "quic_held": "0"
+    },
+    "hosts": {
+      "total": "5",
+      "new": "3",
+      "plaintext": "2",
+      "unresolved": "1",
+      "alerts_open": "1",
+      "alerts_acked": "1",
+      "alerts_critical": true
+    },
+    "sensor": {
+      "name": "linux-ebpf",
+      "health": "ok",
+      "attribution": null,
+      "critical": false
+    },
+    "store": {
+      "state": {
+        "name": "",
+        "kind": "sqlite",
+        "health": "ok",
+        "detail": "",
+        "critical": false
+      },
+      "sinks": [
+        {
+          "name": "local-history",
+          "kind": "sqlite",
+          "health": "ok",
+          "detail": "",
+          "critical": false
+        },
+        {
+          "name": "central",
+          "kind": "postgres",
+          "health": "degraded",
+          "detail": "spooling: 1,204 events",
+          "critical": true
+        }
+      ],
+      "modules": [
+        {
+          "id": "url",
+          "state": "running",
+          "critical": false
+        }
+      ]
+    },
+    "critical": [
+      {
+        "kind": "sink_spooling",
+        "detail": "central: spooling 1,204 events"
+      }
+    ]
+  },
+  "tabs": [
+    {
+      "key": "1",
+      "label": "Keys",
+      "active": false,
+      "section": "more"
+    },
+    {
+      "key": "2",
+      "label": "Overview",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "3",
+      "label": "Hosts",
+      "active": true,
+      "section": "main"
+    },
+    {
+      "key": "4",
+      "label": "Alerts",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "5",
+      "label": "Programs",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "6",
+      "label": "Url",
+      "active": false,
+      "section": "modules"
+    },
+    {
+      "key": "7",
+      "label": "Settings",
+      "active": false,
+      "section": "more"
+    }
+  ],
+  "page": {
+    "page": "hosts",
+    "rows": [
+      {
+        "index": 0,
+        "name": "api.example.com",
+        "conns": "1,532",
+        "requests": "0",
+        "sent": "7.0M",
+        "last": "0s",
+        "security": "tls",
+        "flags": [],
+        "plaintext": false,
+        "new": false,
+        "alerted": false,
+        "selected": true
+      },
+      {
+        "index": 1,
+        "name": "198.51.100.7",
+        "conns": "4",
+        "requests": "0",
+        "sent": "64B",
+        "last": "30s",
+        "security": "plain",
+        "flags": [
+          "new",
+          "unres",
+          "alert"
+        ],
+        "plaintext": true,
+        "new": true,
+        "alerted": true,
+        "selected": false
+      },
+      {
+        "index": 2,
+        "name": "an-extremely-long-subdomain-name-that-tests-truncation.region-1.service.example.net",
+        "conns": "1",
+        "requests": "0",
+        "sent": "517B",
+        "last": "1m",
+        "security": "tls",
+        "flags": [
+          "new"
+        ],
+        "plaintext": false,
+        "new": true,
+        "alerted": false,
+        "selected": false
+      },
+      {
+        "index": 3,
+        "name": "docs.example.com",
+        "conns": "1",
+        "requests": "0",
+        "sent": "517B",
+        "last": "5m",
+        "security": "tls",
+        "flags": [
+          "new"
+        ],
+        "plaintext": false,
+        "new": true,
+        "alerted": false,
+        "selected": false
+      },
+      {
+        "index": 4,
+        "name": "plain.example.com",
+        "conns": "12",
+        "requests": "40",
+        "sent": "20K",
+        "last": "50m",
+        "security": "tls·plain",
+        "flags": [
+          "alert"
+        ],
+        "plaintext": true,
+        "new": false,
+        "alerted": true,
+        "selected": false
+      }
+    ],
+    "first": 0,
+    "selected": 0,
+    "total": 5,
+    "sort": "last seen",
+    "filter": "all",
+    "process": null,
+    "search": null,
+    "editing": null,
+    "names": "names",
+    "empty": null,
+    "footer": "sorted by last seen (s) · filter all (f) · Enter details · b baseline · / search",
+    "detail": {
+      "name": "api.example.com",
+      "found": true,
+      "conns": "1,532",
+      "requests": "0",
+      "sent": "7.0M",
+      "security": "tls",
+      "on_list": true,
+      "unresolved": false,
+      "first_seen": "10h",
+      "last_seen": "0s",
+      "programs": [
+        "/usr/bin/curl",
+        "/usr/lib/firefox/firefox"
+      ],
+      "chart": {
+        "window": "24h",
+        "sparkline": "██▇▇▇▆▆▆▆▅▅▅▄▄▄▃▃▃▃▂▂▂▂▁",
+        "values": [
+          23,
+          22,
+          21,
+          20,
+          19,
+          18,
+          17,
+          16,
+          15,
+          14,
+          13,
+          12,
+          11,
+          10,
+          9,
+          8,
+          7,
+          6,
+          5,
+          4,
+          3,
+          2,
+          1,
+          0
+        ],
+        "total": "276"
+      },
+      "alerts": [],
+      "hint": "Esc back · b baseline · w window (24h)"
+    }
+  },
+  "banners": [],
+  "status_bar": {
+    "pending": [],
+    "message": null,
+    "critical": [
+      "sink_spooling: central: spooling 1,204 events"
+    ],
+    "connection": "connected · /var/run/scribe/api.sock",
+    "connected": true,
+    "text": "! sink_spooling: central: spooling 1,204 events",
+    "tone": "critical"
+  },
+  "key_line": {
+    "items": [
+      {
+        "key": "1",
+        "label": "Keys",
+        "active": false
+      },
+      {
+        "key": "2",
+        "label": "Overview",
+        "active": false
+      },
+      {
+        "key": "3",
+        "label": "Hosts",
+        "active": true
+      },
+      {
+        "key": "4",
+        "label": "Alerts",
+        "active": false
+      },
+      {
+        "key": "5",
+        "label": "Programs",
+        "active": false
+      },
+      {
+        "key": "6",
+        "label": "Url",
+        "active": false
+      },
+      {
+        "key": "7",
+        "label": "Settings",
+        "active": false
+      },
+      {
+        "key": "m",
+        "label": "Mode",
+        "active": false
+      },
+      {
+        "key": "i",
+        "label": "Intvl",
+        "active": false
+      },
+      {
+        "key": "h",
+        "label": "Hiber",
+        "active": false
+      }
+    ]
+  },
+  "tray": {
+    "state": "degraded",
+    "label": "degraded",
+    "mode": "caution",
+    "connections": "18,342",
+    "open_alerts": 1,
+    "latest": [
+      "198.51.100.7",
+      "raw_ip"
+    ],
+    "hibernating": false,
+    "detail": null
+  }
+}

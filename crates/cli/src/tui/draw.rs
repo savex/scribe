@@ -9,8 +9,8 @@ use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 use scribe_ui_core::format;
 use scribe_ui_core::view::{
-    AlertRow, AlertsPage, Banner, HostDetail, HostsPage, KeysPage, ModulePage, PageView,
-    ProgramsPage, Screen, SettingsPage, StatusBar, Summary, Tone,
+    AlertRow, AlertsPage, Banner, HostDetail, HostsPage, KeysPage, ModulePage, OverviewPage,
+    PageView, ProgramsPage, Screen, SettingsPage, StatusBar, Summary, Tone,
 };
 
 /// Terminals narrower than this lose the flags column (ui-spec 3).
@@ -525,6 +525,7 @@ fn draw_page(frame: &mut Frame, page: &PageView, body: Rect, look: Look, areas: 
         PageView::Programs(p) => programs_page(p, look, width, height, body.y, areas),
         PageView::Module(p) => module_page(p, look, width),
         PageView::Settings(p) => settings_page(p, look),
+        PageView::Overview(p) => overview_page(p, look),
     };
     frame.render_widget(Paragraph::new(lines), body);
 }
@@ -1050,6 +1051,35 @@ fn module_page(p: &ModulePage, look: Look, width: usize) -> Vec<Line<'static>> {
     }
     lines.push(Line::default());
     lines.push(Line::from(look.span(format!(" {}", p.hint), look.dim())));
+    lines
+}
+
+/// The desktop's Overview as plain lines (the terminal has no Overview page of its own: its
+/// summary says the same).
+fn overview_page(p: &OverviewPage, look: Look) -> Vec<Line<'static>> {
+    let plain = |text: String| Line::from(look.span(text, Style::default()));
+    let mut lines = vec![plain(format!(
+        " {}",
+        p.kpis
+            .iter()
+            .map(|k| format!("{} {}", k.label, k.value))
+            .collect::<Vec<_>>()
+            .join(" · ")
+    ))];
+    if let Some(chart) = &p.chart {
+        lines.push(plain(format!(
+            " per hour {} ({})",
+            chart.sparkline, chart.total
+        )));
+    }
+    lines.extend(
+        p.busiest
+            .iter()
+            .map(|h| plain(format!(" {:>8}  {}", h.conns, h.name))),
+    );
+    if let Some(text) = &p.first_launch {
+        lines.push(Line::from(look.span(format!(" {text}"), look.dim())));
+    }
     lines
 }
 

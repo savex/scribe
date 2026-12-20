@@ -25,6 +25,9 @@ use crate::conn::{self, Backoff, ConnState, OpenError, CALL_TIMEOUT, CONTROL_TIM
 use crate::data::{Event, HostCounts, ALERTS_KEPT, HOST_COUNTS_EVERY};
 use crate::Message;
 
+/// Hosts the Overview lists as the busiest.
+pub const BUSIEST: u64 = 5;
+
 /// What the UI asks the driver for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
@@ -33,8 +36,10 @@ pub enum Request {
     /// The summary's host counts now (they are also read every [`HOST_COUNTS_EVERY`]).
     HostCounts,
     Processes(pb::ListProcessesRequest),
-    /// One host's hourly counters.
+    /// One host's hourly counters; an empty host for every host added up.
     HostHours(pb::ListHostHoursRequest),
+    /// The [`BUSIEST`] hosts with the most connections (the desktop's Overview).
+    Busiest,
     Config,
     /// Read the status now (after a key that changes what it shows).
     Status,
@@ -312,6 +317,8 @@ impl Driver {
         tokio::spawn(async move {
             let outcome = match elevation {
                 None => action::run(&action, &mut client).await,
+                // Windows: the matching scribe.exe command, run elevated (the UAC prompt).
+                Some(Elevation::Uac) => crate::uac::run(&action, &socket).await,
                 Some(by) => {
                     // A prompt may take a while: a connection with a longer call limit. The
                     // macOS authorization is a bearer token while it lasts: it goes only to a
@@ -380,6 +387,17 @@ impl Driver {
                 Ok(hours) => self.emit(Event::HostHours(hours)),
                 Err(e) => self.say_failed("hourly counters", &e),
             },
+            Request::Busiest => {
+                let r = pb::ListHostsRequest {
+                    sort: "connections".into(),
+                    limit: BUSIEST,
+                    ..Default::default()
+                };
+                match timed(timeout, client.list_hosts(r)).await {
+                    Ok(page) => self.emit(Event::Busiest(page)),
+                    Err(e) => self.say_failed("busiest hosts", &e),
+                }
+            }
             Request::Config => {
                 match timed(timeout, client.get_config(pb::GetConfigRequest {})).await {
                     Ok(config) => self.emit(Event::Config(config)),

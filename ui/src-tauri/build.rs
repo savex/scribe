@@ -7,7 +7,11 @@ fn main() {
             "key",
             "click_row",
             "set_rows",
+            "control",
             "export",
+            "app_info",
+            "set_autostart",
+            "show_main",
         ]),
     ))
     .expect("tauri build step");

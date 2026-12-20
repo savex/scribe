@@ -1,8 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window: the app's own commands and its screen event, nothing else (ui-spec 4). No shell, fs, http or updater plugin is built in; the save dialog for export is opened by the app itself, so the web view needs no dialog permission.",
-  "windows": ["main"],
+  "description": "The main window: the app's own commands and its screen event, nothing else (ui-spec 4). No shell, fs, http or updater plugin is built in; the save dialog for export is opened by the app itself, so the web view needs no dialog permission. The deep-link, single-instance and autostart plugins are used from Rust only: none of their commands is granted.",
+  "windows": [
+    "main"
+  ],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
@@ -10,6 +12,9 @@
     "allow-key",
     "allow-click-row",
     "allow-set-rows",
-    "allow-export"
+    "allow-control",
+    "allow-export",
+    "allow-app-info",
+    "allow-set-autostart"
   ]
 }

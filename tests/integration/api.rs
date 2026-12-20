@@ -962,6 +962,16 @@ async fn old_hourly_buckets_are_pruned() {
     )
     .await;
     assert_eq!(hours.host, "api.example.com");
+    // An empty host asks for every host's hours added up: accepted, and pruned as well.
+    let all = client
+        .list_host_hours(pb::ListHostHoursRequest {
+            host: String::new(),
+            since_ms: Some(0),
+        })
+        .await
+        .expect("an empty host is every host")
+        .into_inner();
+    assert_eq!((all.host.as_str(), all.items.len()), ("", 0));
     let hosts = client
         .list_hosts(pb::ListHostsRequest::default())
         .await

@@ -240,5 +240,134 @@
     "path": "/etc/scribe/scribe.toml",
     "loaded_ms": 1700000000000,
     "toml": "# Effective scribed configuration (source: /etc/scribe/scribe.toml)\n\nmode = \"caution\"\nprofile = \"default\"\ndata_dir = \"/var/lib/scribe\"\n\n[storage.state]\nkind = \"sqlite\"\n\n[[storage.sinks]]\nname = \"local-history\"\nkind = \"sqlite\"\n\n[[storage.sinks]]\nname = \"central\"\nkind = \"postgres\"\nurl = \"postgres://scribe:<set>@db.example.net/scribe\"\ncredentials = \"<set>\"\n\n[[alerts.webhooks]]\nname = \"ops\"\nurl = \"https://hooks.example.com/scribe\"\nsecret = \"<set>\"\n\n[modules]\nenabled = [\"url\"]\n"
-  }
+  },
+  "host_hours": [
+    {
+      "host": "api.example.com",
+      "items": [
+        {
+          "hour_ms": 1699999200000,
+          "conn_count": 30,
+          "req_count": 0,
+          "bytes_out": 146800
+        },
+        {
+          "hour_ms": 1700002800000,
+          "conn_count": 45,
+          "req_count": 0,
+          "bytes_out": 220200
+        },
+        {
+          "hour_ms": 1700006400000,
+          "conn_count": 15,
+          "req_count": 0,
+          "bytes_out": 73400
+        },
+        {
+          "hour_ms": 1700010000000,
+          "conn_count": 15,
+          "req_count": 0,
+          "bytes_out": 73400
+        },
+        {
+          "hour_ms": 1700013600000,
+          "conn_count": 15,
+          "req_count": 0,
+          "bytes_out": 73400
+        },
+        {
+          "hour_ms": 1700017200000,
+          "conn_count": 30,
+          "req_count": 0,
+          "bytes_out": 146800
+        },
+        {
+          "hour_ms": 1700020800000,
+          "conn_count": 91,
+          "req_count": 0,
+          "bytes_out": 440401
+        },
+        {
+          "hour_ms": 1700024400000,
+          "conn_count": 153,
+          "req_count": 0,
+          "bytes_out": 734003
+        },
+        {
+          "hour_ms": 1700028000000,
+          "conn_count": 214,
+          "req_count": 0,
+          "bytes_out": 1027604
+        },
+        {
+          "hour_ms": 1700031600000,
+          "conn_count": 260,
+          "req_count": 0,
+          "bytes_out": 1247805
+        },
+        {
+          "hour_ms": 1700035200000,
+          "conn_count": 337,
+          "req_count": 0,
+          "bytes_out": 1614807
+        },
+        {
+          "hour_ms": 1700038800000,
+          "conn_count": 327,
+          "req_count": 0,
+          "bytes_out": 1541412
+        }
+      ]
+    },
+    {
+      "host": "plain.example.com",
+      "items": [
+        {
+          "hour_ms": 1700031600000,
+          "conn_count": 5,
+          "req_count": 16,
+          "bytes_out": 8192
+        },
+        {
+          "hour_ms": 1700035200000,
+          "conn_count": 7,
+          "req_count": 24,
+          "bytes_out": 12288
+        }
+      ]
+    },
+    {
+      "host": "docs.example.com",
+      "items": [
+        {
+          "hour_ms": 1700035200000,
+          "conn_count": 1,
+          "req_count": 0,
+          "bytes_out": 517
+        }
+      ]
+    },
+    {
+      "host": "198.51.100.7",
+      "items": [
+        {
+          "hour_ms": 1700035200000,
+          "conn_count": 4,
+          "req_count": 0,
+          "bytes_out": 64
+        }
+      ]
+    },
+    {
+      "host": "an-extremely-long-subdomain-name-that-tests-truncation.region-1.service.example.net",
+      "items": [
+        {
+          "hour_ms": 1700035200000,
+          "conn_count": 1,
+          "req_count": 0,
+          "bytes_out": 517
+        }
+      ]
+    }
+  ]
 }

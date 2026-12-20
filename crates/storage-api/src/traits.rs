@@ -47,7 +47,8 @@ pub trait StateStore: Send + Sync {
     }
 
     /// `host`'s hourly buckets from the hour holding `since` on, oldest first. Every
-    /// `upsert_host` adds its deltas to the bucket of `seen_at`'s hour.
+    /// `upsert_host` adds its deltas to the bucket of `seen_at`'s hour. An empty `host` adds up
+    /// every host's bucket of each hour (the buckets then name no host).
     fn host_hours<'a>(
         &'a self,
         host: &'a str,

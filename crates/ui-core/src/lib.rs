@@ -33,6 +33,7 @@ pub mod format;
 pub mod replay;
 pub mod settings;
 pub mod switch;
+pub mod uac;
 pub mod ui;
 pub mod view;
 

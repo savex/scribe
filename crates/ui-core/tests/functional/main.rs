@@ -3,10 +3,12 @@
 //! states (reconnect, version mismatch) against `MockApiServer` on a temp socket.
 
 mod conn;
+mod desktop;
 mod elevation;
 mod format;
 mod scenarios;
 mod switch;
+mod uac;
 mod ui;
 
 use std::path::PathBuf;

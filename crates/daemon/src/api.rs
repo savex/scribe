@@ -943,7 +943,12 @@ impl Scribe for Api {
     ) -> Reply<pb::HostHours> {
         self.policy.check(&request, Access::Read)?;
         let r = request.into_inner();
-        let host = host_name(&r.host)?;
+        // An empty host: every host's hours added up (the desktop's Overview chart).
+        let host = if r.host.trim().is_empty() {
+            String::new()
+        } else {
+            host_name(&r.host)?
+        };
         let since = match r.since_ms {
             Some(ms) => from_ms(ms),
             None => SystemTime::now()

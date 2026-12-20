@@ -134,14 +134,28 @@ impl StateStore for MemoryStore {
     ) -> BoxFuture<'a, Result<Vec<scribe_storage_api::HostHour>>> {
         Box::pin(async move {
             let from = scribe_storage_api::hour_of(since);
-            let mut rows: Vec<_> = self
-                .hours
-                .lock()
-                .unwrap()
-                .iter()
-                .filter(|b| b.host == host && b.hour >= from)
-                .cloned()
-                .collect();
+            let mut rows: Vec<scribe_storage_api::HostHour> = Vec::new();
+            for b in self.hours.lock().unwrap().iter() {
+                if b.hour < from || !(host.is_empty() || b.host == host) {
+                    continue;
+                }
+                if host.is_empty() {
+                    // Every host's buckets added up per hour.
+                    match rows.iter_mut().find(|r| r.hour == b.hour) {
+                        Some(r) => {
+                            r.conn_count += b.conn_count;
+                            r.req_count += b.req_count;
+                            r.bytes_out += b.bytes_out;
+                        }
+                        None => rows.push(scribe_storage_api::HostHour {
+                            host: String::new(),
+                            ..b.clone()
+                        }),
+                    }
+                } else {
+                    rows.push(b.clone());
+                }
+            }
             rows.sort_by_key(|b| b.hour);
             Ok(rows)
         })

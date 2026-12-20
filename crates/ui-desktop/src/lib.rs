@@ -18,7 +18,7 @@ use scribe_core::Clock;
 use scribe_ui_core::access::Access;
 use scribe_ui_core::driver::{self, Handle, Options, Request};
 use scribe_ui_core::settings::ViewSettings;
-use scribe_ui_core::ui::{Flavor, Key, Ui};
+use scribe_ui_core::ui::{Control, Flavor, Key, Ui};
 use scribe_ui_core::view::Screen;
 
 pub use scribe_ui_core;
@@ -58,6 +58,86 @@ pub fn key_from_dom(name: &str) -> Option<Key> {
         }
     };
     Some(key)
+}
+
+/// What a `scribe://` link opens (ui-spec 4 *Notifications*: a notification click opens the
+/// alert).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Link {
+    /// `scribe://alert/<id>`
+    Alert(u64),
+    /// `scribe://host/<name>`
+    Host(String),
+}
+
+/// The scheme the app registers.
+pub const SCHEME: &str = "scribe";
+/// Longest link read; anything longer is not a scribe link.
+pub const MAX_LINK: usize = 300;
+
+/// Reads a `scribe://` link strictly: `scribe://alert/<digits>` or `scribe://host/<name>` (letters,
+/// digits, `.`, `-`, `_`, `:` for IPv6; at most 253), an optional trailing `/`. Anything else
+/// (another scheme, a query, percent escapes, more path) is no link, so a link can only ever
+/// select a page and a row.
+pub fn parse_link(url: &str) -> Option<Link> {
+    if url.len() > MAX_LINK {
+        return None;
+    }
+    let rest = url.strip_prefix("scribe://")?;
+    let rest = rest.strip_suffix('/').unwrap_or(rest);
+    let (kind, arg) = rest.split_once('/')?;
+    match kind {
+        "alert" => {
+            if arg.is_empty() || arg.len() > 20 || !arg.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            arg.parse().ok().map(Link::Alert)
+        }
+        "host" => {
+            let ok = !arg.is_empty()
+                && arg.len() <= 253
+                && arg
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b':'));
+            ok.then(|| Link::Host(arg.to_ascii_lowercase()))
+        }
+        _ => None,
+    }
+}
+
+/// scribe's version, from the `v*` tag through the workspace (the Tauri shell's own
+/// `Cargo.toml` version is not kept up to date).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Where the app's own pages are served from: `tauri://localhost` (Linux, macOS) and
+/// `http(s)://tauri.localhost` (Windows).
+pub const APP_ORIGINS: [&str; 3] = [
+    "tauri://localhost",
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+];
+
+/// Whether a web view may navigate to `url` (ui-spec 4 *Security*): only to the app's own pages,
+/// and in development to `dev_origin` (Vite's server); never to a remote page, a `file:` URL or
+/// a `scribe://` link (links go to [`parse_link`] through the deep-link handler, not the web view).
+pub fn navigation_allowed(url: &str, dev_origin: Option<&str>) -> bool {
+    let within = |origin: &str| {
+        url.strip_prefix(origin)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['/', '?', '#']))
+    };
+    APP_ORIGINS.iter().any(|o| within(o)) || dev_origin.is_some_and(within)
+}
+
+/// The access the desktop app works with: on Windows a user outside the admin group elevates
+/// each control call through UAC (the matching `scribe.exe` command, run elevated), so the
+/// controls aren't read-only there.
+pub fn desktop_access(access: Access) -> Access {
+    match access {
+        Access::Refused(_) if cfg!(windows) => {
+            Access::Elevate(scribe_ui_core::access::Elevation::Uac)
+        }
+        other => other,
+    }
 }
 
 struct State {
@@ -144,6 +224,29 @@ impl Desktop {
     pub fn export(&self, path: PathBuf) -> Screen {
         let mut state = self.lock();
         let requests = state.ui.export(path);
+        state.send(requests);
+        state.drawn_screen()
+    }
+
+    /// A button of the Settings page or the tray popover, by name (`pause_hour`, `wakeup`,
+    /// `reset_counters`, `reset_caches`, `reload_config`); an unknown name changes nothing.
+    pub fn control(&self, name: &str) -> Screen {
+        let mut state = self.lock();
+        if let Some(control) = Control::from_name(name) {
+            let requests = state.ui.control(control);
+            state.send(requests);
+        }
+        state.drawn_screen()
+    }
+
+    /// Opens what a `scribe://` link names; anything [`parse_link`] doesn't read changes nothing.
+    pub fn open_link(&self, url: &str) -> Screen {
+        let mut state = self.lock();
+        let requests = match parse_link(url) {
+            Some(Link::Alert(id)) => state.ui.open_alert(id),
+            Some(Link::Host(name)) => state.ui.open_host(&name),
+            None => vec![],
+        };
         state.send(requests);
         state.drawn_screen()
     }

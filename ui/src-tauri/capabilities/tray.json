@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "tray",
+  "description": "The tray popover (phase 16 step 5): the screen it draws, its two buttons (Open scribe, Pause 1 h / Wake up) and the screen event; nothing else.",
+  "windows": ["tray"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-screen",
+    "allow-control",
+    "allow-show-main"
+  ]
+}

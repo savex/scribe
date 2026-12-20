@@ -1,14 +1,15 @@
 // The skeleton renders from a view model (phase 16 step 4): the fixture is the `typical`
-// scenario's desktop screen made by scribe-ui-core (crates/ui-desktop functional test
-// `fixture`), so it can't drift from the Rust view models. The full suites are step 7.
+// scenario's desktop screen on the Hosts page, made by scribe-ui-core (crates/ui-desktop
+// functional test `fixture`), so it can't drift from the Rust view models. The full suites are
+// step 7.
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import Window from "../../src/lib/Window.svelte";
 import { scribeKey } from "../../src/lib/keys";
 import type { Screen } from "../../src/lib/types";
-import typical from "../mocks/view-models/typical.json";
+import hosts from "../mocks/view-models/hosts.json";
 
-const fixture = typical as unknown as Screen;
+const fixture = hosts as unknown as Screen;
 
 function draw(s: Screen = fixture) {
   const onkey = vi.fn();
@@ -43,7 +44,7 @@ describe("desktop skeleton", () => {
     await fireEvent.click(within(screen.getByLabelText("Keys")).getByText("Mode"));
     expect(onkey).toHaveBeenCalledWith("m");
     await fireEvent.click(within(screen.getByRole("navigation")).getByText("Alerts"));
-    expect(onkey).toHaveBeenCalledWith("3");
+    expect(onkey).toHaveBeenCalledWith("4");
     await fireEvent.click(screen.getByText("api.example.com"));
     expect(onrow).toHaveBeenCalledWith(0);
   });

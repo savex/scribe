@@ -2,12 +2,18 @@
 // (ui/src-tauri/capabilities/main.json). The web view never sees scribed's socket.
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { Screen } from "./types";
+import type { AppInfo, Screen } from "./types";
 
 export const screen = () => invoke<Screen>("screen");
 export const key = (name: string) => invoke<Screen>("key", { name });
 export const clickRow = (index: number) => invoke<Screen>("click_row", { index });
 export const setRows = (rows: number) => invoke<Screen>("set_rows", { rows });
+/** A Settings or tray button: pause_hour, wakeup, reset_counters, reset_caches, reload_config. */
+export const control = (name: string) => invoke<Screen>("control", { name });
+export const appInfo = () => invoke<AppInfo>("app_info");
+export const setAutostart = (on: boolean) => invoke<AppInfo>("set_autostart", { on });
+/** The tray popover's Open scribe. */
+export const showMain = () => invoke<void>("show_main");
 /** Asks for a file in the save dialog (opened by the app, not the web view) and exports to it. */
 export const exportData = () => invoke<Screen>("export");
 

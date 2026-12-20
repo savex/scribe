@@ -274,12 +274,18 @@ pub async fn host_hours(
     host: String,
     since: SystemTime,
 ) -> Result<Vec<HostHour>> {
+    // An empty host: every host's buckets added up per hour (SUM of BIGINT is NUMERIC, so cast
+    // back).
+    let sql = if host.is_empty() {
+        "SELECT $2::TEXT, hour, SUM(conn_count)::BIGINT, SUM(req_count)::BIGINT,
+                SUM(bytes_out)::BIGINT
+         FROM host_hours WHERE machine = $1 AND hour >= $3 GROUP BY hour ORDER BY hour"
+    } else {
+        "SELECT host, hour, conn_count, req_count, bytes_out FROM host_hours
+         WHERE machine = $1 AND host = $2 AND hour >= $3 ORDER BY hour"
+    };
     let rows = c
-        .query(
-            "SELECT host, hour, conn_count, req_count, bytes_out FROM host_hours
-             WHERE machine = $1 AND host = $2 AND hour >= $3 ORDER BY hour",
-            &[&m, &host, &hour_of(since)],
-        )
+        .query(sql, &[&m, &host, &hour_of(since)])
         .await
         .map_err(|e| backend("host hours", e))?;
     Ok(rows

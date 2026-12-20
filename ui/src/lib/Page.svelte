@@ -1,15 +1,24 @@
 <script lang="ts">
-  // The page area. Step 4 draws the lists and the Keys page plainly; host details, module pages
-  // and Settings are placeholders until step 5 (ui-spec 8).
-  import type { PageView } from "./types";
+  // The page area: the Overview, the lists (the host list with its drawer), Keys, module pages
+  // and Settings (ui-spec 5). Everything comes from the view models; clicks send keys, rows or
+  // the app's own buttons.
+  import Overview from "./Overview.svelte";
+  import HostDrawer from "./HostDrawer.svelte";
+  import ModuleView from "./ModuleView.svelte";
+  import SettingsView from "./SettingsView.svelte";
+  import type { AppInfo, PageView } from "./types";
 
   interface Props {
     page: PageView;
+    info: AppInfo | null;
+    onkey: (key: string) => void;
     onrow: (index: number) => void;
+    oncontrol: (name: string) => void;
     onexport: () => void;
+    onautostart: (on: boolean) => void;
     onrows: (rows: number) => void;
   }
-  let { page, onrow, onexport, onrows }: Props = $props();
+  let { page, info, onkey, onrow, oncontrol, onexport, onautostart, onrows }: Props = $props();
 
   // Host rows that fit: the list's height over one row's (CSS --row, 30 px).
   const ROW = 30;
@@ -19,6 +28,7 @@
   });
   const titles: Record<string, string> = {
     keys: "Keys",
+    overview: "Overview",
     hosts: "Hosts",
     host_detail: "Host",
     alerts: "Alerts",
@@ -31,8 +41,16 @@
 <!-- Rows are clicked with the mouse; the keyboard moves the selection through scribe's keys
      (j k ↑ ↓ Enter), so rows take no focus of their own. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<section class="page" aria-label={titles[page.page]}>
+{#if page.page === "overview"}
+  <Overview {page} {onrow} {onkey} />
+{:else if page.page === "module"}
+  <ModuleView {page} />
+{:else if page.page === "settings"}
+  <SettingsView {page} {info} {onkey} {oncontrol} {onexport} {onautostart} />
+{:else}
+<section class="page" class:with-drawer={page.page === "hosts" && page.detail !== null} aria-label={titles[page.page]}>
   {#if page.page === "hosts"}
+    <div class="listpane">
     <h2>
       Hosts{#if page.total !== null}<span class="pill p-mut">{page.total}</span>{/if}
       {#if page.editing !== null}<span class="search">/ {page.editing}▏</span>{:else if page.search}<span class="search">“{page.search}”</span>{/if}
@@ -68,6 +86,8 @@
       {/if}
     </div>
     <p class="foot">{page.footer}</p>
+    </div>
+    {#if page.detail}<HostDrawer d={page.detail} {onkey} />{/if}
   {:else if page.page === "alerts"}
     <h2>Alerts<span class="pill p-err">{page.open} open</span><span class="pill p-mut">{page.acknowledged} acked</span></h2>
     {#if page.empty}
@@ -128,19 +148,9 @@
         {/each}
       </tbody>
     </table>
-  {:else if page.page === "settings"}
-    <h2>Settings</h2>
-    <p class="placeholder">The read-only config and the controls come with phase 16 step 5.</p>
-    <p>scribed {page.daemon_version || "—"} · API v{page.api_version}{#if page.control}&nbsp;· read only: {page.control}{/if}</p>
-    <button type="button" tabindex="-1" onmousedown={(e) => e.preventDefault()} onclick={onexport}>Export hosts and baseline…</button>
-  {:else if page.page === "module"}
-    <h2>{page.id}<span class="pill p-mut">{page.state}</span></h2>
-    <p>health: {page.health}</p>
-    <p class="placeholder">The module's own page comes with phase 16 step 5.</p>
-    <p class="foot">{page.hint}</p>
-  {:else}
-    <h2>{page.name}</h2>
-    <p class="placeholder">Host details come with phase 16 step 5.</p>
-    <p class="foot">{page.hint}</p>
+  {:else if page.page === "host_detail"}
+    <!-- The terminal's form; the desktop gets the drawer beside the list instead. -->
+    <HostDrawer d={page} {onkey} />
   {/if}
 </section>
+{/if}

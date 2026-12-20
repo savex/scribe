@@ -36,6 +36,8 @@ pub struct Scenario {
     pub processes: Option<Vec<pb::Process>>,
     /// `GetConfig`'s reply.
     pub config: pb::ConfigReply,
+    /// `ListHostHours`' buckets per host (`host_hours` in the file: a list of `HostHours`).
+    pub host_hours: Vec<pb::HostHours>,
     /// The scenario expects connections to be refused (`daemon-down`).
     pub refuses_connections: bool,
     /// Stored metric samples as (name, point), oldest first; tests set them.
@@ -147,6 +149,7 @@ impl Scenario {
             baseline: section(&doc, "baseline")?,
             processes,
             config: section(&doc, "config")?,
+            host_hours: section(&doc, "host_hours")?,
             refuses_connections: doc.get("connect").is_some(),
             metrics: Vec::new(),
             live: Vec::new(),
@@ -309,9 +312,35 @@ impl Scribe for MockApi {
     }
 
     async fn list_host_hours(&self, r: Request<pb::ListHostHoursRequest>) -> Reply<pb::HostHours> {
+        let r = r.into_inner();
+        // As scribed: from the hour holding `since_ms` on; an empty host adds every host up.
+        let from = r
+            .since_ms
+            .map_or(i64::MIN, |ms| ms - ms.rem_euclid(3_600_000));
+        let items = self.with(|s| {
+            let mut sum: Vec<pb::HostHour> = Vec::new();
+            for hours in s
+                .host_hours
+                .iter()
+                .filter(|h| r.host.is_empty() || h.host == r.host)
+            {
+                for b in hours.items.iter().filter(|b| b.hour_ms >= from) {
+                    match sum.iter_mut().find(|x| x.hour_ms == b.hour_ms) {
+                        Some(x) => {
+                            x.conn_count += b.conn_count;
+                            x.req_count += b.req_count;
+                            x.bytes_out += b.bytes_out;
+                        }
+                        None => sum.push(*b),
+                    }
+                }
+            }
+            sum.sort_by_key(|b| b.hour_ms);
+            sum
+        });
         Ok(Response::new(pb::HostHours {
-            host: r.into_inner().host,
-            items: vec![],
+            host: r.host,
+            items,
         }))
     }
 

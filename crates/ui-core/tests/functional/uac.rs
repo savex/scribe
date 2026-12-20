@@ -1,0 +1,103 @@
+//! Control calls through UAC (Windows, phase 16 step 5): the `scribe.exe` command each action
+//! becomes, its Windows command line, and the message for each way it can end. The elevated run
+//! itself is checked by hand on Windows (a UAC prompt needs a person).
+
+use std::path::Path;
+
+use scribe_ui_core::action::Action;
+use scribe_ui_core::uac::{cli_args, command_line, outcome, Run, CANCELLED};
+use scribe_ui_core::Level;
+
+#[test]
+fn each_control_action_is_one_cli_command_for_the_same_socket() {
+    let socket = Path::new(r"\\.\pipe\scribe");
+    let args = |a: Action| cli_args(&a, socket).unwrap()[2..].join(" ");
+    assert_eq!(args(Action::Acknowledge { id: 42 }), "alerts ack 42");
+    assert_eq!(
+        args(Action::BaselineAdd {
+            hosts: vec!["a.example.com".into(), "-x.example.com".into()]
+        }),
+        "baseline add -- a.example.com -x.example.com",
+        "`--`: a host is never an option"
+    );
+    assert_eq!(
+        args(Action::BaselineRemove {
+            hosts: vec!["a.example.com".into()]
+        }),
+        "baseline rm -- a.example.com"
+    );
+    assert_eq!(
+        args(Action::SetMode {
+            mode: "alert".into()
+        }),
+        "mode alert"
+    );
+    assert_eq!(
+        args(Action::Hibernate { for_s: Some(3600) }),
+        "daemon hibernate --for 3600s"
+    );
+    assert_eq!(args(Action::Hibernate { for_s: None }), "daemon hibernate");
+    assert_eq!(args(Action::Wakeup), "daemon wakeup");
+    assert_eq!(
+        args(Action::Reset {
+            counters: true,
+            caches: false,
+            config: true
+        }),
+        "daemon reset --counters --config"
+    );
+    let full = cli_args(&Action::Wakeup, socket).unwrap();
+    assert_eq!(
+        full[..2],
+        ["--socket".to_owned(), r"\\.\pipe\scribe".to_owned()]
+    );
+    let refused = cli_args(&Action::StopCapture, socket).unwrap_err();
+    assert!(
+        refused.text.contains("elevated terminal"),
+        "{}",
+        refused.text
+    );
+}
+
+#[test]
+fn command_lines_quote_as_windows_reads_them() {
+    let line = command_line(&[
+        "--socket".into(),
+        r"C:\Program Files\scribe\api".into(),
+        "mode".into(),
+        "alert".into(),
+        r#"say "hi""#.into(),
+        r"ends\".into(),
+        String::new(),
+    ]);
+    assert_eq!(
+        line,
+        r#"--socket "C:\Program Files\scribe\api" mode alert "say \"hi\"" ends\ """#
+    );
+    assert_eq!(command_line(&[r"a b\".into()]), r#""a b\\""#);
+}
+
+#[test]
+fn the_exit_decides_the_message_and_what_changes_here() {
+    let ack = Action::Acknowledge { id: 3 };
+    let done = outcome(&ack, Run::Exited(0));
+    assert_eq!(done.message.level, Level::Ok);
+    assert_eq!(done.effect.acknowledged, Some(3));
+    let failed = outcome(&ack, Run::Exited(2));
+    assert_eq!(failed.message.level, Level::Error);
+    assert!(failed.message.text.contains("exited with 2"));
+    assert_eq!(failed.effect.acknowledged, None);
+    let declined = outcome(&ack, Run::NotStarted(CANCELLED));
+    assert_eq!(declined.message.level, Level::Warn);
+    assert!(declined
+        .message
+        .text
+        .contains("cancelled in the UAC prompt"));
+    let add = outcome(
+        &Action::BaselineAdd {
+            hosts: vec!["a.example.com".into()],
+        },
+        Run::Exited(0),
+    );
+    assert_eq!(add.effect.listed, [("a.example.com".to_owned(), true)]);
+}

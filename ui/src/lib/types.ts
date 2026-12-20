@@ -156,25 +156,111 @@ export interface SwitchRow {
   call: string;
 }
 
-// Pages: the ones step 4 draws are typed; the rest are drawn as placeholders (step 5).
+export interface Chart {
+  window: string;
+  sparkline: string;
+  /** Connections per bucket, oldest first. */
+  values: number[];
+  total: string;
+}
+
+export interface HostDetail {
+  name: string;
+  found: boolean;
+  conns: string;
+  requests: string;
+  sent: string;
+  security: string;
+  on_list: boolean;
+  unresolved: boolean;
+  first_seen: string;
+  last_seen: string;
+  programs: string[];
+  chart: Chart | null;
+  alerts: AlertRow[];
+  hint: string;
+}
+
+export interface Kpi {
+  label: string;
+  value: string;
+  tone: string;
+}
+
+export interface CardRow {
+  label: string;
+  value: string;
+  tone: string;
+}
+
+export interface Condition {
+  id: string;
+  detail: string;
+  since: string;
+}
+
+export interface HostsPage {
+  page: "hosts";
+  rows: (HostRow | null)[];
+  first: number;
+  selected: number;
+  total: number | null;
+  sort: string;
+  filter: string;
+  process: string | null;
+  search: string | null;
+  editing: string | null;
+  names: string;
+  empty: string | null;
+  footer: string;
+  /** The open host: a drawer beside the list. */
+  detail: HostDetail | null;
+}
+
+export interface OverviewPage {
+  page: "overview";
+  kpis: Kpi[];
+  chart: Chart | null;
+  busiest: HostRow[];
+  latest_alerts: AlertRow[];
+  daemon: CardRow[];
+  first_launch: string | null;
+}
+
+export interface ModulePage {
+  page: "module";
+  id: string;
+  found: boolean;
+  version: number;
+  enabled: boolean;
+  state: string;
+  health: string;
+  failed: boolean;
+  over_budget: string;
+  drops: string;
+  details: [string, string][];
+  conditions: Condition[];
+  hint: string;
+}
+
+export interface SettingsPage {
+  page: "settings";
+  available: boolean;
+  path: string;
+  loaded: string;
+  toml: string;
+  mode: string;
+  run_state: string;
+  daemon_version: string;
+  api_version: number;
+  control: string | null;
+}
+
 export type PageView =
   | { page: "keys"; pages: [string, string][]; keys: [string, string][]; switches: SwitchRow[] }
-  | {
-      page: "hosts";
-      rows: (HostRow | null)[];
-      first: number;
-      selected: number;
-      total: number | null;
-      sort: string;
-      filter: string;
-      process: string | null;
-      search: string | null;
-      editing: string | null;
-      names: string;
-      empty: string | null;
-      footer: string;
-    }
-  | { page: "host_detail"; name: string; hint: string; [field: string]: unknown }
+  | OverviewPage
+  | HostsPage
+  | ({ page: "host_detail" } & HostDetail)
   | {
       page: "alerts";
       rows: AlertRow[];
@@ -194,8 +280,21 @@ export type PageView =
       empty: string | null;
       footer: string;
     }
-  | { page: "module"; id: string; state: string; health: string; hint: string; [field: string]: unknown }
-  | { page: "settings"; available: boolean; daemon_version: string; api_version: number; control: string | null; [field: string]: unknown };
+  | ModulePage
+  | SettingsPage;
+
+/** The tray popover and icon. */
+export interface Tray {
+  state: "recording" | "hibernating" | "degraded" | "unreachable";
+  label: string;
+  mode: string;
+  connections: string;
+  open_alerts: number;
+  /** Host and reason of the newest open alert. */
+  latest: [string, string] | null;
+  hibernating: boolean;
+  detail: string | null;
+}
 
 export interface Screen {
   summary: Summary | null;
@@ -204,4 +303,11 @@ export interface Screen {
   banners: Banner[];
   status_bar: StatusBar;
   key_line: { items: KeyItem[] };
+  tray: Tray;
+}
+
+/** What the Settings page shows besides the view models (the app's own `app_info`). */
+export interface AppInfo {
+  version: string;
+  autostart: boolean | null;
 }

@@ -7,16 +7,19 @@
   import Page from "./Page.svelte";
   import StatusBar from "./StatusBar.svelte";
   import KeyLine from "./KeyLine.svelte";
-  import type { Screen, Section, Tab } from "./types";
+  import type { AppInfo, Screen, Section, Tab } from "./types";
 
   interface Props {
     screen: Screen;
+    info?: AppInfo | null;
     onkey: (key: string) => void;
     onrow: (index: number) => void;
+    oncontrol?: (name: string) => void;
     onexport: () => void;
+    onautostart?: (on: boolean) => void;
     onrows: (rows: number) => void;
   }
-  let { screen, onkey, onrow, onexport, onrows }: Props = $props();
+  let { screen, info = null, onkey, onrow, oncontrol = () => {}, onexport, onautostart = () => {}, onrows }: Props = $props();
 
   const sections: [Section, string | null][] = [
     ["main", null],
@@ -60,7 +63,7 @@
     <main>
       <Summary summary={screen.summary} />
       <Banners banners={screen.banners} />
-      <Page page={screen.page} {onrow} {onexport} {onrows} />
+      <Page page={screen.page} {info} {onkey} {onrow} {oncontrol} {onexport} {onautostart} {onrows} />
     </main>
   </div>
   <StatusBar bar={screen.status_bar} {onkey} />

@@ -116,10 +116,14 @@ pub(crate) fn host_hours(
     host: &str,
     since: SystemTime,
 ) -> rusqlite::Result<Vec<HostHour>> {
-    let mut stmt = c.prepare(
+    // An empty host: every host's buckets added up per hour.
+    let mut stmt = c.prepare(if host.is_empty() {
+        "SELECT ?1, hour, SUM(conn_count), SUM(req_count), SUM(bytes_out) FROM host_hours
+         WHERE hour >= ?2 GROUP BY hour ORDER BY hour"
+    } else {
         "SELECT host, hour, conn_count, req_count, bytes_out FROM host_hours
-         WHERE host = ?1 AND hour >= ?2 ORDER BY hour",
-    )?;
+         WHERE host = ?1 AND hour >= ?2 ORDER BY hour"
+    })?;
     let rows = stmt.query_map(params![host, to_millis(hour_of(since))], |r| {
         Ok(HostHour {
             host: r.get(0)?,

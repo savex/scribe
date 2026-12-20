@@ -1,0 +1,277 @@
+{
+  "summary": {
+    "header": {
+      "version": "0.1.0",
+      "clock": "09:00:00",
+      "uptime": "1d 0:00",
+      "run_state": "running",
+      "run_detail": "",
+      "mode": "learn",
+      "profile": "",
+      "refresh": "2s",
+      "frozen": false,
+      "learn_left": "6d"
+    },
+    "flows": {
+      "total": "0",
+      "new_per_s": "0.0",
+      "payloads_per_s": "0.0",
+      "dns_per_s": "0.0",
+      "dropped": "0",
+      "dropped_critical": false,
+      "quic_held": "0"
+    },
+    "hosts": {
+      "total": "0",
+      "new": "0",
+      "plaintext": "0",
+      "unresolved": "0",
+      "alerts_open": "0",
+      "alerts_acked": "0",
+      "alerts_critical": false
+    },
+    "sensor": {
+      "name": "pcap",
+      "health": "ok",
+      "attribution": null,
+      "critical": false
+    },
+    "store": {
+      "state": {
+        "name": "",
+        "kind": "sqlite",
+        "health": "ok",
+        "detail": "",
+        "critical": false
+      },
+      "sinks": [],
+      "modules": [
+        {
+          "id": "url",
+          "state": "running",
+          "critical": false
+        }
+      ]
+    },
+    "critical": []
+  },
+  "tabs": [
+    {
+      "key": "1",
+      "label": "Keys",
+      "active": false,
+      "section": "more"
+    },
+    {
+      "key": "2",
+      "label": "Overview",
+      "active": true,
+      "section": "main"
+    },
+    {
+      "key": "3",
+      "label": "Hosts",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "4",
+      "label": "Alerts",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "5",
+      "label": "Programs",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "6",
+      "label": "Url",
+      "active": false,
+      "section": "modules"
+    },
+    {
+      "key": "7",
+      "label": "Settings",
+      "active": false,
+      "section": "more"
+    }
+  ],
+  "page": {
+    "page": "overview",
+    "kpis": [
+      {
+        "label": "Connections",
+        "value": "0",
+        "tone": ""
+      },
+      {
+        "label": "Per second",
+        "value": "0.0",
+        "tone": ""
+      },
+      {
+        "label": "Hosts",
+        "value": "0",
+        "tone": ""
+      },
+      {
+        "label": "New hosts",
+        "value": "0",
+        "tone": ""
+      },
+      {
+        "label": "Open alerts",
+        "value": "0",
+        "tone": "ok"
+      }
+    ],
+    "chart": {
+      "window": "24h",
+      "sparkline": "▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁",
+      "values": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "total": "0"
+    },
+    "busiest": [],
+    "latest_alerts": [],
+    "daemon": [
+      {
+        "label": "State",
+        "value": "running",
+        "tone": "ok"
+      },
+      {
+        "label": "Mode",
+        "value": "learn",
+        "tone": ""
+      },
+      {
+        "label": "Sensor",
+        "value": "pcap",
+        "tone": ""
+      },
+      {
+        "label": "state (sqlite)",
+        "value": "ok",
+        "tone": "ok"
+      },
+      {
+        "label": "Up",
+        "value": "1d 0:00",
+        "tone": ""
+      },
+      {
+        "label": "Version",
+        "value": "0.1.0",
+        "tone": ""
+      }
+    ],
+    "first_launch": "scribe is learning this computer's traffic: hosts appear as programs connect, and in learn mode every new host joins the baseline without an alert. Switch to caution (m) when the list looks complete."
+  },
+  "banners": [
+    {
+      "banner": "first_launch",
+      "text": "nothing recorded yet: scribed is learning which hosts are normal"
+    }
+  ],
+  "status_bar": {
+    "pending": [],
+    "message": null,
+    "critical": [],
+    "connection": "connected · /var/run/scribe/api.sock",
+    "connected": true,
+    "text": "ready",
+    "tone": "quiet"
+  },
+  "key_line": {
+    "items": [
+      {
+        "key": "1",
+        "label": "Keys",
+        "active": false
+      },
+      {
+        "key": "2",
+        "label": "Overview",
+        "active": true
+      },
+      {
+        "key": "3",
+        "label": "Hosts",
+        "active": false
+      },
+      {
+        "key": "4",
+        "label": "Alerts",
+        "active": false
+      },
+      {
+        "key": "5",
+        "label": "Programs",
+        "active": false
+      },
+      {
+        "key": "6",
+        "label": "Url",
+        "active": false
+      },
+      {
+        "key": "7",
+        "label": "Settings",
+        "active": false
+      },
+      {
+        "key": "m",
+        "label": "Mode",
+        "active": false
+      },
+      {
+        "key": "i",
+        "label": "Intvl",
+        "active": false
+      },
+      {
+        "key": "h",
+        "label": "Hiber",
+        "active": false
+      }
+    ]
+  },
+  "tray": {
+    "state": "recording",
+    "label": "recording",
+    "mode": "learn",
+    "connections": "0",
+    "open_alerts": 0,
+    "latest": null,
+    "hibernating": false,
+    "detail": null
+  }
+}

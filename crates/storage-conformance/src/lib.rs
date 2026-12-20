@@ -834,11 +834,36 @@ async fn hourly_buckets_add_up(store: &dyn StateStore) {
         .await
         .expect("other host")
         .is_empty());
+    // An empty host adds every host's buckets up per hour (hosts of earlier tests were seen
+    // now, years after these hours).
+    store
+        .upsert_host(&HostDelta {
+            seen_at: base + Duration::from_secs(20),
+            ..delta("second.example", 4, 0, 1000)
+        })
+        .await
+        .expect("upsert second");
+    let summed: Vec<(String, SystemTime, u64, u64)> = store
+        .host_hours("", base)
+        .await
+        .expect("all hosts")
+        .into_iter()
+        .filter(|b| b.hour <= base + Duration::from_secs(3600))
+        .map(|b| (b.host, b.hour, b.conn_count, b.bytes_out))
+        .collect();
+    assert_eq!(
+        summed,
+        [
+            (String::new(), base, 7, 1150),
+            (String::new(), base + Duration::from_secs(3600), 1, 7)
+        ],
+        "an empty host sums every host per hour"
+    );
     let removed = store
         .prune_host_hours(base + Duration::from_secs(3600))
         .await
         .expect("prune");
-    assert_eq!(removed, 1);
+    assert_eq!(removed, 2, "the hour before goes for both hosts");
     let kept = store
         .host_hours("hourly.example", base)
         .await

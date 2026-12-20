@@ -21,7 +21,8 @@ use crate::view::{
 };
 use crate::{Message, Messages};
 
-/// Which interface: the desktop app adds the Settings page and doesn't quit on `q`.
+/// Which interface: the desktop app adds the Overview and Settings pages, starts on the
+/// Overview and doesn't quit on `q`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Flavor {
@@ -34,6 +35,8 @@ pub enum Flavor {
 #[serde(tag = "page", content = "id", rename_all = "snake_case")]
 pub enum Page {
     Keys,
+    /// The desktop's start page.
+    Overview,
     Hosts,
     Alerts,
     Programs,
@@ -60,6 +63,53 @@ pub enum Key {
 
 /// Rows a list shows until the interface says how many fit.
 pub const DEFAULT_ROWS: u64 = 17;
+
+/// The Overview reads its chart and busiest hosts again at most this often (adding every host's
+/// hours up costs scribed more than a status).
+pub const OVERVIEW_EVERY: Duration = Duration::from_secs(30);
+
+/// What the desktop's buttons do besides keys (Settings, tray popover).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Control {
+    /// Hibernate for an hour (the tray's *Pause 1 h*).
+    PauseHour,
+    Wakeup,
+    /// Zero the counters `status` shows.
+    ResetCounters,
+    /// Write pending batches, clear the host and DNS caches.
+    ResetCaches,
+    /// Re-read the config file.
+    ReloadConfig,
+}
+
+impl Control {
+    /// By the name the front end sends; anything else is no control.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "pause_hour" => Self::PauseHour,
+            "wakeup" => Self::Wakeup,
+            "reset_counters" => Self::ResetCounters,
+            "reset_caches" => Self::ResetCaches,
+            "reload_config" => Self::ReloadConfig,
+            _ => return None,
+        })
+    }
+
+    fn action(self) -> Action {
+        let reset = |counters, caches, config| Action::Reset {
+            counters,
+            caches,
+            config,
+        };
+        match self {
+            Self::PauseHour => Action::Hibernate { for_s: Some(3600) },
+            Self::Wakeup => Action::Wakeup,
+            Self::ResetCounters => reset(true, false, false),
+            Self::ResetCaches => reset(false, true, false),
+            Self::ReloadConfig => reset(false, false, true),
+        }
+    }
+}
 
 /// Tab labels of module pages.
 fn module_label(id: &str) -> String {
@@ -96,6 +146,10 @@ pub struct Ui {
     editing: Option<String>,
     alert_selected: usize,
     program_selected: usize,
+    /// A `scribe://alert/<id>` link whose alert wasn't listed yet: selected when it arrives.
+    pending_alert: Option<u64>,
+    /// When the Overview's chart and busiest hosts were last asked for.
+    overview_read: Option<SystemTime>,
     gate: RedrawGate,
     /// The status-bar message on the last screen drawn (its text and end), so a new message or
     /// one that ended redraws at once instead of waiting for the data interval.
@@ -125,7 +179,10 @@ impl Ui {
             switches: Switches::default(),
             messages: Messages::default(),
             access,
-            page: Page::Hosts,
+            page: match flavor {
+                Flavor::Desktop => Page::Overview,
+                Flavor::Terminal => Page::Hosts,
+            },
             rows: DEFAULT_ROWS,
             host_first: 0,
             host_selected: 0,
@@ -133,6 +190,8 @@ impl Ui {
             editing: None,
             alert_selected: 0,
             program_selected: 0,
+            pending_alert: None,
+            overview_read: None,
             gate: RedrawGate::default(),
             drawn_message: None,
             quit: false,
@@ -173,7 +232,11 @@ impl Ui {
 
     /// The pages on the tab row, in order.
     pub fn pages(&self) -> Vec<Page> {
-        let mut pages = vec![Page::Keys, Page::Hosts, Page::Alerts, Page::Programs];
+        let mut pages = vec![Page::Keys];
+        if self.flavor == Flavor::Desktop {
+            pages.push(Page::Overview);
+        }
+        pages.extend([Page::Hosts, Page::Alerts, Page::Programs]);
         let mut modules: Vec<&pb::Module> =
             self.model.modules.iter().filter(|m| m.enabled).collect();
         modules.sort_by_key(|m| match m.id.as_str() {
@@ -194,6 +257,7 @@ impl Ui {
     fn page_label(page: &Page) -> String {
         match page {
             Page::Keys => "Keys".into(),
+            Page::Overview => "Overview".into(),
             Page::Hosts => "Hosts".into(),
             Page::Alerts => "Alerts".into(),
             Page::Programs => "Programs".into(),
@@ -256,6 +320,24 @@ impl Ui {
                 vec![Request::Processes(pb::ListProcessesRequest::default())]
             }
             (Page::Settings, _) if refresh => vec![Request::Config],
+            (Page::Overview, _) => {
+                let now = self.now();
+                let due = self
+                    .overview_read
+                    .is_none_or(|at| now.duration_since(at).map_or(true, |d| d >= OVERVIEW_EVERY));
+                if !(due && (refresh || self.model.busiest.is_none())) {
+                    return vec![];
+                }
+                self.overview_read = Some(now);
+                let since = self.now_ms() - 23 * 3_600_000;
+                vec![
+                    Request::HostHours(pb::ListHostHoursRequest {
+                        host: String::new(),
+                        since_ms: Some(since),
+                    }),
+                    Request::Busiest,
+                ]
+            }
             _ => vec![],
         }
     }
@@ -281,7 +363,14 @@ impl Ui {
             Event::Conn(state) if state.is_connected() => {
                 // (Re)connected: everything on screen is read again.
                 self.model.apply(event);
+                self.overview_read = None;
                 return self.page_reads(true);
+            }
+            Event::Alerts(_) | Event::Alert(_) if self.pending_alert.is_some() => {
+                self.model.apply(event);
+                self.select_pending_alert();
+                self.flush_model_messages();
+                return requests;
             }
             Event::Status(..) => {
                 let frozen = self.settings.frozen();
@@ -446,6 +535,29 @@ impl Ui {
     pub fn click_row(&mut self, index: u64) -> Vec<Request> {
         self.model.mark_dirty();
         match self.page {
+            Page::Overview => {
+                let name = self
+                    .model
+                    .busiest
+                    .as_ref()
+                    .and_then(|b| b.get(index as usize))
+                    .map(|h| h.name.clone());
+                match name {
+                    Some(name) => self.open_host(&name),
+                    None => vec![],
+                }
+            }
+            // Desktop: the details are a drawer beside the list, so another row opens that host.
+            Page::Hosts if self.detail.is_some() && self.flavor == Flavor::Desktop => {
+                match self.model.hosts.get(index).map(|h| h.name.clone()) {
+                    Some(name) => {
+                        self.host_selected = index;
+                        self.scroll_to_selection();
+                        self.open_host(&name)
+                    }
+                    None => vec![],
+                }
+            }
             Page::Hosts if self.detail.is_none() => {
                 if index >= self.model.hosts.total().unwrap_or(0) {
                     return vec![];
@@ -508,6 +620,15 @@ impl Ui {
                 (0..total)
                     .filter_map(|i| self.model.hosts.get(i))
                     .find(|h| h.name == *name)
+                    // Opened from the Overview: maybe not in the loaded part of the list.
+                    .or_else(|| {
+                        self.model
+                            .busiest
+                            .as_deref()
+                            .unwrap_or_default()
+                            .iter()
+                            .find(|h| h.name == *name)
+                    })
             }
             None => self.model.hosts.get(self.host_selected),
         }
@@ -824,6 +945,75 @@ impl Ui {
         self.act(Action::Export { path })
     }
 
+    /// A button of the desktop's Settings page or tray popover.
+    pub fn control(&mut self, control: Control) -> Vec<Request> {
+        self.model.mark_dirty();
+        self.act(control.action())
+    }
+
+    /// Opens a host's details on the Hosts page (from the Overview or a `scribe://host/` link).
+    pub fn open_host(&mut self, name: &str) -> Vec<Request> {
+        self.page = Page::Hosts;
+        self.editing = None;
+        self.model.host_hours = None;
+        self.detail = Some(name.to_owned());
+        // A link or a busiest host selects its row when the list holds it.
+        if let Some(row) = self.model.hosts.position(name) {
+            self.host_selected = row;
+            self.scroll_to_selection();
+        }
+        self.model.mark_dirty();
+        let mut requests = vec![self.hours_request(name)];
+        if self.flavor == Flavor::Desktop {
+            // The list beside the drawer.
+            requests.extend(self.list_reads());
+        }
+        requests
+    }
+
+    /// The host list's missing pages (the desktop's list beside an open drawer).
+    fn list_reads(&mut self) -> Vec<Request> {
+        if !self.model.conn.is_connected() {
+            return vec![];
+        }
+        self.model.hosts.keep_only(self.host_first, self.rows);
+        self.model
+            .hosts
+            .missing(self.host_first, self.rows)
+            .into_iter()
+            .map(Request::Hosts)
+            .collect()
+    }
+
+    /// Opens the Alerts page on alert `id` (a `scribe://alert/<id>` link from a notification).
+    /// An alert not listed yet is selected when it arrives.
+    pub fn open_alert(&mut self, id: u64) -> Vec<Request> {
+        let requests = self.go(Page::Alerts);
+        self.pending_alert = Some(id);
+        if !self.select_pending_alert() {
+            self.say(Message::info(format!(
+                "alert {id} is not among the alerts listed yet"
+            )));
+        }
+        requests
+    }
+
+    /// Selects the pending linked alert if it is listed; true when it was.
+    fn select_pending_alert(&mut self) -> bool {
+        let Some(id) = self.pending_alert else {
+            return false;
+        };
+        match self.model.alerts.iter().position(|a| a.id == id) {
+            Some(i) => {
+                self.alert_selected = i;
+                self.pending_alert = None;
+                self.model.mark_dirty();
+                true
+            }
+            None => false,
+        }
+    }
+
     // -------------------------------------------------------------------------------- screen
 
     /// The screen at the clock's time.
@@ -839,7 +1029,7 @@ impl Ui {
                 label: Self::page_label(p),
                 active: *p == self.page,
                 section: match p {
-                    Page::Hosts | Page::Alerts | Page::Programs => Section::Main,
+                    Page::Overview | Page::Hosts | Page::Alerts | Page::Programs => Section::Main,
                     Page::Module(_) => Section::Modules,
                     Page::Keys | Page::Settings => Section::More,
                 },
@@ -881,6 +1071,7 @@ impl Ui {
             banners,
             status_bar,
             key_line: KeyLine { items: key_items },
+            tray: view::tray(&self.model),
         }
     }
 
@@ -891,10 +1082,23 @@ impl Ui {
                 .map_or(now_ms, |d| d.as_millis() as i64)
         });
         match &self.page {
-            Page::Keys => PageView::Keys(view::keys_page(tabs, &|k| self.current(k), &self.access)),
-            Page::Hosts => match &self.detail {
-                Some(name) => PageView::HostDetail(self.detail_view(name, data_ms)),
-                None => PageView::Hosts(self.hosts_view(data_ms)),
+            Page::Keys => PageView::Keys(view::keys_page(
+                tabs,
+                &|k| self.current(k),
+                &self.access,
+                self.flavor == Flavor::Terminal,
+            )),
+            Page::Overview => PageView::Overview(view::overview_page(&self.model, data_ms)),
+            Page::Hosts => match (&self.detail, self.flavor) {
+                (Some(name), Flavor::Desktop) => {
+                    let mut page = self.hosts_view(data_ms);
+                    page.detail = Some(Box::new(self.detail_view(name, data_ms)));
+                    PageView::Hosts(page)
+                }
+                (Some(name), Flavor::Terminal) => {
+                    PageView::HostDetail(self.detail_view(name, data_ms))
+                }
+                (None, _) => PageView::Hosts(self.hosts_view(data_ms)),
             },
             Page::Alerts => {
                 let rows: Vec<_> = self
@@ -990,6 +1194,7 @@ impl Ui {
             names: self.settings.names.clone(),
             empty,
             footer,
+            detail: None,
         }
     }
 

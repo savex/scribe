@@ -5,13 +5,23 @@
   import Window from "./lib/Window.svelte";
   import * as ipc from "./lib/ipc";
   import { scribeKey } from "./lib/keys";
-  import type { Screen } from "./lib/types";
+  import type { AppInfo, Screen } from "./lib/types";
 
   let current = $state<Screen | null>(null);
+  let info = $state<AppInfo | null>(null);
   let rows = 0;
 
   const draw = (s: Screen) => (current = s);
   const send = (p: Promise<Screen>) => p.then(draw).catch((e) => console.error(e));
+  const readInfo = (p: Promise<AppInfo>) => p.then((i) => (info = i)).catch((e) => console.error(e));
+
+  // The Settings page shows start at login as the OS has it: read again each time it opens.
+  let onSettings = false;
+  $effect(() => {
+    const now = current?.page.page === "settings";
+    if (now && !onSettings) readInfo(ipc.appInfo());
+    onSettings = now;
+  });
 
   onMount(() => {
     const unlisten = ipc.onScreen(draw);
@@ -40,9 +50,12 @@
 {#if current}
   <Window
     screen={current}
+    {info}
     onkey={(k) => send(ipc.key(k))}
     onrow={(i) => send(ipc.clickRow(i))}
+    oncontrol={(name) => send(ipc.control(name))}
     onexport={() => send(ipc.exportData())}
+    onautostart={(on) => readInfo(ipc.setAutostart(on))}
     {onrows}
   />
 {:else}

@@ -41,6 +41,7 @@ pub fn daemon(scenario: &Scenario) -> Daemon {
         alerts: scenario.alerts.clone(),
         processes: scenario.processes.clone().unwrap_or_default(),
         config: scenario.config.clone(),
+        host_hours: scenario.host_hours.clone(),
         reachable: !scenario.refuses_connections,
     }
 }
@@ -59,8 +60,17 @@ pub fn ui_for(name: &str, clock: &FakeClock) -> (Ui, Scenario) {
     ui_with(name, clock, Access::Allowed)
 }
 
-/// [`ui_for`] with another access to control calls.
+/// [`ui_for`] with another access to control calls, on the Hosts page (the desktop starts on
+/// the Overview; most tests are about the host list).
 pub fn ui_with(name: &str, clock: &FakeClock, access: Access) -> (Ui, Scenario) {
+    let (mut ui, scenario) = started(name, clock, access);
+    let reads = ui.go(Page::Hosts);
+    serve(&mut ui, &scenario, reads);
+    (ui, scenario)
+}
+
+/// A desktop `Ui` for scenario `name` as it starts (on the Overview).
+pub fn started(name: &str, clock: &FakeClock, access: Access) -> (Ui, Scenario) {
     let scenario = Scenario::named(&repo(), name).unwrap();
     let mut ui = Ui::new(
         Flavor::Desktop,
@@ -97,6 +107,7 @@ fn every_scenario_gives_every_page() {
             let tag = matches!(
                 (&screen.page, page),
                 (PageView::Keys(_), Page::Keys)
+                    | (PageView::Overview(_), Page::Overview)
                     | (PageView::Hosts(_), Page::Hosts)
                     | (PageView::Alerts(_), Page::Alerts)
                     | (PageView::Programs(_), Page::Programs)
@@ -158,7 +169,7 @@ fn typical_summary_pages_and_status_bar() {
             .iter()
             .map(|t| t.label.as_str())
             .collect::<Vec<_>>(),
-        ["Keys", "Hosts", "Alerts", "Programs", "Url", "Settings"]
+        ["Keys", "Overview", "Hosts", "Alerts", "Programs", "Url", "Settings"]
     );
 
     let PageView::Hosts(hosts) = &screen.page else {

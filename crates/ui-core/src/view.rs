@@ -29,6 +29,8 @@ pub struct Screen {
     pub banners: Vec<Banner>,
     pub status_bar: StatusBar,
     pub key_line: KeyLine,
+    /// The tray / menu-bar popover (desktop; the TUI ignores it).
+    pub tray: Tray,
 }
 
 // ------------------------------------------------------------------------------------- summary
@@ -591,6 +593,7 @@ pub struct KeyItem {
 #[serde(tag = "page", rename_all = "snake_case")]
 pub enum PageView {
     Keys(KeysPage),
+    Overview(OverviewPage),
     Hosts(HostsPage),
     HostDetail(HostDetail),
     Alerts(AlertsPage),
@@ -617,7 +620,12 @@ pub struct SwitchRow {
 }
 
 /// The fixed key help of the Keys page.
-pub fn keys_page(tabs: &[Tab], current: &dyn Fn(SwitchKey) -> String, access: &Access) -> KeysPage {
+pub fn keys_page(
+    tabs: &[Tab],
+    current: &dyn Fn(SwitchKey) -> String,
+    access: &Access,
+    quits: bool,
+) -> KeysPage {
     let mut keys = vec![
         ("j k ↑ ↓".into(), "move · PgUp PgDn Home End".into()),
         (
@@ -632,8 +640,10 @@ pub fn keys_page(tabs: &[Tab], current: &dyn Fn(SwitchKey) -> String, access: &A
         ),
         ("/".into(), "search hosts by name".into()),
         ("? F1".into(), "this page".into()),
-        ("q".into(), "quit".into()),
     ];
+    if quits {
+        keys.push(("q".into(), "quit".into()));
+    }
     if let Some(why) = access.refusal() {
         keys.push(("control".into(), format!("read only: {why}")));
     } else if let Some(by) = access.elevation() {
@@ -698,6 +708,9 @@ pub struct HostsPage {
     /// What an empty list says.
     pub empty: Option<String>,
     pub footer: String,
+    /// The open host's details (desktop: a drawer beside the list; the TUI shows
+    /// [`PageView::HostDetail`] instead).
+    pub detail: Option<Box<HostDetail>>,
 }
 
 pub fn security(h: &pb::Host) -> String {
@@ -1019,5 +1032,237 @@ pub fn settings_page(model: &Model, access: &Access, now_ms: i64) -> SettingsPag
         daemon_version: status.map(|s| s.daemon_version.clone()).unwrap_or_default(),
         api_version: status.map_or(0, |s| s.api_version),
         control: access.refusal().map(str::to_owned),
+    }
+}
+
+// ------------------------------------------------------------------------------------ overview
+
+/// A figure of the Overview's top row.
+#[derive(Debug, Clone, Serialize)]
+pub struct Kpi {
+    pub label: String,
+    pub value: String,
+    /// How to colour the value: `ok`, `warn`, `error` or empty.
+    pub tone: String,
+}
+
+/// A line of the Overview's daemon card.
+#[derive(Debug, Clone, Serialize)]
+pub struct CardRow {
+    pub label: String,
+    pub value: String,
+    /// `ok`, `warn`, `error`, `accent` or empty.
+    pub tone: String,
+}
+
+/// The desktop's Overview (ui-spec 5): figures, connections per hour, busiest hosts, latest
+/// alerts and the daemon card.
+#[derive(Debug, Clone, Serialize)]
+pub struct OverviewPage {
+    pub kpis: Vec<Kpi>,
+    /// Every host's connections per hour over the last 24 hours; `None` while it loads or when
+    /// this scribed can't add hosts up (older than the desktop app).
+    pub chart: Option<Chart>,
+    /// Most connections first; a click opens the host (row index into this list).
+    pub busiest: Vec<HostRow>,
+    pub latest_alerts: Vec<AlertRow>,
+    pub daemon: Vec<CardRow>,
+    /// Nothing recorded yet: what to say instead of empty cards.
+    pub first_launch: Option<String>,
+}
+
+/// Alerts the Overview lists.
+pub const LATEST_ALERTS: usize = 4;
+
+pub fn overview_page(model: &Model, now_ms: i64) -> OverviewPage {
+    let status = model.status();
+    let counters = status.and_then(|s| s.counters).unwrap_or_default();
+    let hibernating = status.is_some_and(|s| s.run_state == "hibernating");
+    let open = model.alerts.iter().filter(|a| !a.acknowledged).count() as u64;
+    let counts = model.host_counts;
+    let show = |n: Option<u64>| n.map_or(UNKNOWN.to_owned(), format::number);
+    let kpi = |label: &str, value: String, tone: &str| Kpi {
+        label: label.into(),
+        value,
+        tone: tone.into(),
+    };
+    let kpis = vec![
+        kpi(
+            "Connections",
+            status.map_or(UNKNOWN.into(), |_| format::number(counters.flows)),
+            "",
+        ),
+        kpi(
+            "Per second",
+            if hibernating {
+                "0".into()
+            } else {
+                format::rate(counters.flows_per_s)
+            },
+            "",
+        ),
+        kpi("Hosts", show(counts.map(|c| c.total)), ""),
+        kpi(
+            "New hosts",
+            show(counts.map(|c| c.new)),
+            if counts.is_some_and(|c| c.new > 0) {
+                "warn"
+            } else {
+                ""
+            },
+        ),
+        kpi(
+            "Open alerts",
+            format::number(open),
+            if open > 0 { "error" } else { "ok" },
+        ),
+    ];
+    let chart = model.overview_hours.as_ref().map(|h| {
+        let values = hourly(h, 24, now_ms);
+        let total: u64 = values.iter().sum();
+        Chart {
+            window: "24h".into(),
+            sparkline: format::sparkline(&values),
+            values,
+            total: format::number(total),
+        }
+    });
+    let busiest = model
+        .busiest
+        .as_deref()
+        .unwrap_or_default()
+        .iter()
+        .enumerate()
+        .map(|(i, h)| host_row(model, h, i as u64, false, now_ms))
+        .collect();
+    let latest_alerts = model
+        .alerts
+        .iter()
+        .take(LATEST_ALERTS)
+        .map(|a| alert_row(a, now_ms, false))
+        .collect();
+    let mut daemon = Vec::new();
+    let row = |label: &str, value: String, tone: &str| CardRow {
+        label: label.into(),
+        value,
+        tone: tone.into(),
+    };
+    if let Some(s) = status {
+        daemon.push(row(
+            "State",
+            s.run_state.clone(),
+            if hibernating { "accent" } else { "ok" },
+        ));
+        daemon.push(row("Mode", s.mode.clone(), ""));
+        let sensor = s.sensor.clone().unwrap_or_default();
+        let attribution = sensor.attribution.as_ref().and_then(|a| {
+            let all = a.attributed + a.missed;
+            (all > 0).then(|| format::percent(a.attributed as f64 / all as f64))
+        });
+        daemon.push(row(
+            "Sensor",
+            match attribution {
+                Some(a) => format!("{} · {a} attributed", sensor.name),
+                None => sensor.name.clone(),
+            },
+            if sensor.health == "ok" { "" } else { "warn" },
+        ));
+        let storage = s.storage.clone().unwrap_or_default();
+        for t in storage.state.iter().chain(storage.sinks.iter()) {
+            let name = if t.name.is_empty() { "state" } else { &t.name };
+            daemon.push(row(
+                &format!("{name} ({})", t.kind),
+                t.health.clone(),
+                if t.health == "ok" { "ok" } else { "warn" },
+            ));
+        }
+        daemon.push(row("Up", format::uptime(s.uptime_s), ""));
+        daemon.push(row("Version", s.daemon_version.clone(), ""));
+    }
+    let nothing = counters.flows == 0 && counts.is_none_or(|c| c.total == 0);
+    let first_launch = (status.is_some() && nothing).then(|| {
+        if status.is_some_and(|s| s.mode == "learn") {
+            "scribe is learning this computer's traffic: hosts appear as programs connect, and in \
+             learn mode every new host joins the baseline without an alert. Switch to caution \
+             (m) when the list looks complete."
+                .to_owned()
+        } else {
+            "nothing recorded yet: hosts appear here as programs connect".to_owned()
+        }
+    });
+    OverviewPage {
+        kpis,
+        chart,
+        busiest,
+        latest_alerts,
+        daemon,
+        first_launch,
+    }
+}
+
+// ---------------------------------------------------------------------------------------- tray
+
+/// The tray / menu-bar popover and icon (ui-spec 4 *Tray*).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Tray {
+    /// The icon: `recording`, `hibernating`, `degraded` or `unreachable`.
+    pub state: String,
+    /// The pill's text, e.g. `recording` or `not running`.
+    pub label: String,
+    pub mode: String,
+    /// Connections since scribed started (`counters.flows`), formatted.
+    pub connections: String,
+    pub open_alerts: u64,
+    /// The newest unacknowledged alert: host and reason.
+    pub latest: Option<(String, String)>,
+    pub hibernating: bool,
+    /// One line when scribed can't be reached.
+    pub detail: Option<String>,
+}
+
+pub fn tray(model: &Model) -> Tray {
+    let connected = model.conn.is_connected();
+    let status = model.status().filter(|_| connected);
+    let Some(s) = status else {
+        let detail = match &model.conn {
+            ConnState::VersionMismatch { .. } => {
+                "scribed and this app speak different API versions"
+            }
+            ConnState::Refused { .. } => "scribed's socket refused this user",
+            ConnState::Connecting { .. } => "connecting to scribed…",
+            _ => "can't reach scribed",
+        };
+        return Tray {
+            state: "unreachable".into(),
+            label: "not running".into(),
+            mode: UNKNOWN.into(),
+            connections: UNKNOWN.into(),
+            open_alerts: 0,
+            latest: None,
+            hibernating: false,
+            detail: Some(detail.into()),
+        };
+    };
+    let hibernating = s.run_state == "hibernating";
+    let degraded = !s.critical.is_empty();
+    let (state, label) = if hibernating {
+        ("hibernating", "hibernating")
+    } else if degraded {
+        ("degraded", "degraded")
+    } else {
+        ("recording", "recording")
+    };
+    let open: Vec<&pb::Alert> = model.alerts.iter().filter(|a| !a.acknowledged).collect();
+    Tray {
+        state: state.into(),
+        label: label.into(),
+        mode: s.mode.clone(),
+        connections: format::number(s.counters.map_or(0, |c| c.flows)),
+        open_alerts: open.len() as u64,
+        latest: open
+            .first()
+            .map(|a| (alert_host(a).to_owned(), a.reason.clone())),
+        hibernating,
+        detail: None,
     }
 }

@@ -9,7 +9,7 @@
 //! right (a password prompt, so only in a GUI session) and sends it with the call. On Windows a
 //! control call needs an elevated terminal (UAC) or the admin group.
 
-use scribe_api::elevation::Elevation;
+pub use scribe_api::elevation::Elevation;
 use serde::Serialize;
 
 /// The polkit policy the packages install (Linux): without it polkit doesn't know the action.

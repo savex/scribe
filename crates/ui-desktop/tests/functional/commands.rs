@@ -97,7 +97,8 @@ struct Session {
     _dir: tempfile::TempDir,
 }
 
-/// The desktop session against the `typical` scenario, connected and with its host rows read.
+/// The desktop session against the `typical` scenario, connected, on the Hosts page (it starts
+/// on the Overview) with its host rows read.
 async fn typical() -> Session {
     let dir = scribe_test_support::tempdir().unwrap();
     let socket = endpoint(dir.path());
@@ -115,11 +116,22 @@ async fn typical() -> Session {
         Access::Allowed,
         pushed.push(),
     );
-    pushed
+    let started = pushed
         .wait(0, Some(&clock), |s| {
             s.status_bar.connected
                 && s.summary.is_some()
-                && matches!(&s.page, PageView::Hosts(h) if h.rows.iter().all(Option::is_some) && !h.rows.is_empty())
+                && matches!(&s.page, PageView::Overview(o) if !o.busiest.is_empty() && o.chart.is_some())
+        })
+        .await;
+    assert!(started
+        .tabs
+        .iter()
+        .any(|t| t.active && t.label == "Overview"));
+    let after = pushed.count();
+    desktop.key("3");
+    pushed
+        .wait(after, Some(&clock), |s| {
+            matches!(&s.page, PageView::Hosts(h) if h.rows.iter().all(Option::is_some) && !h.rows.is_empty())
         })
         .await;
     Session {
@@ -161,7 +173,10 @@ async fn the_screen_has_the_summary_navigation_status_bar_and_key_line() {
             .map(|t| t.label.as_str())
             .collect()
     };
-    assert_eq!(in_section(Section::Main), ["Hosts", "Alerts", "Programs"]);
+    assert_eq!(
+        in_section(Section::Main),
+        ["Overview", "Hosts", "Alerts", "Programs"]
+    );
     assert!(!in_section(Section::Modules).is_empty());
     assert_eq!(in_section(Section::More), ["Keys", "Settings"]);
     assert_eq!(screen.tabs.iter().filter(|t| t.active).count(), 1);
@@ -273,18 +288,15 @@ async fn page_keys_rows_and_clicks_drive_the_page() {
     assert_eq!(hosts(&screen).selected, 1);
     let screen = s.desktop.key("ArrowDown");
     assert_eq!(hosts(&screen).selected, 2);
-    // A click on the selected row opens it, as Enter does.
+    // A click on the selected row opens it, as Enter does: a drawer beside the list.
     let screen = s.desktop.click_row(2);
-    assert!(
-        matches!(screen.page, PageView::HostDetail(_)),
-        "{:?}",
-        screen.page
-    );
+    assert!(hosts(&screen).detail.is_some(), "{:?}", screen.page);
     let screen = s.desktop.key("Escape");
-    assert!(matches!(screen.page, PageView::Hosts(_)));
+    assert!(hosts(&screen).detail.is_none());
 
-    // Digits open pages (1 is Keys, then Hosts, Alerts); ? the keys; unknown keys change nothing.
-    let screen = s.desktop.key("3");
+    // Digits open pages (1 Keys, 2 Overview, 3 Hosts, 4 Alerts); ? the keys; unknown keys
+    // change nothing.
+    let screen = s.desktop.key("4");
     assert!(matches!(screen.page, PageView::Alerts(_)));
     let screen = s.desktop.key("?");
     assert!(matches!(screen.page, PageView::Keys(_)));
@@ -309,7 +321,7 @@ async fn page_keys_rows_and_clicks_drive_the_page() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_streamed_alert_is_pushed() {
     let s = typical().await;
-    s.desktop.key("3");
+    s.desktop.key("4");
     tokio::time::timeout(WAIT, async {
         while s.server.watchers() == 0 {
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -356,4 +368,67 @@ async fn export_is_written_by_the_app_to_the_chosen_path() {
     let json: serde_json::Value = serde_json::from_str(&text).unwrap();
     assert!(json["hosts"].is_array(), "{json}");
     assert!(screen.status_bar.message.is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn links_open_an_alert_or_a_host_and_anything_else_changes_nothing() {
+    let s = typical().await;
+    let screen = s.desktop.open_link("scribe://alert/1");
+    let PageView::Alerts(page) = &screen.page else {
+        panic!("{:?}", screen.page)
+    };
+    assert_eq!(page.rows[page.selected.unwrap()].id, 1);
+    let after = s.pushed.count();
+    let screen = s.desktop.open_link("scribe://host/PLAIN.example.com/");
+    let page = hosts(&screen);
+    assert_eq!(
+        page.detail.as_ref().map(|d| d.name.as_str()),
+        Some("plain.example.com")
+    );
+    let selected = page.rows.iter().flatten().find(|r| r.selected);
+    assert_eq!(
+        selected.map(|r| r.name.as_str()),
+        Some("plain.example.com"),
+        "the list selects the linked host"
+    );
+    // The drawer's chart comes after the link: wait for it, so nothing changes under the checks.
+    s.pushed
+        .wait(after, Some(&s.clock), |sc| {
+            matches!(&sc.page, PageView::Hosts(p) if p.detail.as_ref().is_some_and(|d| d.chart.is_some()))
+        })
+        .await;
+    let before = serde_json::to_value(s.desktop.screen().page).unwrap();
+    for bad in [
+        "https://example.com/",
+        "scribe://alert/1?x=2",
+        "scribe://settings/reset",
+        "scribe://host/a%2Fb",
+    ] {
+        let screen = s.desktop.open_link(bad);
+        assert_eq!(
+            serde_json::to_value(&screen.page).unwrap(),
+            before,
+            "{bad} changed the page"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tray_pause_button_hibernates_scribed_for_an_hour() {
+    let s = typical().await;
+    let after = s.pushed.count();
+    s.desktop.control("pause_hour");
+    let screen = s
+        .pushed
+        .wait(after, Some(&s.clock), |sc| sc.tray.hibernating)
+        .await;
+    assert_eq!(screen.tray.state, "hibernating");
+    assert_eq!(
+        s.server.scenario().status.run_state,
+        "hibernating",
+        "the mock was asked to hibernate"
+    );
+    // An unknown button name does nothing.
+    let screen = s.desktop.control("format_disk");
+    assert!(screen.tray.hibernating);
 }

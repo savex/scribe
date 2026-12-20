@@ -344,6 +344,60 @@ written on quit; dark mode (the Mac's setting) only. The mode switch went the st
 (Authorization Services prompt, not answered). The Keys page still lists `q quit`, which the
 desktop ignores (step 5).
 
+**Step 5 (code done 2026-12-19; partly checked by hand).** Checked by hand on macOS against
+`scribe-mock-api` (a debug `.app`): the Overview, the drawer from a busiest host, Settings, the url
+module page, `scribe://host/…` and `scribe://alert/…` from `open` (the window comes back on the
+page), the tray icon (degraded for `typical`, tooltip `scribe: degraded`), the popover under the
+icon on a second monitor, *Pause 1 h* (scribed's answer in the status bar: against the user-run
+mock the macOS authorization is withheld, as step 3 means), *Open scribe*, closing to the tray.
+Fixes that came of it: a link selects the host's row; About shows scribe's version rather than the
+shell's stale one; the popover is placed with the scale of the monitor holding the icon (it landed
+far off on a second monitor) and takes the first click (`accept_first_mouse`: a tray click
+doesn't make the app active on macOS); a shorter popover with square corners. Not checked by hand:
+the tray's right-click menu (an automated right-click showed nothing; to try with a real one),
+start at login, Linux and Windows. The mock's hourly counts are fixed in 2023, so against the real clock the charts are
+empty; the fixtures use the scenario's fixed time. Pages and states:
+- **Overview** is the desktop's start page (the TUI keeps Hosts and its summary): five figures
+  (connections, hosts, new, open alerts, sent), connections per hour over the last 24 h for every
+  host, the five busiest hosts (a click opens the drawer), the four latest alerts and a daemon card;
+  the first-launch text when nothing is recorded. Read every 30 s at most (`OVERVIEW_EVERY`).
+  API addition (additive, `API_VERSION` stays 1): `ListHostHours` with an empty `host` adds every
+  host's buckets up per hour (SQLite, Postgres, the fake store, the conformance case
+  `hourly_buckets_add_up`, the mock server, INT); an older scribed answers *host required*, and the
+  Overview then says it has no hourly counts.
+- **Hosts** opens a host in a drawer beside the list (`HostsPage.detail`); the terminal keeps its
+  host-detail page. **Module pages** show state, health, budget, drops, the module's details and
+  conditions (its own lists are step 6). **Settings**: the config as scribed reads it (read only,
+  secrets as `<set>`), mode (the `m` switch), *Hibernate for 1 hour* / *Wake up*, *Reset
+  counters* and *Clear caches* (a second click confirms), *Reload config*, export, start at login,
+  About. The Keys page lists no `q` on the desktop.
+- **Controls** from buttons go through `Ui::control` (`pause_hour`, `wakeup`, `reset_counters`,
+  `reset_caches`, `reload_config`), the same actions and elevation as the keys.
+- **Tray** (`Screen.tray`): the icon shows recording / hibernating / degraded / not reachable
+  (four PNGs from `scripts/ui/gen-tray-icons.py`); a left click shows the popover (window `tray`,
+  `tray.html`: state, mode, connections, open alerts, the latest one, *Open scribe*, *Pause 1 h* /
+  *Wake up*), hidden when it loses focus; the menu has *Open scribe* and *Quit scribe*. Closing
+  the window keeps the app in the tray.
+- **Links**: `scribe://alert/<id>` and `scribe://host/<name>` (tauri-plugin-deep-link, with
+  single-instance so a second start hands its link over); `parse_link` is strict and a link only
+  opens a page. `scribe notify` puts `scribe://alert/<id>` on each alert's notification and, on
+  Linux, opens it (`xdg-open`) when the notification is clicked. **Gap:** notify-rust has no click
+  action on macOS and Windows, so there a click opens nothing yet (a follow-up, with packaging in
+  step 8, which also registers the scheme in the installers).
+- **Start at login** (tauri-plugin-autostart): off by default, per user, `scribe-desktop --tray`
+  (starts hidden in the tray).
+- **Windows `runas`**: when the user may not make a control call, `scribe-ui-core` (`uac`) runs
+  the `scribe.exe` next to the app elevated (`ShellExecuteExW` `runas`, the matching `scribe`
+  command with `--socket`) and waits; cancelling the UAC prompt is *cancelled*. Actions with no CLI
+  form say *use an elevated terminal*. Checked by unit tests only (no Windows run yet).
+- **Navigation guard** (`navigation_allowed`): the web views may load only the app's own pages.
+
+The tray, deep-link, single-instance and autostart plugins need Rust 1.90, below the app's 1.94.
+Tests: `scribe-ui-core` functional `desktop` (8) and `uac` (3), `scribe-ui-desktop` links,
+navigation and controls, ten view-model fixtures (`typical` is the Overview; `hosts`,
+`host-drawer`, `alerts`, `programs`, `settings`, `module-url`, `daemon-down`, `hibernating`,
+`first-launch`), Vitest `pages.test.ts` (Overview, drawer, module, Settings, tray popover).
+
 ## 9. Risks
 
 | Risk | Mitigation |

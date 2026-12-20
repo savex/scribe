@@ -234,6 +234,7 @@ message Process {
 }
 
 message ListHostHoursRequest {
+  // Empty for every host's hours added up (the buckets then name no host).
   string host = 1;
   // From the hour holding this time on; absent for the last 24 hours.
   optional int64 since_ms = 2;

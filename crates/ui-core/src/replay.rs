@@ -24,6 +24,10 @@ pub struct Daemon {
     pub alerts: Vec<pb::Alert>,
     pub processes: Vec<pb::Process>,
     pub config: pb::ConfigReply,
+    /// Hourly counters per host: what an empty host (every host added up, the Overview) is
+    /// answered from. A named host's chart is made up (one connection more each hour back), as
+    /// the TUI's expected screens were drawn with.
+    pub host_hours: Vec<pb::HostHours>,
     /// `false`: nothing answers on the socket.
     pub reachable: bool,
 }
@@ -67,6 +71,16 @@ impl Daemon {
                     total: Some(self.processes.len() as u64),
                     items: self.processes.clone(),
                 })),
+                Request::HostHours(r) if r.host.is_empty() => {
+                    ui.event(Event::HostHours(self.all_hours(r.since_ms)))
+                }
+                Request::Busiest => {
+                    ui.event(Event::Busiest(self.hosts_page(&pb::ListHostsRequest {
+                        sort: "connections".into(),
+                        limit: crate::driver::BUSIEST,
+                        ..Default::default()
+                    })))
+                }
                 Request::HostHours(r) => ui.event(Event::HostHours(pb::HostHours {
                     items: (0..24)
                         .map(|h| pb::HostHour {
@@ -81,6 +95,30 @@ impl Daemon {
                 _ => vec![],
             };
             requests.extend(more);
+        }
+    }
+
+    /// Every host's hours added up per hour from the hour holding `since_ms` on.
+    pub fn all_hours(&self, since_ms: Option<i64>) -> pb::HostHours {
+        let from = since_ms.map_or(i64::MIN, |ms| ms - ms.rem_euclid(3_600_000));
+        let mut items: Vec<pb::HostHour> = Vec::new();
+        for b in self.host_hours.iter().flat_map(|h| &h.items) {
+            if b.hour_ms < from {
+                continue;
+            }
+            match items.iter_mut().find(|x| x.hour_ms == b.hour_ms) {
+                Some(x) => {
+                    x.conn_count += b.conn_count;
+                    x.req_count += b.req_count;
+                    x.bytes_out += b.bytes_out;
+                }
+                None => items.push(*b),
+            }
+        }
+        items.sort_by_key(|b| b.hour_ms);
+        pb::HostHours {
+            host: String::new(),
+            items,
         }
     }
 

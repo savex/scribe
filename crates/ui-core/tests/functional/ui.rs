@@ -328,9 +328,12 @@ fn host_details_search_and_baseline_keys() {
     let reads = ui.key(Key::Enter);
     assert!(matches!(&reads[..], [Request::HostHours(h)] if h.host == "api.example.com"));
     serve(&mut ui, &scenario, reads);
-    let PageView::HostDetail(d) = ui.screen().page else {
+    // The desktop draws the details as a drawer beside the list.
+    let PageView::Hosts(page) = ui.screen().page else {
         panic!()
     };
+    assert!(!page.rows.is_empty(), "the list stays beside the drawer");
+    let d = page.detail.expect("the drawer");
     assert!(d.found && d.on_list);
     assert_eq!(d.programs, ["/usr/bin/curl", "/usr/lib/firefox/firefox"]);
     let chart = d.chart.unwrap();
@@ -346,7 +349,7 @@ fn host_details_search_and_baseline_keys() {
         }]
     );
     ui.key(Key::Esc);
-    assert!(matches!(ui.screen().page, PageView::Hosts(_)));
+    assert!(matches!(ui.screen().page, PageView::Hosts(p) if p.detail.is_none()));
 
     ui.key(Key::Char('/'));
     for c in "docs".chars() {
@@ -370,9 +373,11 @@ fn host_details_search_and_baseline_keys() {
 #[test]
 fn pages_by_number_keys_and_quit() {
     let (mut ui, _, _) = typical();
-    ui.key(Key::Char('3'));
+    ui.key(Key::Char('2'));
+    assert_eq!(ui.page(), &Page::Overview, "the desktop's second page");
+    ui.key(Key::Char('4'));
     assert_eq!(ui.page(), &Page::Alerts);
-    ui.key(Key::Char('5'));
+    ui.key(Key::Char('6'));
     assert_eq!(ui.page(), &Page::Module("url".into()));
     ui.key(Key::F1);
     assert_eq!(ui.page(), &Page::Keys);
@@ -381,6 +386,10 @@ fn pages_by_number_keys_and_quit() {
     };
     assert_eq!(keys.switches.len(), 10);
     assert_eq!(keys.switches[0].current, "caution");
+    assert!(
+        !keys.keys.iter().any(|(k, _)| k == "q"),
+        "the desktop's Keys page has no quit"
+    );
     ui.key(Key::Char('9'));
     assert_eq!(ui.page(), &Page::Keys, "no ninth page");
     ui.key(Key::Char('q'));
@@ -392,9 +401,22 @@ fn pages_by_number_keys_and_quit() {
         ViewSettings::default(),
         Access::Unknown,
     );
+    assert_eq!(
+        terminal.page(),
+        &Page::Hosts,
+        "the terminal starts on the hosts"
+    );
+    let PageView::Keys(keys) = ({
+        terminal.go(Page::Keys);
+        terminal.screen().page
+    }) else {
+        panic!()
+    };
+    assert!(keys.keys.iter().any(|(k, _)| k == "q"));
     terminal.key(Key::Char('q'));
     assert!(terminal.quit_requested());
     assert!(!terminal.pages().contains(&Page::Settings));
+    assert!(!terminal.pages().contains(&Page::Overview));
 }
 
 #[test]

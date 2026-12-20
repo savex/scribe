@@ -47,6 +47,12 @@ fn notification_text_names_the_host_process_url_and_ack_command() {
     );
     assert_eq!(reason_title("url.secret_in_query"), "url.secret_in_query");
     assert_eq!(summary(4, 10).title, "scribe: 4 more alerts");
+    // A click opens the alert in the desktop app; a summary opens nothing.
+    assert_eq!(
+        notification(&bare).link.as_deref(),
+        Some("scribe://alert/8")
+    );
+    assert_eq!(summary(4, 10).link, None);
 }
 
 /// Reports shown notifications, and skipped alerts as `skipped <id>`, in the order they happen.
@@ -60,6 +66,7 @@ impl Notifier for Fake {
         let _ = self.0.send(Notification {
             title: format!("skipped {}", alert.id),
             body: String::new(),
+            link: None,
         });
     }
 }

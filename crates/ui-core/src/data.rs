@@ -136,6 +136,15 @@ impl HostWindow {
             .and_then(|p| p.get((index - offset) as usize))
     }
 
+    /// The row of the loaded host named `name`.
+    pub fn position(&self, name: &str) -> Option<u64> {
+        self.pages.iter().find_map(|(offset, page)| {
+            page.iter()
+                .position(|h| h.name == name)
+                .map(|i| offset + i as u64)
+        })
+    }
+
     /// Rows `first .. first + rows` that exist (`None` while their page loads).
     pub fn rows(&self, first: u64, rows: u64) -> Vec<Option<&pb::Host>> {
         let end = self.total.map_or(first + rows, |t| (first + rows).min(t));
@@ -180,7 +189,10 @@ pub enum Event {
     Hosts(pb::ListHostsRequest, pb::HostPage),
     HostCounts(HostCounts),
     Processes(pb::ProcessPage),
+    /// A host's hourly counters; an empty host is every host added up (the Overview chart).
     HostHours(pb::HostHours),
+    /// The busiest hosts (most connections first), for the Overview.
+    Busiest(pb::HostPage),
     Config(pb::ConfigReply),
     Modules(pb::ModuleList),
     /// An action's outcome: its message for the status bar, and what it changed.
@@ -216,6 +228,10 @@ pub struct Model {
     pub processes: Option<pb::ProcessPage>,
     /// The detail page's host and its hourly counters.
     pub host_hours: Option<pb::HostHours>,
+    /// Every host's hourly counters added up (the desktop's Overview chart).
+    pub overview_hours: Option<pb::HostHours>,
+    /// The hosts with the most connections (the desktop's Overview).
+    pub busiest: Option<Vec<pb::Host>>,
     pub config: Option<pb::ConfigReply>,
     pub modules: Vec<pb::Module>,
     /// Messages from the driver, waiting for the status bar.
@@ -237,6 +253,8 @@ impl Default for Model {
             host_counts: None,
             processes: None,
             host_hours: None,
+            overview_hours: None,
+            busiest: None,
             config: None,
             modules: Vec::new(),
             messages: Vec::new(),
@@ -324,7 +342,9 @@ impl Model {
             }
             Event::HostCounts(counts) => self.host_counts = Some(counts),
             Event::Processes(page) => self.processes = Some(page),
+            Event::HostHours(hours) if hours.host.is_empty() => self.overview_hours = Some(hours),
             Event::HostHours(hours) => self.host_hours = Some(hours),
+            Event::Busiest(page) => self.busiest = Some(page.items),
             Event::Config(config) => self.config = Some(config),
             Event::Modules(list) => self.modules = list.items,
             Event::Done(outcome) => {
