@@ -1,0 +1,8 @@
+finished
+samples   289, every 5 (virtual) min; latest virtual 24.0 h, 2026-12-20T01:15:28Z
+memory    first 17.0 MiB, lowest 17.0, highest 32.0, latest 32.0
+heap      first 5.0 MiB, highest 8.9, latest 8.9 (Rust allocations; SQLite's own are not counted)
+files     first 17, highest 19, latest 19
+data      2114 MiB; spool files now 0, most 0
+NFR-5     on track
+--- report

@@ -92,3 +92,16 @@ comparison with the profile.
 - `old-policy-x14/`: the policy before `f21209a`, 14 h in 60 min (700/s), as calibration. Traffic
   within 1 %; memory within 15 % of the real soak for 8 hours, then higher (+24 % at hour 12);
   live heap 38.3 → 43.9 MiB. Fails NFR-5, like the real soak.
+
+## 2026-12-19-soak-linux
+
+The real-time 24 h soak that met NFR-5: `scripts/soak.sh start` (50/s for 24 h) on the Linux PC
+(Ubuntu 24.04.5, kernel 6.8, i9-14900KF, NVMe), 2026-12-19T01:15Z to 2026-12-20T01:15Z, a build
+of main from 2026-12-19 (with the dedupe fix `f21209a` and fixed-size `scribe-load` samples).
+
+| File | What |
+|---|---|
+| `samples.csv` | 289 rows, every 5 min: real time, hours, resident memory, live heap and its peak (KiB), open files, data size, spool files |
+| `result.txt` | `scribe-load`'s report at the end (rate, flows by kind, stored, CPU, memory, heap, lag, disk) |
+| `status.txt` | `soak.sh status` after the end, with the NFR-5 verdict |
+

@@ -35,6 +35,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- Phase 14 done: the real-time 24 h soak on the Linux PC met NFR-5 (50 new flows/s, 4.32 M flows,
+  none lost, 1.6 % of one core, resident memory +5.1 % and live heap +1 % second to last quarter,
+  open files and spool flat); its samples and report in `workfiles/loadtests/2026-12-19-soak-linux`;
+  milestone M3 complete; 11.5–18 person-days remaining with buffer (load-test.md, plan, status).
 - Docs: ui-spec step 5 notes, security review, test list (FUN-UI10), conventions, plan and status
   (phase 16 ~55%, 14–22 person-days remaining with buffer).
 - UI tests workflow: the desktop job installs `libayatana-appindicator3-dev` for the tray icon.

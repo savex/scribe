@@ -237,6 +237,20 @@ below asked for: 1.2–1.4 % without kperf, as in the build container.
    (`workfiles/loadtests/2026-12-15-dedupe-fix`). At 14 h the rise had slowed to about 1.5–2 MiB/h, partly
    `scribe-load`'s own sample lists (6 MiB, doubling at 18 h); they are now fixed-size (lags in a
    1 ms histogram, at most 4,096 memory samples). The soak needs a rerun with both fixes.
+   **Rerun done, NFR-5 met (2026-12-19/20, real time on the Linux PC,**
+   [loadtests/2026-12-19-soak-linux](loadtests/README.md)**):** 50 new flows/s for 24 h (0 late
+   ticks), 4,320,000 flows stored and none lost (934,451 hosts, 425,801 alerts), 1.6 % of one core
+   (NFR-2), lag to the database p50 132 ms / p99 254 ms / max 434 ms. Resident memory, median of
+   the second against the last quarter: 29.05 → 30.52 MiB (+5.1 %, within 10 %); live Rust heap
+   8.20 → 8.28 MiB (+1 %); open files 19 from hour 1 to the end; spool always empty; events.db
+   1.8 GiB, state.db 296 MiB. Resident memory doesn't creep but steps: from 17 MiB at the start to
+   27 MiB in the first hour, then +2.6 MiB at about 7 h, +1.4 MiB at 14 h and +1.4 MiB at 23 h,
+   flat between, while the Rust heap stays flat. The steps are outside the Rust heap (most likely
+   SQLite's own allocations or the C allocator keeping freed memory as the databases grow; not
+   confirmed). At that pace it would be about 4 MiB a day, well inside NFR-5 and the 100 MB
+   target; a longer run, or an explicit SQLite `cache_size`, would show whether it levels off
+   (optional). The report's "first quarter 26.4 → last quarter 30.5 MiB" includes the first hour's
+   climb to steady state, which the NFR-5 check leaves out.
 6. Time-squeezed soak (below): a 24 h soak in about an hour, checked against the real soak's
    profile hour by hour.
 
