@@ -7,16 +7,18 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
-use scribe_ui_core::format;
+use scribe_ui_core::format::{self, Severity};
 use scribe_ui_core::view::{
-    AlertRow, AlertsPage, Banner, HostDetail, HostsPage, KeysPage, ModulePage, OverviewPage,
-    PageView, ProgramsPage, Screen, SettingsPage, StatusBar, Summary, Tone,
+    AlertRow, AlertsPage, Banner, Column, HostDetail, HostsPage, KeysPage, ModulePage,
+    OverviewPage, PageView, ProgramsPage, Screen, SettingsPage, StatusBar, Summary, Tone,
 };
 
 /// Terminals narrower than this lose the flags column (ui-spec 3).
 pub const NARROW: u16 = 80;
 /// Terminals shorter than this get a 2-line summary.
 pub const SHORT: u16 = 24;
+/// Polls the trend lines show: the summary's after `new/s` and the lists' trend column.
+pub const TREND_CELLS: usize = 10;
 
 /// How to draw: colours (off for `NO_COLOR`) and block characters (off for `--ascii`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,6 +75,16 @@ impl Look {
         Style::default().add_modifier(Modifier::REVERSED)
     }
 
+    /// A summary item past its limit (ui-spec 2.6 item 5): yellow and underlined for a warning,
+    /// red and bold for an error, so it still shows with `NO_COLOR`; `normal` otherwise.
+    fn tone(self, severity: Severity, normal: Style) -> Style {
+        match severity {
+            Severity::Normal => normal,
+            Severity::Warning => self.warn().add_modifier(Modifier::UNDERLINED),
+            Severity::Error => self.error().add_modifier(Modifier::BOLD),
+        }
+    }
+
     /// Text as this terminal can show it: block and line characters become ASCII with `--ascii`.
     pub fn text(self, s: &str) -> String {
         if !self.ascii {
@@ -95,6 +107,8 @@ impl Look {
                 '…' => '~',
                 '→' => '>',
                 '←' => '<',
+                '▼' => 'v',
+                '▲' => '^',
                 '↑' => '^',
                 '↓' => 'v',
                 '✓' => '+',
@@ -271,6 +285,19 @@ fn short_label(label: &str) -> &str {
     }
 }
 
+/// The last [`TREND_CELLS`] of a trend's values as a sparkline (scaled to what is shown).
+fn trend_cells(values: &[u64], look: Look) -> String {
+    let tail = &values[values.len().saturating_sub(TREND_CELLS)..];
+    if tail.is_empty() {
+        return String::new();
+    }
+    if look.ascii {
+        format::sparkline_with(tail, &format::ASCII_BARS)
+    } else {
+        format::sparkline(tail)
+    }
+}
+
 fn summary_lines(s: &Summary, look: Look, short: bool) -> Vec<Line<'static>> {
     let h = &s.header;
     let mode_style = match h.mode.as_str() {
@@ -345,22 +372,25 @@ fn summary_lines(s: &Summary, look: Look, short: bool) -> Vec<Line<'static>> {
             ]),
         ];
     }
-    let flows = Line::from(vec![
+    let mut flows = vec![
         label("Flows:"),
+        plain(format!("{} total, {} new/s", f.total, f.new_per_s)),
+    ];
+    if f.new_trend_values.len() > 1 {
+        flows.push(Span::raw(" "));
+        flows.push(look.span(trend_cells(&f.new_trend_values, look), look.accent()));
+    }
+    flows.extend([
         plain(format!(
-            "{} total, {} new/s, {} payload/s, {} dns/s, ",
-            f.total, f.new_per_s, f.payloads_per_s, f.dns_per_s
+            ", {} payload/s, {} dns/s, ",
+            f.payloads_per_s, f.dns_per_s
         )),
-        look.span(
-            &f.dropped,
-            if f.dropped_critical {
-                look.error().add_modifier(Modifier::BOLD)
-            } else {
-                look.ok()
-            },
-        ),
-        plain(format!(" dropped, {} quic held", f.quic_held)),
+        look.span(&f.dropped, look.tone(f.dropped_tone, look.ok())),
+        plain(" dropped, ".into()),
+        look.span(&f.quic_held, look.tone(f.quic_tone, Style::default())),
+        plain(" quic held".into()),
     ]);
+    let flows = Line::from(flows);
     let hosts = Line::from(vec![
         label("Hosts:"),
         plain(format!("{} total, ", o.total)),
@@ -382,14 +412,7 @@ fn summary_lines(s: &Summary, look: Look, short: bool) -> Vec<Line<'static>> {
     let mut sensor_line = vec![
         label("Sensor:"),
         plain(format!("{} ", sensor.name)),
-        look.span(
-            &sensor.health,
-            if sensor.critical {
-                look.error()
-            } else {
-                look.ok()
-            },
-        ),
+        look.span(&sensor.health, look.tone(sensor.tone, look.ok())),
     ];
     if let Some(a) = &sensor.attribution {
         sensor_line.push(plain(format!(", {a} attributed")));
@@ -406,8 +429,10 @@ fn summary_lines(s: &Summary, look: Look, short: bool) -> Vec<Line<'static>> {
         if m.state == "running" {
             sensor_line.push(plain(m.id.clone()));
         } else {
-            let style = if m.critical { look.error() } else { look.dim() };
-            sensor_line.push(look.span(format!("{} {}", m.id, m.state), style));
+            sensor_line.push(look.span(
+                format!("{} {}", m.id, m.state),
+                look.tone(m.tone, look.dim()),
+            ));
         }
     }
     let mut store_line = vec![label("Store:")];
@@ -424,11 +449,7 @@ fn summary_lines(s: &Summary, look: Look, short: bool) -> Vec<Line<'static>> {
             &sink.name
         };
         store_line.push(plain(format!("{name} {} ", sink.kind)));
-        let style = if sink.critical {
-            look.warn()
-        } else {
-            look.ok()
-        };
+        let style = look.tone(sink.tone, look.ok());
         let mut health = sink.health.clone();
         if !sink.detail.is_empty() {
             health = format!("{health} ({})", sink.detail);
@@ -642,11 +663,30 @@ fn keys_page(p: &KeysPage, look: Look, width: usize, height: usize) -> Vec<Line<
     lines
 }
 
-/// Host list columns: name, conns, sent, last, security, flags (wide terminals only).
+/// Host list columns: name, conns, sent, last, security, then trend and flags on terminals of
+/// [`NARROW`] columns or more (ui-spec 3). Returns the name's width and whether the wide columns
+/// fit.
 fn host_columns(width: usize) -> (usize, bool) {
-    let flags = width >= NARROW as usize;
-    let fixed = 1 + 7 + 8 + 2 + 6 + 10 + if flags { 16 } else { 0 };
-    (width.saturating_sub(fixed).clamp(12, 50), flags)
+    let wide = width >= NARROW as usize;
+    let fixed = 1 + 9 + 9 + 2 + 6 + 10 + if wide { 11 + 16 } else { 0 };
+    (width.saturating_sub(fixed).clamp(12, 50), wide)
+}
+
+/// A column's header text from the view model (the sorted one carries its arrow).
+fn label<'a>(columns: &'a [Column], id: &str) -> &'a str {
+    columns
+        .iter()
+        .find(|c| c.id == id)
+        .map_or("", |c| c.label.as_str())
+}
+
+/// The first cell of a list row: `*` when marked (ui-spec 2.6 item 7).
+fn mark(marked: bool) -> &'static str {
+    if marked {
+        "*"
+    } else {
+        " "
+    }
 }
 
 fn hosts_page(
@@ -657,25 +697,20 @@ fn hosts_page(
     top: u16,
     areas: &mut Areas,
 ) -> Vec<Line<'static>> {
-    let (name_w, flags) = host_columns(width);
+    let (name_w, wide) = host_columns(width);
     areas.list_rows = list_room(height) as u64;
+    let col = |id: &str| label(&p.columns, id).to_owned();
     let mut header = format!(
         " {}{}{}  {}{}",
-        pad(
-            if p.names == "addresses" {
-                "address"
-            } else {
-                "host"
-            },
-            name_w
-        ),
-        lpad("conns", 7),
-        lpad("sent", 8),
-        pad("last", 6),
-        pad("security", 10),
+        pad(&col("name"), name_w),
+        lpad(&col("conns"), 9),
+        lpad(&col("sent"), 9),
+        pad(&col("last"), 6),
+        pad(&col("security"), 10),
     );
-    if flags {
-        header.push_str("flags");
+    if wide {
+        header.push_str(&pad(&col("trend"), 11));
+        header.push_str(&col("flags"));
     }
     let mut lines = vec![Line::from(look.span(header, look.dim()))];
     if let Some(empty) = &p.empty {
@@ -693,25 +728,40 @@ fn hosts_page(
             continue;
         };
         areas.rows.push((line_y, index));
+        let (conns, sent) = if p.per_second {
+            (&r.conns_rate, &r.sent_rate)
+        } else {
+            (&r.conns, &r.sent)
+        };
         let text = format!(
-            " {}{}{}  {}",
+            "{}{}{}  {}",
             pad(&r.name, name_w),
-            lpad(&r.conns, 7),
-            lpad(&r.sent, 8),
+            lpad(conns, 9),
+            lpad(sent, 9),
             pad(&r.last, 6)
         );
         let security = pad(&r.security, 10);
+        let trend = pad(&trend_cells(&r.trend_values, look), 11);
         let flag_text = pad(&r.flags.join(" "), 16);
         if r.selected {
-            let mut all = text + &security;
-            if flags {
+            let mut all = format!("{}{text}{security}", mark(r.marked));
+            if wide {
+                all.push_str(&trend);
                 all.push_str(&flag_text);
             }
             lines.push(Line::from(look.span(pad(&all, width), look.selected())));
             continue;
         }
         let mut spans = vec![
-            look.span(text, Style::default()),
+            look.span(mark(r.marked), look.accent().add_modifier(Modifier::BOLD)),
+            look.span(
+                text,
+                if r.marked {
+                    look.accent()
+                } else {
+                    Style::default()
+                },
+            ),
             look.span(
                 security,
                 if r.plaintext {
@@ -721,7 +771,8 @@ fn hosts_page(
                 },
             ),
         ];
-        if flags {
+        if wide {
+            spans.push(look.span(trend, look.accent()));
             let style = if r.alerted {
                 look.error()
             } else if r.new {
@@ -846,7 +897,8 @@ fn host_detail(p: &HostDetail, look: Look, width: usize) -> Vec<Line<'static>> {
 
 fn alert_text(a: &AlertRow, width: usize) -> String {
     let text = format!(
-        " {} {}{}{}{}{}{}",
+        "{}{} {}{}{}{}{}{}",
+        mark(a.marked),
         if a.acknowledged { "✓" } else { "!" },
         pad(&a.id.to_string(), 6),
         pad(&a.when, 6),
@@ -861,6 +913,8 @@ fn alert_text(a: &AlertRow, width: usize) -> String {
 fn alert_line(a: &AlertRow, look: Look, width: usize, selected: bool) -> Line<'static> {
     let style = if selected {
         look.selected()
+    } else if a.marked {
+        look.accent().add_modifier(Modifier::BOLD)
     } else if a.acknowledged {
         look.dim()
     } else {
@@ -935,15 +989,22 @@ fn programs_page(
     top: u16,
     areas: &mut Areas,
 ) -> Vec<Line<'static>> {
-    let path_w = width.saturating_sub(1 + 6 + 8 + 8 + 11 + 6).clamp(16, 60);
-    let header = format!(
-        " {}{}{}{}  {}last",
-        pad("program", path_w),
-        lpad("hosts", 6),
-        lpad("conns", 8),
-        lpad("sent", 8),
-        pad("new hosts", 11)
+    let wide = width >= NARROW as usize;
+    let fixed = 1 + 6 + 9 + 9 + 2 + 11 + 6 + if wide { 11 } else { 0 };
+    let path_w = width.saturating_sub(fixed).clamp(16, 60);
+    let col = |id: &str| label(&p.columns, id).to_owned();
+    let mut header = format!(
+        " {}{}{}{}  {}{}",
+        pad(&col("program"), path_w),
+        lpad(&col("hosts"), 6),
+        lpad(&col("conns"), 9),
+        lpad(&col("sent"), 9),
+        pad(&col("new"), 11),
+        pad(&col("last"), 6)
     );
+    if wide {
+        header.push_str(&col("trend"));
+    }
     let mut lines = vec![Line::from(look.span(header, look.dim()))];
     if p.loading {
         lines.push(Line::from(look.span("  loading…", look.dim())));
@@ -954,17 +1015,28 @@ fn programs_page(
     let first = scroll(p.selected.unwrap_or(0), room);
     for (i, r) in p.rows.iter().enumerate().skip(first).take(room) {
         areas.rows.push((top + lines.len() as u16, i as u64));
+        let (conns, sent) = if p.per_second {
+            (&r.conns_rate, &r.sent_rate)
+        } else {
+            (&r.conns, &r.sent)
+        };
         let text = format!(
             " {}{}{}{}  ",
             pad(&r.path, path_w),
             lpad(&r.hosts, 6),
-            lpad(&r.conns, 8),
-            lpad(&r.sent, 8)
+            lpad(conns, 9),
+            lpad(sent, 9)
         );
         let new = pad(if r.has_new { &r.new_hosts } else { "" }, 11);
+        let last = pad(&r.last, 6);
+        let trend = if wide {
+            trend_cells(&r.trend_values, look)
+        } else {
+            String::new()
+        };
         if r.selected {
             lines.push(Line::from(look.span(
-                pad(&format!("{text}{new}{}", r.last), width),
+                pad(&format!("{text}{new}{last}{trend}"), width),
                 look.selected(),
             )));
             continue;
@@ -972,12 +1044,16 @@ fn programs_page(
         lines.push(Line::from(vec![
             look.span(text, Style::default()),
             look.span(new, look.warn()),
-            look.span(&r.last, Style::default()),
+            look.span(last, Style::default()),
+            look.span(trend, look.accent()),
         ]));
     }
     let mut footer = String::new();
     if let Some(total) = p.total {
         footer.push_str(&format!("{} programs · ", format::number(total)));
+    }
+    if let Some(path) = &p.following {
+        footer.push_str(&format!("following {} (F) · ", format::program_name(path)));
     }
     footer.push_str(&p.footer);
     with_footer(lines, footer_line(&footer, width, look), height)

@@ -15,11 +15,17 @@
     "flows": {
       "total": "18,342",
       "new_per_s": "2.4",
+      "new_trend": "",
+      "new_trend_values": [
+        24
+      ],
       "payloads_per_s": "0.0",
       "dns_per_s": "0.0",
       "dropped": "0",
       "dropped_critical": false,
-      "quic_held": "0"
+      "dropped_tone": "normal",
+      "quic_held": "0",
+      "quic_tone": "normal"
     },
     "hosts": {
       "total": "5",
@@ -34,7 +40,8 @@
       "name": "linux-ebpf",
       "health": "ok",
       "attribution": null,
-      "critical": false
+      "critical": false,
+      "tone": "normal"
     },
     "store": {
       "state": {
@@ -42,7 +49,9 @@
         "kind": "sqlite",
         "health": "ok",
         "detail": "",
-        "critical": false
+        "critical": false,
+        "tone": "normal",
+        "spooled": null
       },
       "sinks": [
         {
@@ -50,21 +59,26 @@
           "kind": "sqlite",
           "health": "ok",
           "detail": "",
-          "critical": false
+          "critical": false,
+          "tone": "normal",
+          "spooled": null
         },
         {
           "name": "central",
           "kind": "postgres",
           "health": "degraded",
           "detail": "spooling: 1,204 events",
-          "critical": true
+          "critical": true,
+          "tone": "warning",
+          "spooled": "1,204"
         }
       ],
       "modules": [
         {
           "id": "url",
           "state": "running",
-          "critical": false
+          "critical": false,
+          "tone": "normal"
         }
       ]
     },
@@ -134,6 +148,7 @@
   "banners": [],
   "status_bar": {
     "pending": [],
+    "confirm": null,
     "message": null,
     "critical": [
       "sink_spooling: central: spooling 1,204 events"
@@ -193,6 +208,21 @@
       {
         "key": "h",
         "label": "Hiber",
+        "active": false
+      },
+      {
+        "key": "d",
+        "label": "PerSec",
+        "active": false
+      },
+      {
+        "key": "x",
+        "label": "Active",
+        "active": false
+      },
+      {
+        "key": "F",
+        "label": "Follow",
         "active": false
       }
     ]

@@ -1,0 +1,267 @@
+{
+  "summary": {
+    "header": {
+      "version": "0.1.0",
+      "clock": "09:00:00",
+      "uptime": "1d 0:00",
+      "run_state": "running",
+      "run_detail": "",
+      "mode": "caution",
+      "profile": "",
+      "refresh": "2s",
+      "frozen": false,
+      "learn_left": null
+    },
+    "flows": {
+      "total": "18,342",
+      "new_per_s": "2.4",
+      "new_trend": "",
+      "new_trend_values": [
+        24
+      ],
+      "payloads_per_s": "0.0",
+      "dns_per_s": "0.0",
+      "dropped": "0",
+      "dropped_critical": false,
+      "dropped_tone": "normal",
+      "quic_held": "0",
+      "quic_tone": "normal"
+    },
+    "hosts": {
+      "total": "5",
+      "new": "3",
+      "plaintext": "2",
+      "unresolved": "1",
+      "alerts_open": "1",
+      "alerts_acked": "1",
+      "alerts_critical": true
+    },
+    "sensor": {
+      "name": "linux-ebpf",
+      "health": "ok",
+      "attribution": null,
+      "critical": false,
+      "tone": "normal"
+    },
+    "store": {
+      "state": {
+        "name": "",
+        "kind": "sqlite",
+        "health": "ok",
+        "detail": "",
+        "critical": false,
+        "tone": "normal",
+        "spooled": null
+      },
+      "sinks": [
+        {
+          "name": "local-history",
+          "kind": "sqlite",
+          "health": "ok",
+          "detail": "",
+          "critical": false,
+          "tone": "normal",
+          "spooled": null
+        },
+        {
+          "name": "central",
+          "kind": "postgres",
+          "health": "degraded",
+          "detail": "spooling: 1,204 events",
+          "critical": true,
+          "tone": "warning",
+          "spooled": "1,204"
+        }
+      ],
+      "modules": [
+        {
+          "id": "url",
+          "state": "running",
+          "critical": false,
+          "tone": "normal"
+        }
+      ]
+    },
+    "critical": [
+      {
+        "kind": "sink_spooling",
+        "detail": "central: spooling 1,204 events"
+      }
+    ]
+  },
+  "tabs": [
+    {
+      "key": "1",
+      "label": "Keys",
+      "active": false,
+      "section": "more"
+    },
+    {
+      "key": "2",
+      "label": "Overview",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "3",
+      "label": "Hosts",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "4",
+      "label": "Alerts",
+      "active": true,
+      "section": "main"
+    },
+    {
+      "key": "5",
+      "label": "Programs",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "6",
+      "label": "Url",
+      "active": false,
+      "section": "modules"
+    },
+    {
+      "key": "7",
+      "label": "Settings",
+      "active": false,
+      "section": "more"
+    }
+  ],
+  "page": {
+    "page": "alerts",
+    "rows": [
+      {
+        "id": 2,
+        "acknowledged": false,
+        "when": "2m",
+        "host": "198.51.100.7",
+        "reason": "raw_ip",
+        "score": "80",
+        "process": "/opt/agent/bin/agent",
+        "note": null,
+        "selected": false,
+        "marked": true
+      },
+      {
+        "id": 1,
+        "acknowledged": true,
+        "when": "50m",
+        "host": "plain.example.com",
+        "reason": "plaintext",
+        "score": "60",
+        "process": "/usr/bin/apt",
+        "note": "http://plain.example.com/debian/dists/stable/InRelease?id=<redacted>",
+        "selected": true,
+        "marked": true
+      }
+    ],
+    "selected": 1,
+    "open": 1,
+    "acknowledged": 1,
+    "total": 2,
+    "marked": 2,
+    "empty": null,
+    "footer": "2 marked: a acknowledge · b add their hosts to the baseline · U unmark"
+  },
+  "banners": [],
+  "status_bar": {
+    "pending": [],
+    "confirm": "acknowledge 1 alert marked? (1 audited call)  a or Enter: yes · Esc: no",
+    "message": null,
+    "critical": [
+      "sink_spooling: central: spooling 1,204 events"
+    ],
+    "connection": "connected · /var/run/scribe/api.sock",
+    "connected": true,
+    "text": "acknowledge 1 alert marked? (1 audited call)  a or Enter: yes · Esc: no",
+    "tone": "countdown"
+  },
+  "key_line": {
+    "items": [
+      {
+        "key": "1",
+        "label": "Keys",
+        "active": false
+      },
+      {
+        "key": "2",
+        "label": "Overview",
+        "active": false
+      },
+      {
+        "key": "3",
+        "label": "Hosts",
+        "active": false
+      },
+      {
+        "key": "4",
+        "label": "Alerts",
+        "active": true
+      },
+      {
+        "key": "5",
+        "label": "Programs",
+        "active": false
+      },
+      {
+        "key": "6",
+        "label": "Url",
+        "active": false
+      },
+      {
+        "key": "7",
+        "label": "Settings",
+        "active": false
+      },
+      {
+        "key": "m",
+        "label": "Mode",
+        "active": false
+      },
+      {
+        "key": "i",
+        "label": "Intvl",
+        "active": false
+      },
+      {
+        "key": "h",
+        "label": "Hiber",
+        "active": false
+      },
+      {
+        "key": "d",
+        "label": "PerSec",
+        "active": false
+      },
+      {
+        "key": "x",
+        "label": "Active",
+        "active": false
+      },
+      {
+        "key": "F",
+        "label": "Follow",
+        "active": false
+      }
+    ]
+  },
+  "tray": {
+    "state": "degraded",
+    "label": "degraded",
+    "mode": "caution",
+    "connections": "18,342",
+    "open_alerts": 1,
+    "latest": [
+      "198.51.100.7",
+      "raw_ip"
+    ],
+    "hibernating": false,
+    "detail": null
+  }
+}

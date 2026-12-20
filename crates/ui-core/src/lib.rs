@@ -10,6 +10,8 @@
 //!   gate that coalesces bursts.
 //! - [`view`]: the view models (`serde::Serialize`) of the summary, status bar, key line and
 //!   pages; [`format`] makes their strings.
+//! - [`live`]: rates, activity and trend lines from the totals of polls in a row, and sorting
+//!   on the client (ui-spec 2.6 tier A).
 //! - [`switch`]: the switch state machine (3 s countdown, cycle, Enter, Esc), driven by a
 //!   [`scribe_core::Clock`].
 //! - [`action`]: acknowledge, baseline, mode, hibernate, reset, export, module controls; each
@@ -30,6 +32,7 @@ pub mod conn;
 pub mod data;
 pub mod driver;
 pub mod format;
+pub mod live;
 pub mod replay;
 pub mod settings;
 pub mod switch;

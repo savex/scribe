@@ -16,6 +16,12 @@ pub struct ViewSettings {
     pub sort: String,
     pub filter: String,
     pub names: String,
+    /// `totals` or `per second` (ui-spec 2.6 item 1).
+    pub rates: String,
+    /// `all` or `active` (2.6 item 2).
+    pub active: String,
+    /// The sort runs the other way (`r`, 2.6 item 4): fewest, oldest or Z first.
+    pub reverse: bool,
     /// Not remembered: a UI always starts live.
     #[serde(skip)]
     pub freeze: String,
@@ -29,6 +35,9 @@ impl Default for ViewSettings {
             sort: "last seen".into(),
             filter: "all".into(),
             names: "names".into(),
+            rates: "totals".into(),
+            active: "all".into(),
+            reverse: false,
             freeze: "live".into(),
         }
     }
@@ -45,6 +54,8 @@ impl ViewSettings {
             SwitchKey::Filter,
             SwitchKey::Names,
             SwitchKey::Freeze,
+            SwitchKey::Rates,
+            SwitchKey::Active,
         ] {
             let value = self.get(key).unwrap_or_default().to_owned();
             if !key.values().contains(&value.as_str()) {
@@ -63,6 +74,8 @@ impl ViewSettings {
             SwitchKey::Filter => &self.filter,
             SwitchKey::Names => &self.names,
             SwitchKey::Freeze => &self.freeze,
+            SwitchKey::Rates => &self.rates,
+            SwitchKey::Active => &self.active,
             _ => return None,
         })
     }
@@ -76,6 +89,8 @@ impl ViewSettings {
             SwitchKey::Filter => &mut self.filter,
             SwitchKey::Names => &mut self.names,
             SwitchKey::Freeze => &mut self.freeze,
+            SwitchKey::Rates => &mut self.rates,
+            SwitchKey::Active => &mut self.active,
             _ => return,
         };
         *field = value.to_owned();
@@ -93,6 +108,16 @@ impl ViewSettings {
 
     pub fn frozen(&self) -> bool {
         self.freeze == "frozen"
+    }
+
+    /// Lists show per-second rates instead of totals.
+    pub fn per_second(&self) -> bool {
+        self.rates == "per second"
+    }
+
+    /// Lists hide rows with nothing since the last refresh.
+    pub fn active_only(&self) -> bool {
+        self.active == "active"
     }
 
     pub fn addresses(&self) -> bool {

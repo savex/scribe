@@ -53,6 +53,7 @@
     {info}
     onkey={(k) => send(ipc.key(k))}
     onrow={(i) => send(ipc.clickRow(i))}
+    onsort={(v) => send(ipc.sort(v))}
     oncontrol={(name) => send(ipc.control(name))}
     onexport={() => send(ipc.exportData())}
     onautostart={(on) => readInfo(ipc.setAutostart(on))}

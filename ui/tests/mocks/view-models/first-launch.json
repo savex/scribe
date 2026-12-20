@@ -15,11 +15,17 @@
     "flows": {
       "total": "0",
       "new_per_s": "0.0",
+      "new_trend": "",
+      "new_trend_values": [
+        0
+      ],
       "payloads_per_s": "0.0",
       "dns_per_s": "0.0",
       "dropped": "0",
       "dropped_critical": false,
-      "quic_held": "0"
+      "dropped_tone": "normal",
+      "quic_held": "0",
+      "quic_tone": "normal"
     },
     "hosts": {
       "total": "0",
@@ -34,7 +40,8 @@
       "name": "pcap",
       "health": "ok",
       "attribution": null,
-      "critical": false
+      "critical": false,
+      "tone": "normal"
     },
     "store": {
       "state": {
@@ -42,14 +49,17 @@
         "kind": "sqlite",
         "health": "ok",
         "detail": "",
-        "critical": false
+        "critical": false,
+        "tone": "normal",
+        "spooled": null
       },
       "sinks": [],
       "modules": [
         {
           "id": "url",
           "state": "running",
-          "critical": false
+          "critical": false,
+          "tone": "normal"
         }
       ]
     },
@@ -203,6 +213,7 @@
   ],
   "status_bar": {
     "pending": [],
+    "confirm": null,
     "message": null,
     "critical": [],
     "connection": "connected · /var/run/scribe/api.sock",
@@ -260,6 +271,21 @@
       {
         "key": "h",
         "label": "Hiber",
+        "active": false
+      },
+      {
+        "key": "d",
+        "label": "PerSec",
+        "active": false
+      },
+      {
+        "key": "x",
+        "label": "Active",
+        "active": false
+      },
+      {
+        "key": "F",
+        "label": "Follow",
         "active": false
       }
     ]

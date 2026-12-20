@@ -133,3 +133,12 @@ body.popover #app { height: auto; }
 .tray .hd { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .tray .latest { font-size: 12px; margin: 8px 0 0; }
 .tray p { font-size: 13px; margin: 0; }
+
+/* Phase 16 step 5b: live view (ui-spec 2.6 tier A): sortable headers, marks, trend lines. */
+th .th { border: 0; padding: 0; border-radius: 0; color: inherit; font: inherit; }
+th .th:hover { background: transparent; color: var(--text); text-decoration: underline; }
+th .th.sorted { color: var(--text); font-weight: 500; }
+th.num .th { width: 100%; text-align: right; }
+th.mark, td.mark { width: 18px; padding: 0 0 0 6px; color: var(--accent); }
+tr.marked td { color: var(--accent); }
+td.trend, .topinfo .trend { font-family: var(--mono); letter-spacing: -1px; }

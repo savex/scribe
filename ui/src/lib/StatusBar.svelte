@@ -9,7 +9,9 @@
 
 <div class="status tone-{bar.tone}" role="status" aria-live="polite">
   <span class="msg">
-    {#if bar.pending.length > 0}
+    {#if bar.confirm}
+      {bar.text}
+    {:else if bar.pending.length > 0}
       {#each bar.pending as p (p.key)}
         <span class="cd" data-switch={p.key}>
           {p.label} {p.from} → <b>{p.to}</b> in {Math.ceil(p.ms_left / 1000)} s
@@ -20,7 +22,10 @@
       {bar.text}
     {/if}
   </span>
-  {#if bar.pending.length > 0}
+  {#if bar.confirm}
+    <button type="button" tabindex="-1" onmousedown={(e) => e.preventDefault()} onclick={() => onkey("Enter")}>Yes ⏎</button>
+    <button type="button" tabindex="-1" onmousedown={(e) => e.preventDefault()} onclick={() => onkey("Escape")}>No esc</button>
+  {:else if bar.pending.length > 0}
     <button type="button" tabindex="-1" onmousedown={(e) => e.preventDefault()} onclick={() => onkey("Enter")}>Apply now ⏎</button>
     <button type="button" tabindex="-1" onmousedown={(e) => e.preventDefault()} onclick={() => onkey("Escape")}>Cancel esc</button>
   {/if}

@@ -5,12 +5,12 @@ Sensor: linux-ebpf ok  Mods: url
 Store:  state sqlite ok · local-history sqlite ok · central postgres degraded (spooling: 1,204 event
  1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
 ────────────────────────────────────────────────────────────────────────────────────────────────────
- program                                                      hosts   conns    sent  new hosts  last
- /usr/bin/curl                                                    1   1,400    6.5M             0s
- /usr/lib/firefox/firefox                                         2     133    513K  1          5m
- /usr/bin/apt                                                     1      12     20K             50m
- /opt/agent/bin/agent                                             1       4     64B  1          30s
- C:\Program Files\Example Corp\Example Application With Long…     1       1    517B  1          1m
+ program                                       hosts    conns     sent  new hosts  last▼ trend
+ /usr/bin/curl                                     1    1,400     6.5M             0s
+ /opt/agent/bin/agent                              1        4      64B  1          30s
+ C:\Program Files\Example Corp\Example Applic…     1        1     517B  1          1m
+ /usr/lib/firefox/firefox                          2      133     513K  1          5m
+ /usr/bin/apt                                      1       12      20K             50m
 
 
 
@@ -24,7 +24,7 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres degraded 
 
 
 
- 5 programs · from the per-process counters · Enter: hosts of this program
+ 5 programs · sorted by last seen (< > r) · Enter: hosts of this program · F follow
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ! sink_spooling: central: spooling 1,204 events               connected · /var/run/scribe/api.sock
-1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  qQuit
+1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

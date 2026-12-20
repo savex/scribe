@@ -6,19 +6,23 @@
   import HostDrawer from "./HostDrawer.svelte";
   import ModuleView from "./ModuleView.svelte";
   import SettingsView from "./SettingsView.svelte";
-  import type { AppInfo, PageView } from "./types";
+  import type { AppInfo, Column, PageView } from "./types";
 
   interface Props {
     page: PageView;
     info: AppInfo | null;
     onkey: (key: string) => void;
     onrow: (index: number) => void;
+    /** A click on a sortable column header (ui-spec 2.6 item 4). */
+    onsort: (value: string) => void;
     oncontrol: (name: string) => void;
     onexport: () => void;
     onautostart: (on: boolean) => void;
     onrows: (rows: number) => void;
   }
-  let { page, info, onkey, onrow, oncontrol, onexport, onautostart, onrows }: Props = $props();
+  let { page, info, onkey, onrow, onsort, oncontrol, onexport, onautostart, onrows }: Props = $props();
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  const ariaSort = (c: Column) => (c.sorted === "asc" ? "ascending" : c.sorted === "desc" ? "descending" : undefined);
 
   // Host rows that fit: the list's height over one row's (CSS --row, 30 px).
   const ROW = 30;
@@ -38,6 +42,25 @@
   };
 </script>
 
+<!-- A list's header from the view model: the sorted column carries its arrow, a click on a
+     sortable one sorts by it (the sorted one turns the order over). -->
+{#snippet head(columns: Column[])}
+  <thead>
+    <tr>
+      <th class="mark" aria-label="Marked"></th>
+      {#each columns as c (c.id)}
+        <th class:num={c.numeric} aria-sort={ariaSort(c)}>
+          {#if c.sort !== null}
+            {@const value = c.sort}
+            <button type="button" tabindex="-1" class="th" class:sorted={c.sorted !== null}
+              onmousedown={(e) => e.preventDefault()} onclick={() => onsort(value)}>{cap(c.label)}</button>
+          {:else}{cap(c.label)}{/if}
+        </th>
+      {/each}
+    </tr>
+  </thead>
+{/snippet}
+
 <!-- Rows are clicked with the mouse; the keyboard moves the selection through scribe's keys
      (j k ↑ ↓ Enter), so rows take no focus of their own. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -53,6 +76,9 @@
     <div class="listpane">
     <h2>
       Hosts{#if page.total !== null}<span class="pill p-mut">{page.total}</span>{/if}
+      {#if page.active_only}<span class="pill p-acc">active</span>{/if}
+      {#if page.marked > 0}<span class="pill p-acc">{page.marked} marked</span>{/if}
+      {#if page.following}<span class="pill p-acc">following {page.following}</span>{/if}
       {#if page.editing !== null}<span class="search">/ {page.editing}▏</span>{:else if page.search}<span class="search">“{page.search}”</span>{/if}
     </h2>
     <div class="list" bind:clientHeight={listHeight}>
@@ -62,23 +88,25 @@
         <p class="empty">no host list yet</p>
       {:else}
         <table>
-          <thead><tr><th>Host</th><th class="num">Conns</th><th class="num">Sent</th><th>Last</th><th>Security</th><th></th></tr></thead>
+          {@render head(page.columns)}
           <tbody>
             {#each page.rows as row, i (page.first + i)}
               {#if row}
-                <tr class="click" class:sel={row.selected} onclick={() => onrow(row.index)}>
+                <tr class="click" class:sel={row.selected} class:marked={row.marked} onclick={() => onrow(row.index)}>
+                  <td class="mark">{row.marked ? "●" : ""}</td>
                   <td>{row.name}</td>
-                  <td class="num">{row.conns}</td>
-                  <td class="num">{row.sent}</td>
+                  <td class="num">{page.per_second ? row.conns_rate : row.conns}</td>
+                  <td class="num">{page.per_second ? row.sent_rate : row.sent}</td>
                   <td>{row.last}</td>
                   <td class:c-err={row.plaintext}>{row.security}</td>
+                  <td class="trend c-acc">{row.trend}</td>
                   <td>
                     {#if row.new}<span class="pill p-warn">new</span>{/if}
                     {#if row.alerted}<span class="pill p-err">alert</span>{/if}
                   </td>
                 </tr>
               {:else}
-                <tr><td colspan="6" class="c-mut">…</td></tr>
+                <tr><td colspan={page.columns.length + 1} class="c-mut">…</td></tr>
               {/if}
             {/each}
           </tbody>
@@ -89,15 +117,16 @@
     </div>
     {#if page.detail}<HostDrawer d={page.detail} {onkey} />{/if}
   {:else if page.page === "alerts"}
-    <h2>Alerts<span class="pill p-err">{page.open} open</span><span class="pill p-mut">{page.acknowledged} acked</span></h2>
+    <h2>Alerts<span class="pill p-err">{page.open} open</span><span class="pill p-mut">{page.acknowledged} acked</span>{#if page.marked > 0}<span class="pill p-acc">{page.marked} marked</span>{/if}</h2>
     {#if page.empty}
       <p class="empty">{page.empty}</p>
     {:else}
       <table>
-        <thead><tr><th>When</th><th>Host</th><th>Reason</th><th>Process</th></tr></thead>
+        <thead><tr><th class="mark" aria-label="Marked"></th><th>When</th><th>Host</th><th>Reason</th><th>Process</th></tr></thead>
         <tbody>
           {#each page.rows as row, i (row.id)}
-            <tr class="click" class:sel={row.selected} class:acked={row.acknowledged} onclick={() => onrow(i)}>
+            <tr class="click" class:sel={row.selected} class:acked={row.acknowledged} class:marked={row.marked} onclick={() => onrow(i)}>
+              <td class="mark">{row.marked ? "●" : ""}</td>
               <td>{row.when}</td>
               <td>{row.acknowledged ? "✓ " : ""}{row.host}</td>
               <td><span class="pill {row.reason === 'plaintext' || row.reason === 'raw_ip' ? 'p-err' : 'p-warn'}">{row.reason}</span></td>
@@ -109,22 +138,25 @@
     {/if}
     <p class="foot">{page.footer}</p>
   {:else if page.page === "programs"}
-    <h2>Programs{#if page.total !== null}<span class="pill p-mut">{page.total}</span>{/if}</h2>
+    <h2>Programs{#if page.total !== null}<span class="pill p-mut">{page.total}</span>{/if}{#if page.active_only}<span class="pill p-acc">active</span>{/if}{#if page.following}<span class="pill p-acc">following</span>{/if}</h2>
     {#if page.loading}
       <p class="empty">loading…</p>
     {:else if page.empty}
       <p class="empty">{page.empty}</p>
     {:else}
       <table>
-        <thead><tr><th>Program</th><th class="num">Hosts</th><th class="num">Conns</th><th class="num">Sent</th><th>Last</th></tr></thead>
+        {@render head(page.columns)}
         <tbody>
           {#each page.rows as row, i (row.path)}
             <tr class="click" class:sel={row.selected} onclick={() => onrow(i)}>
+              <td class="mark"></td>
               <td title={row.path}>{row.name}</td>
               <td class="num">{row.hosts}</td>
-              <td class="num">{row.conns}</td>
-              <td class="num">{row.sent}</td>
+              <td class="num">{page.per_second ? row.conns_rate : row.conns}</td>
+              <td class="num">{page.per_second ? row.sent_rate : row.sent}</td>
+              <td class:c-warn={row.has_new}>{row.new_hosts}</td>
               <td>{row.last}</td>
+              <td class="trend c-acc">{row.trend}</td>
             </tr>
           {/each}
         </tbody>

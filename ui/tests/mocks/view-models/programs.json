@@ -15,11 +15,17 @@
     "flows": {
       "total": "18,342",
       "new_per_s": "2.4",
+      "new_trend": "",
+      "new_trend_values": [
+        24
+      ],
       "payloads_per_s": "0.0",
       "dns_per_s": "0.0",
       "dropped": "0",
       "dropped_critical": false,
-      "quic_held": "0"
+      "dropped_tone": "normal",
+      "quic_held": "0",
+      "quic_tone": "normal"
     },
     "hosts": {
       "total": "5",
@@ -34,7 +40,8 @@
       "name": "linux-ebpf",
       "health": "ok",
       "attribution": null,
-      "critical": false
+      "critical": false,
+      "tone": "normal"
     },
     "store": {
       "state": {
@@ -42,7 +49,9 @@
         "kind": "sqlite",
         "health": "ok",
         "detail": "",
-        "critical": false
+        "critical": false,
+        "tone": "normal",
+        "spooled": null
       },
       "sinks": [
         {
@@ -50,21 +59,26 @@
           "kind": "sqlite",
           "health": "ok",
           "detail": "",
-          "critical": false
+          "critical": false,
+          "tone": "normal",
+          "spooled": null
         },
         {
           "name": "central",
           "kind": "postgres",
           "health": "degraded",
           "detail": "spooling: 1,204 events",
-          "critical": true
+          "critical": true,
+          "tone": "warning",
+          "spooled": "1,204"
         }
       ],
       "modules": [
         {
           "id": "url",
           "state": "running",
-          "critical": false
+          "critical": false,
+          "tone": "normal"
         }
       ]
     },
@@ -121,46 +135,88 @@
   ],
   "page": {
     "page": "programs",
+    "columns": [
+      {
+        "id": "program",
+        "label": "program",
+        "sort": "name",
+        "sorted": null,
+        "numeric": false
+      },
+      {
+        "id": "hosts",
+        "label": "hosts",
+        "sort": null,
+        "sorted": null,
+        "numeric": true
+      },
+      {
+        "id": "conns",
+        "label": "conns",
+        "sort": "connections",
+        "sorted": null,
+        "numeric": true
+      },
+      {
+        "id": "sent",
+        "label": "sent",
+        "sort": "sent",
+        "sorted": null,
+        "numeric": true
+      },
+      {
+        "id": "new",
+        "label": "new hosts",
+        "sort": null,
+        "sorted": null,
+        "numeric": false
+      },
+      {
+        "id": "last",
+        "label": "last▼",
+        "sort": "last seen",
+        "sorted": "desc",
+        "numeric": false
+      },
+      {
+        "id": "trend",
+        "label": "trend",
+        "sort": null,
+        "sorted": null,
+        "numeric": false
+      }
+    ],
+    "per_second": false,
+    "active_only": false,
+    "following": null,
     "rows": [
       {
         "path": "/usr/bin/curl",
         "name": "curl",
         "hosts": "1",
         "conns": "1,400",
+        "conns_rate": "—",
         "sent": "6.5M",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": true,
         "new_hosts": "",
         "has_new": false,
         "last": "0s",
         "selected": true
       },
       {
-        "path": "/usr/lib/firefox/firefox",
-        "name": "firefox",
-        "hosts": "2",
-        "conns": "133",
-        "sent": "513K",
-        "new_hosts": "1",
-        "has_new": true,
-        "last": "5m",
-        "selected": false
-      },
-      {
-        "path": "/usr/bin/apt",
-        "name": "apt",
-        "hosts": "1",
-        "conns": "12",
-        "sent": "20K",
-        "new_hosts": "",
-        "has_new": false,
-        "last": "50m",
-        "selected": false
-      },
-      {
         "path": "/opt/agent/bin/agent",
         "name": "agent",
         "hosts": "1",
         "conns": "4",
+        "conns_rate": "—",
         "sent": "64B",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": false,
         "new_hosts": "1",
         "has_new": true,
         "last": "30s",
@@ -171,10 +227,47 @@
         "name": "example.exe",
         "hosts": "1",
         "conns": "1",
+        "conns_rate": "—",
         "sent": "517B",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": false,
         "new_hosts": "1",
         "has_new": true,
         "last": "1m",
+        "selected": false
+      },
+      {
+        "path": "/usr/lib/firefox/firefox",
+        "name": "firefox",
+        "hosts": "2",
+        "conns": "133",
+        "conns_rate": "—",
+        "sent": "513K",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": false,
+        "new_hosts": "1",
+        "has_new": true,
+        "last": "5m",
+        "selected": false
+      },
+      {
+        "path": "/usr/bin/apt",
+        "name": "apt",
+        "hosts": "1",
+        "conns": "12",
+        "conns_rate": "—",
+        "sent": "20K",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": false,
+        "new_hosts": "",
+        "has_new": false,
+        "last": "50m",
         "selected": false
       }
     ],
@@ -182,11 +275,12 @@
     "total": 5,
     "loading": false,
     "empty": null,
-    "footer": "from the per-process counters · Enter: hosts of this program"
+    "footer": "sorted by last seen (< > r) · Enter: hosts of this program · F follow"
   },
   "banners": [],
   "status_bar": {
     "pending": [],
+    "confirm": null,
     "message": null,
     "critical": [
       "sink_spooling: central: spooling 1,204 events"
@@ -246,6 +340,21 @@
       {
         "key": "h",
         "label": "Hiber",
+        "active": false
+      },
+      {
+        "key": "d",
+        "label": "PerSec",
+        "active": false
+      },
+      {
+        "key": "x",
+        "label": "Active",
+        "active": false
+      },
+      {
+        "key": "F",
+        "label": "Follow",
         "active": false
       }
     ]

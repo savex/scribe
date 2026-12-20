@@ -12,6 +12,7 @@
     "allow-key",
     "allow-click-row",
     "allow-set-rows",
+    "allow-sort",
     "allow-control",
     "allow-export",
     "allow-app-info",

@@ -4,6 +4,8 @@
 export type Section = "main" | "modules" | "more";
 export type Tone = "countdown" | "ok" | "info" | "warn" | "error" | "critical" | "quiet";
 export type Level = "ok" | "info" | "warn" | "error";
+/** A summary item against its limit (ui-spec 2.6 item 5). */
+export type Severity = "normal" | "warning" | "error";
 
 export interface Header {
   version: string;
@@ -21,11 +23,16 @@ export interface Header {
 export interface Flows {
   total: string;
   new_per_s: string;
+  /** New flows per second over the last polls (sparkline), and its values in tenths. */
+  new_trend: string;
+  new_trend_values: number[];
   payloads_per_s: string;
   dns_per_s: string;
   dropped: string;
   dropped_critical: boolean;
+  dropped_tone: Severity;
   quic_held: string;
+  quic_tone: Severity;
 }
 
 export interface Hosts {
@@ -43,6 +50,7 @@ export interface SensorLine {
   health: string;
   attribution: string | null;
   critical: boolean;
+  tone: Severity;
 }
 
 export interface Sink {
@@ -51,12 +59,15 @@ export interface Sink {
   health: string;
   detail: string;
   critical: boolean;
+  tone: Severity;
+  spooled: string | null;
 }
 
 export interface ModuleChip {
   id: string;
   state: string;
   critical: boolean;
+  tone: Severity;
 }
 
 export interface Summary {
@@ -91,6 +102,8 @@ export interface Pending {
 
 export interface StatusBar {
   pending: Pending[];
+  /** An action on marked rows waiting for its one confirmation. */
+  confirm: string | null;
   message: { level: Level; text: string } | null;
   critical: string[];
   connection: string;
@@ -108,12 +121,28 @@ export type Banner =
   | { banner: "first_launch"; text: string }
   | { banner: "module_failed"; modules: string[]; text: string };
 
+/** A list column's header (ui-spec 2.6 item 4). */
+export interface Column {
+  id: string;
+  label: string;
+  /** The sort value a click on it sets; null: not sortable. */
+  sort: string | null;
+  sorted: "asc" | "desc" | null;
+  numeric: boolean;
+}
+
 export interface HostRow {
   index: number;
   name: string;
   conns: string;
+  conns_rate: string;
   requests: string;
   sent: string;
+  sent_rate: string;
+  trend: string;
+  trend_values: number[];
+  active: boolean;
+  marked: boolean;
   last: string;
   security: string;
   flags: string[];
@@ -133,6 +162,7 @@ export interface AlertRow {
   process: string;
   note: string | null;
   selected: boolean;
+  marked: boolean;
 }
 
 export interface ProgramRow {
@@ -140,7 +170,12 @@ export interface ProgramRow {
   name: string;
   hosts: string;
   conns: string;
+  conns_rate: string;
   sent: string;
+  sent_rate: string;
+  trend: string;
+  trend_values: number[];
+  active: boolean;
   new_hosts: string;
   has_new: boolean;
   last: string;
@@ -201,6 +236,11 @@ export interface Condition {
 
 export interface HostsPage {
   page: "hosts";
+  columns: Column[];
+  per_second: boolean;
+  active_only: boolean;
+  marked: number;
+  following: string | null;
   rows: (HostRow | null)[];
   first: number;
   selected: number;
@@ -268,11 +308,16 @@ export type PageView =
       open: number;
       acknowledged: number;
       total: number;
+      marked: number;
       empty: string | null;
       footer: string;
     }
   | {
       page: "programs";
+      columns: Column[];
+      per_second: boolean;
+      active_only: boolean;
+      following: string | null;
       rows: ProgramRow[];
       selected: number | null;
       total: number | null;

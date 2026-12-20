@@ -136,6 +136,50 @@ impl Shot {
     fn text(&mut self) -> String {
         text_of(&self.draw().0)
     }
+
+    /// The refresh after `secs`: a status, then the page read again, as the driver does.
+    fn poll(&mut self, secs: u64) {
+        self.clock.advance(Duration::from_secs(secs));
+        let status = self.daemon.status.clone();
+        let reads = self.ui.event(scribe_ui_core::data::Event::Status(
+            Box::new(status),
+            self.now(),
+        ));
+        self.serve(reads);
+    }
+
+    /// Made-up traffic: hosts and programs get connections and bytes, new/s moves; `steps`
+    /// refreshes of two seconds each (ui-spec 2.6, the live view).
+    fn traffic(&mut self, steps: u64) {
+        for step in 1..=steps {
+            self.clock.advance(Duration::from_secs(2));
+            let now_ms = self
+                .now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as i64;
+            for (i, h) in self.daemon.hosts.iter_mut().enumerate() {
+                let i = i as u64;
+                if (step + i).is_multiple_of(2) {
+                    h.conn_count += 1 + (step * (i + 1)) % 5;
+                    h.bytes_out += 700 * (i + 1) * step;
+                    h.last_seen_ms = now_ms;
+                }
+            }
+            for (i, p) in self.daemon.processes.iter_mut().enumerate() {
+                if !(step + i as u64).is_multiple_of(3) {
+                    p.conns += 1 + step % 3;
+                    p.bytes_out += 1000 * step;
+                    p.last_seen_ms = now_ms;
+                }
+            }
+            if let Some(c) = self.daemon.status.counters.as_mut() {
+                c.flows_per_s = (step % 4) as f64 + 0.5;
+                c.flows += 10;
+            }
+            self.poll(0);
+        }
+    }
 }
 
 /// The buffer as lines of text, trailing spaces dropped.
@@ -194,6 +238,53 @@ fn every_screen() -> Vec<(String, String)> {
         search.key(Key::Char(c));
     }
     out.push(("many-hosts-search-typing.txt".into(), search.text()));
+    // The live view (ui-spec 2.6 tier A).
+    out.extend(live_screens());
+    out
+}
+
+/// Live view screens: totals with trend lines, per-second rates, active only, a reversed sort,
+/// followed and marked rows with the confirmation, the program list, small and ASCII terminals.
+fn live_screens() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut totals = Shot::new("typical");
+    totals.traffic(8);
+    out.push(("typical-live-totals.txt".into(), totals.text()));
+    totals.key(Key::Char('d'));
+    totals.key(Key::Enter);
+    out.push(("typical-live-per-second.txt".into(), totals.text()));
+    totals.key(Key::Char('x'));
+    totals.key(Key::Enter);
+    out.push(("typical-live-active.txt".into(), totals.text()));
+    // Programs are read on their page only: their rates and trends start there.
+    totals.go(Page::Programs);
+    totals.traffic(3);
+    out.push(("typical-live-programs.txt".into(), totals.text()));
+
+    let mut sorted = Shot::new("typical");
+    sorted.key(Key::Char('>'));
+    sorted.key(Key::Char('r'));
+    out.push(("typical-sort-reversed.txt".into(), sorted.text()));
+
+    let mut marks = Shot::new("typical");
+    marks.key(Key::Char(' '));
+    marks.key(Key::Char(' '));
+    marks.key(Key::Char('b'));
+    out.push(("typical-marks-confirm.txt".into(), marks.text()));
+
+    let mut narrow = Shot::sized("typical", 72, 30);
+    narrow.traffic(4);
+    narrow.key(Key::Char('d'));
+    narrow.key(Key::Enter);
+    out.push(("typical-live-narrow-72x30.txt".into(), narrow.text()));
+    let mut short = Shot::sized("typical", 100, 20);
+    short.traffic(4);
+    out.push(("typical-live-short-100x20.txt".into(), short.text()));
+    let mut ascii = Shot::new("typical");
+    ascii.look.ascii = true;
+    ascii.traffic(6);
+    ascii.key(Key::Char('>'));
+    out.push(("typical-live-ascii.txt".into(), ascii.text()));
     out
 }
 
@@ -272,7 +363,7 @@ fn the_typical_screen_has_its_parts_where_the_mockup_has_them() {
     );
     assert!(lines[29].contains("qQuit"), "{}", lines[29]);
     assert!(
-        lines[26].contains("5 hosts · sorted by last seen (s)"),
+        lines[26].contains("5 hosts · sorted by last seen (s < > r)"),
         "{}",
         lines[26]
     );
@@ -505,4 +596,81 @@ fn a_page_switch_and_its_countdown_show_in_the_status_bar() {
         text.lines().nth(28).unwrap().contains("filter: all → new"),
         "{text}"
     );
+}
+
+#[test]
+fn live_view_screens_fit_and_stay_ascii_with_ascii() {
+    let screens = live_screens();
+    for (file, text) in &screens {
+        let width = if file.contains("72x") { 72 } else { 100 };
+        assert!(
+            text.lines().all(|l| l.chars().count() <= width),
+            "{file}:\n{text}"
+        );
+    }
+    let (_, ascii) = screens
+        .iter()
+        .find(|(f, _)| f == "typical-live-ascii.txt")
+        .unwrap();
+    assert!(ascii.is_ascii(), "{ascii}");
+    assert!(
+        ascii.contains("connsv"),
+        "the sorted column's arrow as v: {ascii}"
+    );
+    let (_, narrow) = screens
+        .iter()
+        .find(|(f, _)| f == "typical-live-narrow-72x30.txt")
+        .unwrap();
+    assert!(
+        !narrow.contains("trend") && narrow.contains("conns/s"),
+        "{narrow}"
+    );
+    let (_, marks) = screens
+        .iter()
+        .find(|(f, _)| f == "typical-marks-confirm.txt")
+        .unwrap();
+    let lines: Vec<&str> = marks.lines().collect();
+    assert!(lines[8].starts_with("*api.example.com"), "{}", lines[8]);
+    assert!(
+        lines[28].contains("add to the baseline 2 hosts marked?"),
+        "{}",
+        lines[28]
+    );
+}
+
+#[test]
+fn items_past_their_limit_are_coloured_and_marked_without_colour() {
+    let mut shot = Shot::new("typical");
+    shot.daemon.status.held_quic += 3;
+    shot.poll(2);
+    let (buffer, _) = shot.draw();
+    let text = text_of(&buffer);
+    let flows = text.lines().nth(1).unwrap();
+    // Columns count characters: the trend line's blocks take several bytes each.
+    let quic = flows[..flows.find(" quic held").unwrap()].chars().count() - 1;
+    let cell = &buffer[(quic as u16, 1)];
+    assert_eq!(cell.fg, Color::Yellow, "{flows}");
+    assert!(cell.modifier.contains(ratatui::style::Modifier::UNDERLINED));
+    let store = text.lines().nth(4).unwrap();
+    let degraded = store.find("degraded").unwrap() as u16;
+    assert_eq!(buffer[(degraded, 4)].fg, Color::Yellow, "{store}");
+
+    shot.look = Look::from_env(Some(std::ffi::OsStr::new("1")), false);
+    let (buffer, _) = shot.draw();
+    assert!(colours(&buffer).is_empty());
+    let cell = &buffer[(quic as u16, 1)];
+    assert!(
+        cell.modifier.contains(ratatui::style::Modifier::UNDERLINED),
+        "a warning is still underlined with NO_COLOR"
+    );
+
+    // An error is bold: drops.
+    let mut drops = Shot::new("degraded-drops");
+    drops.look = Look::from_env(Some(std::ffi::OsStr::new("1")), false);
+    let (buffer, _) = drops.draw();
+    let text = text_of(&buffer);
+    let at = text.lines().nth(1).unwrap().find("1,532").unwrap() as u16;
+    assert!(buffer[(at, 1)]
+        .modifier
+        .contains(ratatui::style::Modifier::BOLD));
 }

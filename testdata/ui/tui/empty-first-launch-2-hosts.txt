@@ -6,7 +6,7 @@ Store:  state sqlite ok
  1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  nothing recorded yet: scribed is learning which hosts are normal
- host                                                conns    sent  last  security  flags
+ host                                    conns     sent  last▼ security  trend      flags
   no hosts recorded yet
 
 
@@ -24,7 +24,7 @@ Store:  state sqlite ok
 
 
 
- 0 hosts · sorted by last seen (s) · filter all (f) · Enter details · b baseline · / search
+ 0 hosts · sorted by last seen (s < > r) · filter all (f) · Enter details · b baseline · / search
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ready                                                         connected · /var/run/scribe/api.sock
-1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  qQuit
+1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

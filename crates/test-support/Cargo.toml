@@ -32,7 +32,7 @@ serde_json.workspace = true
 ring.workspace = true
 scribe-api = { workspace = true, features = ["server"], optional = true }
 tonic = { workspace = true, optional = true }
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal", "sync"], optional = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "signal", "sync", "time"], optional = true }
 tokio-stream = { workspace = true, optional = true }
 
 [dev-dependencies]

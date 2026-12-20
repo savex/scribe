@@ -27,4 +27,4 @@
  0 open · 0 acknowledged · 0 stored · streamed live (WatchAlerts) · a acknowledge · b add host to b…
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ready                                                            can't reach scribed · retry in 2s
-1Keys   2Hosts  3Alerts 4Procs  mMode   iIntvl  hHiber  qQuit
+1Keys   2Hosts  3Alerts 4Procs  mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

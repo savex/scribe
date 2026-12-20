@@ -145,3 +145,75 @@ pub fn countdown(ms_left: u64, of: u64) -> String {
         "▯".repeat((of - n) as usize)
     )
 }
+
+/// A rate in bytes per second: `0B/s`, `20K/s`, `1.2M/s`.
+pub fn bytes_rate(per_s: f64) -> String {
+    let b = if per_s.is_finite() && per_s > 0.0 {
+        per_s.round() as u64
+    } else {
+        0
+    };
+    format!("{}/s", bytes(b))
+}
+
+/// How a summary item reads against its limit (ui-spec 2.6 item 5): both interfaces colour it
+/// from this (the TUI also underlines a warning and makes an error bold, for `NO_COLOR`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Severity {
+    #[default]
+    Normal,
+    Warning,
+    Error,
+}
+
+/// Dropped events: any is an error (specs 6.2.1 lists drops as critical).
+pub fn dropped_severity(drops: u64, critical: bool) -> Severity {
+    if drops > 0 || critical {
+        Severity::Error
+    } else {
+        Severity::Normal
+    }
+}
+
+/// A count that should stay level (QUIC flows held for their handshake): rising since the
+/// reading before is a warning.
+pub fn rising_severity(now: u64, before: Option<u64>) -> Severity {
+    match before {
+        Some(b) if now > b => Severity::Warning,
+        _ => Severity::Normal,
+    }
+}
+
+/// A health word from scribed: `ok` is normal; `degraded`, `fallback` and other words a warning;
+/// `down`, `detached` and `failed` an error.
+pub fn health_severity(health: &str) -> Severity {
+    match health {
+        "ok" | "" | "running" => Severity::Normal,
+        "down" | "detached" | "failed" => Severity::Error,
+        _ => Severity::Warning,
+    }
+}
+
+/// The events a sink holds in its spool, from its detail (`spooling 1,204 events (…)`, as the
+/// storage manager writes it); `None` when it isn't spooling.
+pub fn spool_events(detail: &str) -> Option<u64> {
+    let rest = &detail[detail.find("spooling")? + "spooling".len()..];
+    let digits: String = rest
+        .trim_start_matches([' ', ':'])
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == ',')
+        .filter(char::is_ascii_digit)
+        .collect();
+    digits.parse().ok()
+}
+
+/// A spool: holding events is a warning, holding more than at the reading before an error (the
+/// sink isn't catching up).
+pub fn spool_severity(now: Option<u64>, before: Option<u64>) -> Severity {
+    match (now, before) {
+        (Some(n), Some(b)) if n > b => Severity::Error,
+        (Some(n), _) if n > 0 => Severity::Warning,
+        _ => Severity::Normal,
+    }
+}

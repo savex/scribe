@@ -10,7 +10,8 @@ use serde::Serialize;
 use crate::access::Access;
 use crate::conn::ConnState;
 use crate::data::{alert_host, Model, Rates};
-use crate::format::{self, age_ms};
+use crate::format::{self, age_ms, Severity};
+use crate::live::{RowRate, SortBy};
 use crate::settings::ViewSettings;
 use crate::switch::{PendingView, SwitchKey, SwitchKind};
 use crate::Message;
@@ -69,11 +70,19 @@ pub struct Header {
 pub struct Flows {
     pub total: String,
     pub new_per_s: String,
+    /// New flows per second over the last polls as a sparkline (ui-spec 2.6 item 6), and its
+    /// values in tenths, oldest first.
+    pub new_trend: String,
+    pub new_trend_values: Vec<u64>,
     pub payloads_per_s: String,
     pub dns_per_s: String,
     pub dropped: String,
     pub dropped_critical: bool,
+    /// Past its limit (2.6 item 5): any drop is an error.
+    pub dropped_tone: Severity,
     pub quic_held: String,
+    /// Rising since the last poll: a warning.
+    pub quic_tone: Severity,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -96,6 +105,8 @@ pub struct SensorLine {
     /// Share of new flows with a process, when the sensor reports it.
     pub attribution: Option<String>,
     pub critical: bool,
+    /// `fallback` or a low attribution: warning; `detached`: error.
+    pub tone: Severity,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -105,6 +116,10 @@ pub struct Sink {
     pub health: String,
     pub detail: String,
     pub critical: bool,
+    /// Not `ok` or spooling: warning; `down` or a spool growing since the last poll: error.
+    pub tone: Severity,
+    /// Events held in its spool, when it is spooling.
+    pub spooled: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -112,6 +127,7 @@ pub struct ModuleChip {
     pub id: String,
     pub state: String,
     pub critical: bool,
+    pub tone: Severity,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -139,6 +155,19 @@ impl Summary {
         let kinds: Vec<&str> = s.critical.iter().map(|c| c.kind.as_str()).collect();
         let has = |set: &[&str]| kinds.iter().any(|k| set.contains(k));
         let counters = s.counters.unwrap_or_default();
+        let before = model.previous_status();
+        let before_sink = |name: &str| {
+            before
+                .and_then(|b| b.storage.as_ref())
+                .and_then(|st| {
+                    st.state
+                        .iter()
+                        .chain(st.sinks.iter())
+                        .find(|t| t.name == name)
+                })
+                .and_then(|t| format::spool_events(&t.detail))
+        };
+        let trend = model.new_per_s_trend();
         let Rates {
             payloads_per_s,
             dns_per_s,
@@ -156,12 +185,18 @@ impl Summary {
         let open = model.alerts.iter().filter(|a| !a.acknowledged).count() as u64;
         let acked = model.alerts.len() as u64 - open;
         let storage = s.storage.clone().unwrap_or_default();
-        let sink = |t: &pb::StorageTarget| Sink {
-            name: t.name.clone(),
-            kind: t.kind.clone(),
-            health: t.health.clone(),
-            detail: t.detail.clone(),
-            critical: t.health != "ok",
+        let sink = |t: &pb::StorageTarget| {
+            let spool = format::spool_events(&t.detail);
+            Sink {
+                name: t.name.clone(),
+                kind: t.kind.clone(),
+                health: t.health.clone(),
+                detail: t.detail.clone(),
+                critical: t.health != "ok",
+                tone: format::health_severity(&t.health)
+                    .max(format::spool_severity(spool, before_sink(&t.name))),
+                spooled: spool.map(format::number),
+            }
         };
         let sensor = s.sensor.clone().unwrap_or_default();
         Some(Self {
@@ -183,11 +218,19 @@ impl Summary {
             flows: Flows {
                 total: format::number(counters.flows),
                 new_per_s: format::rate(counters.flows_per_s),
+                new_trend: if trend.len() > 1 {
+                    format::sparkline(&trend)
+                } else {
+                    String::new()
+                },
+                new_trend_values: trend,
                 payloads_per_s: format::rate(payloads_per_s),
                 dns_per_s: format::rate(dns_per_s),
                 dropped: format::number(counters.drops),
                 dropped_critical: counters.drops > 0 || has(&DROP_KINDS),
+                dropped_tone: format::dropped_severity(counters.drops, has(&DROP_KINDS)),
                 quic_held: format::number(s.held_quic),
+                quic_tone: format::rising_severity(s.held_quic, before.map(|b| b.held_quic)),
             },
             hosts: Hosts {
                 total: show(counts.map(|c| c.total)),
@@ -206,6 +249,11 @@ impl Summary {
                     (all > 0).then(|| format::percent(a.attributed as f64 / all as f64))
                 }),
                 critical: sensor.health != "ok" || has(&SENSOR_KINDS),
+                tone: format::health_severity(&sensor.health).max(if has(&SENSOR_KINDS) {
+                    Severity::Warning
+                } else {
+                    Severity::Normal
+                }),
             },
             store: Store {
                 state: storage.state.as_ref().map(sink).unwrap_or(Sink {
@@ -214,6 +262,8 @@ impl Summary {
                     health: UNKNOWN.into(),
                     detail: String::new(),
                     critical: false,
+                    tone: Severity::Normal,
+                    spooled: None,
                 }),
                 sinks: storage.sinks.iter().map(sink).collect(),
                 modules: s
@@ -224,6 +274,7 @@ impl Summary {
                         id: m.id.clone(),
                         state: m.state.clone(),
                         critical: m.state == "failed",
+                        tone: format::health_severity(&m.state),
                     })
                     .collect(),
             },
@@ -448,6 +499,8 @@ pub fn banners(model: &Model) -> Vec<Banner> {
 pub struct StatusBar {
     /// Switches counting down.
     pub pending: Vec<PendingView>,
+    /// An action on marked rows waiting for its one confirmation (ui-spec 2.6 item 7).
+    pub confirm: Option<String>,
     pub message: Option<Message>,
     /// Critical metrics first: `kind: detail`.
     pub critical: Vec<String>,
@@ -474,7 +527,12 @@ pub enum Tone {
 }
 
 impl StatusBar {
-    pub fn build(model: &Model, pending: Vec<PendingView>, message: Option<&Message>) -> Self {
+    pub fn build(
+        model: &Model,
+        pending: Vec<PendingView>,
+        confirm: Option<&str>,
+        message: Option<&Message>,
+    ) -> Self {
         let critical: Vec<String> = model
             .status()
             .filter(|_| model.conn.is_connected())
@@ -498,7 +556,9 @@ impl StatusBar {
             ConnState::Refused { .. } => ("refused by the socket".into(), false),
             ConnState::VersionMismatch { .. } => ("API version mismatch".into(), false),
         };
-        let (text, tone) = if !pending.is_empty() {
+        let (text, tone) = if let Some(question) = confirm {
+            (question.to_owned(), Tone::Countdown)
+        } else if !pending.is_empty() {
             let several = pending.len() > 1;
             let parts: Vec<String> = pending
                 .iter()
@@ -539,6 +599,7 @@ impl StatusBar {
         };
         Self {
             pending,
+            confirm: confirm.map(str::to_owned),
             message: message.cloned(),
             critical,
             connection,
@@ -639,6 +700,19 @@ pub fn keys_page(
             "add the host to the baseline / remove it".into(),
         ),
         ("/".into(), "search hosts by name".into()),
+        (
+            "Space / U".into(),
+            "mark the row and move on (hosts, alerts) / unmark all · then b B a act on every marked row"
+                .into(),
+        ),
+        (
+            "F".into(),
+            "follow the selected host or program when the live sort moves it".into(),
+        ),
+        (
+            "< > / r".into(),
+            "sort by the column before / after · reverse the order".into(),
+        ),
         ("? F1".into(), "this page".into()),
     ];
     if quits {
@@ -672,14 +746,163 @@ pub fn keys_page(
     }
 }
 
+/// What the live view adds to a row (ui-spec 2.6 tier A), worked out by the [`crate::ui::Ui`].
+#[derive(Debug, Clone, Default)]
+pub struct RowLive {
+    /// Since the reading before; `None` until the row was read twice.
+    pub rate: Option<RowRate>,
+    /// New connections per poll, oldest first.
+    pub trend: Vec<u64>,
+    /// Something since the last refresh.
+    pub active: bool,
+    pub marked: bool,
+}
+
+/// A list column's header (ui-spec 2.6 item 4): the sorted one carries an arrow, and a click on
+/// a sortable one (desktop) sorts by it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Column {
+    /// `name`, `conns`, `sent`, `last`, `security`, `trend`, `flags` (hosts); `program`,
+    /// `hosts`, `conns`, `sent`, `new`, `last`, `trend` (programs).
+    pub id: String,
+    /// The header text, with `▼` / `▲` on the sorted column.
+    pub label: String,
+    /// The sort switch's value a click on it sets; `None`: not sortable.
+    pub sort: Option<String>,
+    /// `desc` or `asc` when the list is sorted by it.
+    pub sorted: Option<String>,
+    /// Right-aligned numbers.
+    pub numeric: bool,
+}
+
+/// The columns of a list: `(id, label, sort value, numeric)`, the sorted one marked from the
+/// sort switch's `sort` and `reverse`.
+pub fn columns(
+    spec: &[(&str, &str, Option<&str>, bool)],
+    sort: &str,
+    reverse: bool,
+) -> Vec<Column> {
+    let by = SortBy::from_setting(sort);
+    spec.iter()
+        .map(|(id, label, value, numeric)| {
+            let sorted = value.is_some_and(|v| v == sort);
+            let arrow = crate::live::arrow(by, reverse);
+            Column {
+                id: (*id).into(),
+                label: if sorted {
+                    format!("{label}{arrow}")
+                } else {
+                    (*label).into()
+                },
+                sort: value.map(str::to_owned),
+                sorted: sorted.then(|| if arrow == "▲" { "asc" } else { "desc" }.into()),
+                numeric: *numeric,
+            }
+        })
+        .collect()
+}
+
+/// The host list's columns.
+pub fn host_columns(settings: &ViewSettings) -> Vec<Column> {
+    let per_s = settings.per_second();
+    columns(
+        &[
+            (
+                "name",
+                if settings.addresses() {
+                    "address"
+                } else {
+                    "host"
+                },
+                Some("name"),
+                false,
+            ),
+            (
+                "conns",
+                if per_s { "conns/s" } else { "conns" },
+                Some("connections"),
+                true,
+            ),
+            (
+                "sent",
+                if per_s { "sent/s" } else { "sent" },
+                Some("sent"),
+                true,
+            ),
+            ("last", "last", Some("last seen"), false),
+            ("security", "security", None, false),
+            ("trend", "trend", None, false),
+            ("flags", "flags", None, false),
+        ],
+        &settings.sort,
+        settings.reverse,
+    )
+}
+
+/// The program list's columns.
+pub fn program_columns(settings: &ViewSettings) -> Vec<Column> {
+    let per_s = settings.per_second();
+    columns(
+        &[
+            ("program", "program", Some("name"), false),
+            ("hosts", "hosts", None, true),
+            (
+                "conns",
+                if per_s { "conns/s" } else { "conns" },
+                Some("connections"),
+                true,
+            ),
+            (
+                "sent",
+                if per_s { "sent/s" } else { "sent" },
+                Some("sent"),
+                true,
+            ),
+            ("new", "new hosts", None, false),
+            ("last", "last", Some("last seen"), false),
+            ("trend", "trend", None, false),
+        ],
+        &settings.sort,
+        settings.reverse,
+    )
+}
+
+/// A rate column's text: `—` until the row was read twice.
+fn conns_rate(rate: Option<RowRate>) -> String {
+    rate.map_or(UNKNOWN.into(), |r| format::rate(r.conns_per_s))
+}
+
+fn sent_rate(rate: Option<RowRate>) -> String {
+    rate.map_or(UNKNOWN.into(), |r| format::bytes_rate(r.bytes_per_s))
+}
+
+fn trend_line(values: &[u64]) -> String {
+    if values.is_empty() {
+        String::new()
+    } else {
+        format::sparkline(values)
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct HostRow {
     pub index: u64,
     /// The name (a host known only by its address is named by it).
     pub name: String,
     pub conns: String,
+    /// Connections per second since the last refresh (ui-spec 2.6 item 1); `—` until read twice.
+    pub conns_rate: String,
     pub requests: String,
     pub sent: String,
+    /// Bytes sent per second since the last refresh.
+    pub sent_rate: String,
+    /// New connections per poll over the last polls (2.6 item 6), and its values.
+    pub trend: String,
+    pub trend_values: Vec<u64>,
+    /// Something since the last refresh (2.6 item 2).
+    pub active: bool,
+    /// Marked (Space) for `b` / `B` (2.6 item 7).
+    pub marked: bool,
     pub last: String,
     /// `tls`, `plain`, `tls·plain`, `tls·ech`, or `—`.
     pub security: String,
@@ -693,6 +916,16 @@ pub struct HostRow {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct HostsPage {
+    /// The header (2.6 item 4).
+    pub columns: Vec<Column>,
+    /// Rate columns instead of totals (`d`).
+    pub per_second: bool,
+    /// Only active hosts (`x`).
+    pub active_only: bool,
+    /// Marked hosts, on screen or not.
+    pub marked: u64,
+    /// The host the cursor follows (`F`).
+    pub following: Option<String>,
     /// Rows on screen; `None` while their page loads.
     pub rows: Vec<Option<HostRow>>,
     pub first: u64,
@@ -731,7 +964,14 @@ pub fn security(h: &pb::Host) -> String {
     }
 }
 
-pub fn host_row(model: &Model, h: &pb::Host, index: u64, selected: bool, now_ms: i64) -> HostRow {
+pub fn host_row(
+    model: &Model,
+    h: &pb::Host,
+    index: u64,
+    selected: bool,
+    now_ms: i64,
+    live: &RowLive,
+) -> HostRow {
     let alerted = model.alerted(&h.name);
     let mut flags = Vec::new();
     if !h.on_list {
@@ -747,8 +987,14 @@ pub fn host_row(model: &Model, h: &pb::Host, index: u64, selected: bool, now_ms:
         index,
         name: h.name.clone(),
         conns: format::number(h.conn_count),
+        conns_rate: conns_rate(live.rate),
         requests: format::number(h.req_count),
         sent: format::bytes(h.bytes_out),
+        sent_rate: sent_rate(live.rate),
+        trend: trend_line(&live.trend),
+        trend_values: live.trend.clone(),
+        active: live.active,
+        marked: live.marked,
         last: age_ms(now_ms, h.last_seen_ms),
         security: security(h),
         flags,
@@ -826,6 +1072,8 @@ pub struct AlertRow {
     /// The URL note, else the first note as `key: value`.
     pub note: Option<String>,
     pub selected: bool,
+    /// Marked (Space) for `a` / `b` (2.6 item 7).
+    pub marked: bool,
 }
 
 pub fn alert_row(a: &pb::Alert, now_ms: i64, selected: bool) -> AlertRow {
@@ -848,6 +1096,7 @@ pub fn alert_row(a: &pb::Alert, now_ms: i64, selected: bool) -> AlertRow {
         process: a.process_path.clone().unwrap_or_else(|| UNKNOWN.into()),
         note,
         selected,
+        marked: false,
     }
 }
 
@@ -858,6 +1107,8 @@ pub struct AlertsPage {
     pub open: u64,
     pub acknowledged: u64,
     pub total: u64,
+    /// Marked alerts.
+    pub marked: u64,
     pub empty: Option<String>,
     pub footer: String,
 }
@@ -869,7 +1120,12 @@ pub struct ProgramRow {
     pub name: String,
     pub hosts: String,
     pub conns: String,
+    pub conns_rate: String,
     pub sent: String,
+    pub sent_rate: String,
+    pub trend: String,
+    pub trend_values: Vec<u64>,
+    pub active: bool,
     pub new_hosts: String,
     pub has_new: bool,
     pub last: String,
@@ -878,6 +1134,11 @@ pub struct ProgramRow {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ProgramsPage {
+    pub columns: Vec<Column>,
+    pub per_second: bool,
+    pub active_only: bool,
+    /// The program the cursor follows (`F`).
+    pub following: Option<String>,
     pub rows: Vec<ProgramRow>,
     pub selected: Option<usize>,
     pub total: Option<u64>,
@@ -886,13 +1147,18 @@ pub struct ProgramsPage {
     pub footer: String,
 }
 
-pub fn program_row(p: &pb::Process, now_ms: i64, selected: bool) -> ProgramRow {
+pub fn program_row(p: &pb::Process, now_ms: i64, selected: bool, live: &RowLive) -> ProgramRow {
     ProgramRow {
         path: p.path.clone(),
         name: format::program_name(&p.path).to_owned(),
         hosts: format::number(p.hosts),
         conns: format::number(p.conns),
+        conns_rate: conns_rate(live.rate),
         sent: format::bytes(p.bytes_out),
+        sent_rate: sent_rate(live.rate),
+        trend: trend_line(&live.trend),
+        trend_values: live.trend.clone(),
+        active: live.active,
         new_hosts: if p.new_hosts == 0 {
             String::new()
         } else {
@@ -1133,7 +1399,7 @@ pub fn overview_page(model: &Model, now_ms: i64) -> OverviewPage {
         .unwrap_or_default()
         .iter()
         .enumerate()
-        .map(|(i, h)| host_row(model, h, i as u64, false, now_ms))
+        .map(|(i, h)| host_row(model, h, i as u64, false, now_ms, &RowLive::default()))
         .collect();
     let latest_alerts = model
         .alerts

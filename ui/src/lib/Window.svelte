@@ -14,12 +14,13 @@
     info?: AppInfo | null;
     onkey: (key: string) => void;
     onrow: (index: number) => void;
+    onsort?: (value: string) => void;
     oncontrol?: (name: string) => void;
     onexport: () => void;
     onautostart?: (on: boolean) => void;
     onrows: (rows: number) => void;
   }
-  let { screen, info = null, onkey, onrow, oncontrol = () => {}, onexport, onautostart = () => {}, onrows }: Props = $props();
+  let { screen, info = null, onkey, onrow, onsort = () => {}, oncontrol = () => {}, onexport, onautostart = () => {}, onrows }: Props = $props();
 
   const sections: [Section, string | null][] = [
     ["main", null],
@@ -63,7 +64,7 @@
     <main>
       <Summary summary={screen.summary} />
       <Banners banners={screen.banners} />
-      <Page page={screen.page} {info} {onkey} {onrow} {oncontrol} {onexport} {onautostart} {onrows} />
+      <Page page={screen.page} {info} {onkey} {onrow} {onsort} {oncontrol} {onexport} {onautostart} {onrows} />
     </main>
   </div>
   <StatusBar bar={screen.status_bar} {onkey} />

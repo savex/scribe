@@ -1,6 +1,7 @@
-//! `scribe-mock-api <scenario> <socket>`: serves a UI mock scenario (a name from
+//! `scribe-mock-api [--live] <scenario> <socket>`: serves a UI mock scenario (a name from
 //! `ui/tests/mocks/api-scenarios/` or a path to a JSON file) until Ctrl-C, for UI development and
-//! manual CLI checks (`SCRIBE_SOCKET=<socket> scribe status`).
+//! manual CLI checks (`SCRIBE_SOCKET=<socket> scribe status`). `--live` moves the counters on
+//! every second (made-up traffic, `Scenario::step`), for the live view's rates and trends.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -9,9 +10,13 @@ use scribe_test_support::{MockApiServer, Scenario};
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let live = args.first().is_some_and(|a| a == "--live");
+    if live {
+        args.remove(0);
+    }
     let [scenario, socket] = args.as_slice() else {
-        eprintln!("usage: scribe-mock-api <scenario name or file> <socket or pipe name>");
+        eprintln!("usage: scribe-mock-api [--live] <scenario name or file> <socket or pipe name>");
         return ExitCode::from(2);
     };
     let path = if scenario.ends_with(".json") {
@@ -42,8 +47,23 @@ async fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    eprintln!("scribe-mock-api: serving {scenario} on {socket}; Ctrl-C stops");
-    let _ = tokio::signal::ctrl_c().await;
+    eprintln!(
+        "scribe-mock-api: serving {scenario}{} on {socket}; Ctrl-C stops",
+        if live { " (live)" } else { "" }
+    );
+    if live {
+        let mut every = tokio::time::interval(std::time::Duration::from_secs(1));
+        loop {
+            tokio::select! {
+                _ = every.tick() => {
+                    server.step();
+                }
+                _ = tokio::signal::ctrl_c() => break,
+            }
+        }
+    } else {
+        let _ = tokio::signal::ctrl_c().await;
+    }
     server.stop().await;
     ExitCode::SUCCESS
 }

@@ -1,7 +1,7 @@
  1 Keys  2 Hosts  3 Alerts  4 Programs
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ! scribed 9.0.0 speaks API version 99, this program 1: install matching versions
- program                                                      hosts   conns    sent  new hosts  last
+ program                                       hosts    conns     sent  new hosts  last▼ trend
   loading…
 
 
@@ -24,7 +24,7 @@
 
 
 
- from the per-process counters · Enter: hosts of this program
+ sorted by last seen (< > r) · Enter: hosts of this program · F follow
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ready                                                                         API version mismatch
-1Keys   2Hosts  3Alerts 4Procs  mMode   iIntvl  hHiber  qQuit
+1Keys   2Hosts  3Alerts 4Procs  mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

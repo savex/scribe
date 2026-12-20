@@ -15,11 +15,17 @@
     "flows": {
       "total": "18,342",
       "new_per_s": "2.4",
+      "new_trend": "",
+      "new_trend_values": [
+        24
+      ],
       "payloads_per_s": "0.0",
       "dns_per_s": "0.0",
       "dropped": "0",
       "dropped_critical": false,
-      "quic_held": "0"
+      "dropped_tone": "normal",
+      "quic_held": "0",
+      "quic_tone": "normal"
     },
     "hosts": {
       "total": "5",
@@ -34,7 +40,8 @@
       "name": "linux-ebpf",
       "health": "ok",
       "attribution": null,
-      "critical": false
+      "critical": false,
+      "tone": "normal"
     },
     "store": {
       "state": {
@@ -42,7 +49,9 @@
         "kind": "sqlite",
         "health": "ok",
         "detail": "",
-        "critical": false
+        "critical": false,
+        "tone": "normal",
+        "spooled": null
       },
       "sinks": [
         {
@@ -50,21 +59,26 @@
           "kind": "sqlite",
           "health": "ok",
           "detail": "",
-          "critical": false
+          "critical": false,
+          "tone": "normal",
+          "spooled": null
         },
         {
           "name": "central",
           "kind": "postgres",
           "health": "degraded",
           "detail": "spooling: 1,204 events",
-          "critical": true
+          "critical": true,
+          "tone": "warning",
+          "spooled": "1,204"
         }
       ],
       "modules": [
         {
           "id": "url",
           "state": "running",
-          "critical": false
+          "critical": false,
+          "tone": "normal"
         }
       ]
     },
@@ -121,13 +135,74 @@
   ],
   "page": {
     "page": "hosts",
+    "columns": [
+      {
+        "id": "name",
+        "label": "host",
+        "sort": "name",
+        "sorted": null,
+        "numeric": false
+      },
+      {
+        "id": "conns",
+        "label": "conns",
+        "sort": "connections",
+        "sorted": null,
+        "numeric": true
+      },
+      {
+        "id": "sent",
+        "label": "sent",
+        "sort": "sent",
+        "sorted": null,
+        "numeric": true
+      },
+      {
+        "id": "last",
+        "label": "last▼",
+        "sort": "last seen",
+        "sorted": "desc",
+        "numeric": false
+      },
+      {
+        "id": "security",
+        "label": "security",
+        "sort": null,
+        "sorted": null,
+        "numeric": false
+      },
+      {
+        "id": "trend",
+        "label": "trend",
+        "sort": null,
+        "sorted": null,
+        "numeric": false
+      },
+      {
+        "id": "flags",
+        "label": "flags",
+        "sort": null,
+        "sorted": null,
+        "numeric": false
+      }
+    ],
+    "per_second": false,
+    "active_only": false,
+    "marked": 0,
+    "following": null,
     "rows": [
       {
         "index": 0,
         "name": "api.example.com",
         "conns": "1,532",
+        "conns_rate": "—",
         "requests": "0",
         "sent": "7.0M",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": true,
+        "marked": false,
         "last": "0s",
         "security": "tls",
         "flags": [],
@@ -140,8 +215,14 @@
         "index": 1,
         "name": "198.51.100.7",
         "conns": "4",
+        "conns_rate": "—",
         "requests": "0",
         "sent": "64B",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": false,
+        "marked": false,
         "last": "30s",
         "security": "plain",
         "flags": [
@@ -158,8 +239,14 @@
         "index": 2,
         "name": "an-extremely-long-subdomain-name-that-tests-truncation.region-1.service.example.net",
         "conns": "1",
+        "conns_rate": "—",
         "requests": "0",
         "sent": "517B",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": false,
+        "marked": false,
         "last": "1m",
         "security": "tls",
         "flags": [
@@ -174,8 +261,14 @@
         "index": 3,
         "name": "docs.example.com",
         "conns": "1",
+        "conns_rate": "—",
         "requests": "0",
         "sent": "517B",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": false,
+        "marked": false,
         "last": "5m",
         "security": "tls",
         "flags": [
@@ -190,8 +283,14 @@
         "index": 4,
         "name": "plain.example.com",
         "conns": "12",
+        "conns_rate": "—",
         "requests": "40",
         "sent": "20K",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": false,
+        "marked": false,
         "last": "50m",
         "security": "tls·plain",
         "flags": [
@@ -213,7 +312,7 @@
     "editing": null,
     "names": "names",
     "empty": null,
-    "footer": "sorted by last seen (s) · filter all (f) · Enter details · b baseline · / search",
+    "footer": "sorted by last seen (s < > r) · filter all (f) · Enter details · b baseline · / search",
     "detail": {
       "name": "api.example.com",
       "found": true,
@@ -267,6 +366,7 @@
   "banners": [],
   "status_bar": {
     "pending": [],
+    "confirm": null,
     "message": null,
     "critical": [
       "sink_spooling: central: spooling 1,204 events"
@@ -326,6 +426,21 @@
       {
         "key": "h",
         "label": "Hiber",
+        "active": false
+      },
+      {
+        "key": "d",
+        "label": "PerSec",
+        "active": false
+      },
+      {
+        "key": "x",
+        "label": "Active",
+        "active": false
+      },
+      {
+        "key": "F",
+        "label": "Follow",
         "active": false
       }
     ]

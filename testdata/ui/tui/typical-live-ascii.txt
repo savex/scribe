@@ -1,0 +1,30 @@
+scribe 0.1.0 - 09:00:12 up 1d 0:00, * running, mode caution, profile -, refresh 2s
+Flows:  18,402 total, 2.5 new/s +-+#.-+, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic held
+Hosts:  5 total, 3 new, 2 plaintext, 1 unresolved, 1 alerts open, 1 acked
+Sensor: linux-ebpf ok  Mods: url
+Store:  state sqlite ok . local-history sqlite ok . central postgres degraded (spooling: 1,204 event
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
+----------------------------------------------------------------------------------------------------
+ host                                   connsv     sent  last  security  trend      flags
+ api.example.com                         1,542     7.0M  0s    tls       _=_#_-
+ plain.example.com                          18      32K  2s    tls.plain #_+_:_     alert
+ 198.51.100.7                               13      25K  2s    plain     #_=_._     new unres alert
+ docs.example.com                           10      25K  0s    tls       _=_+_#     new
+ an-extremely-long-subdomain-name-th~        4      42K  0s    tls       _#_#_#     new
+
+
+
+
+
+
+
+
+
+
+
+
+
+ 5 hosts . sorted by connections (s < > r) . filter all (f) . Enter details . b baseline . / search
+----------------------------------------------------------------------------------------------------
+ sort: connections v                                           connected . /var/run/scribe/api.sock
+1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

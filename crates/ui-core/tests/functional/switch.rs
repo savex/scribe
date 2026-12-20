@@ -162,5 +162,7 @@ fn every_switch_has_its_key_and_kind() {
     }
     assert_eq!(SwitchKey::Mode.kind(), SwitchKind::Control);
     assert_eq!(SwitchKey::Filter.kind(), SwitchKind::View);
-    assert_eq!(SwitchKey::from_key('x'), None);
+    assert_eq!(SwitchKey::from_key('y'), None);
+    assert_eq!(SwitchKey::from_key('d'), Some(SwitchKey::Rates));
+    assert_eq!(SwitchKey::from_key('x'), Some(SwitchKey::Active));
 }

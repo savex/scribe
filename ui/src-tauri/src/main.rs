@@ -68,6 +68,12 @@ fn set_rows(app: State<'_, App>, rows: u64) -> Screen {
     app.desktop.set_rows(rows)
 }
 
+/// A click on a sortable column header, with the column's sort value.
+#[tauri::command]
+fn sort(app: State<'_, App>, value: String) -> Screen {
+    app.desktop.sort(&value)
+}
+
 /// A Settings or tray button (`pause_hour`, `wakeup`, `reset_counters`, `reset_caches`,
 /// `reload_config`); other names do nothing.
 #[tauri::command]
@@ -264,6 +270,7 @@ fn main() {
             key,
             click_row,
             set_rows,
+            sort,
             control,
             export,
             app_info,

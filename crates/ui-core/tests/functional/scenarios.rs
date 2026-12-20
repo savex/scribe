@@ -12,7 +12,7 @@ use scribe_ui_core::access::Access;
 use scribe_ui_core::driver::Request;
 use scribe_ui_core::replay::Daemon;
 use scribe_ui_core::settings::ViewSettings;
-use scribe_ui_core::ui::{Flavor, Page, Ui};
+use scribe_ui_core::ui::{Flavor, Key, Page, Ui};
 use scribe_ui_core::view::{Banner, PageView, Screen, Tone};
 
 use crate::repo;
@@ -204,6 +204,9 @@ fn typical_summary_pages_and_status_bar() {
         Some("http://plain.example.com/debian/dists/stable/InRelease?id=<redacted>")
     );
 
+    // `>`: from last seen to connections, the order scribed lists programs in.
+    let reads = ui.key(Key::Char('>'));
+    serve(&mut ui, &scenario, reads);
     let reads = ui.go(Page::Programs);
     serve(&mut ui, &scenario, reads);
     let PageView::Programs(programs) = ui.screen().page else {

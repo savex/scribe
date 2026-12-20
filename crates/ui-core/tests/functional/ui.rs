@@ -302,7 +302,10 @@ fn programs_enter_shows_the_hosts_of_a_program_and_esc_all_hosts() {
     let (mut ui, scenario, _) = typical();
     let reads = ui.go(Page::Programs);
     serve(&mut ui, &scenario, reads);
-    ui.key(Key::Char('j'));
+    // Sorted by last seen: curl, agent, example.exe, firefox, apt.
+    for _ in 0..3 {
+        ui.key(Key::Char('j'));
+    }
     let reads = ui.key(Key::Enter);
     assert!(
         reads
@@ -384,7 +387,7 @@ fn pages_by_number_keys_and_quit() {
     let PageView::Keys(keys) = ui.screen().page else {
         panic!()
     };
-    assert_eq!(keys.switches.len(), 10);
+    assert_eq!(keys.switches.len(), 12);
     assert_eq!(keys.switches[0].current, "caution");
     assert!(
         !keys.keys.iter().any(|(k, _)| k == "q"),

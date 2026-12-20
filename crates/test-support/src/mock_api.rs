@@ -49,6 +49,8 @@ pub struct Scenario {
     /// at 1,800,000,000 s) estimating `capture_series` samples a step.
     pub captures: Vec<pb::Capture>,
     pub capture_series: u64,
+    /// Steps of made-up traffic taken ([`MockApiServer::step`]).
+    pub steps: u64,
 }
 
 fn merge(base: &mut Value, over: Value) {
@@ -128,6 +130,53 @@ fn generated_hosts(spec: &Value) -> Vec<pb::Host> {
 }
 
 impl Scenario {
+    /// Moves the scenario on by step `step` of made-up traffic, seen at `now_ms`, for the live
+    /// view (ui-spec 2.6; `scribe-mock-api --live`, tests of rates and trends): every third host
+    /// (by its place, turning with the step) gets one to four connections and some bytes, and so
+    /// do its programs; the status counters add them up, QUIC flows held rise every fifth step
+    /// and a spooling sink holds more. Nothing moves while hibernating.
+    pub fn step(&mut self, step: u64, now_ms: i64) {
+        if self.status.run_state == "hibernating" {
+            return;
+        }
+        let mut flows = 0;
+        for (i, h) in self.hosts.iter_mut().enumerate() {
+            let i = i as u64;
+            if !(step + i).is_multiple_of(3) {
+                continue;
+            }
+            let conns = 1 + (step + i) % 4;
+            let bytes = conns * 517 * (1 + i % 3);
+            h.conn_count += conns;
+            h.bytes_out += bytes;
+            h.last_seen_ms = now_ms;
+            flows += conns;
+            for p in self.processes.iter_mut().flatten() {
+                if h.processes.contains(&p.path) {
+                    p.conns += conns;
+                    p.bytes_out += bytes;
+                    p.last_seen_ms = now_ms;
+                }
+            }
+        }
+        if let Some(c) = self.status.counters.as_mut() {
+            c.flows += flows;
+            c.observations += flows * 3;
+            c.payloads += flows * 2;
+            c.dns_responses += flows;
+            c.flows_per_s = flows as f64;
+        }
+        if step.is_multiple_of(5) {
+            self.status.held_quic += 1;
+        }
+        if let Some(storage) = self.status.storage.as_mut() {
+            for t in storage.state.iter_mut().chain(storage.sinks.iter_mut()) {
+                t.detail = grow_spool(&t.detail, flows);
+            }
+        }
+        self.status.uptime_s += 1;
+    }
+
     /// Reads `path` (with `extends`) into API messages.
     pub fn load(path: &Path) -> Result<Self, String> {
         let doc = load_merged(path)?;
@@ -155,6 +204,7 @@ impl Scenario {
             live: Vec::new(),
             captures: Vec::new(),
             capture_series: 0,
+            steps: 0,
         })
     }
 
@@ -684,7 +734,43 @@ pub struct MockApiServer {
     task: Option<tokio::task::JoinHandle<()>>,
 }
 
+/// A sink detail `spooling 1,204 events …` (or `spooling: …`) with `more` events added; other
+/// details as they are.
+fn grow_spool(detail: &str, more: u64) -> String {
+    let Some(at) = detail.find("spooling") else {
+        return detail.to_owned();
+    };
+    let after = at + "spooling".len();
+    let start =
+        after + (detail.len() - after - detail[after..].trim_start_matches([' ', ':']).len());
+    let len = detail[start..]
+        .find(|c: char| !c.is_ascii_digit() && c != ',')
+        .unwrap_or(detail.len() - start);
+    let Ok(n) = detail[start..start + len].replace(',', "").parse::<u64>() else {
+        return detail.to_owned();
+    };
+    let digits = (n + more).to_string();
+    let mut grouped = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            grouped.push(',');
+        }
+        grouped.push(c);
+    }
+    format!("{}{grouped}{}", &detail[..start], &detail[start + len..])
+}
+
 impl MockApiServer {
+    /// Moves the served scenario on by one step of made-up traffic ([`Scenario::step`]), seen
+    /// now; returns the step's number (from 1).
+    pub fn step(&self) -> u64 {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        s.steps += 1;
+        let step = s.steps;
+        s.step(step, now_ms());
+        step
+    }
+
     /// Serves `scenario` at `socket` on the current Tokio runtime.
     pub fn start(scenario: Scenario, socket: &Path) -> Result<Self, String> {
         let listener = scribe_api::transport::bind(socket, &[]).map_err(|e| e.to_string())?;

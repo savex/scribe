@@ -2,6 +2,7 @@
 //! [`Model`]. Keys and driver events go in; [`Request`]s for the driver and a [`Screen`] come
 //! out. Time comes from a [`Clock`], so countdowns and message lifetimes are testable.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -12,12 +13,13 @@ use serde::Serialize;
 
 use crate::access::Access;
 use crate::action::{self, Action};
-use crate::data::{Event, Model, RedrawGate, PAGE_SIZE};
+use crate::data::{Event, HostQuery, Model, RedrawGate, ACTIVE_LIMIT, PAGE_SIZE};
 use crate::driver::Request;
+use crate::live::{self, SortBy, Tracker};
 use crate::settings::ViewSettings;
 use crate::switch::{duration_of, hibernate_values, Apply, Press, SwitchKey, SwitchKind, Switches};
 use crate::view::{
-    self, Banner, KeyItem, KeyLine, PageView, Screen, Section, StatusBar, Summary, Tab,
+    self, Banner, KeyItem, KeyLine, PageView, RowLive, Screen, Section, StatusBar, Summary, Tab,
 };
 use crate::{Message, Messages};
 
@@ -67,6 +69,21 @@ pub const DEFAULT_ROWS: u64 = 17;
 /// The Overview reads its chart and busiest hosts again at most this often (adding every host's
 /// hours up costs scribed more than a status).
 pub const OVERVIEW_EVERY: Duration = Duration::from_secs(30);
+
+/// How long an action on marked rows waits for its confirmation (ui-spec 2.6 item 7).
+pub const CONFIRM_FOR: Duration = Duration::from_secs(5);
+
+/// An action on marked rows waiting for its one confirmation: the key that asked (pressed again,
+/// or Enter, confirms), the actions, and the question.
+#[derive(Debug, Clone)]
+struct Confirm {
+    key: char,
+    actions: Vec<Action>,
+    question: String,
+    /// The marks it clears once confirmed.
+    page: Page,
+    until: SystemTime,
+}
 
 /// What the desktop's buttons do besides keys (Settings, tray popover).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,6 +167,23 @@ pub struct Ui {
     pending_alert: Option<u64>,
     /// When the Overview's chart and busiest hosts were last asked for.
     overview_read: Option<SystemTime>,
+    /// Readings of host and program rows: rates, activity, trends (ui-spec 2.6).
+    live_hosts: Tracker,
+    live_programs: Tracker,
+    /// Marked hosts (by name) and alerts (by id) (2.6 item 7).
+    marked_hosts: BTreeSet<String>,
+    marked_alerts: BTreeSet<u64>,
+    /// The host and program the cursor follows (`F`, 2.6 item 3).
+    follow_host: Option<String>,
+    follow_program: Option<String>,
+    /// The active-only read came back full: more active hosts than [`ACTIVE_LIMIT`].
+    active_cut: bool,
+    /// The host list's order or filter changed and its first page hasn't come back yet: the
+    /// page is drawn as soon as it does, not at the next refresh (a header click answers at once).
+    list_waiting: bool,
+    /// That page came back: redraw now.
+    list_arrived: bool,
+    confirm: Option<Confirm>,
     gate: RedrawGate,
     /// The status-bar message on the last screen drawn (its text and end), so a new message or
     /// one that ended redraws at once instead of waiting for the data interval.
@@ -166,9 +200,11 @@ impl Ui {
     ) -> Self {
         let settings = settings.checked();
         let mut model = Model::default();
-        model.hosts.set_query(crate::data::HostQuery {
+        model.hosts.set_query(HostQuery {
             sort: settings.host_sort().into(),
             filter: settings.host_filter().into(),
+            reverse: settings.reverse,
+            active: settings.active_only(),
             ..Default::default()
         });
         Self {
@@ -192,6 +228,16 @@ impl Ui {
             program_selected: 0,
             pending_alert: None,
             overview_read: None,
+            live_hosts: Tracker::default(),
+            live_programs: Tracker::default(),
+            marked_hosts: BTreeSet::new(),
+            marked_alerts: BTreeSet::new(),
+            follow_host: None,
+            follow_program: None,
+            active_cut: false,
+            list_waiting: false,
+            list_arrived: false,
+            confirm: None,
             gate: RedrawGate::default(),
             drawn_message: None,
             quit: false,
@@ -382,9 +428,38 @@ impl Ui {
                 return requests;
             }
             Event::Hosts(..) => {
-                self.model.apply(event);
+                let Event::Hosts(request, mut page) = event else {
+                    unreachable!()
+                };
+                let now = self.now();
+                for h in &page.items {
+                    self.live_hosts
+                        .record(&h.name, now, h.conn_count, h.bytes_out);
+                }
+                if self.model.hosts.query().active && self.model.hosts.query().request(0) == request
+                {
+                    self.active_cut = page.items.len() as u64 >= ACTIVE_LIMIT;
+                    page = self.active_page(page);
+                }
+                self.model.apply(Event::Hosts(request, page));
+                if self.list_waiting && self.model.hosts.total().is_some() {
+                    self.list_waiting = false;
+                    self.list_arrived = true;
+                }
+                self.follow_host_row();
                 self.scroll_to_selection();
                 return self.page_reads(false);
+            }
+            Event::Processes(page) => {
+                let now = self.now();
+                for p in &page.items {
+                    self.live_programs
+                        .record(&p.path, now, p.conns, p.bytes_out);
+                }
+                self.model.apply(event);
+                self.follow_program_row();
+                self.flush_model_messages();
+                return requests;
             }
             _ => {}
         }
@@ -405,6 +480,10 @@ impl Ui {
     /// [`Self::next_wakeup`]).
     pub fn tick(&mut self) -> Vec<Request> {
         self.flush_model_messages();
+        if self.confirm.as_ref().is_some_and(|c| c.until <= self.now()) {
+            self.confirm = None;
+            self.say(Message::warn("not confirmed: nothing done"));
+        }
         let due = self.switches.tick(self.now());
         if due.is_empty() {
             return vec![];
@@ -415,10 +494,14 @@ impl Ui {
 
     /// When something changes on its own next (a countdown or a message ends).
     pub fn next_wakeup(&self) -> Option<SystemTime> {
-        [self.switches.next_deadline(), self.messages.expires()]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            self.switches.next_deadline(),
+            self.messages.expires(),
+            self.confirm.as_ref().map(|c| c.until),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 
     /// Whether to redraw for data now: coalesced to the refresh interval, never while frozen;
@@ -426,13 +509,18 @@ impl Ui {
     pub fn redraw_due(&mut self) -> bool {
         let now = self.now();
         let dirty = self.model.is_dirty();
-        if !self.switches.is_empty() {
+        if !self.switches.is_empty() || self.confirm.is_some() {
             self.drawn_at(now);
             return true;
         }
         // A status-bar message that came or went: at once (an action's result lasts 3–6 s,
         // which a 5 or 10 s refresh would miss), except while frozen.
         if !self.settings.frozen() && self.message_on_screen(now) != self.drawn_message {
+            self.drawn_at(now);
+            return true;
+        }
+        // The list the user just re-sorted or re-filtered came back: at once, not at the refresh.
+        if std::mem::take(&mut self.list_arrived) && !self.settings.frozen() {
             self.drawn_at(now);
             return true;
         }
@@ -485,6 +573,18 @@ impl Ui {
             }
             return vec![];
         }
+        if let Some(confirm) = self.confirm.take() {
+            match key {
+                Key::Enter => return self.confirmed(confirm),
+                Key::Char(c) if c == confirm.key => return self.confirmed(confirm),
+                Key::Esc => {
+                    self.say(Message::warn("cancelled: nothing done"));
+                    return vec![];
+                }
+                // Anything else drops the question and does what it does.
+                _ => {}
+            }
+        }
         match key {
             Key::Enter if !self.switches.is_empty() => {
                 let due = self.switches.enter();
@@ -518,6 +618,15 @@ impl Ui {
             Key::Char(c) => {
                 if let Some(switch) = SwitchKey::from_key(c) {
                     return self.press(switch);
+                }
+                match c {
+                    '<' | '>' => return self.step_sort(c == '>'),
+                    'r' => {
+                        let reverse = !self.settings.reverse;
+                        let sort = self.settings.sort.clone();
+                        return self.set_sort(&sort, reverse);
+                    }
+                    _ => {}
                 }
             }
             _ => {}
@@ -576,7 +685,7 @@ impl Ui {
                 vec![]
             }
             Page::Programs => {
-                let n = self.model.processes.as_ref().map_or(0, |p| p.items.len());
+                let n = self.program_list().len();
                 if (index as usize) >= n {
                     return vec![];
                 }
@@ -667,6 +776,22 @@ impl Ui {
                 self.editing = Some(self.model.hosts.query().name_contains.clone());
                 vec![]
             }
+            Key::Char(c @ ('b' | 'B'))
+                if self.detail.is_none() && !self.marked_hosts.is_empty() =>
+            {
+                let hosts: Vec<String> = self.marked_hosts.iter().cloned().collect();
+                let n = hosts.len();
+                let (action, what) = if c == 'b' {
+                    (Action::BaselineAdd { hosts }, "add to the baseline")
+                } else {
+                    (Action::BaselineRemove { hosts }, "remove from the baseline")
+                };
+                self.ask(
+                    c,
+                    vec![action],
+                    format!("{what} {} marked? (one audited call)", hosts_word(n)),
+                )
+            }
             Key::Char('b') | Key::Char('B') => {
                 let Some(name) = self.selected_host().map(|h| h.name.clone()) else {
                     return vec![];
@@ -678,19 +803,192 @@ impl Ui {
                 };
                 self.act(action)
             }
+            Key::Char(' ') if self.detail.is_none() => {
+                if let Some(name) = self
+                    .model
+                    .hosts
+                    .get(self.host_selected)
+                    .map(|h| h.name.clone())
+                {
+                    if !self.marked_hosts.remove(&name) {
+                        self.marked_hosts.insert(name);
+                    }
+                    self.hosts_key(Key::Down)
+                } else {
+                    vec![]
+                }
+            }
+            Key::Char('U') => {
+                let n = std::mem::take(&mut self.marked_hosts).len();
+                self.say_unmarked(n);
+                vec![]
+            }
+            Key::Char('F') if self.detail.is_none() => {
+                self.follow_host = match self.follow_host.take() {
+                    Some(_) => {
+                        self.say(Message::info("follow: off"));
+                        None
+                    }
+                    None => {
+                        let name = self
+                            .model
+                            .hosts
+                            .get(self.host_selected)
+                            .map(|h| h.name.clone());
+                        if let Some(n) = &name {
+                            self.say(Message::info(format!("following {n} (F: stop)")));
+                        }
+                        name
+                    }
+                };
+                vec![]
+            }
             _ if self.detail.is_none() => {
                 let total = self.model.hosts.total().unwrap_or(0);
                 self.host_selected = Self::move_by(self.host_selected, total, key, self.rows);
                 self.scroll_to_selection();
+                if self.follow_host.is_some() {
+                    // Moving the cursor follows the row it lands on.
+                    self.follow_host = self
+                        .model
+                        .hosts
+                        .get(self.host_selected)
+                        .map(|h| h.name.clone());
+                }
                 self.page_reads(false)
             }
             _ => vec![],
         }
     }
 
+    fn say_unmarked(&mut self, n: usize) {
+        self.say(Message::info(match n {
+            0 => "nothing marked".to_owned(),
+            1 => "1 mark cleared".to_owned(),
+            n => format!("{n} marks cleared"),
+        }));
+    }
+
+    /// Asks the one confirmation for actions on marked rows (ui-spec 2.6 item 7).
+    fn ask(&mut self, key: char, actions: Vec<Action>, question: String) -> Vec<Request> {
+        // Refused up front as one action would be (not connected, not allowed).
+        if let Some(first) = actions.first() {
+            if let Err(message) = action::check(first, &self.model, &self.access) {
+                if message.level != crate::Level::Info || actions.len() == 1 {
+                    self.say(message);
+                    return vec![];
+                }
+            }
+        }
+        self.confirm = Some(Confirm {
+            key,
+            actions,
+            question: format!("{question}  {key} or Enter: yes · Esc: no"),
+            page: self.page.clone(),
+            until: self.now() + CONFIRM_FOR,
+        });
+        vec![]
+    }
+
+    /// Runs the confirmed actions, one call each; the marks they acted on are cleared.
+    fn confirmed(&mut self, confirm: Confirm) -> Vec<Request> {
+        let mut requests = Vec::new();
+        let mut said = Vec::new();
+        for a in confirm.actions {
+            match action::check(&a, &self.model, &self.access) {
+                Ok(()) => {
+                    said.extend(self.asking(&a));
+                    requests.push(Request::Act(a));
+                }
+                Err(message) => said.push(message),
+            }
+        }
+        match confirm.page {
+            Page::Alerts => self.marked_alerts.clear(),
+            _ => self.marked_hosts.clear(),
+        }
+        if !requests.is_empty() {
+            said.insert(
+                0,
+                Message::info(match requests.len() {
+                    1 => "sent: 1 call".to_owned(),
+                    n => format!("sent: {n} calls"),
+                }),
+            );
+        }
+        let now = self.now();
+        self.messages.say_all(said, now);
+        requests
+    }
+
     fn alerts_key(&mut self, key: Key) -> Vec<Request> {
         let id = self.model.alerts.get(self.alert_selected).map(|a| a.id);
         match key {
+            Key::Char('a') if !self.marked_alerts.is_empty() => {
+                let ids: Vec<u64> = self
+                    .marked_alerts
+                    .iter()
+                    .copied()
+                    .filter(|id| self.model.alert(*id).is_some_and(|a| !a.acknowledged))
+                    .collect();
+                if ids.is_empty() {
+                    self.say(Message::info("the marked alerts are acknowledged already"));
+                    return vec![];
+                }
+                let n = ids.len();
+                let actions = ids
+                    .into_iter()
+                    .map(|id| Action::Acknowledge { id })
+                    .collect();
+                self.ask(
+                    'a',
+                    actions,
+                    format!(
+                        "acknowledge {} marked? ({n} audited call{})",
+                        alerts_word(n),
+                        if n == 1 { "" } else { "s" }
+                    ),
+                )
+            }
+            Key::Char('b') if !self.marked_alerts.is_empty() => {
+                let mut hosts: Vec<String> = self
+                    .marked_alerts
+                    .iter()
+                    .flat_map(|id| action::alert_hosts(&self.model, *id))
+                    .collect();
+                hosts.sort();
+                hosts.dedup();
+                let n = hosts.len();
+                self.ask(
+                    'b',
+                    vec![Action::BaselineAdd { hosts }],
+                    format!(
+                        "add the {} of {} marked to the baseline? (one audited call)",
+                        hosts_word(n),
+                        alerts_word(self.marked_alerts.len())
+                    ),
+                )
+            }
+            Key::Char(' ') => {
+                if let Some(id) = id {
+                    if !self.marked_alerts.remove(&id) {
+                        self.marked_alerts.insert(id);
+                    }
+                    return self.alerts_key(Key::Down);
+                }
+                vec![]
+            }
+            Key::Char('U') => {
+                let n = std::mem::take(&mut self.marked_alerts).len();
+                self.say_unmarked(n);
+                vec![]
+            }
+            Key::Char('F') => {
+                self.say(Message::info(
+                    "F: follows a host or a program (Hosts, Programs)",
+                ));
+                vec![]
+            }
             Key::Char('a') => id.map_or_else(Vec::new, |id| self.act(Action::Acknowledge { id })),
             Key::Char('b') => match id {
                 Some(id) => {
@@ -709,15 +1007,34 @@ impl Ui {
     }
 
     fn programs_key(&mut self, key: Key) -> Vec<Request> {
-        let items = self
-            .model
-            .processes
-            .as_ref()
-            .map_or(&[][..], |p| p.items.as_slice());
+        let items = self.program_list();
+        let selected_path = items.get(self.program_selected).map(|p| p.path.clone());
+        let total = items.len() as u64;
         match key {
-            Key::Enter => match items.get(self.program_selected) {
-                Some(p) => {
-                    let path = p.path.clone();
+            Key::Char('F') => {
+                self.follow_program = match self.follow_program.take() {
+                    Some(_) => {
+                        self.say(Message::info("follow: off"));
+                        None
+                    }
+                    None => {
+                        if let Some(p) = &selected_path {
+                            self.say(Message::info(format!(
+                                "following {} (F: stop)",
+                                crate::format::program_name(p)
+                            )));
+                        }
+                        selected_path
+                    }
+                };
+                vec![]
+            }
+            Key::Char(' ') | Key::Char('U') => {
+                self.say(Message::info("marks work on Hosts and Alerts"));
+                vec![]
+            }
+            Key::Enter => match selected_path {
+                Some(path) => {
                     self.page = Page::Hosts;
                     self.detail = None;
                     self.say(Message::info(format!("hosts of {path} (Esc: all hosts)")));
@@ -726,12 +1043,157 @@ impl Ui {
                 None => vec![],
             },
             _ => {
-                let total = items.len() as u64;
                 self.program_selected =
                     Self::move_by(self.program_selected as u64, total, key, self.rows) as usize;
+                if self.follow_program.is_some() {
+                    self.follow_program = self
+                        .program_list()
+                        .get(self.program_selected)
+                        .map(|p| p.path.clone());
+                }
                 vec![]
             }
         }
+    }
+
+    /// The programs as listed: sorted by the sort switch, only the active ones with `x`.
+    fn program_list(&self) -> Vec<&pb::Process> {
+        let Some(page) = self.model.processes.as_ref() else {
+            return vec![];
+        };
+        let mut list: Vec<&pb::Process> = page.items.iter().collect();
+        if self.settings.active_only() {
+            let (data_ms, every) = (self.data_ms(), self.settings.refresh_interval());
+            list.retain(|p| {
+                live::active(
+                    self.live_programs.rose(&p.path),
+                    p.last_seen_ms,
+                    data_ms,
+                    every,
+                )
+            });
+        }
+        live::sort_programs(
+            &mut list,
+            SortBy::from_setting(&self.settings.sort),
+            self.settings.reverse,
+        );
+        list
+    }
+
+    /// The time of the latest status in ms (ages and activity count from it).
+    fn data_ms(&self) -> i64 {
+        let now_ms = self.now_ms();
+        self.model.status_at().map_or(now_ms, |t| {
+            t.duration_since(SystemTime::UNIX_EPOCH)
+                .map_or(now_ms, |d| d.as_millis() as i64)
+        })
+    }
+
+    /// The active-only read: the hosts active since the last refresh, sorted here.
+    fn active_page(&self, page: pb::HostPage) -> pb::HostPage {
+        let (data_ms, every) = (self.data_ms(), self.settings.refresh_interval());
+        let mut items: Vec<pb::Host> = page
+            .items
+            .into_iter()
+            .filter(|h| {
+                live::active(
+                    self.live_hosts.rose(&h.name),
+                    h.last_seen_ms,
+                    data_ms,
+                    every,
+                )
+            })
+            .collect();
+        live::sort_hosts(
+            &mut items,
+            SortBy::from_setting(&self.settings.sort),
+            self.settings.reverse,
+        );
+        pb::HostPage {
+            total: Some(items.len() as u64),
+            items,
+        }
+    }
+
+    /// Puts the cursor back on the followed host if its page is loaded.
+    fn follow_host_row(&mut self) {
+        let Some(name) = &self.follow_host else {
+            return;
+        };
+        if let Some(row) = self.model.hosts.position(name) {
+            self.host_selected = row;
+        }
+    }
+
+    fn follow_program_row(&mut self) {
+        let Some(path) = &self.follow_program else {
+            return;
+        };
+        if let Some(i) = self.program_list().iter().position(|p| p.path == *path) {
+            self.program_selected = i;
+        }
+    }
+
+    /// `<` / `>`: the sort before or after the current one; the order stays as it is.
+    fn step_sort(&mut self, forward: bool) -> Vec<Request> {
+        let values = SwitchKey::Sort.values();
+        let at = values
+            .iter()
+            .position(|v| *v == self.settings.sort)
+            .unwrap_or(0);
+        let next = if forward {
+            (at + 1) % values.len()
+        } else {
+            (at + values.len() - 1) % values.len()
+        };
+        let reverse = self.settings.reverse;
+        self.set_sort(values[next], reverse)
+    }
+
+    /// Sorts by the sort switch's `value` (`connections` …), at once; the desktop calls it for a
+    /// click on a column header: the column already sorted turns the order over.
+    pub fn sort_by(&mut self, value: &str) -> Vec<Request> {
+        self.model.mark_dirty();
+        if !SwitchKey::Sort.values().contains(&value) {
+            return vec![];
+        }
+        let reverse = if value == self.settings.sort {
+            !self.settings.reverse
+        } else {
+            false
+        };
+        self.set_sort(value, reverse)
+    }
+
+    fn set_sort(&mut self, value: &str, reverse: bool) -> Vec<Request> {
+        self.switches.cancel(SwitchKey::Sort);
+        self.settings.sort = value.to_owned();
+        self.settings.reverse = reverse;
+        let arrow = live::arrow(SortBy::from_setting(value), reverse);
+        self.say(Message::ok(format!(
+            "sort: {value} {arrow}{}",
+            if reverse { " (reversed, r)" } else { "" }
+        )));
+        self.list_order_changed()
+    }
+
+    /// The sort or the active-only switch changed: the host list is read again in the new
+    /// order, the program list re-sorted; the selection follows its row when `F` is on.
+    fn list_order_changed(&mut self) -> Vec<Request> {
+        let (sort, filter, reverse, active) = (
+            self.settings.host_sort().to_owned(),
+            self.settings.host_filter().to_owned(),
+            self.settings.reverse,
+            self.settings.active_only(),
+        );
+        self.follow_program_row();
+        self.set_host_query(|q| {
+            q.sort = sort;
+            q.filter = filter;
+            q.reverse = reverse;
+            q.active = active;
+        })
     }
 
     fn set_host_query(&mut self, change: impl FnOnce(&mut crate::data::HostQuery)) -> Vec<Request> {
@@ -740,6 +1202,7 @@ impl Ui {
         if self.model.hosts.set_query(q) {
             self.host_first = 0;
             self.host_selected = 0;
+            self.list_waiting = true;
         }
         self.page_reads(false)
     }
@@ -893,15 +1356,11 @@ impl Ui {
     fn view_changed(&mut self, key: SwitchKey) -> Vec<Request> {
         match key {
             SwitchKey::Refresh => vec![Request::SetRefresh(self.settings.refresh_interval())],
-            SwitchKey::Sort | SwitchKey::Filter => {
-                let (sort, filter) = (
-                    self.settings.host_sort().to_owned(),
-                    self.settings.host_filter().to_owned(),
-                );
-                self.set_host_query(|q| {
-                    q.sort = sort;
-                    q.filter = filter;
-                })
+            SwitchKey::Sort | SwitchKey::Filter | SwitchKey::Active => {
+                if key == SwitchKey::Active {
+                    self.program_selected = 0;
+                }
+                self.list_order_changed()
             }
             SwitchKey::Window => match &self.detail {
                 Some(host) => vec![self.hours_request(&host.clone())],
@@ -1038,6 +1497,7 @@ impl Ui {
         let status_bar = StatusBar::build(
             &self.model,
             self.switches.view(now),
+            self.confirm.as_ref().map(|c| c.question.as_str()),
             self.messages.current(now),
         );
         let mut key_items: Vec<KeyItem> = tabs
@@ -1048,11 +1508,23 @@ impl Ui {
                 active: t.active,
             })
             .collect();
-        for (key, label) in [("m", "Mode"), ("i", "Intvl"), ("h", "Hiber")] {
+        let following = match self.page {
+            Page::Hosts => self.follow_host.is_some(),
+            Page::Programs => self.follow_program.is_some(),
+            _ => false,
+        };
+        for (key, label, active) in [
+            ("m", "Mode", false),
+            ("i", "Intvl", false),
+            ("h", "Hiber", false),
+            ("d", "PerSec", self.settings.per_second()),
+            ("x", "Active", self.settings.active_only()),
+            ("F", "Follow", following),
+        ] {
             key_items.push(KeyItem {
                 key: key.into(),
                 label: label.into(),
-                active: false,
+                active,
             });
         }
         if self.flavor == Flavor::Terminal {
@@ -1106,7 +1578,11 @@ impl Ui {
                     .alerts
                     .iter()
                     .enumerate()
-                    .map(|(i, a)| view::alert_row(a, data_ms, i == self.alert_selected))
+                    .map(|(i, a)| {
+                        let mut row = view::alert_row(a, data_ms, i == self.alert_selected);
+                        row.marked = self.marked_alerts.contains(&a.id);
+                        row
+                    })
                     .collect();
                 let open = self.model.alerts.iter().filter(|a| !a.acknowledged).count() as u64;
                 PageView::Alerts(view::AlertsPage {
@@ -1116,27 +1592,66 @@ impl Ui {
                     open,
                     acknowledged: self.model.alerts.len() as u64 - open,
                     total: self.model.alerts_total,
-                    footer: "streamed live (WatchAlerts) · a acknowledge · b add host to baseline"
-                        .into(),
+                    marked: self.marked_alerts.len() as u64,
+                    footer: if self.marked_alerts.is_empty() {
+                        "streamed live (WatchAlerts) · a acknowledge · b add host to baseline · Space mark"
+                            .into()
+                    } else {
+                        format!(
+                            "{} marked: a acknowledge · b add their hosts to the baseline · U unmark",
+                            self.marked_alerts.len()
+                        )
+                    },
                 })
             }
             Page::Programs => {
                 let page = self.model.processes.as_ref();
-                let rows: Vec<_> = page.map_or(vec![], |p| {
-                    p.items
-                        .iter()
-                        .enumerate()
-                        .map(|(i, p)| view::program_row(p, data_ms, i == self.program_selected))
-                        .collect()
-                });
+                let every = self.settings.refresh_interval();
+                let rows: Vec<_> = self
+                    .program_list()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, p)| {
+                        let tracker = &self.live_programs;
+                        let live = RowLive {
+                            rate: tracker.rate(&p.path),
+                            trend: tracker.trend(&p.path),
+                            active: live::active(
+                                tracker.rose(&p.path),
+                                p.last_seen_ms,
+                                data_ms,
+                                every,
+                            ),
+                            marked: false,
+                        };
+                        view::program_row(p, data_ms, i == self.program_selected, &live)
+                    })
+                    .collect();
+                let active_only = self.settings.active_only();
+                let mut footer = format!(
+                    "sorted by {} (< > r) · Enter: hosts of this program · F follow",
+                    self.settings.sort
+                );
+                if active_only {
+                    footer = format!("active since the last refresh (x) · {footer}");
+                }
                 PageView::Programs(view::ProgramsPage {
+                    columns: view::program_columns(&self.settings),
+                    per_second: self.settings.per_second(),
+                    active_only,
+                    following: self.follow_program.clone(),
                     selected: (!rows.is_empty()).then_some(self.program_selected),
                     total: page.and_then(|p| p.total),
                     loading: page.is_none(),
-                    empty: (page.is_some() && rows.is_empty())
-                        .then(|| "no programs recorded yet".to_owned()),
+                    empty: (page.is_some() && rows.is_empty()).then(|| {
+                        if active_only && page.is_some_and(|p| !p.items.is_empty()) {
+                            "no program active since the last refresh (x to show all)".to_owned()
+                        } else {
+                            "no programs recorded yet".to_owned()
+                        }
+                    }),
                     rows,
-                    footer: "from the per-process counters · Enter: hosts of this program".into(),
+                    footer,
                 })
             }
             Page::Module(id) => PageView::Module(view::module_page(&self.model, id, data_ms)),
@@ -1157,12 +1672,34 @@ impl Ui {
             .map(|(i, h)| {
                 let index = self.host_first + i as u64;
                 h.map(|h| {
-                    view::host_row(&self.model, h, index, index == self.host_selected, now_ms)
+                    let tracker = &self.live_hosts;
+                    let live = RowLive {
+                        rate: tracker.rate(&h.name),
+                        trend: tracker.trend(&h.name),
+                        active: live::active(
+                            tracker.rose(&h.name),
+                            h.last_seen_ms,
+                            now_ms,
+                            self.settings.refresh_interval(),
+                        ),
+                        marked: self.marked_hosts.contains(&h.name),
+                    };
+                    view::host_row(
+                        &self.model,
+                        h,
+                        index,
+                        index == self.host_selected,
+                        now_ms,
+                        &live,
+                    )
                 })
             })
             .collect();
         let total = self.model.hosts.total();
         let empty = match total {
+            Some(0) if q.active => {
+                Some("no host active since the last refresh (x to show all)".to_owned())
+            }
             Some(0)
                 if q.filter != "all" || !q.process.is_empty() || !q.name_contains.is_empty() =>
             {
@@ -1174,14 +1711,41 @@ impl Ui {
             Some(0) => Some("no hosts recorded yet".into()),
             _ => None,
         };
-        let mut footer = format!(
-            "sorted by {} (s) · filter {} (f) · Enter details · b baseline · / search",
-            self.settings.sort, self.settings.filter
-        );
+        let mut footer = if self.marked_hosts.is_empty() {
+            format!(
+                "sorted by {} (s < > r) · filter {} (f) · Enter details · b baseline · / search",
+                self.settings.sort, self.settings.filter
+            )
+        } else {
+            format!(
+                "{} marked: b add to the baseline · B remove · U unmark · sorted by {} · filter {}",
+                self.marked_hosts.len(),
+                self.settings.sort,
+                self.settings.filter
+            )
+        };
+        if q.active {
+            footer = format!(
+                "active since the last refresh{} (x) · {footer}",
+                if self.active_cut {
+                    format!(", the {ACTIVE_LIMIT} newest")
+                } else {
+                    String::new()
+                }
+            );
+        }
+        if let Some(name) = &self.follow_host {
+            footer = format!("following {name} (F) · {footer}");
+        }
         if self.settings.addresses() {
             footer.push_str(" · addresses: the host list has names only");
         }
         view::HostsPage {
+            columns: view::host_columns(&self.settings),
+            per_second: self.settings.per_second(),
+            active_only: q.active,
+            marked: self.marked_hosts.len() as u64,
+            following: self.follow_host.clone(),
             rows,
             first: self.host_first,
             selected: self.host_selected,
@@ -1246,3 +1810,19 @@ impl Ui {
 
 /// The rows a page of hosts holds (for interfaces sizing a scroll bar).
 pub const HOSTS_PER_PAGE: u64 = PAGE_SIZE;
+
+fn hosts_word(n: usize) -> String {
+    if n == 1 {
+        "1 host".into()
+    } else {
+        format!("{n} hosts")
+    }
+}
+
+fn alerts_word(n: usize) -> String {
+    if n == 1 {
+        "1 alert".into()
+    } else {
+        format!("{n} alerts")
+    }
+}

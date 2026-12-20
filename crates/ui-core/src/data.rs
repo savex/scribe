@@ -20,6 +20,9 @@ pub const ALERTS_KEPT: usize = 1000;
 /// How often the host counts of the summary (total, new, plaintext, unresolved) are read: each is
 /// a `ListHosts` call.
 pub const HOST_COUNTS_EVERY: Duration = Duration::from_secs(10);
+/// Hosts read for the active-only list (ui-spec 2.6 item 2): the most recently seen first, so
+/// the active ones lead; more active hosts than this in one refresh are cut (the footer says so).
+pub const ACTIVE_LIMIT: u64 = 500;
 
 /// Which hosts the host list shows (the `ListHosts` arguments but the page).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
@@ -32,11 +35,27 @@ pub struct HostQuery {
     pub process: String,
     /// The search (`/`).
     pub name_contains: String,
+    /// The other way round (`r`): scribed sorts one way only, so the window reads its pages from
+    /// the end of the list.
+    pub reverse: bool,
+    /// Only hosts active since the last refresh (`x`): one read of the [`ACTIVE_LIMIT`] most
+    /// recently seen hosts, filtered and sorted here.
+    pub active: bool,
 }
 
 impl HostQuery {
-    /// The request for the page at `offset`.
+    /// The request for the page at `offset` (of scribed's order).
     pub fn request(&self, offset: u64) -> pb::ListHostsRequest {
+        if self.active {
+            return pb::ListHostsRequest {
+                name_contains: self.name_contains.clone(),
+                offset: 0,
+                limit: ACTIVE_LIMIT,
+                sort: "last_seen".into(),
+                filter: self.filter.clone(),
+                process: self.process.clone(),
+            };
+        }
         pb::ListHostsRequest {
             name_contains: self.name_contains.clone(),
             offset,
@@ -45,6 +64,11 @@ impl HostQuery {
             filter: self.filter.clone(),
             process: self.process.clone(),
         }
+    }
+
+    /// Whether rows map to scribed's order from its end.
+    fn reads_backwards(&self) -> bool {
+        self.reverse && !self.active
     }
 }
 
@@ -78,12 +102,31 @@ impl HostWindow {
         self.total
     }
 
-    /// Offsets of the pages rows `first .. first + rows` need, plus the page after them once the
-    /// total is known (before that, only the first page is asked for).
+    /// Offsets (in scribed's order) of the pages rows `first .. first + rows` need, plus the
+    /// page after them once the total is known (before that, only the first page is asked for).
+    /// Reversed, row `i` is scribed's row `total - 1 - i`, so the pages come from the end once
+    /// the first one told the total. The active list is one read.
     pub fn wanted(&self, first: u64, rows: u64) -> Vec<u64> {
-        let start = first / PAGE_SIZE * PAGE_SIZE;
+        if self.query.active {
+            return vec![0];
+        }
         let ahead = if self.total.is_some() { PAGE_SIZE } else { 0 };
         let end = first + rows.max(1) + ahead;
+        if self.query.reads_backwards() {
+            let Some(total) = self.total.filter(|t| *t > 0) else {
+                return vec![0];
+            };
+            // Rows first .. end are scribed's rows total - end .. total - first.
+            let (lo, hi) = (
+                total.saturating_sub(end.min(total)),
+                total - first.min(total),
+            );
+            let start = lo / PAGE_SIZE * PAGE_SIZE;
+            return (start..hi.max(start + 1))
+                .step_by(PAGE_SIZE as usize)
+                .collect();
+        }
+        let start = first / PAGE_SIZE * PAGE_SIZE;
         let end = self.total.map_or(end, |t| end.min(t.max(1)));
         (start..end).step_by(PAGE_SIZE as usize).collect()
     }
@@ -108,13 +151,7 @@ impl HostWindow {
     /// Keeps a page that answered `request`; one for another query (the user moved on) is
     /// dropped. Pages no longer wanted around `first` are let go.
     pub fn store(&mut self, request: &pb::ListHostsRequest, page: pb::HostPage) -> bool {
-        let query = HostQuery {
-            sort: request.sort.clone(),
-            filter: request.filter.clone(),
-            process: request.process.clone(),
-            name_contains: request.name_contains.clone(),
-        };
-        if query != self.query {
+        if self.query.request(request.offset) != *request {
             return false;
         }
         self.total = Some(page.total.unwrap_or(page.items.len() as u64));
@@ -130,19 +167,34 @@ impl HostWindow {
 
     /// The host at row `index`, if its page is loaded.
     pub fn get(&self, index: u64) -> Option<&pb::Host> {
-        let offset = index / PAGE_SIZE * PAGE_SIZE;
+        let at = if self.query.reads_backwards() {
+            self.total?.checked_sub(index + 1)?
+        } else {
+            index
+        };
+        let offset = at / PAGE_SIZE * PAGE_SIZE;
         self.pages
             .get(&offset)
-            .and_then(|p| p.get((index - offset) as usize))
+            .and_then(|p| p.get((at - offset) as usize))
     }
 
     /// The row of the loaded host named `name`.
     pub fn position(&self, name: &str) -> Option<u64> {
-        self.pages.iter().find_map(|(offset, page)| {
+        let at = self.pages.iter().find_map(|(offset, page)| {
             page.iter()
                 .position(|h| h.name == name)
                 .map(|i| offset + i as u64)
-        })
+        })?;
+        if self.query.reads_backwards() {
+            self.total?.checked_sub(at + 1)
+        } else {
+            Some(at)
+        }
+    }
+
+    /// Every loaded host, in no particular order.
+    pub fn loaded(&self) -> impl Iterator<Item = &pb::Host> {
+        self.pages.values().flatten()
     }
 
     /// Rows `first .. first + rows` that exist (`None` while their page loads).
@@ -234,6 +286,9 @@ pub struct Model {
     pub busiest: Option<Vec<pb::Host>>,
     pub config: Option<pb::ConfigReply>,
     pub modules: Vec<pb::Module>,
+    /// New flows per second of the last [`crate::live::TREND_POLLS`] statuses, in tenths,
+    /// oldest first (the summary's trend line, ui-spec 2.6 item 6).
+    new_per_s: std::collections::VecDeque<u64>,
     /// Messages from the driver, waiting for the status bar.
     pub messages: Vec<Message>,
     dirty: bool,
@@ -257,6 +312,7 @@ impl Default for Model {
             busiest: None,
             config: None,
             modules: Vec::new(),
+            new_per_s: Default::default(),
             messages: Vec::new(),
             dirty: true,
         }
@@ -266,6 +322,16 @@ impl Default for Model {
 impl Model {
     pub fn status(&self) -> Option<&pb::Status> {
         self.latest.as_ref().map(|r| &r.status)
+    }
+
+    /// The status read before the latest (for items that turn warning when they rise).
+    pub fn previous_status(&self) -> Option<&pb::Status> {
+        self.previous.as_ref().map(|r| &r.status)
+    }
+
+    /// New flows per second of the last statuses, in tenths, oldest first.
+    pub fn new_per_s_trend(&self) -> Vec<u64> {
+        self.new_per_s.iter().copied().collect()
     }
 
     /// When the latest status was read.
@@ -315,6 +381,16 @@ impl Model {
             }
             Event::Status(status, at) => {
                 self.modules = status.modules.clone();
+                let per_s = match (&status.counters, status.run_state.as_str()) {
+                    (Some(c), "running") if c.flows_per_s.is_finite() => {
+                        (c.flows_per_s.max(0.0) * 10.0).round() as u64
+                    }
+                    _ => 0,
+                };
+                self.new_per_s.push_back(per_s);
+                while self.new_per_s.len() > crate::live::TREND_POLLS {
+                    self.new_per_s.pop_front();
+                }
                 self.previous = self.latest.take();
                 self.latest = Some(Reading {
                     status: *status,

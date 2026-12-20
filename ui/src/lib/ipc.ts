@@ -8,6 +8,8 @@ export const screen = () => invoke<Screen>("screen");
 export const key = (name: string) => invoke<Screen>("key", { name });
 export const clickRow = (index: number) => invoke<Screen>("click_row", { index });
 export const setRows = (rows: number) => invoke<Screen>("set_rows", { rows });
+/** A click on a sortable column header, with the column's sort value. */
+export const sort = (value: string) => invoke<Screen>("sort", { value });
 /** A Settings or tray button: pause_hour, wakeup, reset_counters, reset_caches, reload_config. */
 export const control = (name: string) => invoke<Screen>("control", { name });
 export const appInfo = () => invoke<AppInfo>("app_info");

@@ -9,9 +9,10 @@ use scribe_core::Clock;
 use scribe_test_support::mock_api::Scenario;
 use scribe_test_support::FakeClock;
 use scribe_ui_core::access::Access;
+use scribe_ui_core::data::Event;
 use scribe_ui_core::replay::Daemon;
 use scribe_ui_core::settings::ViewSettings;
-use scribe_ui_core::ui::{Flavor, Page, Ui};
+use scribe_ui_core::ui::{Flavor, Key, Page, Ui};
 
 use crate::repo;
 
@@ -20,25 +21,88 @@ const SCENARIO_NOW: u64 = 1_700_038_800;
 
 /// Each fixture: its file, its scenario, and what is done after connecting.
 #[allow(clippy::type_complexity)]
-const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon)); 10] = [
+const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 14] = [
     // The screen the app starts on.
-    ("typical", "typical", |_, _| {}),
-    ("hosts", "typical", |ui, d| go(ui, d, Page::Hosts)),
-    ("host-drawer", "typical", |ui, d| {
+    ("typical", "typical", |_, _, _| {}),
+    ("hosts", "typical", |ui, d, _| go(ui, d, Page::Hosts)),
+    ("host-drawer", "typical", |ui, d, _| {
         go(ui, d, Page::Hosts);
         let reads = ui.open_host("api.example.com");
         d.serve(ui, reads, now());
     }),
-    ("alerts", "typical", |ui, d| go(ui, d, Page::Alerts)),
-    ("programs", "typical", |ui, d| go(ui, d, Page::Programs)),
-    ("settings", "typical", |ui, d| go(ui, d, Page::Settings)),
-    ("module-url", "typical", |ui, d| {
+    ("alerts", "typical", |ui, d, _| go(ui, d, Page::Alerts)),
+    ("programs", "typical", |ui, d, _| go(ui, d, Page::Programs)),
+    ("settings", "typical", |ui, d, _| go(ui, d, Page::Settings)),
+    ("module-url", "typical", |ui, d, _| {
         go(ui, d, Page::Module("url".into()))
     }),
-    ("daemon-down", "daemon-down", |_, _| {}),
-    ("hibernating", "hibernating", |_, _| {}),
-    ("first-launch", "empty-first-launch", |_, _| {}),
+    ("daemon-down", "daemon-down", |_, _, _| {}),
+    ("hibernating", "hibernating", |_, _, _| {}),
+    ("first-launch", "empty-first-launch", |_, _, _| {}),
+    // The live view (ui-spec 2.6 tier A): rates and trend lines after a few refreshes, sorted
+    // by connections, a host followed and one marked.
+    ("hosts-live", "typical", |ui, d, clock| {
+        go(ui, d, Page::Hosts);
+        let d = traffic(ui, d, clock, 6);
+        for key in ['d', '\n', '>', 'j', 'F', ' '] {
+            let reads = ui.key(if key == '\n' {
+                Key::Enter
+            } else {
+                Key::Char(key)
+            });
+            d.serve(ui, reads, clock.now());
+        }
+    }),
+    ("hosts-active", "typical", |ui, d, clock| {
+        go(ui, d, Page::Hosts);
+        let d = traffic(ui, d, clock, 3);
+        for key in [Key::Char('x'), Key::Enter] {
+            let reads = ui.key(key);
+            d.serve(ui, reads, clock.now());
+        }
+    }),
+    ("programs-live", "typical", |ui, d, clock| {
+        go(ui, d, Page::Programs);
+        traffic(ui, d, clock, 6);
+        let reads = ui.sort_by("sent");
+        d.serve(ui, reads, clock.now());
+    }),
+    // Two alerts marked, `a` asking its one confirmation.
+    ("alerts-marked", "typical", |ui, d, clock| {
+        go(ui, d, Page::Alerts);
+        for key in [' ', ' ', 'a'] {
+            let reads = ui.key(Key::Char(key));
+            d.serve(ui, reads, clock.now());
+        }
+    }),
 ];
+
+/// `steps` refreshes two seconds apart with made-up traffic (`Scenario::step`); returns the
+/// daemon as it ends.
+fn traffic(ui: &mut Ui, d: &Daemon, clock: &FakeClock, steps: u64) -> Daemon {
+    let mut scenario = Scenario {
+        status: d.status.clone(),
+        hosts: d.hosts.clone(),
+        processes: Some(d.processes.clone()),
+        ..Default::default()
+    };
+    let mut d = d.clone();
+    for step in 1..=steps {
+        clock.advance(Duration::from_secs(2));
+        let now_ms = clock
+            .now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        scenario.step(step, now_ms);
+        d.status = scenario.status.clone();
+        d.hosts = scenario.hosts.clone();
+        d.processes = scenario.processes.clone().unwrap_or_default();
+        let reads = ui.event(Event::Status(Box::new(d.status.clone()), clock.now()));
+        d.serve(ui, reads, clock.now());
+    }
+    d
+}
 
 fn now() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(SCENARIO_NOW)
@@ -49,7 +113,7 @@ fn go(ui: &mut Ui, daemon: &Daemon, page: Page) {
     daemon.serve(ui, reads, now());
 }
 
-fn screen(scenario: &str, then: fn(&mut Ui, &Daemon)) -> String {
+fn screen(scenario: &str, then: fn(&mut Ui, &Daemon, &FakeClock)) -> String {
     let scenario = Scenario::named(&repo(), scenario).unwrap();
     let daemon = Daemon {
         status: scenario.status.clone(),
@@ -68,7 +132,7 @@ fn screen(scenario: &str, then: fn(&mut Ui, &Daemon)) -> String {
         Access::Allowed,
     );
     daemon.connect(&mut ui, clock.now());
-    then(&mut ui, &daemon);
+    then(&mut ui, &daemon, &clock);
     serde_json::to_string_pretty(&ui.screen()).unwrap() + "\n"
 }
 

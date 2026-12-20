@@ -83,6 +83,7 @@
   ],
   "status_bar": {
     "pending": [],
+    "confirm": null,
     "message": null,
     "critical": [],
     "connection": "can't reach scribed · retry in 2s",
@@ -135,6 +136,21 @@
       {
         "key": "h",
         "label": "Hiber",
+        "active": false
+      },
+      {
+        "key": "d",
+        "label": "PerSec",
+        "active": false
+      },
+      {
+        "key": "x",
+        "label": "Active",
+        "active": false
+      },
+      {
+        "key": "F",
+        "label": "Follow",
         "active": false
       }
     ]

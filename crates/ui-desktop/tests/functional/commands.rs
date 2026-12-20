@@ -432,3 +432,42 @@ async fn the_tray_pause_button_hibernates_scribed_for_an_hour() {
     let screen = s.desktop.control("format_disk");
     assert!(screen.tray.hibernating);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_live_view_shows_the_mocks_traffic_and_a_header_click_sorts() {
+    let s = typical().await;
+    // `d` per second; the mock moves its counters on while the session polls it.
+    s.desktop.key("d");
+    let screen = s.desktop.key("Enter");
+    assert!(hosts(&screen).per_second);
+    let after = s.pushed.count();
+    let live = s
+        .pushed
+        .wait(after, Some(&s.clock), |screen| {
+            s.server.step();
+            matches!(&screen.page, PageView::Hosts(h) if h.rows.iter().flatten().any(|r| {
+                r.conns_rate != "—" && r.conns_rate != "0.0" && !r.trend_values.is_empty()
+            }))
+        })
+        .await;
+    let summary = live.summary.as_ref().unwrap();
+    assert!(summary.flows.new_trend_values.len() > 1);
+    assert_eq!(hosts(&live).columns[1].label, "conns/s");
+
+    // A click on the conns header sorts by connections, most first; again, fewest first.
+    let screen = s.desktop.sort("connections");
+    let conns = &hosts(&screen).columns[1];
+    assert_eq!(
+        (conns.label.as_str(), conns.sorted.as_deref()),
+        ("conns/s▼", Some("desc"))
+    );
+    let screen = s.desktop.sort("connections");
+    assert_eq!(hosts(&screen).columns[1].sorted.as_deref(), Some("asc"));
+    assert!(s.desktop.settings().reverse);
+    let screen = s.desktop.sort("security");
+    assert_eq!(
+        hosts(&screen).columns[1].sorted.as_deref(),
+        Some("asc"),
+        "not a sort value: nothing changes"
+    );
+}

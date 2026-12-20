@@ -11,6 +11,13 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Live view in `scribe tui` and the desktop app (phase 16 step 5b, ui-spec 2.6 items 1–7), the same
+  keys in both: `d` connections and bytes per second instead of totals, `x` only hosts and programs
+  with something new, `F` follows the selected row, `<` `>` step the sort column and `r` reverses it
+  (an arrow on the sorted column; a header click on the desktop), summary items past a limit turn
+  warning or error (underlined or bold without colour), trend lines after `new/s` and on hosts and
+  programs, and Space / `U` marks so `b` / `B` / `a` act on every marked host or alert after one
+  confirmation. `scribe-mock-api --live` moves its traffic every second.
 - Desktop app pages and tray (phase 16 step 5, ui-spec 4–5): an Overview start page (connections,
   hosts, new, open alerts and data sent; connections per hour over 24 h for every host; the five
   busiest hosts; the latest alerts; a daemon card; the first-launch text), a host drawer beside the

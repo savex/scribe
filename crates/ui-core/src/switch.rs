@@ -22,6 +22,10 @@ pub enum SwitchKey {
     Filter,
     Names,
     Freeze,
+    /// Totals or per-second rates in the lists (ui-spec 2.6 item 1).
+    Rates,
+    /// Every row or only those active since the last refresh (2.6 item 2).
+    Active,
     KperfSections,
     KperfCapture,
 }
@@ -35,7 +39,7 @@ pub enum SwitchKind {
 }
 
 impl SwitchKey {
-    pub const ALL: [SwitchKey; 10] = [
+    pub const ALL: [SwitchKey; 12] = [
         SwitchKey::Mode,
         SwitchKey::Hibernate,
         SwitchKey::Refresh,
@@ -44,6 +48,8 @@ impl SwitchKey {
         SwitchKey::Filter,
         SwitchKey::Names,
         SwitchKey::Freeze,
+        SwitchKey::Rates,
+        SwitchKey::Active,
         SwitchKey::KperfSections,
         SwitchKey::KperfCapture,
     ];
@@ -59,6 +65,8 @@ impl SwitchKey {
             SwitchKey::Filter => 'f',
             SwitchKey::Names => 'n',
             SwitchKey::Freeze => 'z',
+            SwitchKey::Rates => 'd',
+            SwitchKey::Active => 'x',
             SwitchKey::KperfSections => 'o',
             SwitchKey::KperfCapture => 'c',
         }
@@ -79,6 +87,8 @@ impl SwitchKey {
             SwitchKey::Filter => "filter",
             SwitchKey::Names => "names",
             SwitchKey::Freeze => "freeze",
+            SwitchKey::Rates => "counters",
+            SwitchKey::Active => "show",
             SwitchKey::KperfSections => "kperf section",
             SwitchKey::KperfCapture => "kperf capture",
         }
@@ -96,6 +106,8 @@ impl SwitchKey {
             SwitchKey::Filter => &["all", "new", "plaintext", "unresolved", "alerted"],
             SwitchKey::Names => &["names", "addresses"],
             SwitchKey::Freeze => &["live", "frozen"],
+            SwitchKey::Rates => &["totals", "per second"],
+            SwitchKey::Active => &["all", "active"],
             SwitchKey::KperfSections => &["off", "demand", "log"],
             SwitchKey::KperfCapture => &["off", "10s", "60s", "5m"],
         }
@@ -118,10 +130,12 @@ impl SwitchKey {
             SwitchKey::Hibernate => "Hibernate / Wakeup · audited · needs scribe-admin",
             SwitchKey::Refresh => "screen refresh",
             SwitchKey::Window => "chart window",
-            SwitchKey::Sort => "host order",
+            SwitchKey::Sort => "host and program order · < > step · r reverses",
             SwitchKey::Filter => "host filter",
             SwitchKey::Names => "host names or addresses",
             SwitchKey::Freeze => "stop redrawing to read",
+            SwitchKey::Rates => "conns and sent as totals or per second since the last refresh",
+            SwitchKey::Active => "hide hosts and programs with nothing since the last refresh",
             SwitchKey::KperfSections => "kperf page: section mode · needs scribe-admin",
             SwitchKey::KperfCapture => "kperf page: StartCapture every 1s · needs scribe-admin",
         }

@@ -219,6 +219,16 @@ impl Desktop {
         state.drawn_screen()
     }
 
+    /// A click on a sortable column header: sorts by the sort switch's `value` (`last seen`,
+    /// `connections`, `sent`, `name`, as the column's `sort` names it); the sorted column turns
+    /// the order over (ui-spec 2.6 item 4). Anything else changes nothing.
+    pub fn sort(&self, value: &str) -> Screen {
+        let mut state = self.lock();
+        let requests = state.ui.sort_by(value);
+        state.send(requests);
+        state.drawn_screen()
+    }
+
     /// Export to `path`, written by this program as the user (the path comes from the save
     /// dialog, never from the web view).
     pub fn export(&self, path: PathBuf) -> Screen {

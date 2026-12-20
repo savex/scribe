@@ -7,6 +7,7 @@ fn main() {
             "key",
             "click_row",
             "set_rows",
+            "sort",
             "control",
             "export",
             "app_info",

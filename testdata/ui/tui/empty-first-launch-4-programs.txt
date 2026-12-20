@@ -6,7 +6,7 @@ Store:  state sqlite ok
  1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  nothing recorded yet: scribed is learning which hosts are normal
- program                                                      hosts   conns    sent  new hosts  last
+ program                                       hosts    conns     sent  new hosts  last▼ trend
   no programs recorded yet
 
 
@@ -24,7 +24,7 @@ Store:  state sqlite ok
 
 
 
- 0 programs · from the per-process counters · Enter: hosts of this program
+ 0 programs · sorted by last seen (< > r) · Enter: hosts of this program · F follow
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ready                                                         connected · /var/run/scribe/api.sock
-1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  qQuit
+1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

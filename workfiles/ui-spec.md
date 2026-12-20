@@ -2,7 +2,7 @@
 
 **Status:** Draft (2026-12-14), plan phase 16, **steps 1–3 done 2026-12-17** (`crates/ui-core` with the API
 additions of 2.5, `scribe tui`, and elevation for control calls), **step 4 done 2026-12-18** (the desktop
-skeleton: `crates/ui-desktop`, `ui/src-tauri/`, `ui/src/`); live-view additions from htop, atop and nettop
+skeleton: `crates/ui-desktop`, `ui/src-tauri/`, `ui/src/`), **step 5b code done 2026-12-20** (live view tier A); live-view additions from htop, atop and nettop
 added 2026-12-18 (2.6, steps 5b and 5c); gaps in section 8's notes. Every value here is **Proposed** until the phase
 starts; the choices in section 10 were decided on 2026-12-14 (the recommendations were accepted). Supersedes the short notes in
 [specs.md](specs.md) 6.4 and the *UI (after M3)* paragraph of the plan.
@@ -397,6 +397,50 @@ Tests: `scribe-ui-core` functional `desktop` (8) and `uac` (3), `scribe-ui-deskt
 navigation and controls, ten view-model fixtures (`typical` is the Overview; `hosts`,
 `host-drawer`, `alerts`, `programs`, `settings`, `module-url`, `daemon-down`, `hibernating`,
 `first-launch`), Vitest `pages.test.ts` (Overview, drawer, module, Settings, tray popover).
+
+**Step 5b (code done 2026-12-20).** Live view tier A (2.6 items 1–7) in `scribe-ui-core`, drawn by
+both UIs with the same keys. Module `live`: a `Tracker` keeps each host's and program's last
+readings (30 polls, `TREND_POLLS`; a reading less than 500 ms after the last replaces it; a gap
+over 60 s or a total that went down starts again; 2,000 rows at most, the least recently read go
+first). The summary keeps `new/s` for the trend after it.
+- **Rates** (`d`, switch `rates`: totals / per second): `conns/s` and `sent/s` from the last two
+  readings of the row; the columns are relabelled.
+- **Active only** (`x`, switch `active`: all / active): one `ListHosts` by last seen (500 hosts,
+  `ACTIVE_LIMIT`), kept when the row rose between readings or was seen after the previous refresh,
+  then sorted by the sort switch in ui-core; programs the same from `ListProcesses`.
+- **Follow** (`F`): the cursor stays on the host or program it is on when the order moves it.
+- **Sort header**: an arrow on the sorted column (`conns▼`); `<` `>` step through the sort values,
+  `r` reverses (setting `reverse`); on the desktop a click on a header sorts by it, a second click
+  reverses (command `sort`, `Ui::sort_by`). The API sorts one way only, so a reversed list reads
+  its pages from the end (row *i* is the server's row *total − 1 − i*).
+- **Colour past a limit** (`format::Severity`, a `tone` per summary item): `dropped` > 0 error,
+  `quic held` rising warning, a sensor, module or store not `ok` warning (`down`, `detached`,
+  `failed` error), a sink
+  spooling warning and its spool growing error. The terminal underlines warnings and bolds errors,
+  so `NO_COLOR` still shows them.
+- **Trend lines**: a sparkline of the last polls after `new/s` and a trend column on hosts and
+  programs (terminal: 80 columns and up).
+- **Marks** (Space marks and moves down, `U` clears): on Hosts `b` / `B` act on every marked host,
+  on Alerts `a` on every marked open alert and `b` on their hosts; one confirmation in the status
+  bar (the same key or Enter: yes, Esc: no, 5 s, `CONFIRM_FOR`), then one audited call per row;
+  the marks are cleared after. Programs have no marks.
+
+Missing from the API, so done with what is there: sinks report no spool count (it is read from the
+detail text, `spooling: 1,204 events`); the server can't sort by rate, so the rates are not a sort
+value; programs are read only on the Programs page, so their rates and trends start there; follow
+finds a row only in the loaded pages (the active list holds every row); on Windows each marked call
+through `runas` asks UAC once. `scribe-mock-api --live` moves a third of the hosts every second for
+hand checks (`MockApiServer::step`). A re-sorted or re-filtered host list is drawn as soon as its
+page comes back rather than at the next refresh (found by hand: a header click left the list empty
+for up to the 5 s refresh). Checked by hand on macOS against `scribe-mock-api --live typical`: the
+TUI in a pseudo-terminal (rates, trends, active only, `<` `>` `r`, marks with the confirmation, Esc,
+Enter, follow, Programs) and the debug `.app` (header clicks and their reversal, trends, tones,
+marks with *Yes* / *No*, active only and per second, follow on Programs, marks on Alerts); the
+marked calls reached the mock and were refused by the step-3 macOS rule (no authorization sent to a
+user-run scribed). Tests: functional `scribe-ui-core` `live` (17), TUI screens
+`typical-live-*`, `typical-sort-reversed`, `typical-marks-confirm` (with 72 × 30, 100 × 20 and
+`--ascii`), four new view-model fixtures (`hosts-live`, `hosts-active`, `programs-live`,
+`alerts-marked`), `scribe-ui-desktop` live test against the mock, Vitest `live.test.ts`.
 
 ## 9. Risks
 

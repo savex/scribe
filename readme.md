@@ -218,6 +218,14 @@ in the status bar. Changes ask for an administrator's password.
 **Terminal UI** (`scribe tui`, planned; [mockup](workfiles/ui_mockup/tui.html)): the same layout
 for servers over SSH, with a `top`-style summary and a HIEW-style key line.
 
+Both have the same live-view keys, after htop, atop and nettop: `d` shows connections and bytes
+per second instead of totals, `x` hides hosts and programs with nothing new, `F` keeps the cursor
+on its row while the order changes, `<` `>` change the sort column and `r` reverses it (on the
+desktop a click on a column header does the same), Space marks rows and `U` clears the marks, so
+`b` / `B` / `a` act on all of them after one confirmation. Items past a limit (drops, a sensor or
+store not `ok`, a growing spool) turn yellow or red, and hosts, programs and new flows per second
+have trend lines.
+
 ![Terminal UI mockup: host list with the summary, a mode change counting down and the key line](docs/images/mockup-tui.png)
 
 Both have a **kperf** page for the planned kernel metrics module (plan phase 15,
