@@ -93,6 +93,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   the page source (artifacts `smoke-page-linux`, `smoke-diagnostics-windows`).
 - Desktop smoke test on Linux: rows and headers are read with a script in the page (`textContent`);
   WebKitWebDriver's element text left out the plain text of table cells and gave only the badges.
+- UI tests: the Linux screenshots (`ui/tests/visual/screens/linux/`, written by UI tests run
+  50837390638), so the workflow now checks them instead of writing them.
 - `sign-local.sh`: the `.deb` and `.rpm` of a pre-release are named with `-` instead of `~`
   (`scribe_0.4.0-rc.1_amd64.deb`), because GitHub turns `~` in asset names into `.` and the files
   no longer matched `SHA256SUMS`; a rerun removes the signed files an earlier run put on the draft,

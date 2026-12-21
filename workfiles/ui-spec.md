@@ -545,12 +545,17 @@ columns); Vitest `kperf.test.ts`.
   (the autostart plugin's dirs), CC0-1.0 for tiny-keccak (the deep-link plugin's rust-ini); both
   clean.
 
-Not checked yet, because it needs a run of the workflow or another machine: the smoke test itself
-(macOS has no WebDriver for its web view, and the Windows PC was not reachable on 2026-12-20), and
-the Linux screenshots, which the workflow writes and uploads (artifact `screenshots-linux`) on its
-first run, to be committed then; the macOS ones are in `tests/visual/screens/darwin/`. Tests:
-Playwright 33 (9 flows, 24 screenshots) on macOS, Vitest 29, the new fixtures through the
-`fixture` test.
+UI tests run `50837390638` (2026-12-21, `f6b424f`) green on every job: the front end (npm audit,
+type checks, Vitest, Playwright), `cargo deny` on `ui/src-tauri`, and the smoke test on Linux and
+Windows. Getting there took three fixes: Ubuntu 26.04 names WebKitWebDriver's package
+`webkitgtk-webdriver`; `msedgedriver` turns each app argument into a `--` switch, so the socket goes
+as `--socket=<path>`, and wry sets WebView2's browser arguments in code, so debug builds add
+`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` for the DevTools port; WebKitWebDriver's element text
+leaves out table cells' plain text, so rows are read with `textContent`. The Linux screenshots from
+that run are in `tests/visual/screens/linux/`, the macOS ones in `tests/visual/screens/darwin/`.
+Known: at the smallest window (900 × 600) the Hosts page's Flags column runs past the right edge
+(a second badge is cut off), as the screenshots show on both systems. Tests: Playwright 33
+(9 flows, 24 screenshots), Vitest 29, the new fixtures through the `fixture` test.
 
 ## 9. Risks
 
