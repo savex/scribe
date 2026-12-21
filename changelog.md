@@ -11,6 +11,19 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Capture on several network adapters: `[sensor] interfaces` (a list; empty = every adapter that
+  is up, connected and has a real address, Linux `any`), one capture per adapter. `scribe
+  interfaces` lists them (captured, connected, addresses), `scribe interfaces set <name>…` /
+  `--auto` chooses (control, audited), and the desktop app's *Settings > Capture* has a box per
+  adapter; that choice is kept in the data folder until `scribe.toml`'s list changes. API:
+  `ListInterfaces`, `SetInterfaces` (additive in API version 1). A reload applies a changed list
+  without a restart.
+- Desktop app: filter buttons above the lists (Hosts: Active / New / Flagged / All; Alerts: Open /
+  Acknowledged / All; Programs: Active / All), resizable columns in Hosts, Alerts and Programs
+  (drag a header's edge, double-click to reset; kept per table), and a *Loading …* notice while a
+  page just opened waits for scribed (the terminal UI says it in the status bar).
+- Mode keys: Alt+L, Alt+C and Alt+A (Option on a Mac) pick learn, caution and alert, with the same
+  countdown, in both interfaces; `f` on the Alerts page lists open, acknowledged or all alerts.
 - Desktop app packages (phase 16 step 8): `scribe-desktop` `.deb` / `.rpm` on Linux (the app, its
   desktop entry and icons; depends on `scribe` and WebKitGTK 4.1), *Scribe.app* as an optional choice
   in the macOS `.pkg` (selected by default, signed and notarized with the rest; `uninstall.sh`
@@ -75,6 +88,18 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- Packet capture with automatic choice no longer takes the first adapter that is up: on Windows,
+  Npcap lists disconnected Bluetooth and Wi-Fi Direct adapters first, so scribed recorded nothing;
+  adapters reported disconnected or with only a self-assigned address are passed over, and every
+  other one is captured.
+- `heartbeat` and `encdns` are enabled by default with `url` (`[modules] enabled = ["url",
+  "heartbeat", "encdns"]`); release builds now include `kperf` (still off until listed), without
+  waiting a release as planned before.
+- The mode is a choice: `m` asks which (`l` / `c` / `a`, Esc keeps) instead of stepping to the next
+  mode; the desktop app's Settings shows learn, caution and alert as radio buttons. Columns of the
+  desktop lists keep fixed widths, so updates no longer move them.
+- "Refused by the socket" now says to sign out and back in after joining the `scribe` group (a new
+  group counts from the next sign-in), in the desktop app, the tray and the CLI.
 - Windows: the MSI and `scripts/install/windows.ps1 install` add the person installing to the
   `scribe` group, as the macOS `.pkg` and the other install scripts do (`NOJOIN=1` / `-NoJoin` skip
   it): without it the desktop app showed *refused by the socket* until someone ran

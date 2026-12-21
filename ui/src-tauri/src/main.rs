@@ -81,6 +81,18 @@ fn control(app: State<'_, App>, name: String) -> Screen {
     app.desktop.control(&name)
 }
 
+/// A filter button above a list, by its id (`hosts:new`, `alerts:open`, …); others do nothing.
+#[tauri::command]
+fn filter(app: State<'_, App>, id: String) -> Screen {
+    app.desktop.filter(&id)
+}
+
+/// The Settings choice of capture adapters by name; empty: every connected one.
+#[tauri::command]
+fn set_interfaces(app: State<'_, App>, names: Vec<String>) -> Screen {
+    app.desktop.set_interfaces(names)
+}
+
 /// Asks for a file in the save dialog (the app opens it, so the web view never names a path),
 /// then exports to it as the user, as `scribe export` does.
 #[tauri::command]
@@ -286,7 +298,9 @@ fn main() {
             click_row,
             set_rows,
             sort,
+            filter,
             control,
+            set_interfaces,
             export,
             app_info,
             set_autostart,

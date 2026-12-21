@@ -733,6 +733,28 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
                 None => print(&text),
             }
         }
+        Command::Interfaces {
+            action,
+            json: as_json,
+        } => {
+            let list = match action {
+                None => client.list_interfaces(pb::ListInterfacesRequest {}).await,
+                Some(crate::InterfacesAction::Set { names, auto }) => {
+                    client
+                        .set_interfaces(pb::SetInterfacesRequest {
+                            names: if *auto { Vec::new() } else { names.clone() },
+                        })
+                        .await
+                }
+            }
+            .map_err(call_failure)?
+            .into_inner();
+            print(&if *as_json {
+                json(&list)? + "\n"
+            } else {
+                output::interfaces(&list)
+            });
+        }
         Command::Modules { json: as_json } => {
             let list = client
                 .list_modules(pb::ListModulesRequest {})

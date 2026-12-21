@@ -261,6 +261,8 @@ fn rejects_bad_input() {
         &["scribe", "status", "--watch", "2"],
         &["scribe", "hosts", "--since", "1d"],
         &["scribe", "hosts", "--hourly", "a.example", "--filter", "x"],
+        &["scribe", "interfaces", "set"],
+        &["scribe", "interfaces", "set", "--auto", "en0"],
     ] {
         assert!(Cli::try_parse_from(args).is_err(), "{args:?}");
     }
@@ -275,9 +277,45 @@ fn describes_commands_as_typed() {
         vec!["baseline", "rm", "x.example"],
         vec!["export"],
         vec!["daemon", "hibernate"],
+        vec!["interfaces"],
+        vec!["interfaces", "set", "en0", "en1"],
+        vec!["interfaces", "set", "--auto"],
     ] {
         assert_eq!(parse(&args).describe(), args.join(" "));
     }
+}
+
+#[test]
+fn interfaces_lists_or_sets_by_name_or_automatically() {
+    use scribe_cli::InterfacesAction;
+    assert_eq!(
+        parse(&["interfaces", "--json"]),
+        Command::Interfaces {
+            action: None,
+            json: true
+        }
+    );
+    // `--` lets a name start with a dash, as the desktop app's UAC call passes them.
+    assert_eq!(
+        parse(&["interfaces", "set", "--", "Ethernet 2", "-x"]),
+        Command::Interfaces {
+            action: Some(InterfacesAction::Set {
+                names: vec!["Ethernet 2".into(), "-x".into()],
+                auto: false
+            }),
+            json: false
+        }
+    );
+    assert_eq!(
+        parse(&["interfaces", "set", "--auto"]),
+        Command::Interfaces {
+            action: Some(InterfacesAction::Set {
+                names: vec![],
+                auto: true
+            }),
+            json: false
+        }
+    );
 }
 
 #[test]

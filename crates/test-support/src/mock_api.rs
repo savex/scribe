@@ -56,6 +56,9 @@ pub struct Scenario {
     /// `CaptureList`) and `capture_series` in the file.
     pub captures: Vec<pb::Capture>,
     pub capture_series: u64,
+    /// `ListInterfaces`' reply; `SetInterfaces` changes `chosen`, `source` and the `captured`
+    /// marks. `interfaces` (an `InterfaceList`) in the file.
+    pub interfaces: pb::InterfaceList,
     /// Steps of made-up traffic taken ([`MockApiServer::step`]).
     pub steps: u64,
 }
@@ -236,6 +239,7 @@ impl Scenario {
             live: keyed::<pb::LiveFrame>(&doc, "live")?,
             captures: section::<pb::CaptureList>(&doc, "captures")?.items,
             capture_series: doc["capture_series"].as_u64().unwrap_or(0),
+            interfaces: section(&doc, "interfaces")?,
             steps: 0,
         })
     }
@@ -683,6 +687,45 @@ impl Scribe for MockApi {
             }
             None => Err(RpcStatus::not_found(format!("no alert {id}"))),
         })
+    }
+
+    async fn list_interfaces(
+        &self,
+        _: Request<pb::ListInterfacesRequest>,
+    ) -> Reply<pb::InterfaceList> {
+        Ok(Response::new(self.with(|s| s.interfaces.clone())))
+    }
+
+    async fn set_interfaces(
+        &self,
+        r: Request<pb::SetInterfacesRequest>,
+    ) -> Reply<pb::InterfaceList> {
+        let names = r.into_inner().names;
+        self.with(|s| {
+            let list = &mut s.interfaces;
+            if list.interfaces.is_empty() {
+                return Err(RpcStatus::failed_precondition(
+                    "this sensor sees every adapter itself; there are none to choose",
+                ));
+            }
+            if let Some(gone) = names
+                .iter()
+                .find(|n| !list.interfaces.iter().any(|i| &i.name == *n))
+            {
+                return Err(RpcStatus::invalid_argument(format!("no adapter {gone:?}")));
+            }
+            for i in &mut list.interfaces {
+                i.captured = if names.is_empty() {
+                    i.connected
+                } else {
+                    names.contains(&i.name)
+                };
+            }
+            list.chosen = names;
+            list.source = "scribed".into();
+            Ok(list.clone())
+        })
+        .map(Response::new)
     }
 
     async fn set_mode(&self, r: Request<pb::SetModeRequest>) -> Reply<pb::SetModeReply> {

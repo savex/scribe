@@ -54,7 +54,9 @@
     onkey={(k) => send(ipc.key(k))}
     onrow={(i) => send(ipc.clickRow(i))}
     onsort={(v) => send(ipc.sort(v))}
+    onfilter={(id) => send(ipc.filter(id))}
     oncontrol={(name) => send(ipc.control(name))}
+    oninterfaces={(names) => send(ipc.setInterfaces(names))}
     onexport={() => send(ipc.exportData())}
     onautostart={(on) => readInfo(ipc.setAutostart(on))}
     {onrows}

@@ -36,8 +36,16 @@ fn acts(requests: &[Request]) -> Vec<Action> {
 #[test]
 fn the_mode_switch_counts_down_then_asks_for_set_mode() {
     let (mut ui, _, clock) = typical();
+    // m opens the chooser; a letter picks the mode.
+    assert!(ui.key(Key::Char('m')).is_empty());
+    let bar = ui.screen().status_bar;
+    assert_eq!(bar.tone, Tone::Countdown);
+    assert_eq!(
+        bar.text,
+        "mode (now caution): l learn · c caution · a alert · Esc keep"
+    );
     assert!(
-        ui.key(Key::Char('m')).is_empty(),
+        ui.key(Key::Char('a')).is_empty(),
         "nothing before the countdown ends"
     );
     let bar = ui.screen().status_bar;
@@ -59,10 +67,58 @@ fn the_mode_switch_counts_down_then_asks_for_set_mode() {
 }
 
 #[test]
+fn the_mode_chooser_picks_keeps_or_steps_aside() {
+    let (mut ui, _, clock) = typical();
+    // Esc keeps the mode; so does m again.
+    ui.key(Key::Char('m'));
+    assert!(ui.key(Key::Esc).is_empty());
+    assert_eq!(ui.screen().status_bar.text, "mode: unchanged");
+    // Picking the current mode changes nothing.
+    ui.key(Key::Char('m'));
+    ui.key(Key::Char('c'));
+    assert_eq!(
+        ui.screen().status_bar.text,
+        "mode: already caution — nothing to change"
+    );
+    // Another key closes the chooser and does what it does: s cycles the sort.
+    ui.key(Key::Char('m'));
+    ui.key(Key::Char('s'));
+    let text = ui.screen().status_bar.text;
+    assert!(text.starts_with("sort "), "{text}");
+    ui.key(Key::Esc);
+    // Alt+A picks alert at once, with the same countdown; Alt+L then replaces it.
+    ui.key(Key::Alt('a'));
+    assert!(ui
+        .screen()
+        .status_bar
+        .text
+        .starts_with("mode caution → alert"));
+    ui.key(Key::Alt('l'));
+    assert!(ui
+        .screen()
+        .status_bar
+        .text
+        .starts_with("mode caution → learn"));
+    clock.advance(Duration::from_secs(3));
+    assert_eq!(
+        acts(&ui.tick()),
+        [Action::SetMode {
+            mode: "learn".into()
+        }]
+    );
+    // The desktop's Settings choice does the same.
+    ui.choose_mode("alert");
+    assert!(ui
+        .screen()
+        .status_bar
+        .text
+        .starts_with("mode caution → alert"));
+}
+
+#[test]
 fn enter_applies_switches_now_and_esc_cancels() {
     let (mut ui, _, _) = typical();
-    ui.key(Key::Char('m'));
-    ui.key(Key::Char('m'));
+    ui.key(Key::Alt('l'));
     ui.key(Key::Char('s'));
     let bar = ui.screen().status_bar;
     assert!(

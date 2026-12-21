@@ -18,6 +18,8 @@ fn named_keys_and_single_characters_are_scribe_keys() {
         ("End", Key::End),
         ("Backspace", Key::Backspace),
         ("F1", Key::F1),
+        ("Alt+l", Key::Alt('l')),
+        ("Alt+C", Key::Alt('c')),
     ];
     for (name, key) in named {
         assert_eq!(key_from_dom(name), Some(key), "{name}");
@@ -29,7 +31,9 @@ fn named_keys_and_single_characters_are_scribe_keys() {
 
 #[test]
 fn other_keys_are_not_scribe_keys() {
-    for name in ["", "Shift", "Meta", "Tab", "F5", "\u{7}", "ab"] {
+    for name in [
+        "", "Shift", "Meta", "Tab", "F5", "\u{7}", "ab", "Alt+", "Alt+lc", "Alt+1",
+    ] {
         assert_eq!(key_from_dom(name), None, "{name:?}");
     }
 }

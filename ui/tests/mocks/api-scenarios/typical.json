@@ -369,5 +369,37 @@
         }
       ]
     }
-  ]
+  ],
+  "interfaces": {
+    "interfaces": [
+      {
+        "name": "en0",
+        "description": "Ethernet",
+        "addresses": [
+          "192.0.2.10",
+          "2001:db8::10"
+        ],
+        "connected": true,
+        "captured": true
+      },
+      {
+        "name": "en1",
+        "description": "Wi-Fi",
+        "addresses": [
+          "198.51.100.7"
+        ],
+        "connected": true,
+        "captured": true
+      },
+      {
+        "name": "bridge0",
+        "description": "",
+        "addresses": [],
+        "connected": false,
+        "captured": false
+      }
+    ],
+    "chosen": [],
+    "source": "auto"
+  }
 }

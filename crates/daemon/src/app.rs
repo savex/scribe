@@ -228,7 +228,9 @@ pub async fn serve(settings: Settings, shutdown: impl Future<Output = ()>) -> an
     let probes = helper.as_ref().map(|h| h.probe_host());
     #[cfg(not(unix))]
     let probes = None;
-    let sensor = platform_sensor(&settings, helper);
+    let devices =
+        crate::interfaces::effective(&settings.data_dir, &settings.config.sensor.devices());
+    let sensor = platform_sensor(&settings, helper, devices);
     let options = ServeOptions {
         commands: None,
         api_socket: Some(settings.api_socket.clone()),
@@ -367,6 +369,37 @@ pub enum Command {
     Config {
         reply: tokio::sync::oneshot::Sender<ConfigView>,
     },
+    /// The adapters for `ListInterfaces`.
+    Interfaces {
+        reply: tokio::sync::oneshot::Sender<InterfaceState>,
+    },
+    /// `scribe interfaces set`: capture on these adapters (empty = automatic) from now on.
+    SetInterfaces {
+        names: Vec<String>,
+        caller: String,
+        reply: tokio::sync::oneshot::Sender<Result<InterfaceState, InterfaceError>>,
+    },
+}
+
+/// The adapters packet capture can use, which it uses and why (`ListInterfaces`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InterfaceState {
+    pub interfaces: Vec<scribe_core::Interface>,
+    /// The adapters chosen; empty = automatic.
+    pub chosen: Vec<String>,
+    /// `"config"` (scribe.toml) or `"scribed"` (`SetInterfaces`, kept in the data folder).
+    pub source: &'static str,
+}
+
+/// Why `SetInterfaces` was refused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum InterfaceError {
+    #[error("this sensor sees every adapter itself; there are none to choose")]
+    NoAdapters,
+    #[error("no adapter {0:?} (scribe interfaces lists them)")]
+    Unknown(String),
+    #[error("cannot keep the choice in the data folder: {0}")]
+    Save(String),
 }
 
 /// The running config as the API shows it (secrets as `<set>`).
@@ -930,6 +963,9 @@ pub async fn serve_full(
     crate::service::notify("READY=1\nSTATUS=capturing");
     info!("scribed started; waiting for a stop signal");
     let mut running = settings.clone();
+    // The adapters capture uses: the choice kept in the data folder, or scribe.toml's.
+    let mut chosen =
+        crate::interfaces::effective(&settings.data_dir, &settings.config.sensor.devices());
     let mut hup = hangup_signal();
     let mut drain = Drain::default();
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
@@ -1047,6 +1083,31 @@ pub async fn serve_full(
                         writer.apply(&storage, pipeline.profile(), writes).await;
                         continue;
                     }
+                    Command::Interfaces { reply } => {
+                        let _ = reply.send(interface_state(sensor.as_ref(), &running, &chosen));
+                        continue;
+                    }
+                    Command::SetInterfaces { names, caller, reply } => {
+                        let result = set_interfaces(&mut sensor, &running, names.clone());
+                        if result.is_ok() {
+                            let previous = std::mem::replace(&mut chosen, names);
+                            let shown = |n: &[String]| if n.is_empty() { "automatic".to_owned() } else { n.join(", ") };
+                            let message = format!(
+                                "capture adapters set to {} (were {}) by {caller}",
+                                shown(&chosen),
+                                shown(&previous)
+                            );
+                            info!(caller = %caller, "{message}");
+                            if !pipeline.is_hibernating() {
+                                capturing = restart_capture(&mut sensor, keeper_slot.get(), &restart_tx);
+                            }
+                            let mut writes = Writes::default();
+                            writes.events.push(audit(clock.now(), message));
+                            writer.apply(&storage, pipeline.profile(), writes).await;
+                        }
+                        let _ = reply.send(result.map(|()| interface_state(sensor.as_ref(), &running, &chosen)));
+                        continue;
+                    }
                     Command::Status { reply } => reply,
                     Command::Live { module, viewer, views, reply } => {
                         let _ = reply.send(pipeline.modules_mut().live_frame(&module, viewer, &views));
@@ -1089,6 +1150,7 @@ pub async fn serve_full(
                                 }
                                 writer.apply(&storage, pipeline.profile(), writes).await;
                                 config_loaded = clock.now();
+                                follow_interfaces(&mut sensor, keeper_slot.get(), &restart_tx, &mut capturing, &running, &mut chosen, pipeline.is_hibernating());
                                 Ok(report)
                             }
                             Err(e) => {
@@ -1115,6 +1177,7 @@ pub async fn serve_full(
                         }
                         writer.apply(&storage, pipeline.profile(), writes).await;
                         config_loaded = clock.now();
+                        follow_interfaces(&mut sensor, keeper_slot.get(), &restart_tx, &mut capturing, &running, &mut chosen, pipeline.is_hibernating());
                     }
                     Err(e) => warn!("config reload (SIGHUP) rejected; the running config stays: {e}"),
                 }
@@ -1288,11 +1351,9 @@ fn privileged_helper(settings: &Settings) -> anyhow::Result<Helper> {
     Ok(None)
 }
 
-fn platform_sensor(settings: &Settings, helper: Helper) -> Box<dyn Sensor> {
-    let iface = settings.config.sensor.interface.trim();
+fn platform_sensor(settings: &Settings, helper: Helper, devices: Vec<String>) -> Box<dyn Sensor> {
     #[allow(unused_mut)]
-    let mut pcap =
-        scribe_sensor_pcap::PcapSensor::new((!iface.is_empty()).then(|| iface.to_owned()));
+    let mut pcap = scribe_sensor_pcap::PcapSensor::with_interfaces(devices.clone());
     #[cfg(unix)]
     if let Some(h) = &helper {
         pcap = pcap.with_opener(h.opener());
@@ -1310,9 +1371,7 @@ fn platform_sensor(settings: &Settings, helper: Helper) -> Box<dyn Sensor> {
     ));
     #[cfg(windows)]
     return Box::new(FallbackSensor::new(
-        Box::new(scribe_sensor_windows::EtwSensor::new(
-            (!iface.is_empty()).then(|| iface.to_owned()),
-        )),
+        Box::new(scribe_sensor_windows::EtwSensor::with_interfaces(devices)),
         pcap,
     ));
     #[cfg(not(any(target_os = "linux", windows)))]
@@ -1384,6 +1443,16 @@ impl Sensor for FallbackSensor {
     fn set_payload(&mut self, needed: bool) {
         self.primary.set_payload(needed);
         self.fallback.set_payload(needed);
+    }
+
+    fn interfaces(&self) -> Vec<scribe_core::Interface> {
+        // None while the eBPF sensor runs: it sees every adapter, there is nothing to choose.
+        self.active().interfaces()
+    }
+
+    fn set_interfaces(&mut self, names: Vec<String>) -> bool {
+        let primary = self.primary.set_interfaces(names.clone());
+        self.fallback.set_interfaces(names) || primary
     }
 
     fn start(&mut self, out: ObservationSender) -> Result<(), scribe_core::SensorError> {
@@ -1623,6 +1692,87 @@ fn start_sensor(
     });
     *sensor = back;
     result
+}
+
+/// What `ListInterfaces` answers.
+fn interface_state(sensor: &dyn Sensor, running: &Settings, chosen: &[String]) -> InterfaceState {
+    let file = running.config.sensor.devices();
+    InterfaceState {
+        interfaces: sensor.interfaces(),
+        chosen: chosen.to_vec(),
+        source: if chosen == file.as_slice() {
+            "config"
+        } else {
+            "scribed"
+        },
+    }
+}
+
+/// Checks `names` against the adapters there are, keeps the choice and hands it to the sensor
+/// (the caller restarts capture).
+fn set_interfaces(
+    sensor: &mut Box<dyn Sensor>,
+    running: &Settings,
+    names: Vec<String>,
+) -> Result<(), InterfaceError> {
+    let there = sensor.interfaces();
+    if there.is_empty() {
+        return Err(InterfaceError::NoAdapters);
+    }
+    if let Some(gone) = names.iter().find(|n| !there.iter().any(|i| &i.name == *n)) {
+        return Err(InterfaceError::Unknown(gone.clone()));
+    }
+    crate::interfaces::save(&running.data_dir, &names, &running.config.sensor.devices())
+        .map_err(|e| InterfaceError::Save(e.to_string()))?;
+    if !sensor.set_interfaces(names) {
+        return Err(InterfaceError::NoAdapters);
+    }
+    Ok(())
+}
+
+/// Stops capture and starts it again (new adapters); `false` when it doesn't start.
+fn restart_capture(
+    sensor: &mut Box<dyn Sensor>,
+    keeper: Option<&crate::privileges::Keeper>,
+    tx: &ObservationSender,
+) -> bool {
+    sensor.stop();
+    match start_sensor(sensor, keeper, tx.clone()) {
+        Ok(()) => true,
+        Err(e) => {
+            warn!(sensor = sensor.name(), "capture did not start again ({e})");
+            false
+        }
+    }
+}
+
+/// After a reload: when `[sensor] interfaces` now says something else, the file wins over a
+/// choice made in scribed, and capture restarts on the new adapters.
+fn follow_interfaces(
+    sensor: &mut Box<dyn Sensor>,
+    keeper: Option<&crate::privileges::Keeper>,
+    tx: &ObservationSender,
+    capturing: &mut bool,
+    running: &Settings,
+    chosen: &mut Vec<String>,
+    hibernating: bool,
+) {
+    let now = crate::interfaces::effective(&running.data_dir, &running.config.sensor.devices());
+    if now == *chosen {
+        return;
+    }
+    info!(
+        "capture adapters now {} (scribe.toml)",
+        if now.is_empty() {
+            "automatic".to_owned()
+        } else {
+            now.join(", ")
+        }
+    );
+    *chosen = now.clone();
+    if sensor.set_interfaces(now) && !hibernating {
+        *capturing = restart_capture(sensor, keeper, tx);
+    }
 }
 
 /// Stands in for the sensor while it is being started on another thread.

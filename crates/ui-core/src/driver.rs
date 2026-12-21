@@ -41,6 +41,8 @@ pub enum Request {
     /// The [`BUSIEST`] hosts with the most connections (the desktop's Overview).
     Busiest,
     Config,
+    /// The capture adapters (`ListInterfaces`, the desktop's Settings).
+    Interfaces,
     /// Read the status now (after a key that changes what it shows).
     Status,
     /// Poll at this interval from now on.
@@ -448,6 +450,19 @@ impl Driver {
                     // An older scribed has no GetConfig: the Settings page says so.
                     Err(e) if e.code() == tonic::Code::Unimplemented => true,
                     Err(e) => self.say_failed("config", &e),
+                }
+            }
+            Request::Interfaces => {
+                match timed(
+                    timeout,
+                    client.list_interfaces(pb::ListInterfacesRequest {}),
+                )
+                .await
+                {
+                    Ok(list) => self.emit(Event::Interfaces(list)),
+                    // An older scribed has no ListInterfaces: Settings shows no adapters.
+                    Err(e) if e.code() == tonic::Code::Unimplemented => true,
+                    Err(e) => self.say_failed("capture adapters", &e),
                 }
             }
             Request::Captures(module) => {

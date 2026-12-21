@@ -412,6 +412,43 @@ pub fn baseline(b: &pb::Baseline) -> String {
     out
 }
 
+/// `scribe interfaces`: each adapter, whether automatic capture would take it, whether it is
+/// captured now, then what decides.
+pub fn interfaces(list: &pb::InterfaceList) -> String {
+    if list.interfaces.is_empty() {
+        return "this sensor sees every adapter itself; there are none to choose\n".into();
+    }
+    let rows: Vec<Vec<String>> = list
+        .interfaces
+        .iter()
+        .map(|i| {
+            vec![
+                if i.captured { "yes" } else { "no" }.into(),
+                if i.connected { "yes" } else { "no" }.into(),
+                i.description.clone(),
+                i.addresses.join(" "),
+                i.name.clone(),
+            ]
+        })
+        .collect();
+    let mut out = table(
+        &["CAPTURED", "CONNECTED", "ADAPTER", "ADDRESSES", "NAME"],
+        &rows,
+    );
+    let chosen = if list.chosen.is_empty() {
+        "automatic (every connected adapter)".to_owned()
+    } else {
+        list.chosen.join(", ")
+    };
+    let from = match list.source.as_str() {
+        "scribed" => "chosen with `scribe interfaces set` or the desktop app (kept until [sensor] interfaces in scribe.toml is edited)",
+        "auto" => "[sensor] interfaces in scribe.toml is empty",
+        _ => "[sensor] interfaces in scribe.toml",
+    };
+    let _ = writeln!(out, "capture on: {chosen}; from {from}");
+    out
+}
+
 pub fn modules(list: &pb::ModuleList) -> String {
     if list.items.is_empty() {
         return "no modules are built into this scribed\n".into();

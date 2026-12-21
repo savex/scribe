@@ -263,7 +263,7 @@ mod functional {
         assert_eq!(c.policy.threshold, Score(50));
         assert_eq!(c.policy.dedupe_window, HumanDuration::from_secs(600));
         assert_eq!(c.privacy.url_query, None);
-        assert_eq!(c.modules.enabled.get_ref(), &["url"]);
+        assert_eq!(c.modules.enabled.get_ref(), &["url", "heartbeat", "encdns"]);
         assert_eq!(
             c.modules.sections["url"].get_ref()["query"].as_str(),
             Some("redact_values")
@@ -1004,7 +1004,8 @@ mod functional {
                 "modules",
                 "daemon",
                 "log.level",
-                "alerts"
+                "alerts",
+                "sensor.interfaces"
             ]
         );
         assert_eq!(
@@ -1012,7 +1013,6 @@ mod functional {
             [
                 "data_dir",
                 "api",
-                "sensor",
                 "storage limits (cache, buffer, spool, hours)",
                 "log (file, output, format, rotation)"
             ]
@@ -1023,6 +1023,7 @@ mod functional {
         assert_eq!(p.settings.config.policy.threshold.0, 40);
         assert_eq!(p.settings.log.level, crate::config::LogLevel::Debug);
         assert_eq!(p.settings.data_dir, running.data_dir);
+        assert_eq!(p.settings.config.sensor.devices(), ["eth1"]);
         assert_eq!(p.settings.config.log.format, running.config.log.format);
         assert_eq!(
             p.settings.config.storage.cache,

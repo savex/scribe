@@ -72,12 +72,16 @@ describe("desktop skeleton", () => {
 
   it("passes scribe keys on and leaves system shortcuts alone", () => {
     const k = (key: string, mods: Partial<KeyboardEvent> = {}) =>
-      scribeKey({ key, ctrlKey: false, metaKey: false, altKey: false, isComposing: false, ...mods });
+      scribeKey({ key, code: "", ctrlKey: false, metaKey: false, altKey: false, isComposing: false, ...mods });
     expect(k("m")).toBe("m");
     expect(k("Escape")).toBe("Escape");
     expect(k("F1")).toBe("F1");
     expect(k("Shift")).toBeNull();
     expect(k("q", { metaKey: true })).toBeNull();
     expect(k("r", { ctrlKey: true })).toBeNull();
+    // Alt picks a mode by the key's place (Option+L types ¬ on a Mac); other Alt keys stay the system's.
+    expect(k("¬", { altKey: true, code: "KeyL" })).toBe("Alt+l");
+    expect(k("a", { altKey: true, code: "KeyA" })).toBe("Alt+a");
+    expect(k("f", { altKey: true, code: "KeyF" })).toBeNull();
   });
 });

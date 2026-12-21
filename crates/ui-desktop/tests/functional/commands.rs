@@ -259,7 +259,9 @@ async fn escape_cancels_and_a_countdown_ends_by_itself_after_three_seconds() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_mode_switch_reaches_the_daemon() {
     let s = typical().await;
+    // The chooser, then Option/Alt+A as keys.ts names it.
     s.desktop.key("m");
+    s.desktop.key("Alt+a");
     s.desktop.key("Enter");
     let screen = s
         .pushed

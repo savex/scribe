@@ -4,9 +4,12 @@
 use std::net::IpAddr;
 
 use scribe_core::Sensor;
-use scribe_sensor_pcap::choose_device;
-use scribe_sensor_pcap::ffi::{Device, Lib, PCAP_IF_LOOPBACK, PCAP_IF_RUNNING, PCAP_IF_UP};
+use scribe_sensor_pcap::ffi::{
+    Device, Lib, PCAP_IF_CONNECTION_STATUS_DISCONNECTED, PCAP_IF_LOOPBACK, PCAP_IF_RUNNING,
+    PCAP_IF_UP,
+};
 use scribe_sensor_pcap::PcapSensor;
+use scribe_sensor_pcap::{choose_device, choose_devices};
 
 fn device(name: &str, flags: u32, addresses: &[&str]) -> Device {
     Device {
@@ -41,6 +44,44 @@ fn any_wins_then_the_first_real_interface() {
         "any",
         "empty = automatic"
     );
+}
+
+#[test]
+fn disconnected_and_link_local_only_devices_are_passed_over() {
+    // As Npcap lists them on a Windows PC (2026-12-21): WAN miniports with no address, then
+    // unplugged Bluetooth and Wi-Fi adapters "up and running" with a self-assigned address and the
+    // disconnected status, then the Ethernet adapter that carries the traffic.
+    const WIRELESS: u32 = 0x8;
+    let off = UP | WIRELESS | PCAP_IF_CONNECTION_STATUS_DISCONNECTED;
+    let devices = vec![
+        device("NPF_wan", UP | 0x10, &[]),
+        device("NPF_bluetooth", off, &["169.254.181.194", "fe80::1"]),
+        device("NPF_wifi", off, &["169.254.95.251"]),
+        device("NPF_ethernet", UP | 0x10, &["192.0.2.234", "2001:db8::234"]),
+        device("NPF_Loopback", UP | PCAP_IF_LOOPBACK, &["127.0.0.1"]),
+    ];
+    assert_eq!(choose_device(&devices, None).unwrap().0, "NPF_ethernet");
+    // Two Ethernet adapters on one network both carry traffic: automatic takes both.
+    let mut two = devices.clone();
+    two.insert(4, device("NPF_usb", UP | 0x10, &["192.0.2.233"]));
+    assert_eq!(
+        choose_devices(&two, &[]).unwrap().0,
+        ["NPF_ethernet", "NPF_usb"]
+    );
+    // Named ones are taken as they are, each once, in the order given.
+    let named: Vec<String> = ["NPF_usb", "NPF_wifi", "NPF_usb"].map(String::from).into();
+    assert_eq!(
+        choose_devices(&two, &named).unwrap().0,
+        ["NPF_usb", "NPF_wifi"]
+    );
+    let err = choose_devices(&two, &["NPF_gone".to_owned()]).unwrap_err();
+    assert!(err.contains("no capture device \"NPF_gone\""), "{err}");
+    // A link-local address alone still beats nothing, without a status to go by.
+    let only = vec![
+        device("NPF_wan", UP, &[]),
+        device("NPF_direct", UP, &["169.254.1.2"]),
+    ];
+    assert_eq!(choose_device(&only, None).unwrap().0, "NPF_direct");
 }
 
 #[test]

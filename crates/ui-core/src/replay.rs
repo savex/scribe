@@ -24,6 +24,8 @@ pub struct Daemon {
     pub alerts: Vec<pb::Alert>,
     pub processes: Vec<pb::Process>,
     pub config: pb::ConfigReply,
+    /// `ListInterfaces`' answer.
+    pub interfaces: pb::InterfaceList,
     /// Hourly counters per host: what an empty host (every host added up, the Overview) is
     /// answered from. A named host's chart is made up (one connection more each hour back), as
     /// the TUI's expected screens were drawn with.
@@ -120,6 +122,7 @@ impl Daemon {
                     host: r.host,
                 })),
                 Request::Config => ui.event(Event::Config(self.config.clone())),
+                Request::Interfaces => ui.event(Event::Interfaces(self.interfaces.clone())),
                 Request::Watch(Some(w)) => {
                     let mut more = Vec::new();
                     for frame in self.frames(&w) {

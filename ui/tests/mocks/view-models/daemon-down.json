@@ -164,5 +164,6 @@
     "latest": null,
     "hibernating": false,
     "detail": "can't reach scribed"
-  }
+  },
+  "loading": null
 }

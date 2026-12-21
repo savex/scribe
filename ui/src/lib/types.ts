@@ -256,8 +256,17 @@ export interface Condition {
   since: string;
 }
 
+/** A filter button above a list: a click sends its id; `keys` are the terminal's keys for it. */
+export interface FilterButton {
+  id: string;
+  label: string;
+  on: boolean;
+  keys: string;
+}
+
 export interface HostsPage {
   page: "hosts";
+  filters: FilterButton[];
   columns: Column[];
   per_second: boolean;
   active_only: boolean;
@@ -387,6 +396,21 @@ export interface SettingsPage {
   daemon_version: string;
   api_version: number;
   control: string | null;
+  /** The capture adapters; empty when this scribed or its sensor lists none. */
+  interfaces: AdapterRow[];
+  /** The adapters chosen; empty: every connected one. */
+  chosen: string[];
+  /** config, scribed, auto, or empty when unknown. */
+  interfaces_source: string;
+}
+
+/** A capture adapter on the Settings page. */
+export interface AdapterRow {
+  name: string;
+  label: string;
+  addresses: string;
+  connected: boolean;
+  captured: boolean;
 }
 
 export type PageView =
@@ -396,6 +420,7 @@ export type PageView =
   | ({ page: "host_detail" } & HostDetail)
   | {
       page: "alerts";
+      filters: FilterButton[];
       rows: AlertRow[];
       selected: number | null;
       open: number;
@@ -407,6 +432,7 @@ export type PageView =
     }
   | {
       page: "programs";
+      filters: FilterButton[];
       columns: Column[];
       column_set: ColumnSet;
       per_second: boolean;
@@ -444,6 +470,8 @@ export interface Screen {
   status_bar: StatusBar;
   key_line: { items: KeyItem[] };
   tray: Tray;
+  /** "Loading programs…" while a page just opened waits for scribed's first answer. */
+  loading: string | null;
 }
 
 /** What the Settings page shows besides the view models (the app's own `app_info`). */

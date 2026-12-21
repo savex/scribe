@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use scribe_core::{
-    FlowEvent, FlowKind, Notes, Observation, Protocol, Security, Sensor, SensorError,
+    FlowEvent, FlowKind, Interface, Notes, Observation, Protocol, Security, Sensor, SensorError,
 };
 
 use crate::packets::http;
@@ -13,6 +13,10 @@ pub struct FakeSensor {
     has_process_info: bool,
     running: bool,
     starts: usize,
+    /// Adapters as `(name, connected)`; none = a sensor with nothing to choose.
+    adapters: Vec<(String, bool)>,
+    /// The adapters chosen (`set_interfaces`); empty = every connected one.
+    chosen: Vec<String>,
 }
 
 impl FakeSensor {
@@ -27,7 +31,18 @@ impl FakeSensor {
             has_process_info: true,
             running: false,
             starts: 0,
+            adapters: Vec::new(),
+            chosen: Vec::new(),
         }
+    }
+
+    /// Adapters to list and choose from, as `(name, connected)`.
+    pub fn with_adapters(mut self, adapters: &[(&str, bool)]) -> Self {
+        self.adapters = adapters
+            .iter()
+            .map(|(n, c)| ((*n).to_owned(), *c))
+            .collect();
+        self
     }
 
     /// Behave like the pcap fallback, which cannot attribute flows to processes.
@@ -68,6 +83,32 @@ impl Sensor for FakeSensor {
 
     fn stop(&mut self) {
         self.running = false;
+    }
+
+    fn interfaces(&self) -> Vec<Interface> {
+        self.adapters
+            .iter()
+            .map(|(name, connected)| Interface {
+                name: name.clone(),
+                description: format!("{name} adapter"),
+                addresses: Vec::new(),
+                connected: *connected,
+                captured: self.running
+                    && if self.chosen.is_empty() {
+                        *connected
+                    } else {
+                        self.chosen.contains(name)
+                    },
+            })
+            .collect()
+    }
+
+    fn set_interfaces(&mut self, names: Vec<String>) -> bool {
+        if self.adapters.is_empty() {
+            return false;
+        }
+        self.chosen = names;
+        true
     }
 }
 

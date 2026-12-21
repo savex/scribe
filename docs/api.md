@@ -72,6 +72,7 @@ is `permission denied` with the metadata `scribe-elevation` saying why: `denied`
 | `ListCaptures(module, since_ms)` | A module's captures: the running one, then those that ended, newest first (from each capture's stored summary `<module>.capture`; default: last 30 days) | `scribe kperf captures` |
 | `QueryMetrics(name, labels, since_ms, until_ms, limit)` | Samples of one metric matching every label given, the newest `limit` (at most 20,000) oldest first, with the `total` that match (default: last hour) | `scribe metrics show`, `scribe hosts --quality` |
 | `ListMetricSeries(prefix, since_ms)` | Stored series, one per name and label set, with sample count and time span (default: last day, at most 5,000) | `scribe metrics list` |
+| `ListInterfaces` | The capture adapters (`name`, `description`, `addresses`, `connected`, `captured`), the adapters chosen (`chosen`, empty = every connected one) and where that choice comes from (`source`: `config`, `scribed` or `auto`); empty for a sensor without adapters | `scribe interfaces` |
 | `GetConfig` | The running config as TOML, secret values, references and URL passwords shown as `<set>`; its file and load time | `scribe daemon config` |
 | `Url.List(host, limit, since_ms)` | Stored plaintext HTTP requests (URL module only) | `scribe url list` |
 | `Encdns.List(resolver, since_ms)` | Encrypted DNS use per resolver, protocol and program, from the newest 10,000 connections (encdns module only) | `scribe encdns list` |
@@ -88,6 +89,7 @@ The standard `grpc.health.v1.Health` service is served too, with the same answer
 | `Reset(counters, caches, config)` | Zeroes counters, clears caches, reloads the config (none set = all); says which config keys need a restart | `scribe daemon reset` |
 | `Hibernate(for_s)` | Pauses processing; wakes up on its own (default and maximum `[daemon] max_hibernate`) | `scribe daemon hibernate` |
 | `Wakeup` | Resumes processing | `scribe daemon wakeup` |
+| `SetInterfaces(names)` | Captures on these adapters (empty: every connected one) and keeps the choice across restarts until `[sensor] interfaces` changes; `INVALID_ARGUMENT` names an unknown adapter, `FAILED_PRECONDITION` when the sensor has none | `scribe interfaces set` |
 | `StartCapture(module, views, every_ms, for_ms, dry_run)` | Starts a timed capture: the module's live view stored every step (250–60,000 ms) for `for_ms` (up to the module's `capture_max`), labelled `capture = <id>`; `dry_run` only checks it and returns the estimate (`series`, `expected_rows`). One at a time: `ALREADY_EXISTS` names the running one | `scribe kperf capture` |
 | `StopCapture` | Ends the running capture early (`NOT_FOUND` when none runs) | `scribe kperf capture --stop` |
 

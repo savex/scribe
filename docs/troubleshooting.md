@@ -80,7 +80,10 @@ install again.
 - **`fallback_sensor` warning:** the native sensor didn't start. The log says why (Linux older than
   5.8, missing rights, ETW access on Windows).
 - **Windows with packet capture** needs [Npcap](https://npcap.com/) installed.
-- **Wrong network device** (packet capture): set `[sensor] interface`, for example `en0`, and restart.
+- **Wrong network adapter** (packet capture, Windows with Npcap included): `scribe interfaces` shows
+  which adapters are captured and which are connected. Choose them with
+  `sudo scribe interfaces set <name>…` (or `--auto`), the desktop app's *Settings > Capture*, or
+  `[sensor] interfaces` in `scribe.toml`.
 - **`hibernating`:** someone paused scribed. `sudo scribe daemon wakeup`.
 
 ## Connections have no program

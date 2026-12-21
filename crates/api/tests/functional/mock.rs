@@ -136,6 +136,20 @@ impl Scribe for Mock {
         unimplemented()
     }
 
+    async fn list_interfaces(
+        &self,
+        _: Request<scribe_api::pb::ListInterfacesRequest>,
+    ) -> Reply<scribe_api::pb::InterfaceList> {
+        unimplemented()
+    }
+
+    async fn set_interfaces(
+        &self,
+        _: Request<scribe_api::pb::SetInterfacesRequest>,
+    ) -> Reply<scribe_api::pb::InterfaceList> {
+        unimplemented()
+    }
+
     async fn ack_alert(&self, _: Request<AckAlertRequest>) -> Reply<AckAlertReply> {
         unimplemented()
     }

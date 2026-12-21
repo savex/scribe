@@ -35,7 +35,7 @@ pub type Push = Arc<dyn Fn(Screen) + Send + Sync>;
 
 /// A key as the web view names it (`KeyboardEvent.key`): one character, or one of `Enter`,
 /// `Escape`, `ArrowUp`, `ArrowDown`, `PageUp`, `PageDown`, `Home`, `End`, `Backspace`, `F1`.
-/// Anything else is not a scribe key.
+/// Also `Alt+<letter>` (keys.ts names Alt keys by their place). Anything else is not a scribe key.
 pub fn key_from_dom(name: &str) -> Option<Key> {
     let key = match name {
         "Enter" => Key::Enter,
@@ -50,6 +50,15 @@ pub fn key_from_dom(name: &str) -> Option<Key> {
         "End" => Key::End,
         "Backspace" => Key::Backspace,
         "F1" => Key::F1,
+        // Alt (Option) with a letter, as keys.ts names it from `KeyboardEvent.code`.
+        alt if alt.starts_with("Alt+") => {
+            let mut chars = alt["Alt+".len()..].chars();
+            let c = chars.next()?.to_ascii_lowercase();
+            if chars.next().is_some() || !c.is_ascii_alphabetic() {
+                return None;
+            }
+            Key::Alt(c)
+        }
         other => {
             let mut chars = other.chars();
             let c = chars.next()?;
@@ -248,6 +257,22 @@ impl Desktop {
             let requests = state.ui.control(control);
             state.send(requests);
         }
+        state.drawn_screen()
+    }
+
+    /// A filter button above a list (`hosts:new`, `alerts:open`, `programs:active`, …).
+    pub fn filter(&self, id: &str) -> Screen {
+        let mut state = self.lock();
+        let requests = state.ui.filter(id);
+        state.send(requests);
+        state.drawn_screen()
+    }
+
+    /// The Settings choice of capture adapters; empty: every connected one.
+    pub fn set_interfaces(&self, names: Vec<String>) -> Screen {
+        let mut state = self.lock();
+        let requests = state.ui.set_interfaces(names);
+        state.send(requests);
         state.drawn_screen()
     }
 

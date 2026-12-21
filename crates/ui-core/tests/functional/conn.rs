@@ -46,6 +46,21 @@ fn backoff_waits_one_two_five_seconds_then_five() {
     assert_eq!(b.next_wait(), BACKOFF[0]);
 }
 
+#[test]
+fn a_refused_socket_says_to_sign_in_again() {
+    // A group joined during this sign-in (the installers add the person installing) only counts
+    // from the next one: the refusal has to say so, or the app just reads "refused".
+    let e = scribe_api::TransportError::Io {
+        path: "scribed".into(),
+        source: std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+    };
+    let OpenError::Refused(why) = conn::open_error(e) else {
+        panic!("a permission error is a refusal")
+    };
+    assert!(why.contains("scribe group"), "{why}");
+    assert!(why.contains("Sign out and back in"), "{why}");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_daemon_with_another_api_version_is_named() {
     let dir = scribe_test_support::tempdir().unwrap();

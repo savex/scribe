@@ -21,6 +21,7 @@ function draw(s: Screen, info: AppInfo | null = null) {
     onkey: vi.fn(),
     onrow: vi.fn(),
     oncontrol: vi.fn(),
+    oninterfaces: vi.fn(),
     onexport: vi.fn(),
     onautostart: vi.fn(),
     onrows: vi.fn(),
@@ -87,14 +88,33 @@ describe("Settings", () => {
     expect(h.oncontrol).toHaveBeenCalledWith("reset_counters");
     await fireEvent.click(within(page).getByText("Hibernate for 1 hour"));
     expect(h.oncontrol).toHaveBeenCalledWith("pause_hour");
-    await fireEvent.click(within(page).getByText(/Change mode/));
-    expect(h.onkey).toHaveBeenCalledWith("m");
+    // The mode is a choice: the current one is checked, another sends its Alt key (the countdown).
+    const modes = within(page).getByRole("radiogroup", { name: "Mode" });
+    expect(within(modes).getByRole("radio", { name: "caution" }).getAttribute("aria-checked")).toBe("true");
+    await fireEvent.click(within(modes).getByRole("radio", { name: "alert" }));
+    expect(h.onkey).toHaveBeenCalledWith("Alt+a");
     const start = within(page).getByLabelText(/Start at login/) as HTMLInputElement;
     expect(start.checked).toBe(false);
     await fireEvent.click(start);
     expect(h.onautostart).toHaveBeenCalledWith(true);
     await fireEvent.click(within(page).getByText(/Export hosts/));
     expect(h.onexport).toHaveBeenCalled();
+  });
+
+  it("lists the capture adapters and sends the new choice", async () => {
+    const h = draw(as(settings));
+    const list = screen.getByRole("list", { name: "Capture adapters" });
+    const boxes = within(list).getAllByRole("checkbox") as HTMLInputElement[];
+    expect(boxes.map((b) => b.checked)).toEqual([true, true, false]);
+    expect(list.textContent).toContain("192.0.2.10, 2001:db8::10");
+    expect(list.textContent).toContain("disconnected");
+    // Every connected adapter is the automatic choice: from there, turning Wi-Fi off keeps Ethernet.
+    await fireEvent.click(boxes[1]);
+    expect(h.oninterfaces).toHaveBeenCalledWith(["en0"]);
+    // The box shows what scribed says until it answers.
+    expect(boxes[1].checked).toBe(true);
+    expect(screen.getByText("Every connected adapter, chosen automatically.")).toBeTruthy();
+    expect((screen.getByText("Every connected adapter") as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("can't change start at login before the app said how it is", () => {

@@ -42,6 +42,7 @@ pub fn daemon(scenario: &Scenario) -> Daemon {
         alerts: scenario.alerts.clone(),
         processes: scenario.processes.clone().unwrap_or_default(),
         config: scenario.config.clone(),
+        interfaces: scenario.interfaces.clone(),
         host_hours: scenario.host_hours.clone(),
         live: scenario.live.clone(),
         metrics: scenario.metrics.clone(),

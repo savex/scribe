@@ -937,6 +937,17 @@ impl Scribe for Api {
         }))
     }
 
+    async fn list_interfaces(
+        &self,
+        request: Request<pb::ListInterfacesRequest>,
+    ) -> Reply<pb::InterfaceList> {
+        self.policy.check(&request, Access::Read)?;
+        let state = self
+            .ask(LOOP_TIMEOUT, |reply| Command::Interfaces { reply })
+            .await?;
+        Ok(Response::new(interface_list(state)))
+    }
+
     async fn list_host_hours(
         &self,
         request: Request<pb::ListHostHoursRequest>,
@@ -1468,6 +1479,42 @@ impl Scribe for Api {
         Ok(Response::new(pb::AckAlertReply { changed }))
     }
 
+    async fn set_interfaces(
+        &self,
+        request: Request<pb::SetInterfacesRequest>,
+    ) -> Reply<pb::InterfaceList> {
+        let caller = self.control(&request, "SetInterfaces").await?;
+        let mut names: Vec<String> = Vec::new();
+        for n in &request.get_ref().names {
+            let n = n.trim();
+            if n.is_empty() || n.len() > 256 || n.chars().any(char::is_control) {
+                return Err(RpcStatus::invalid_argument(format!(
+                    "not an adapter name: {n:?}"
+                )));
+            }
+            if !names.iter().any(|m| m == n) {
+                names.push(n.to_owned());
+            }
+        }
+        let result = self
+            .ask(CONTROL_TIMEOUT, |reply| Command::SetInterfaces {
+                names,
+                caller,
+                reply,
+            })
+            .await?;
+        match result {
+            Ok(state) => Ok(Response::new(interface_list(state))),
+            Err(e @ crate::app::InterfaceError::NoAdapters) => {
+                Err(RpcStatus::failed_precondition(e.to_string()))
+            }
+            Err(e @ crate::app::InterfaceError::Unknown(_)) => {
+                Err(RpcStatus::invalid_argument(e.to_string()))
+            }
+            Err(e) => Err(RpcStatus::internal(e.to_string())),
+        }
+    }
+
     async fn set_mode(&self, request: Request<pb::SetModeRequest>) -> Reply<pb::SetModeReply> {
         let caller = self.control(&request, "SetMode").await?;
         let mode = scribe_api::mode_from_api(&request.get_ref().mode)
@@ -1779,5 +1826,24 @@ fn capture_message(c: &CaptureInfo) -> pb::Capture {
         series: c.series,
         expected_rows: c.expected_rows,
         notes: c.notes.clone(),
+    }
+}
+
+/// `ListInterfaces` / `SetInterfaces` answer.
+fn interface_list(state: crate::app::InterfaceState) -> pb::InterfaceList {
+    pb::InterfaceList {
+        interfaces: state
+            .interfaces
+            .into_iter()
+            .map(|i| pb::Interface {
+                name: i.name,
+                description: i.description,
+                addresses: i.addresses.iter().map(ToString::to_string).collect(),
+                connected: i.connected,
+                captured: i.captured,
+            })
+            .collect(),
+        chosen: state.chosen,
+        source: state.source.to_owned(),
     }
 }

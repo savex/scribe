@@ -18,8 +18,9 @@ path = "src/main.rs"
 default = ["sqlite", "url", "heartbeat", "encdns"]
 sqlite = ["scribe-storage-manager/sqlite"]
 postgres = ["scribe-storage-manager/postgres"]
-# Modules (specs 7.4), built by default except `kperf` (plan phase 15: built by default one release
-# after it ships); only `url` is enabled by default (`[modules] enabled`).
+# Modules (specs 7.4), built by default except `kperf` (release builds add it through
+# RELEASE_FEATURES in scripts/build/config, off until listed); `url`, `heartbeat` and `encdns` are
+# enabled by default (`[modules] enabled`).
 url = ["dep:scribe-module-url", "scribe-module-url/server"]
 heartbeat = ["dep:scribe-module-heartbeat"]
 encdns = ["dep:scribe-module-encdns", "scribe-module-encdns/server"]

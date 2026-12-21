@@ -267,6 +267,8 @@ pub enum Event {
     /// The busiest hosts (most connections first), for the Overview.
     Busiest(pb::HostPage),
     Config(pb::ConfigReply),
+    /// The capture adapters (`ListInterfaces`).
+    Interfaces(pb::InterfaceList),
     Modules(pb::ModuleList),
     /// A frame of the module live view being followed (`WatchModule`, the kperf page).
     Frame(Box<pb::LiveFrame>),
@@ -315,6 +317,8 @@ pub struct Model {
     /// The hosts with the most connections (the desktop's Overview).
     pub busiest: Option<Vec<pb::Host>>,
     pub config: Option<pb::ConfigReply>,
+    /// The capture adapters and the choice; `None` until read (or an older scribed).
+    pub interfaces: Option<pb::InterfaceList>,
     pub modules: Vec<pb::Module>,
     /// kperf's captures, the running one first (the kperf page).
     pub captures: Option<pb::CaptureList>,
@@ -345,6 +349,7 @@ impl Default for Model {
             overview_hours: None,
             busiest: None,
             config: None,
+            interfaces: None,
             modules: Vec::new(),
             captures: None,
             quality: None,
@@ -469,6 +474,7 @@ impl Model {
             Event::HostHours(hours) => self.host_hours = Some(hours),
             Event::Busiest(page) => self.busiest = Some(page.items),
             Event::Config(config) => self.config = Some(config),
+            Event::Interfaces(list) => self.interfaces = Some(list),
             Event::Modules(list) => self.modules = list.items,
             Event::Captures(list) => self.captures = Some(list),
             Event::Quality(q) => self.quality = Some(*q),
@@ -481,6 +487,9 @@ impl Model {
                 }
                 for (host, on_list) in &effect.listed {
                     self.hosts.set_listed(host, *on_list);
+                }
+                if let Some(list) = effect.interfaces {
+                    self.interfaces = Some(list);
                 }
                 if let Some(status) = effect.status {
                     let at = self.status_at().unwrap_or(SystemTime::UNIX_EPOCH);

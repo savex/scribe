@@ -87,9 +87,10 @@ min_bits_per_char = 3.5   # Shannon entropy of the longest label
 # ─── Modules ─────────────────────────────────────────────────────────────────
 
 # Compiled-in modules to run (Cargo features). Each has a [modules.<id>] table it checks itself.
-# Built by default: "url" (enabled) and "heartbeat" (add it to send heartbeats to a central sink).
+# Built by default and enabled: "url", "heartbeat" and "encdns". Release builds also have "kperf"
+# (kernel metrics), off until it is added here. Listing one that isn't built stops scribed.
 [modules]
-enabled = ["url"]
+enabled = ["url", "heartbeat", "encdns"]
 
 # URL tracking for plaintext HTTP.
 [modules.url]
@@ -110,7 +111,7 @@ query = "redact_values"
 
 # Heartbeats: a numbered `heartbeat.beat` record at start and every `every`, so a central sink
 # (Postgres) shows a stopped scribed as missing beats and deleted rows as gaps in the numbers.
-# Off unless "heartbeat" is in [modules] enabled; none while hibernating.
+# On while "heartbeat" is in [modules] enabled; none while hibernating.
 # [modules.heartbeat]
 # every = "60s"           # 5s to 1h; a change needs a restart
 
@@ -119,7 +120,7 @@ query = "redact_values"
 # records which program used which resolver (`scribe encdns list`) and raises the signal
 # `encdns.resolver` for programs not allowed below. The signal counts only with a score in
 # [policy.scores], e.g. "encdns.resolver" = 40, and like every signal only for hosts not on the
-# baseline. The lookups themselves stay unread. Off unless "encdns" is in [modules] enabled; every
+# baseline. The lookups themselves stay unread. On while "encdns" is in [modules] enabled; every
 # setting applies on reload.
 # [modules.encdns]
 # builtin = true          # the built-in list of public DoH resolvers (dns.google, cloudflare-dns.com …)
@@ -130,7 +131,7 @@ query = "redact_values"
 
 # Kernel metrics (plan phase 15, first steps): system TCP / UDP counters and per-interface bytes,
 # errors and drops as rates per second, connection and DNS times per host, plus the load, logged every `interval` as `kperf.*` metric
-# samples (they go to every sink taking metrics). Not built by default: `--features kperf`. On
+# samples (they go to every sink taking metrics). In release builds; from source `--features kperf`. On
 # macOS 27 the TCP counters are visible to root only, so a scribed running as `_scribe` logs
 # interfaces, UDP and load until the root helper serves them. Every setting applies on reload.
 # [modules.kperf]
@@ -175,10 +176,13 @@ query = "redact_values"
 # ─── Sensor ──────────────────────────────────────────────────────────────────
 
 [sensor]
-# Capture device for the pcap sensor (the fallback on every system, and the sensor on macOS until
-# the Network Extension arrives). "" = automatic: Linux `any`, else the first device that is up with
-# an address. Examples: "en0", "eth0", "\\Device\\NPF_{GUID}" (Npcap).
-interface = ""
+# Capture devices for packet capture (the sensor on macOS, where Windows reads packets with Npcap,
+# and the fallback elsewhere), as `scribe interfaces` names them. [] = automatic: Linux `any`, else
+# every adapter that is up, connected and has an address other than a link-local one. Examples:
+# ["en0"], ["eth0", "eth1"], ["\\Device\\NPF_{GUID}"] (Npcap). `scribe interfaces set` and the
+# desktop app's Settings choose them too, kept in the data folder until this line is edited.
+# (`interface = "<one device>"` from older versions still works.) A change applies on reload.
+interfaces = []
 # The pcap sensor sees no processes; with this on, scribed looks up each new flow's process in the
 # system's socket table (Linux /proc, macOS libproc, Windows IP Helper). Connections that end
 # before the lookup keep no process. Needs restart.

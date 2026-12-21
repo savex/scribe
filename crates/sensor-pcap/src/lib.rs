@@ -21,49 +21,81 @@ use scribe_core::{Clock, Observation, Sensor, SensorError, SystemClock};
 use crate::ffi::{Device, Lib, Next, OpenError};
 use crate::flows::{FlowTracker, TrackerOptions};
 
-/// Pick the device to capture on and the local addresses that make a flow outgoing.
+/// Pick the devices to capture on and the local addresses that make a flow outgoing.
 ///
-/// `wanted` names a device; without it: Linux's `any` (every interface) when present, else the
-/// first device that is up, not loopback and has an address. Local addresses are those of every
-/// device, so flows from any interface of this machine count as outgoing.
-pub fn choose_device(
+/// `wanted` names devices, each of which must exist; empty = automatic: Linux's `any` (every
+/// interface) when present, else every device that is up, not loopback, not reported disconnected
+/// and has an address other than a link-local one (a PC can send through more than one adapter:
+/// two Ethernet ports on one network split the traffic between them); failing that, the first
+/// that is up, not loopback and has any address. (Npcap lists unplugged Bluetooth and Wi-Fi
+/// adapters, up and running with a 169.254 address, before the Ethernet ones: picking one of them
+/// captured nothing.) Local addresses are those of every device, so flows from any interface of
+/// this machine count as outgoing.
+pub fn choose_devices(
     devices: &[Device],
-    wanted: Option<&str>,
-) -> Result<(String, Vec<IpAddr>), String> {
+    wanted: &[String],
+) -> Result<(Vec<String>, Vec<IpAddr>), String> {
     let local: Vec<IpAddr> = devices
         .iter()
         .flat_map(|d| d.addresses.iter().copied())
         .collect();
-    let name = match wanted.filter(|w| !w.is_empty()) {
-        Some(w) => devices
-            .iter()
-            .find(|d| d.name == w)
-            .map(|d| d.name.clone())
-            .ok_or_else(|| {
+    let wanted: Vec<&str> = wanted
+        .iter()
+        .map(|w| w.trim())
+        .filter(|w| !w.is_empty())
+        .collect();
+    if !wanted.is_empty() {
+        let mut names = Vec::new();
+        for w in wanted {
+            let d = devices.iter().find(|d| d.name == w).ok_or_else(|| {
                 let names: Vec<&str> = devices.iter().map(|d| d.name.as_str()).collect();
                 format!("no capture device \"{w}\" (devices: {})", names.join(", "))
-            })?,
-        None => devices
-            .iter()
-            .find(|d| d.name == "any")
-            .or_else(|| {
-                devices
-                    .iter()
-                    .find(|d| d.is_up() && !d.is_loopback() && !d.addresses.is_empty())
-            })
-            .map(|d| d.name.clone())
-            .ok_or_else(|| "no capture device is up with an address".to_owned())?,
-    };
-    Ok((name, local))
+            })?;
+            if !names.contains(&d.name) {
+                names.push(d.name.clone());
+            }
+        }
+        return Ok((names, local));
+    }
+    if let Some(any) = devices.iter().find(|d| d.name == "any") {
+        return Ok((vec![any.name.clone()], local));
+    }
+    let connected: Vec<String> = devices
+        .iter()
+        .filter(|d| d.is_capturable())
+        .map(|d| d.name.clone())
+        .collect();
+    if !connected.is_empty() {
+        return Ok((connected, local));
+    }
+    devices
+        .iter()
+        .find(|d| d.is_up() && !d.is_loopback() && !d.addresses.is_empty())
+        .map(|d| (vec![d.name.clone()], local.clone()))
+        .ok_or_else(|| "no capture device is up with an address".to_owned())
+}
+
+/// One device to capture on (macOS's helper hands over one descriptor): the one named, or the
+/// first that [`choose_devices`] picks.
+pub fn choose_device(
+    devices: &[Device],
+    wanted: Option<&str>,
+) -> Result<(String, Vec<IpAddr>), String> {
+    let wanted: Vec<String> = wanted.into_iter().map(str::to_owned).collect();
+    let (names, local) = choose_devices(devices, &wanted)?;
+    let first = names.into_iter().next().ok_or("no capture device")?;
+    Ok((first, local))
 }
 
 struct Running {
     stop: Arc<AtomicBool>,
-    thread: JoinHandle<()>,
+    threads: Vec<JoinHandle<()>>,
+    /// The devices captured on.
+    devices: Vec<String>,
 }
 
 /// Opens the capture in another process and hands the BPF descriptor over (macOS privilege
-/// split: `scribed`'s root helper). Gets the configured interface.
+/// split: `scribed`'s root helper). Gets the first configured interface.
 #[cfg(unix)]
 pub type Opener =
     Arc<dyn Fn(Option<&str>) -> Result<bpf::HandOver, SensorError> + Send + Sync + 'static>;
@@ -86,8 +118,8 @@ impl Capture {
 }
 
 pub struct PcapSensor {
-    /// Capture device; `None` or empty = automatic ([`choose_device`]).
-    pub interface: Option<String>,
+    /// Capture devices; empty = automatic ([`choose_devices`]).
+    pub interfaces: Vec<String>,
     payload: bool,
     clock: Arc<dyn Clock>,
     #[cfg(unix)]
@@ -96,9 +128,15 @@ pub struct PcapSensor {
 }
 
 impl PcapSensor {
+    /// One named device, or automatic (`None` or empty).
     pub fn new(interface: Option<String>) -> Self {
+        Self::with_interfaces(interface.into_iter().collect())
+    }
+
+    /// The devices named (empty = automatic: every connected adapter).
+    pub fn with_interfaces(interfaces: Vec<String>) -> Self {
         Self {
-            interface,
+            interfaces,
             payload: true,
             clock: Arc::new(SystemClock),
             #[cfg(unix)]
@@ -114,29 +152,55 @@ impl PcapSensor {
         self.opener = Some(opener);
         self
     }
+}
 
-    /// Open the device here: (capture, device, local addresses, link type).
-    fn open_here(&self) -> Result<(Capture, String, Vec<IpAddr>, i32), SensorError> {
+/// Captures opened: (capture, device, link type) each, and the local addresses.
+type Opened = (Vec<(Capture, String, i32)>, Vec<IpAddr>);
+
+impl PcapSensor {
+    /// Open the devices here: (capture, device, link type) each, and the local addresses. A device
+    /// that can't be opened is skipped with a warning while another one opens.
+    fn open_here(&self) -> Result<Opened, SensorError> {
         let lib = Lib::load().map_err(|e| SensorError::Io(std::io::Error::other(e)))?;
         let devices = lib
             .devices()
             .map_err(|e| SensorError::Io(std::io::Error::other(e)))?;
-        let (device, local) = choose_device(&devices, self.interface.as_deref())
+        let (names, local) = choose_devices(&devices, &self.interfaces)
             .map_err(|e| SensorError::Io(std::io::Error::other(e)))?;
-        let handle = lib.open(&device).map_err(|e| match e {
-            OpenError::Permission(m) => SensorError::Permission(format!("{device}: {m}")),
-            OpenError::Other(m) => SensorError::Io(std::io::Error::other(format!("{device}: {m}"))),
-        })?;
-        let linktype = handle.linktype();
-        Ok((Capture::Pcap(handle), device, local, linktype))
+        let mut open = Vec::new();
+        let mut first_error = None;
+        for device in names {
+            match lib.open(&device) {
+                Ok(handle) => {
+                    let linktype = handle.linktype();
+                    open.push((Capture::Pcap(handle), device, linktype));
+                }
+                Err(e) => {
+                    let e = match e {
+                        OpenError::Permission(m) => {
+                            SensorError::Permission(format!("{device}: {m}"))
+                        }
+                        OpenError::Other(m) => {
+                            SensorError::Io(std::io::Error::other(format!("{device}: {m}")))
+                        }
+                    };
+                    tracing::warn!(device = %device, "cannot capture on {device}: {e}");
+                    first_error.get_or_insert(e);
+                }
+            }
+        }
+        match (open.is_empty(), first_error) {
+            (true, Some(e)) => Err(e),
+            _ => Ok((open, local)),
+        }
     }
 
-    fn open(&self) -> Result<(Capture, String, Vec<IpAddr>, i32), SensorError> {
+    fn open(&self) -> Result<Opened, SensorError> {
         #[cfg(unix)]
         if let Some(opener) = &self.opener {
-            let h = opener(self.interface.as_deref())?;
+            let h = opener(self.interfaces.first().map(String::as_str))?;
             let reader = bpf::BpfReader::new(h.fd, h.buffer_len);
-            return Ok((Capture::Bpf(reader), h.device, h.local, h.linktype));
+            return Ok((vec![(Capture::Bpf(reader), h.device, h.linktype)], h.local));
         }
         self.open_here()
     }
@@ -160,63 +224,80 @@ impl Sensor for PcapSensor {
         self.payload = needed;
     }
 
+    fn interfaces(&self) -> Vec<scribe_core::Interface> {
+        let Ok(devices) = Lib::load().and_then(|lib| lib.devices()) else {
+            return Vec::new();
+        };
+        let captured: &[String] = self.running.as_ref().map_or(&[], |r| &r.devices);
+        devices
+            .iter()
+            .filter(|d| !d.is_loopback() && d.name != "any")
+            .map(|d| scribe_core::Interface {
+                name: d.name.clone(),
+                description: d.description.clone(),
+                addresses: d.addresses.clone(),
+                connected: d.is_capturable(),
+                captured: captured.contains(&d.name) || captured.iter().any(|c| c == "any"),
+            })
+            .collect()
+    }
+
+    fn set_interfaces(&mut self, names: Vec<String>) -> bool {
+        self.interfaces = names;
+        true
+    }
+
     fn start(&mut self, out: scribe_core::ObservationSender) -> Result<(), SensorError> {
         if self.running.is_some() {
             return Ok(());
         }
-        let (mut handle, device, local, linktype) = self.open()?;
-        if !decode::supported(linktype) {
-            return Err(SensorError::Io(std::io::Error::other(format!(
-                "{device}: link type {linktype} is not supported"
-            ))));
+        let (captures, local) = self.open()?;
+        for (_, device, linktype) in &captures {
+            if !decode::supported(*linktype) {
+                return Err(SensorError::Io(std::io::Error::other(format!(
+                    "{device}: link type {linktype} is not supported"
+                ))));
+            }
         }
-        let opts = TrackerOptions {
-            payload: self.payload,
-            local,
-            ..TrackerOptions::default()
-        };
+        let devices: Vec<String> = captures.iter().map(|(_, d, _)| d.clone()).collect();
+        tracing::info!(
+            devices = devices.len(),
+            "packet capture on {}",
+            devices.join(", ")
+        );
         let stop = Arc::new(AtomicBool::new(false));
-        let stopping = stop.clone();
-        let clock = self.clock.clone();
-        let thread = std::thread::Builder::new()
-            .name(format!("scribe-pcap-{device}"))
-            .spawn(move || {
-                let mut tracker = FlowTracker::new(opts);
-                let mut last_tick = clock.now();
-                let send = |obs: Vec<Observation>| obs.into_iter().all(|o| out.send(o).is_ok());
-                while !stopping.load(Ordering::Relaxed) {
-                    let batch = match handle.read() {
-                        Next::Packet { ts, data } => match decode::decode(linktype, data, ts) {
-                            Some(p) => tracker.push(&p),
-                            None => Vec::new(),
-                        },
-                        Next::Timeout => {
-                            // Nothing waiting: a short pause keeps the loop cheap and `stop` quick.
-                            std::thread::sleep(Duration::from_millis(20));
-                            Vec::new()
-                        }
-                        Next::Error(e) => {
-                            tracing::warn!(device = %device, "packet capture stopped: {e}");
-                            break;
-                        }
-                    };
-                    if !send(batch) {
-                        break; // the daemon is gone
+        let mut threads = Vec::new();
+        for (handle, device, linktype) in captures {
+            let opts = TrackerOptions {
+                payload: self.payload,
+                local: local.clone(),
+                ..TrackerOptions::default()
+            };
+            let spawned = spawn_capture(
+                handle,
+                device,
+                linktype,
+                opts,
+                self.clock.clone(),
+                out.clone(),
+                stop.clone(),
+            );
+            match spawned {
+                Ok(t) => threads.push(t),
+                Err(e) => {
+                    stop.store(true, Ordering::Relaxed);
+                    for t in threads {
+                        let _ = t.join();
                     }
-                    let now = clock.now();
-                    if now.duration_since(last_tick).unwrap_or(Duration::ZERO)
-                        >= Duration::from_millis(250)
-                    {
-                        last_tick = now;
-                        if !send(tracker.tick(now)) {
-                            break;
-                        }
-                    }
+                    return Err(SensorError::Io(e));
                 }
-                send(tracker.flush());
-            })
-            .map_err(SensorError::Io)?;
-        self.running = Some(Running { stop, thread });
+            }
+        }
+        self.running = Some(Running {
+            stop,
+            threads,
+            devices,
+        });
         Ok(())
     }
 
@@ -224,9 +305,61 @@ impl Sensor for PcapSensor {
     fn stop(&mut self) {
         if let Some(r) = self.running.take() {
             r.stop.store(true, Ordering::Relaxed);
-            let _ = r.thread.join();
+            for t in r.threads {
+                let _ = t.join();
+            }
         }
     }
+}
+
+/// One device's capture thread: its own flow tracker (a connection's packets all go through one
+/// adapter), observations into the shared `out`.
+fn spawn_capture(
+    mut handle: Capture,
+    device: String,
+    linktype: i32,
+    opts: TrackerOptions,
+    clock: Arc<dyn Clock>,
+    out: scribe_core::ObservationSender,
+    stopping: Arc<AtomicBool>,
+) -> std::io::Result<JoinHandle<()>> {
+    std::thread::Builder::new()
+        .name(format!("scribe-pcap-{device}"))
+        .spawn(move || {
+            let mut tracker = FlowTracker::new(opts);
+            let mut last_tick = clock.now();
+            let send = |obs: Vec<Observation>| obs.into_iter().all(|o| out.send(o).is_ok());
+            while !stopping.load(Ordering::Relaxed) {
+                let batch = match handle.read() {
+                    Next::Packet { ts, data } => match decode::decode(linktype, data, ts) {
+                        Some(p) => tracker.push(&p),
+                        None => Vec::new(),
+                    },
+                    Next::Timeout => {
+                        // Nothing waiting: a short pause keeps the loop cheap and `stop` quick.
+                        std::thread::sleep(Duration::from_millis(20));
+                        Vec::new()
+                    }
+                    Next::Error(e) => {
+                        tracing::warn!(device = %device, "packet capture stopped: {e}");
+                        break;
+                    }
+                };
+                if !send(batch) {
+                    break; // the daemon is gone
+                }
+                let now = clock.now();
+                if now.duration_since(last_tick).unwrap_or(Duration::ZERO)
+                    >= Duration::from_millis(250)
+                {
+                    last_tick = now;
+                    if !send(tracker.tick(now)) {
+                        break;
+                    }
+                }
+            }
+            send(tracker.flush());
+        })
 }
 
 impl Drop for PcapSensor {

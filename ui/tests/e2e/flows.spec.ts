@@ -11,14 +11,14 @@ test("the app starts on the Overview and the navigation sends the page's key", a
   expect(await calls(page)).toEqual(["key:3"]);
 });
 
-test("switch mode: m counts down in the status bar, Apply now sends Enter", async ({ page }) => {
-  await open(page, "hosts", [{ call: "key:m", then: "hosts-countdown" }]);
-  await page.keyboard.press("m");
+test("switch mode: Alt+A counts down in the status bar, Apply now sends Enter", async ({ page }) => {
+  await open(page, "hosts", [{ call: "key:Alt+a", then: "hosts-countdown" }]);
+  await page.keyboard.press("Alt+KeyA");
   const bar = page.getByRole("status");
   await expect(bar.locator('[data-switch="mode"]')).toContainText("mode caution → alert in 3 s");
   await expect(bar.locator("progress")).toHaveAttribute("max", "3000");
   await bar.getByRole("button", { name: /Apply now/ }).click();
-  expect(await calls(page)).toEqual(["key:m", "key:Enter"]);
+  expect(await calls(page)).toEqual(["key:Alt+a", "key:Enter"]);
 });
 
 test("acknowledge an alert with a, add its host to the baseline with b", async ({ page }) => {

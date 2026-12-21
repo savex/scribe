@@ -60,6 +60,31 @@ pub trait Sensor: Send {
     fn attribution(&self) -> Option<AttributionStats> {
         None
     }
+    /// The network adapters packet capture can use, and which it uses now (empty for sensors that
+    /// don't capture packets).
+    fn interfaces(&self) -> Vec<Interface> {
+        Vec::new()
+    }
+    /// Capture on these adapters from the next `start` (empty = automatic). `false` when this
+    /// sensor has no adapters to choose.
+    fn set_interfaces(&mut self, _names: Vec<String>) -> bool {
+        false
+    }
+}
+
+/// A network adapter as packet capture sees it (`scribe interfaces`, the desktop app's Capture
+/// settings).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Interface {
+    /// The capture device name (`\\Device\\NPF_{…}` on Windows, `en0` on macOS, `eth0` on Linux).
+    pub name: String,
+    /// What the system calls it (the adapter's name on Windows); may be empty.
+    pub description: String,
+    pub addresses: Vec<std::net::IpAddr>,
+    /// Up, connected and with an address other than a link-local one: automatic capture takes it.
+    pub connected: bool,
+    /// Captured on now.
+    pub captured: bool,
 }
 
 /// Process attribution: new flows that got a process or not, and for the socket-table lookup

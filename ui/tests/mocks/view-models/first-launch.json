@@ -299,5 +299,6 @@
     "latest": null,
     "hibernating": false,
     "detail": null
-  }
+  },
+  "loading": null
 }

@@ -143,7 +143,32 @@
     "run_state": "running",
     "daemon_version": "0.1.0",
     "api_version": 1,
-    "control": null
+    "control": null,
+    "interfaces": [
+      {
+        "name": "en0",
+        "label": "Ethernet",
+        "addresses": "192.0.2.10, 2001:db8::10",
+        "connected": true,
+        "captured": true
+      },
+      {
+        "name": "en1",
+        "label": "Wi-Fi",
+        "addresses": "198.51.100.7",
+        "connected": true,
+        "captured": true
+      },
+      {
+        "name": "bridge0",
+        "label": "bridge0",
+        "addresses": "",
+        "connected": false,
+        "captured": false
+      }
+    ],
+    "chosen": [],
+    "interfaces_source": "auto"
   },
   "banners": [],
   "status_bar": {
@@ -239,5 +264,6 @@
     ],
     "hibernating": false,
     "detail": null
-  }
+  },
+  "loading": null
 }

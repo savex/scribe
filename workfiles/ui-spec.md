@@ -54,7 +54,7 @@ together.
 
 | Key | Switch | Values | Kind |
 |---|---|---|---|
-| `m` | mode | learn / caution / alert | control (`SetMode`) |
+| `m` | mode | learn / caution / alert, as a choice (2026-12-21): `m` opens it in the status bar, `l` `c` `a` pick, Esc keeps; Alt+L / Alt+C / Alt+A pick at once; each pick counts down as a switch | control (`SetMode`) |
 | `h` | hibernate | off / 15m / 1h / 4h (capped by `daemon.max_hibernate`) | control (`Hibernate` / `Wakeup`) |
 | `i` | refresh interval | 1s / 2s / 5s / 10s | view |
 | `w` | chart window | 1h / 24h / 7d | view |
@@ -191,7 +191,7 @@ it lands before step 7 freezes the screens in Playwright.
 | Programs | list, Enter → hosts of the program | same | `ListProcesses`, `ListHosts(process)` |
 | url, encdns, heartbeat | module pages | same | module services, `GetModule` |
 | kperf | sections beside the summary, live view, captures (kperf-spec 12) | same | `WatchModule` (views `summary` for the summary, section names for a section), `StartCapture`, `SetModuleConfig`; the summary's rows as `scribe kperf summary` prints them (kperf step 11, 2026-12-16) |
-| Settings | — | read-only config, mode, hibernate, reset, export, about | `GetConfig`, controls |
+| Settings | — | read-only config, mode (radio buttons), hibernate, reset, capture adapters (a box each, or every connected one), export, about | `GetConfig`, `ListInterfaces`, controls, `SetInterfaces` |
 | States | daemon down, version mismatch, hibernating banner, first launch, module failed | same | mock scenarios |
 
 ## 6. Packaging

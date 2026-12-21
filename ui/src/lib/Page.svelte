@@ -7,7 +7,8 @@
   import ModuleView from "./ModuleView.svelte";
   import KperfView from "./KperfView.svelte";
   import SettingsView from "./SettingsView.svelte";
-  import type { AppInfo, Column, PageView } from "./types";
+  import { MARK, reset, resize, width } from "./columns.svelte";
+  import type { AppInfo, Column, FilterButton, PageView } from "./types";
 
   interface Props {
     page: PageView;
@@ -17,11 +18,14 @@
     /** A click on a sortable column header (ui-spec 2.6 item 4). */
     onsort: (value: string) => void;
     oncontrol: (name: string) => void;
+    oninterfaces?: (names: string[]) => void;
+    /** A filter button above a list, by its id. */
+    onfilter?: (id: string) => void;
     onexport: () => void;
     onautostart: (on: boolean) => void;
     onrows: (rows: number) => void;
   }
-  let { page, info, onkey, onrow, onsort, oncontrol, onexport, onautostart, onrows }: Props = $props();
+  let { page, info, onkey, onrow, onsort, oncontrol, oninterfaces = () => {}, onfilter = () => {}, onexport, onautostart, onrows }: Props = $props();
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   // ▸ / ▾ before a program or a domain (2.6 items 8–9): select its row, then → or ←. A click on
   // a row already selected would be Enter, so the row is clicked only when it isn't.
@@ -30,6 +34,14 @@
     if (!selected) onrow(index);
     onkey(open ? "ArrowLeft" : "ArrowRight");
   };
+  // The Alerts table's columns (fixed: the view model has no header for them).
+  const ALERT_COLUMNS: Column[] = ["when", "host", "reason", "process"].map((id) => ({
+    id,
+    label: id,
+    sort: null,
+    sorted: null,
+    numeric: false,
+  }));
   const ariaSort = (c: Column) => (c.sorted === "asc" ? "ascending" : c.sorted === "desc" ? "descending" : undefined);
 
   // Host rows that fit: the list's height over one row's (CSS --row, 30 px).
@@ -52,22 +64,45 @@
 </script>
 
 <!-- A list's header from the view model: the sorted column carries its arrow, a click on a
-     sortable one sorts by it (the sorted one turns the order over). -->
-{#snippet head(columns: Column[])}
+     sortable one sorts by it (the sorted one turns the order over). Columns keep their widths
+     (columns.svelte.ts): a header's right edge drags, a double click there resets it; the last
+     column takes what is left. -->
+{#snippet head(columns: Column[], table: string)}
+  <!-- The width attribute, not a style: the CSP allows no inline styles. -->
+  <colgroup>
+    <col width={MARK} />
+    {#each columns as c, i (c.id)}
+      <col width={i < columns.length - 1 ? width(table, c.id) : undefined} />
+    {/each}
+  </colgroup>
   <thead>
     <tr>
       <th class="mark" aria-label="Marked"></th>
-      {#each columns as c (c.id)}
+      {#each columns as c, i (c.id)}
         <th class:num={c.numeric} aria-sort={ariaSort(c)}>
           {#if c.sort !== null}
             {@const value = c.sort}
             <button type="button" tabindex="-1" class="th" class:sorted={c.sorted !== null}
               onmousedown={(e) => e.preventDefault()} onclick={() => onsort(value)}>{cap(c.label)}</button>
           {:else}{cap(c.label)}{/if}
+          {#if i < columns.length - 1}
+            <span class="grip" data-column={c.id} aria-hidden="true" onpointerdown={(e) => resize(e, table, c.id)}
+              ondblclick={() => reset(table, c.id)}></span>
+          {/if}
         </th>
       {/each}
     </tr>
   </thead>
+{/snippet}
+
+<!-- The filter buttons above a list (Active / New / Flagged / All …): one click applies. -->
+{#snippet filters(list: FilterButton[], label: string)}
+  <div class="filters" role="group" aria-label="{label} filter">
+    {#each list as f (f.id)}
+      <button type="button" tabindex="-1" aria-pressed={f.on} class:on={f.on} title="Keys: {f.keys}"
+        onmousedown={(e) => e.preventDefault()} onclick={() => onfilter(f.id)}>{f.label}</button>
+    {/each}
+  </div>
 {/snippet}
 
 <!-- The cells after the name in the security and quality column sets (`v`, 2.6 item 10),
@@ -88,7 +123,7 @@
 {:else if page.page === "kperf"}
   <KperfView {page} {onrow} />
 {:else if page.page === "settings"}
-  <SettingsView {page} {info} {onkey} {oncontrol} {onexport} {onautostart} />
+  <SettingsView {page} {info} {onkey} {oncontrol} {oninterfaces} {onexport} {onautostart} />
 {:else}
 <section class="page" class:with-drawer={page.page === "hosts" && page.detail !== null} aria-label={titles[page.page]}>
   {#if page.page === "hosts"}
@@ -101,14 +136,15 @@
       {#if page.following}<span class="pill p-acc">following {page.following}</span>{/if}
       {#if page.editing !== null}<span class="search">/ {page.editing}▏</span>{:else if page.search}<span class="search">“{page.search}”</span>{/if}
     </h2>
+    {@render filters(page.filters, "Hosts")}
     <div class="list" bind:clientHeight={listHeight}>
       {#if page.empty}
         <p class="empty">{page.empty}</p>
       {:else if page.total === null}
         <p class="empty">no host list yet</p>
       {:else}
-        <table>
-          {@render head(page.columns)}
+        <table class="fixed">
+          {@render head(page.columns, "hosts")}
           <tbody>
             {#each page.rows as row, i (page.first + i)}
               {#if row}
@@ -144,11 +180,12 @@
     {#if page.detail}<HostDrawer d={page.detail} {onkey} />{/if}
   {:else if page.page === "alerts"}
     <h2>Alerts<span class="pill p-err">{page.open} open</span><span class="pill p-mut">{page.acknowledged} acked</span>{#if page.marked > 0}<span class="pill p-acc">{page.marked} marked</span>{/if}</h2>
+    {@render filters(page.filters, "Alerts")}
     {#if page.empty}
       <p class="empty">{page.empty}</p>
     {:else}
-      <table>
-        <thead><tr><th class="mark" aria-label="Marked"></th><th>When</th><th>Host</th><th>Reason</th><th>Process</th></tr></thead>
+      <table class="fixed">
+        {@render head(ALERT_COLUMNS, "alerts")}
         <tbody>
           {#each page.rows as row, i (row.id)}
             <tr class="click" class:sel={row.selected} class:acked={row.acknowledged} class:marked={row.marked} onclick={() => onrow(i)}>
@@ -165,13 +202,14 @@
     <p class="foot">{page.footer}</p>
   {:else if page.page === "programs"}
     <h2>Programs{#if page.total !== null}<span class="pill p-mut">{page.total}</span>{/if}{#if page.active_only}<span class="pill p-acc">active</span>{/if}{#if page.following}<span class="pill p-acc">following</span>{/if}</h2>
+    {@render filters(page.filters, "Programs")}
     {#if page.loading}
       <p class="empty">loading…</p>
     {:else if page.empty}
       <p class="empty">{page.empty}</p>
     {:else}
-      <table>
-        {@render head(page.columns)}
+      <table class="fixed">
+        {@render head(page.columns, "programs")}
         <tbody>
           {#each page.rows as row (row.path)}
             <tr class="click" class:sel={row.selected} onclick={() => onrow(row.index)}>

@@ -42,7 +42,10 @@ fn key_input(key: &KeyEvent) -> Option<Input> {
             _ => None,
         };
     }
+    let alt = key.modifiers.contains(KeyModifiers::ALT);
     let k = match key.code {
+        KeyCode::Char(c) if alt && c.is_ascii_alphabetic() => Key::Alt(c.to_ascii_lowercase()),
+        KeyCode::Char(_) if alt => return None,
         KeyCode::Char(c) => Key::Char(c),
         KeyCode::Enter => Key::Enter,
         KeyCode::Esc => Key::Esc,

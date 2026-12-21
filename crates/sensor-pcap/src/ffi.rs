@@ -17,6 +17,9 @@ pub const PCAP_ERROR_PERM_DENIED: c_int = -8;
 pub const PCAP_IF_LOOPBACK: u32 = 0x1;
 pub const PCAP_IF_UP: u32 = 0x2;
 pub const PCAP_IF_RUNNING: u32 = 0x4;
+/// The connection status bits (libpcap 1.9+, Npcap): unknown, connected, disconnected or n/a.
+pub const PCAP_IF_CONNECTION_STATUS: u32 = 0x30;
+pub const PCAP_IF_CONNECTION_STATUS_DISCONNECTED: u32 = 0x20;
 
 #[repr(C)]
 struct PcapIf {
@@ -354,6 +357,29 @@ impl Device {
     pub fn is_up(&self) -> bool {
         self.flags & (PCAP_IF_UP | PCAP_IF_RUNNING) == (PCAP_IF_UP | PCAP_IF_RUNNING)
             || self.flags & (PCAP_IF_UP | PCAP_IF_RUNNING) == 0
+    }
+
+    /// Reported as disconnected: Npcap calls an unplugged Wi-Fi or Bluetooth adapter up and
+    /// running, with only a self-assigned (169.254) address, and says so only here.
+    pub fn is_disconnected(&self) -> bool {
+        self.flags & PCAP_IF_CONNECTION_STATUS == PCAP_IF_CONNECTION_STATUS_DISCONNECTED
+    }
+
+    /// What automatic capture takes: up, not loopback, not reported disconnected, with an
+    /// address other than a link-local one.
+    pub fn is_capturable(&self) -> bool {
+        self.is_up()
+            && !self.is_loopback()
+            && !self.is_disconnected()
+            && self.has_routable_address()
+    }
+
+    /// Has an address other than a link-local one (169.254/16, fe80::/10).
+    pub fn has_routable_address(&self) -> bool {
+        self.addresses.iter().any(|a| match a {
+            IpAddr::V4(v4) => !v4.is_link_local() && !v4.is_unspecified(),
+            IpAddr::V6(v6) => (v6.segments()[0] & 0xffc0) != 0xfe80 && !v6.is_unspecified(),
+        })
     }
 }
 

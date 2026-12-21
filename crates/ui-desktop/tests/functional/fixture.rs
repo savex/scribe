@@ -144,12 +144,12 @@ const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 25] = [
         let reads = ui.key(Key::Right);
         d.serve(ui, reads, clock.now());
     }),
-    // The Playwright flows (phase 16 step 7): each state a flow passes through. `m` counting
-    // down on Hosts; a search being typed, then applied; the `new` filter applied; the first
+    // The Playwright flows (phase 16 step 7): each state a flow passes through. `m a` (the
+    // mode chooser, alert) counting down on Hosts; a search being typed, then applied; the `new` filter applied; the first
     // alert acknowledged (the driver's answer to `AckAlert` given as it would come).
     ("hosts-countdown", "typical", |ui, d, clock| {
         go(ui, d, Page::Hosts);
-        keys(ui, d, clock, &[Key::Char('m')]);
+        keys(ui, d, clock, &[Key::Char('m'), Key::Char('a')]);
     }),
     ("hosts-search", "typical", |ui, d, clock| {
         go(ui, d, Page::Hosts);
@@ -246,6 +246,7 @@ fn screen(scenario: &str, then: fn(&mut Ui, &Daemon, &FakeClock)) -> String {
         alerts: scenario.alerts.clone(),
         processes: scenario.processes.clone().unwrap_or_default(),
         config: scenario.config.clone(),
+        interfaces: scenario.interfaces.clone(),
         host_hours: scenario.host_hours.clone(),
         live: scenario.live.clone(),
         metrics: scenario.metrics.clone(),

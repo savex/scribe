@@ -219,8 +219,9 @@ async fn ui_core_control_calls_change_the_mock() {
     let mut run = Running::start(&socket);
     run.until("connected", shown).await;
 
-    // m, Enter: SetMode now; the status shows it.
+    // m a (the chooser, alert), Enter: SetMode now; the status shows it.
     run.key(Key::Char('m'));
+    run.key(Key::Char('a'));
     run.key(Key::Enter);
     run.until("mode alert", |ui| {
         ui.model.status().is_some_and(|s| s.mode == "alert")

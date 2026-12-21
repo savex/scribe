@@ -138,6 +138,32 @@
   ],
   "page": {
     "page": "hosts",
+    "filters": [
+      {
+        "id": "hosts:active",
+        "label": "Active",
+        "on": true,
+        "keys": "x"
+      },
+      {
+        "id": "hosts:new",
+        "label": "New",
+        "on": false,
+        "keys": "f"
+      },
+      {
+        "id": "hosts:flagged",
+        "label": "Flagged",
+        "on": false,
+        "keys": "f"
+      },
+      {
+        "id": "hosts:all",
+        "label": "All",
+        "on": false,
+        "keys": "x f"
+      }
+    ],
     "columns": [
       {
         "id": "name",
@@ -367,5 +393,6 @@
     ],
     "hibernating": false,
     "detail": null
-  }
+  },
+  "loading": null
 }

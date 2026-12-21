@@ -1,5 +1,5 @@
-//! Switches (ui-spec 2.2): a key cycles a setting; the new value applies after a 3-second
-//! countdown in the status bar. Pressing the key again moves to the next value and restarts the
+//! Switches (ui-spec 2.2): a key cycles a setting (or a value is picked: the mode chooser); the
+//! new value applies after a 3-second countdown in the status bar. Pressing the key again moves to the next value and restarts the
 //! countdown, Enter applies every pending switch now, Esc cancels them, and several can count
 //! down together. Time comes from the caller (a [`scribe_core::Clock`]), so tests control it.
 
@@ -138,7 +138,9 @@ impl SwitchKey {
     /// What applying it does, for the key table.
     pub fn call(self) -> &'static str {
         match self {
-            SwitchKey::Mode => "SetMode · audited · needs scribe-admin",
+            SwitchKey::Mode => {
+                "opens the chooser: l c a pick · Alt+L / Alt+C / Alt+A pick at once · SetMode · audited · needs scribe-admin"
+            }
             SwitchKey::Hibernate => "Hibernate / Wakeup · audited · needs scribe-admin",
             SwitchKey::Refresh => "screen refresh",
             SwitchKey::Window => "chart window",
@@ -271,6 +273,38 @@ impl Switches {
             None => self.pending.push(pending),
         }
         Press::Counting { to: next }
+    }
+
+    /// A value picked for `switch` (the mode chooser, Alt+L / Alt+C / Alt+A, a choice in the
+    /// desktop's Settings): counts down to `to` as a press would, or drops the switch when `to`
+    /// is the current value.
+    pub fn choose(
+        &mut self,
+        switch: SwitchKey,
+        current: &str,
+        to: &str,
+        values: &[&str],
+        now: SystemTime,
+    ) -> Press {
+        let at = self.pending.iter().position(|p| p.key == switch);
+        if to == current {
+            if let Some(i) = at {
+                self.pending.remove(i);
+            }
+            return Press::Back { to: to.to_owned() };
+        }
+        let pending = Pending {
+            key: switch,
+            from: current.to_owned(),
+            to: to.to_owned(),
+            values: values.iter().map(|v| (*v).to_owned()).collect(),
+            applies_at: now + COUNTDOWN,
+        };
+        match at {
+            Some(i) => self.pending[i] = pending,
+            None => self.pending.push(pending),
+        }
+        Press::Counting { to: to.to_owned() }
     }
 
     /// Enter: every pending switch applies now.

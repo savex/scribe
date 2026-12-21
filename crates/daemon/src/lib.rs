@@ -7,6 +7,7 @@ pub mod config;
 pub mod elevation;
 #[cfg(unix)]
 pub mod helper;
+pub mod interfaces;
 pub mod logging;
 pub mod modules;
 pub mod pipeline;

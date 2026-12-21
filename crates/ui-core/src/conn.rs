@@ -141,13 +141,19 @@ impl OpenError {
     }
 }
 
+/// Why the socket refused this user, and what to do: a group joined during this sign-in (the
+/// installers add the person installing) only counts from the next one, on Windows and Linux.
+pub const REFUSED_HINT: &str =
+    "permission denied: the scribe group may read it. Just added to it? \
+     Sign out and back in: a new group counts from the next sign-in";
+
 /// What a transport error means for retrying.
 pub fn open_error(e: TransportError) -> OpenError {
     match e {
         TransportError::Io { source, .. }
             if source.kind() == std::io::ErrorKind::PermissionDenied =>
         {
-            OpenError::Refused("permission denied: the scribe group may read it".into())
+            OpenError::Refused(REFUSED_HINT.into())
         }
         TransportError::Io { source, .. } => OpenError::Unreachable(source.to_string()),
         TransportError::Connect(detail) => OpenError::Unreachable(detail),

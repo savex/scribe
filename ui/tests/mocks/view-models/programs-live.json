@@ -141,6 +141,20 @@
   ],
   "page": {
     "page": "programs",
+    "filters": [
+      {
+        "id": "programs:active",
+        "label": "Active",
+        "on": false,
+        "keys": "x"
+      },
+      {
+        "id": "programs:all",
+        "label": "All",
+        "on": true,
+        "keys": "x"
+      }
+    ],
     "columns": [
       {
         "id": "program",
@@ -446,5 +460,6 @@
     ],
     "hibernating": false,
     "detail": null
-  }
+  },
+  "loading": null
 }

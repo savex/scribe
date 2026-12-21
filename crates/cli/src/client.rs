@@ -50,7 +50,9 @@ pub fn transport_failure(socket: &Path, e: TransportError) -> Failure {
             if source.kind() == std::io::ErrorKind::PermissionDenied =>
         {
             Failure::new(format!(
-                "cannot open {} (permission denied): the scribe group may read it",
+                "cannot open {} (permission denied): the scribe group may read it. Just added to \
+                 it? Sign out and back in (on macOS, open a new terminal): a new group counts from \
+                 the next sign-in",
                 socket.display()
             ))
         }

@@ -135,6 +135,26 @@
   ],
   "page": {
     "page": "alerts",
+    "filters": [
+      {
+        "id": "alerts:open",
+        "label": "Open",
+        "on": false,
+        "keys": "f"
+      },
+      {
+        "id": "alerts:acknowledged",
+        "label": "Acknowledged",
+        "on": false,
+        "keys": "f"
+      },
+      {
+        "id": "alerts:all",
+        "label": "All",
+        "on": true,
+        "keys": "f"
+      }
+    ],
     "rows": [
       {
         "id": 2,
@@ -263,5 +283,6 @@
     "latest": null,
     "hibernating": false,
     "detail": null
-  }
+  },
+  "loading": null
 }

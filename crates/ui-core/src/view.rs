@@ -32,6 +32,9 @@ pub struct Screen {
     pub key_line: KeyLine,
     /// The tray / menu-bar popover (desktop; the TUI ignores it).
     pub tray: Tray,
+    /// `Loading programs…` while the page just opened waits for scribed's first answer (the
+    /// status bar says it too when it has nothing else to say).
+    pub loading: Option<String>,
 }
 
 // ------------------------------------------------------------------------------------- summary
@@ -696,12 +699,20 @@ pub fn keys_page(
             "open (host details, hosts of a program) · applies switches now".into(),
         ),
         ("Esc".into(), "back · cancels switches".into()),
+        (
+            "Alt+L C A".into(),
+            "mode learn / caution / alert, after the countdown (Option on a Mac)".into(),
+        ),
         ("a".into(), "acknowledge the alert".into()),
         (
             "b / B".into(),
             "add the host to the baseline / remove it".into(),
         ),
         ("/".into(), "search hosts by name".into()),
+        (
+            "f Alerts".into(),
+            "list open, acknowledged or all alerts, at once".into(),
+        ),
         (
             "Space / U".into(),
             "mark the row and move on (hosts, alerts) / unmark all · then b B a act on every marked row"
@@ -1093,6 +1104,8 @@ pub struct HostRow {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct HostsPage {
+    /// The filter buttons above the list: active, new, flagged, all.
+    pub filters: Vec<FilterButton>,
     /// The header (2.6 item 4).
     pub columns: Vec<Column>,
     /// Rate columns instead of totals (`d`).
@@ -1285,8 +1298,105 @@ pub fn alert_row(a: &pb::Alert, now_ms: i64, selected: bool) -> AlertRow {
     }
 }
 
+/// A filter button above a list (the desktop): a click sends its `id` (`hosts:new`); `keys`
+/// names the terminal's keys for the same view.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FilterButton {
+    pub id: String,
+    pub label: String,
+    /// The list shows it now.
+    pub on: bool,
+    pub keys: String,
+}
+
+impl FilterButton {
+    fn new(id: &str, label: &str, on: bool, keys: &str) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            on,
+            keys: keys.into(),
+        }
+    }
+}
+
+/// The host list's buttons from the `x` (active) and `f` (filter) switches.
+pub fn host_filters(active: bool, filter: &str) -> Vec<FilterButton> {
+    vec![
+        FilterButton::new("hosts:active", "Active", active && filter == "all", "x"),
+        FilterButton::new("hosts:new", "New", !active && filter == "new", "f"),
+        FilterButton::new(
+            "hosts:flagged",
+            "Flagged",
+            !active && filter == "alerted",
+            "f",
+        ),
+        FilterButton::new("hosts:all", "All", !active && filter == "all", "x f"),
+    ]
+}
+
+/// The program list's buttons from the `x` switch.
+pub fn program_filters(active: bool) -> Vec<FilterButton> {
+    vec![
+        FilterButton::new("programs:active", "Active", active, "x"),
+        FilterButton::new("programs:all", "All", !active, "x"),
+    ]
+}
+
+/// Which alerts the Alerts page lists (`f` on it, or its buttons).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AlertShow {
+    Open,
+    Acknowledged,
+    #[default]
+    All,
+}
+
+impl AlertShow {
+    /// `f` on Alerts: open → acknowledged → all → open.
+    pub fn next(self) -> Self {
+        match self {
+            Self::Open => Self::Acknowledged,
+            Self::Acknowledged => Self::All,
+            Self::All => Self::Open,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Acknowledged => "acknowledged",
+            Self::All => "all",
+        }
+    }
+
+    pub fn shows(self, acknowledged: bool) -> bool {
+        match self {
+            Self::Open => !acknowledged,
+            Self::Acknowledged => acknowledged,
+            Self::All => true,
+        }
+    }
+}
+
+pub fn alert_filters(show: AlertShow) -> Vec<FilterButton> {
+    vec![
+        FilterButton::new("alerts:open", "Open", show == AlertShow::Open, "f"),
+        FilterButton::new(
+            "alerts:acknowledged",
+            "Acknowledged",
+            show == AlertShow::Acknowledged,
+            "f",
+        ),
+        FilterButton::new("alerts:all", "All", show == AlertShow::All, "f"),
+    ]
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct AlertsPage {
+    /// The filter buttons above the list: open, acknowledged, all.
+    pub filters: Vec<FilterButton>,
     pub rows: Vec<AlertRow>,
     pub selected: Option<usize>,
     pub open: u64,
@@ -1333,6 +1443,8 @@ pub struct ProgramRow {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ProgramsPage {
+    /// The filter buttons above the list: active, all.
+    pub filters: Vec<FilterButton>,
     pub columns: Vec<Column>,
     /// The columns shown (`v`, 2.6 item 10); other than *traffic*, rows carry `cells`.
     pub column_set: ColumnSet,
@@ -1490,6 +1602,24 @@ pub struct SettingsPage {
     pub api_version: u32,
     /// Why controls are refused, if they are.
     pub control: Option<String>,
+    /// The capture adapters (ListInterfaces); empty when this scribed or sensor has none.
+    pub interfaces: Vec<AdapterRow>,
+    /// The adapters chosen; empty: every connected one.
+    pub chosen: Vec<String>,
+    /// Where the choice comes from: `config`, `scribed` (Settings, `scribe interfaces set`) or
+    /// `auto`; empty when unknown.
+    pub interfaces_source: String,
+}
+
+/// A capture adapter on the Settings page.
+#[derive(Debug, Clone, Serialize)]
+pub struct AdapterRow {
+    pub name: String,
+    /// The OS's name for it (`Intel(R) Ethernet Controller I226-V`), else the name.
+    pub label: String,
+    pub addresses: String,
+    pub connected: bool,
+    pub captured: bool,
 }
 
 pub fn settings_page(model: &Model, access: &Access, now_ms: i64) -> SettingsPage {
@@ -1505,6 +1635,32 @@ pub fn settings_page(model: &Model, access: &Access, now_ms: i64) -> SettingsPag
         daemon_version: status.map(|s| s.daemon_version.clone()).unwrap_or_default(),
         api_version: status.map_or(0, |s| s.api_version),
         control: access.refusal().map(str::to_owned),
+        interfaces: model
+            .interfaces
+            .iter()
+            .flat_map(|l| &l.interfaces)
+            .map(|i| AdapterRow {
+                name: i.name.clone(),
+                label: if i.description.is_empty() {
+                    i.name.clone()
+                } else {
+                    i.description.clone()
+                },
+                addresses: i.addresses.join(", "),
+                connected: i.connected,
+                captured: i.captured,
+            })
+            .collect(),
+        chosen: model
+            .interfaces
+            .as_ref()
+            .map(|l| l.chosen.clone())
+            .unwrap_or_default(),
+        interfaces_source: model
+            .interfaces
+            .as_ref()
+            .map(|l| l.source.clone())
+            .unwrap_or_default(),
     }
 }
 
@@ -1701,7 +1857,9 @@ pub fn tray(model: &Model) -> Tray {
             ConnState::VersionMismatch { .. } => {
                 "scribed and this app speak different API versions"
             }
-            ConnState::Refused { .. } => "scribed's socket refused this user",
+            ConnState::Refused { .. } => {
+                "scribed refused this user: join the scribe group, then sign out and in"
+            }
             ConnState::Connecting { .. } => "connecting to scribed…",
             _ => "can't reach scribed",
         };

@@ -11,6 +11,9 @@ import hostsActive from "../mocks/view-models/hosts-active.json";
 import programsLive from "../mocks/view-models/programs-live.json";
 import alertsMarked from "../mocks/view-models/alerts-marked.json";
 import hosts from "../mocks/view-models/hosts.json";
+import programs from "../mocks/view-models/programs.json";
+import alerts from "../mocks/view-models/alerts.json";
+import hostsFilterNew from "../mocks/view-models/hosts-filter-new.json";
 
 const as = (v: unknown) => v as Screen;
 
@@ -19,6 +22,7 @@ function draw(s: Screen) {
     onkey: vi.fn(),
     onrow: vi.fn(),
     onsort: vi.fn(),
+    onfilter: vi.fn(),
     oncontrol: vi.fn(),
     onexport: vi.fn(),
     onautostart: vi.fn(),
@@ -115,5 +119,67 @@ describe("summary", () => {
     // The central sink's spool grew since the last poll: an error.
     const central = within(summary).getByText(/central postgres degraded/);
     expect(central.className).toContain("c-err");
+  });
+});
+
+describe("filters", () => {
+  const pressed = (group: HTMLElement) =>
+    [...group.querySelectorAll("button")].map((b) => `${b.textContent}${b.getAttribute("aria-pressed") === "true" ? "*" : ""}`);
+
+  it("shows the hosts, alerts and programs filters above the lists and sends a click's id", async () => {
+    let h = draw(as(hosts));
+    let group = screen.getByRole("group", { name: "Hosts filter" });
+    expect(pressed(group)).toEqual(["Active", "New", "Flagged", "All*"]);
+    await fireEvent.click(within(group).getByText("Flagged"));
+    expect(h.onfilter).toHaveBeenCalledWith("hosts:flagged");
+    document.body.innerHTML = "";
+
+    draw(as(hostsFilterNew));
+    expect(pressed(screen.getByRole("group", { name: "Hosts filter" }))).toEqual(["Active", "New*", "Flagged", "All"]);
+    document.body.innerHTML = "";
+
+    h = draw(as(alerts));
+    group = screen.getByRole("group", { name: "Alerts filter" });
+    expect(pressed(group)).toEqual(["Open", "Acknowledged", "All*"]);
+    await fireEvent.click(within(group).getByText("Open"));
+    expect(h.onfilter).toHaveBeenCalledWith("alerts:open");
+    document.body.innerHTML = "";
+
+    h = draw(as(programs));
+    group = screen.getByRole("group", { name: "Programs filter" });
+    expect(pressed(group)).toEqual(["Active", "All*"]);
+    await fireEvent.click(within(group).getByText("Active"));
+    expect(h.onfilter).toHaveBeenCalledWith("programs:active");
+  });
+});
+
+describe("columns", () => {
+  it("keep fixed widths, and a header's grip resizes its column (the last one takes the rest)", async () => {
+    localStorage.clear();
+    draw(as(programs));
+    const table = within(screen.getByRole("region", { name: "Programs" })).getByRole("table");
+    expect(table.classList.contains("fixed")).toBe(true);
+    const cols = [...table.querySelectorAll("col")];
+    expect(cols[1].getAttribute("width")).toBe("240");
+    expect(cols[cols.length - 1].hasAttribute("width")).toBe(false);
+    const grip = table.querySelector('.grip[data-column="program"]') as HTMLElement;
+    await fireEvent.pointerDown(grip, { clientX: 100, pointerId: 1 });
+    await fireEvent.pointerMove(grip, { clientX: 160, pointerId: 1 });
+    await fireEvent.pointerUp(grip, { pointerId: 1 });
+    expect(cols[1].getAttribute("width")).toBe("300");
+    expect(JSON.parse(localStorage.getItem("scribe.columns") ?? "{}").programs.program).toBe(300);
+    // Never narrower than 40; a double click gives the default back.
+    await fireEvent.pointerDown(grip, { clientX: 300, pointerId: 1 });
+    await fireEvent.pointerMove(grip, { clientX: 0, pointerId: 1 });
+    await fireEvent.pointerUp(grip, { pointerId: 1 });
+    expect(cols[1].getAttribute("width")).toBe("40");
+    await fireEvent.dblClick(grip);
+    expect(cols[1].getAttribute("width")).toBe("240");
+    // Alerts and Hosts resize the same way.
+    document.body.innerHTML = "";
+    draw(as(alerts));
+    const alertTable = within(screen.getByRole("region", { name: "Alerts" })).getByRole("table");
+    expect(headers(alertTable)).toEqual(["", "When", "Host", "Reason", "Process"]);
+    expect(alertTable.querySelectorAll(".grip")).toHaveLength(3);
   });
 });

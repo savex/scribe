@@ -65,6 +65,11 @@ pub fn plan(running: &Settings, new: Settings) -> ReloadPlan {
     );
     live("log.level", old.log.level != cfg.log.level);
     live("alerts", old.alerts != cfg.alerts);
+    // Capture restarts on the new adapters (the loop follows `devices()` after a reload).
+    live(
+        "sensor.interfaces",
+        old.sensor.devices() != cfg.sensor.devices(),
+    );
     let mut restart = |key, changed: bool| {
         if changed {
             needs_restart.push(key);
@@ -74,7 +79,10 @@ pub fn plan(running: &Settings, new: Settings) -> ReloadPlan {
     // The sinks get it when they are built; webhooks keep the running name too, so all agree.
     restart("daemon.machine", old.daemon.machine != cfg.daemon.machine);
     restart("api", old.api != cfg.api);
-    restart("sensor", old.sensor != cfg.sensor);
+    restart(
+        "sensor.process_lookup",
+        old.sensor.process_lookup != cfg.sensor.process_lookup,
+    );
     restart("storage.state", old.storage.state != cfg.storage.state);
     restart("storage.sinks", old.storage.sinks != cfg.storage.sinks);
     restart(
@@ -107,6 +115,8 @@ pub fn plan(running: &Settings, new: Settings) -> ReloadPlan {
         ..cfg.daemon.clone()
     };
     settings.config.alerts = cfg.alerts.clone();
+    settings.config.sensor.interface = cfg.sensor.interface.clone();
+    settings.config.sensor.interfaces = cfg.sensor.interfaces.clone();
     settings.config.log.level = cfg.log.level;
     settings.log.level = new.log.level;
     settings.modules = new.modules;

@@ -61,17 +61,42 @@ impl Default for Config {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct SensorConfig {
-    /// pcap capture device; `""` = automatic (Linux `any`, else the first device that is up with
-    /// an address). Ignored by the native sensors.
+    /// One pcap capture device (the older key; `interfaces` lists several). `""` = automatic.
     pub interface: String,
+    /// pcap capture devices, as `scribe interfaces` lists them; `[]` = automatic: Linux `any`,
+    /// else every adapter that is up, connected and has an address other than a link-local one.
+    /// On Windows also where the ETW sensor reads packets. Ignored by the other native sensors.
+    pub interfaces: Vec<String>,
     /// The pcap sensor looks up each new flow's process in the OS socket table.
     pub process_lookup: bool,
+}
+
+impl SensorConfig {
+    /// The devices to capture on: `interfaces`, else `interface`, else none (automatic).
+    pub fn devices(&self) -> Vec<String> {
+        let listed: Vec<String> = self
+            .interfaces
+            .iter()
+            .map(|i| i.trim().to_owned())
+            .filter(|i| !i.is_empty())
+            .collect();
+        if !listed.is_empty() {
+            return listed;
+        }
+        let one = self.interface.trim();
+        if one.is_empty() {
+            Vec::new()
+        } else {
+            vec![one.to_owned()]
+        }
+    }
 }
 
 impl Default for SensorConfig {
     fn default() -> Self {
         Self {
             interface: String::new(),
+            interfaces: Vec::new(),
             process_lookup: true,
         }
     }
@@ -400,8 +425,13 @@ pub struct Modules {
     pub sections: BTreeMap<String, Spanned<toml::Value>>,
 }
 
+/// Without a `[modules] enabled` line: url, heartbeat and encdns (kperf only when listed); a
+/// build that leaves one out runs the others (`load` skips unbuilt defaults).
 fn default_enabled() -> Spanned<Vec<String>> {
-    Spanned::new(0..0, vec!["url".into()])
+    Spanned::new(
+        0..0,
+        vec!["url".into(), "heartbeat".into(), "encdns".into()],
+    )
 }
 
 impl Default for Modules {

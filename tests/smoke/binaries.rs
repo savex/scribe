@@ -60,7 +60,9 @@ fn checks_the_shipped_config() {
     );
     assert!(stdout.contains("mode = \"learn\""), "{stdout}");
     assert!(
-        stdout.contains("[modules]\nenabled = [\"url\"]"),
+        stdout.contains(
+            "[modules]\nenabled = [\n    \"url\",\n    \"heartbeat\",\n    \"encdns\",\n]"
+        ),
         "{stdout}"
     );
     assert!(

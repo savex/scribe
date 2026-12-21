@@ -278,8 +278,10 @@ struct Running {
 unsafe impl Send for Running {}
 
 pub struct EtwSensor {
-    /// The Npcap device for packet contents; `None` = automatic.
-    interface: Option<String>,
+    /// The Npcap devices for packet contents; empty = automatic (every connected adapter).
+    interfaces: Vec<String>,
+    /// Read packets from Npcap when it loads (off: flows from ETW alone).
+    packets: bool,
     payload: bool,
     clock: Arc<dyn Clock>,
     stats: Arc<Mutex<AttributionStats>>,
@@ -293,9 +295,16 @@ impl Default for EtwSensor {
 }
 
 impl EtwSensor {
+    /// One named Npcap device, or automatic (`None` or empty).
     pub fn new(interface: Option<String>) -> Self {
+        Self::with_interfaces(interface.into_iter().filter(|i| !i.is_empty()).collect())
+    }
+
+    /// The Npcap devices named (empty = automatic).
+    pub fn with_interfaces(interfaces: Vec<String>) -> Self {
         Self {
-            interface,
+            interfaces,
+            packets: true,
             payload: true,
             clock: Arc::new(SystemClock),
             stats: Arc::default(),
@@ -305,7 +314,7 @@ impl EtwSensor {
 
     /// Without packets: no Npcap, so flows come from the ETW events alone (for tests).
     pub fn without_packets(mut self) -> Self {
-        self.interface = Some(String::new());
+        self.packets = false;
         self
     }
 }
@@ -439,6 +448,22 @@ impl Sensor for EtwSensor {
         self.payload = needed;
     }
 
+    fn interfaces(&self) -> Vec<scribe_core::Interface> {
+        match self.running.as_ref().and_then(|r| r.pcap.as_ref()) {
+            Some(p) => p.interfaces(),
+            // Not capturing packets now: the adapters Npcap has, none captured.
+            None if self.packets => {
+                PcapSensor::with_interfaces(self.interfaces.clone()).interfaces()
+            }
+            None => Vec::new(),
+        }
+    }
+
+    fn set_interfaces(&mut self, names: Vec<String>) -> bool {
+        self.interfaces = names;
+        self.packets
+    }
+
     fn start(&mut self, out: scribe_core::ObservationSender) -> Result<(), SensorError> {
         if self.running.is_some() {
             return Ok(());
@@ -477,8 +502,8 @@ impl Sensor for EtwSensor {
         let (tx, rx) = mpsc::channel::<Input>();
         // Packets from Npcap when it loads; ETW alone otherwise.
         let mut pcap = None;
-        if self.interface.as_deref() != Some("") {
-            let mut p = PcapSensor::new(self.interface.clone());
+        if self.packets {
+            let mut p = PcapSensor::with_interfaces(self.interfaces.clone());
             p.set_payload(self.payload);
             let (ptx, prx) = mpsc::channel::<Observation>();
             match p.start(ptx.into()) {

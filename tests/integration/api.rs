@@ -669,6 +669,106 @@ async fn control_calls_change_mode_baseline_and_acknowledge_alerts() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn capture_adapters_are_listed_chosen_and_kept_across_a_restart() {
+    let adapters: &[(&str, bool)] = &[("eth0", true), ("eth1", true), ("wlan0", false)];
+    let sensor = Box::new(FakeSensor::new(vec![]).with_adapters(adapters));
+    let daemon = Daemon::start_sensor(
+        scribe_test_support::tempdir().unwrap(),
+        "learn",
+        &my_admin_group(),
+        sensor,
+    )
+    .await;
+    let mut client = daemon.client().await;
+    let list = client
+        .list_interfaces(pb::ListInterfacesRequest {})
+        .await
+        .unwrap()
+        .into_inner();
+    let captured: Vec<&str> = list
+        .interfaces
+        .iter()
+        .filter(|i| i.captured)
+        .map(|i| i.name.as_str())
+        .collect();
+    assert_eq!(
+        captured,
+        ["eth0", "eth1"],
+        "automatic: every connected adapter"
+    );
+    assert!(list.chosen.is_empty());
+    assert_eq!(list.source, "config");
+
+    let set = client
+        .set_interfaces(pb::SetInterfacesRequest {
+            names: vec!["eth1".into(), "wlan0".into()],
+        })
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(set.chosen, ["eth1", "wlan0"]);
+    assert_eq!(set.source, "scribed");
+    let captured: Vec<&str> = set
+        .interfaces
+        .iter()
+        .filter(|i| i.captured)
+        .map(|i| i.name.as_str())
+        .collect();
+    assert_eq!(
+        captured,
+        ["eth1", "wlan0"],
+        "capture restarted on the chosen ones"
+    );
+    let bad = client
+        .set_interfaces(pb::SetInterfacesRequest {
+            names: vec!["eth9".into()],
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(bad.code(), tonic::Code::InvalidArgument);
+    assert!(bad.message().contains("eth9"), "{}", bad.message());
+    let dir = daemon.stop().await;
+    assert!(has(
+        &audits(dir.path()).await,
+        "capture adapters set to eth1, wlan0 (were automatic)"
+    ));
+    assert!(dir.path().join(scribe_daemon::interfaces::FILE).exists());
+
+    // A restart keeps the choice (scribe.toml didn't change).
+    let sensor = Box::new(FakeSensor::new(vec![]).with_adapters(adapters));
+    let daemon = Daemon::start_sensor(dir, "learn", &my_admin_group(), sensor).await;
+    let mut client = daemon.client().await;
+    let list = client
+        .list_interfaces(pb::ListInterfacesRequest {})
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(list.chosen, ["eth1", "wlan0"]);
+    assert_eq!(list.source, "scribed");
+    daemon.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sensor_without_adapters_has_none_to_choose() {
+    let daemon = Daemon::start_with("learn", &my_admin_group(), vec![]).await;
+    let mut client = daemon.client().await;
+    let list = client
+        .list_interfaces(pb::ListInterfacesRequest {})
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(list.interfaces.is_empty());
+    let refused = client
+        .set_interfaces(pb::SetInterfacesRequest {
+            names: vec!["eth0".into()],
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), tonic::Code::FailedPrecondition);
+    daemon.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn control_calls_outside_the_admin_group_are_refused_and_audited() {
     let daemon = Daemon::start_with(
         "caution",
@@ -751,12 +851,12 @@ async fn reset_reload_hibernate_and_wakeup_through_the_api() {
     assert_eq!(reset.done, ["counters"]);
     assert_eq!(reset.status.unwrap().counters.unwrap().flows, 0);
 
-    // A changed file: mode applies live, the sensor needs a restart.
+    // A changed file: mode and the capture adapters apply live, process lookup needs a restart.
     let path = daemon.dir.path().join("scribe.toml");
     let changed = config_text(
         daemon.dir.path(),
         "alert",
-        &format!("{extra}\n[sensor]\ninterface = 'eth9'"),
+        &format!("{extra}\n[sensor]\ninterface = 'eth9'\nprocess_lookup = false"),
     );
     std::fs::write(&path, changed).unwrap();
     let reload = client
@@ -765,8 +865,8 @@ async fn reset_reload_hibernate_and_wakeup_through_the_api() {
         .unwrap()
         .into_inner();
     assert_eq!(reload.done, ["config", "counters", "caches"]);
-    assert_eq!(reload.applied, ["mode"]);
-    assert_eq!(reload.needs_restart, ["sensor"]);
+    assert_eq!(reload.applied, ["mode", "sensor.interfaces"]);
+    assert_eq!(reload.needs_restart, ["sensor.process_lookup"]);
     assert_eq!(reload.status.unwrap().mode, "alert");
 
     std::fs::write(&path, "mode = 'paranoid'\n").unwrap();

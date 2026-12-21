@@ -452,6 +452,16 @@ impl Settings {
                 Spanned::new(0..0, t)
             })
             .collect();
+        // Only the enabled modules this build runs (the default list names some it may lack).
+        let running: Vec<String> = c
+            .modules
+            .enabled
+            .get_ref()
+            .iter()
+            .filter(|id| self.modules.contains_key(id.as_str()))
+            .cloned()
+            .collect();
+        c.modules.enabled = Spanned::new(0..0, running);
         if !self.modules.is_empty() {
             // Each module reports what it uses; the deprecated key has been folded in.
             c.privacy = Default::default();

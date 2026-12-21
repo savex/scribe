@@ -55,6 +55,10 @@ pub enum Action {
         for_ms: u64,
     },
     StopCapture,
+    /// The adapters to capture on; empty: every connected one (`SetInterfaces`).
+    SetInterfaces {
+        names: Vec<String>,
+    },
     /// A module setting (kperf section modes): there is no API call for it yet.
     SetModuleConfig {
         module: String,
@@ -83,6 +87,7 @@ impl Action {
             Action::StartCapture { .. } => "capture",
             Action::StopCapture => "stop capture",
             Action::SetModuleConfig { .. } => "module setting",
+            Action::SetInterfaces { .. } => "capture adapters",
         }
     }
 }
@@ -97,6 +102,8 @@ pub struct Effect {
     pub listed: Vec<(String, bool)>,
     /// The status scribed answered with (hibernate, wake up, reset).
     pub status: Option<pb::Status>,
+    /// The adapters as scribed has them after `SetInterfaces`.
+    pub interfaces: Option<pb::InterfaceList>,
 }
 
 /// An action's message and effect.
@@ -192,6 +199,24 @@ pub fn check(action: &Action, model: &Model, access: &Access) -> Result<(), Mess
                 Some(_) => Ok(()),
             }
         }
+        Action::SetInterfaces { names } => match &model.interfaces {
+            None => Err(Message::warn(
+                "capture adapters: this scribed doesn't list them (older than the app)",
+            )),
+            Some(list) if list.interfaces.is_empty() => Err(Message::warn(
+                "capture adapters: this sensor has none to choose",
+            )),
+            Some(list) if *names == list.chosen => {
+                Err(Message::info("capture adapters: nothing to change"))
+            }
+            Some(list) => match names
+                .iter()
+                .find(|n| !list.interfaces.iter().any(|i| i.name == **n))
+            {
+                Some(n) => Err(Message::warn(format!("capture adapters: no adapter {n}"))),
+                None => Ok(()),
+            },
+        },
         Action::SetModuleConfig { module, key, .. } => Err(Message::warn(format!(
             "{module} {key}: this scribed has no call to change module settings yet (SetModuleConfig)"
         ))),
@@ -414,6 +439,27 @@ async fn run_inner(
                 reply.previous, reply.mode
             )))
         }
+        Action::SetInterfaces { names } => {
+            let list = client
+                .set_interfaces(request(
+                    pb::SetInterfacesRequest {
+                        names: names.clone(),
+                    },
+                    proof,
+                ))
+                .await?
+                .into_inner();
+            Outcome {
+                message: Message::ok(format!(
+                    "capture on {} (SetInterfaces, audited)",
+                    interfaces_text(&list)
+                )),
+                effect: Effect {
+                    interfaces: Some(list),
+                    ..Default::default()
+                },
+            }
+        }
         Action::Hibernate { for_s } => {
             let status = client
                 .hibernate(request(pb::HibernateRequest { for_s: *for_s }, proof))
@@ -586,4 +632,25 @@ pub fn alert_hosts(model: &Model, id: u64) -> Vec<String> {
         .alert(id)
         .map(|a| vec![alert_host(a).to_owned()])
         .unwrap_or_default()
+}
+
+/// What a capture-adapter list captures on, for messages: `every connected adapter (…)` or the
+/// chosen names.
+pub fn interfaces_text(list: &pb::InterfaceList) -> String {
+    let captured: Vec<&str> = list
+        .interfaces
+        .iter()
+        .filter(|i| i.captured)
+        .map(|i| i.name.as_str())
+        .collect();
+    let on = if captured.is_empty() {
+        "none".to_owned()
+    } else {
+        captured.join(", ")
+    };
+    if list.chosen.is_empty() {
+        format!("every connected adapter ({on})")
+    } else {
+        on
+    }
 }

@@ -5,6 +5,7 @@
 mod conn;
 mod desktop;
 mod elevation;
+mod filters;
 mod format;
 mod kperf;
 mod live;

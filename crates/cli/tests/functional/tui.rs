@@ -58,6 +58,7 @@ fn daemon(scenario: &Scenario) -> Daemon {
         alerts: scenario.alerts.clone(),
         processes: scenario.processes.clone().unwrap_or_default(),
         config: scenario.config.clone(),
+        interfaces: scenario.interfaces.clone(),
         host_hours: scenario.host_hours.clone(),
         live: scenario.live.clone(),
         metrics: scenario.metrics.clone(),
@@ -264,8 +265,12 @@ fn every_screen() -> Vec<(String, String)> {
     out.push(("typical-host-detail.txt".into(), detail.text()));
     let mut countdown = Shot::new("typical");
     countdown.key(Key::Char('m'));
+    countdown.key(Key::Char('a'));
     countdown.key(Key::Char('f'));
     out.push(("typical-countdown.txt".into(), countdown.text()));
+    let mut chooser = Shot::new("typical");
+    chooser.key(Key::Char('m'));
+    out.push(("typical-mode-chooser.txt".into(), chooser.text()));
     let mut search = Shot::new("many-hosts");
     search.key(Key::Char('/'));
     for c in "cdn".chars() {
@@ -621,6 +626,16 @@ fn terminal_keys_become_ui_keys() {
         Some(Input::Key(Key::Left))
     );
     assert_eq!(input::read(&key(KeyCode::F(5)), &areas), None);
+    let alt = |c| Event::Key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::ALT));
+    assert_eq!(
+        input::read(&alt('a'), &areas),
+        Some(Input::Key(Key::Alt('a')))
+    );
+    assert_eq!(
+        input::read(&alt('L'), &areas),
+        Some(Input::Key(Key::Alt('l')))
+    );
+    assert_eq!(input::read(&alt('1'), &areas), None);
     let ctrl_c = Event::Key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
     assert_eq!(input::read(&ctrl_c, &areas), Some(Input::Quit));
     let mut release = KeyEvent::new(KeyCode::Char('m'), KeyModifiers::NONE);

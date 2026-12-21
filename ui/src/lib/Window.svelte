@@ -16,11 +16,15 @@
     onrow: (index: number) => void;
     onsort?: (value: string) => void;
     oncontrol?: (name: string) => void;
+    /** The Settings choice of capture adapters; empty: every connected one. */
+    oninterfaces?: (names: string[]) => void;
+    /** A filter button above a list, by its id. */
+    onfilter?: (id: string) => void;
     onexport: () => void;
     onautostart?: (on: boolean) => void;
     onrows: (rows: number) => void;
   }
-  let { screen, info = null, onkey, onrow, onsort = () => {}, oncontrol = () => {}, onexport, onautostart = () => {}, onrows }: Props = $props();
+  let { screen, info = null, onkey, onrow, onsort = () => {}, oncontrol = () => {}, oninterfaces = () => {}, onfilter = () => {}, onexport, onautostart = () => {}, onrows }: Props = $props();
 
   const sections: [Section, string | null][] = [
     ["main", null],
@@ -64,7 +68,8 @@
     <main>
       <Summary summary={screen.summary} />
       <Banners banners={screen.banners} />
-      <Page page={screen.page} {info} {onkey} {onrow} {onsort} {oncontrol} {onexport} {onautostart} {onrows} />
+      {#if screen.loading}<div class="loading" aria-live="polite">{screen.loading}</div>{/if}
+      <Page page={screen.page} {info} {onkey} {onrow} {onsort} {oncontrol} {oninterfaces} {onfilter} {onexport} {onautostart} {onrows} />
     </main>
   </div>
   <StatusBar bar={screen.status_bar} {onkey} />

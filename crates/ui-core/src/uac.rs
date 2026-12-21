@@ -50,6 +50,15 @@ pub fn cli_args(action: &Action, socket: &Path) -> Result<Vec<String>, Message> 
             args
         }
         Action::SetMode { mode } => vec!["mode".into(), mode.clone()],
+        Action::SetInterfaces { names } if names.is_empty() => {
+            vec!["interfaces".into(), "set".into(), "--auto".into()]
+        }
+        Action::SetInterfaces { names } => {
+            // `--` so an adapter name can never be read as an option.
+            let mut args = vec!["interfaces".into(), "set".into(), "--".into()];
+            args.extend(names.iter().cloned());
+            args
+        }
         Action::Hibernate { for_s } => {
             let mut args = vec!["daemon".into(), "hibernate".into()];
             if let Some(s) = for_s {

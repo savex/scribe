@@ -508,7 +508,7 @@ The default mode is `learn`. Hosts added to the baseline in learn mode stay list
 | Item | Behaviour |
 |---|---|
 | Library | libpcap (`libpcap.A.dylib`, `libpcap.so.1`) or Npcap (`System32\\Npcap\\wpcap.dll`), loaded at run time; `SCRIBE_LIBPCAP` names another file. Missing library or no permission: the sensor reports why and `scribed` runs without capture |
-| Device | `[sensor] interface`; `""` = Linux `any`, else the first device that is up, not loopback, with an address. Filter `tcp or udp`, no promiscuous mode, non-blocking reads |
+| Device | `[sensor] interfaces` (2026-12-21; the single `interface` still read): empty = Linux `any`, else every device that is up, not loopback, not reported disconnected and with an address other than link-local (one capture thread each), else the first device up with an address; a choice through `SetInterfaces` is kept in `<data_dir>/interfaces.json` while the config's list is unchanged. Filter `tcp or udp`, no promiscuous mode, non-blocking reads |
 | Direction | A TCP flow starts at the client's SYN; a UDP flow at the first datagram from an address of this machine (all devices' addresses). Connections open before capture started are not tracked |
 | First bytes | Reassembled by sequence number up to 4 KiB: a whole ClientHello, an HTTP head to the empty line, or the first segment; reported 1 s after the SYN with what arrived otherwise |
 | Later bytes | Plaintext HTTP requests as `Payload` when an enabled module needs payload (`Sensor::set_payload`); the next QUIC long-header datagrams as `Payload`; DNS answers (UDP from port 53) as `DnsResponse`; all other client bytes counted and reported by `Close` (FIN, RST, 5 min TCP / 60 s UDP idle, a full table of 65,536 flows) |
@@ -627,7 +627,7 @@ Loaded and checked by `crates/daemon/src/config/` (phase 0).
 | `[[storage.sinks]] events` | list of `flow`, `alert`, `audit`, `metric` and record kinds of enabled modules (e.g. `url.request`); `[]` = all | `[]` | Decided |
 | `[[storage.sinks]] retention` | duration, `""` = forever | `30d` | Draft default |
 | `[[storage.sinks]] batch_max_events`, `batch_max_wait` | integer, duration | `500`, `1s` | Draft default |
-| `[sensor] interface` | pcap capture device, `""` = automatic | `""` | Implemented (phase 6) |
+| `[sensor] interfaces` | pcap capture devices, `[]` = automatic (every connected one); replaces `interface` (still read) | `[]` | Implemented (phase 6; list 2026-12-21) |
 | `[sensor] process_lookup` | boolean: the pcap sensor looks up each new flow's process in the OS socket table; needs restart | `true` | Implemented (option P) |
 | `[log] level` | `error` … `trace` | `info` | Draft default |
 | `[log] format` | `text` \| `json` | `text` | Draft default |

@@ -60,7 +60,7 @@ fn how_each_system_elevates_a_user_outside_the_admin_group() {
 fn a_control_switch_says_it_is_asking_the_os() {
     let clock = FakeClock::at_unix(SCENARIO_NOW);
     let (mut ui, _) = ui_with("typical", &clock, Access::Elevate(Elevation::Polkit));
-    assert!(ui.key(Key::Char('m')).is_empty(), "a countdown first");
+    assert!(ui.key(Key::Alt('a')).is_empty(), "a countdown first");
     clock.advance(Duration::from_secs(3));
     let requests = ui.tick();
     assert_eq!(requests.len(), 1, "{requests:?}");

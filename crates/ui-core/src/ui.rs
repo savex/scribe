@@ -63,6 +63,8 @@ pub enum Key {
     End,
     Backspace,
     F1,
+    /// A letter with Alt (Option on a Mac): Alt+L, Alt+C and Alt+A pick a mode.
+    Alt(char),
     /// Opens a program's or a domain's hosts in place (ui-spec 2.6 items 8–9).
     Right,
     /// Closes them.
@@ -138,6 +140,56 @@ impl Control {
     }
 }
 
+/// Whether `request` reads what `page` shows first (the "Loading …" notice waits for it).
+fn page_data(page: &Page, request: &Request) -> bool {
+    match page {
+        Page::Hosts => matches!(request, Request::Hosts(_)),
+        Page::Programs => matches!(request, Request::Processes(_)),
+        Page::Overview => matches!(request, Request::Busiest | Request::HostHours(_)),
+        Page::Settings => matches!(request, Request::Config | Request::Interfaces),
+        Page::Module(_) => matches!(request, Request::Captures(_) | Request::Watch(Some(_))),
+        _ => false,
+    }
+}
+
+/// Whether `event` is the answer `page` waits for (or ends the wait: a failed read).
+fn answers(page: &Page, event: &Event) -> bool {
+    match page {
+        Page::Hosts => matches!(event, Event::Hosts(..)),
+        Page::Programs => matches!(event, Event::Processes(_)),
+        Page::Overview => matches!(event, Event::Busiest(_) | Event::HostHours(_)),
+        Page::Settings => matches!(event, Event::Config(_) | Event::Interfaces(_)),
+        Page::Module(_) => matches!(
+            event,
+            Event::Captures(_) | Event::Frame(_) | Event::WatchEnded(_)
+        ),
+        _ => false,
+    }
+}
+
+/// What a page's "Loading …" notice names.
+fn loading_text(page: &Page) -> String {
+    let what = match page {
+        Page::Hosts => "hosts".to_owned(),
+        Page::Programs => "programs".to_owned(),
+        Page::Overview => "the overview".to_owned(),
+        Page::Settings => "settings".to_owned(),
+        Page::Module(id) => module_label(id),
+        _ => "data".to_owned(),
+    };
+    format!("Loading {what}…")
+}
+
+/// The mode a chooser letter or Alt+letter picks.
+fn mode_for(c: char) -> Option<&'static str> {
+    match c.to_ascii_lowercase() {
+        'l' => Some("learn"),
+        'c' => Some("caution"),
+        'a' => Some("alert"),
+        _ => None,
+    }
+}
+
 /// Tab labels of module pages.
 fn module_label(id: &str) -> String {
     match id {
@@ -172,6 +224,8 @@ pub struct Ui {
     /// `/` typed: the search being edited.
     editing: Option<String>,
     alert_selected: usize,
+    /// Which alerts the Alerts page lists (`f` there, or its buttons).
+    alert_show: view::AlertShow,
     program_selected: usize,
     /// A `scribe://alert/<id>` link whose alert wasn't listed yet: selected when it arrives.
     pending_alert: Option<u64>,
@@ -210,6 +264,10 @@ pub struct Ui {
     /// That page came back: redraw now.
     list_arrived: bool,
     confirm: Option<Confirm>,
+    /// The page opened whose first answer hasn't come yet: "Loading …" until it does.
+    loading: Option<Page>,
+    /// `m` opened the mode chooser: `l`, `c` or `a` picks a mode, anything else closes it.
+    choosing_mode: bool,
     /// The kperf page: its selected row, the live view followed and its frames.
     kperf: Kperf,
     /// When kperf's connection times (the quality columns) and its captures were last asked
@@ -258,6 +316,7 @@ impl Ui {
             detail: None,
             editing: None,
             alert_selected: 0,
+            alert_show: view::AlertShow::All,
             program_selected: 0,
             pending_alert: None,
             overview_read: None,
@@ -279,6 +338,8 @@ impl Ui {
             list_waiting: false,
             list_arrived: false,
             confirm: None,
+            choosing_mode: false,
+            loading: None,
             kperf: Kperf::default(),
             quality_read: None,
             captures_read: None,
@@ -391,7 +452,12 @@ impl Ui {
             self.captures_read = None;
         }
         self.model.mark_dirty();
-        requests.extend(self.page_reads(true));
+        let reads = self.page_reads(true);
+        self.loading = reads
+            .iter()
+            .any(|r| page_data(&self.page, r))
+            .then(|| self.page.clone());
+        requests.extend(reads);
         requests
     }
 
@@ -501,7 +567,9 @@ impl Ui {
                 requests.extend(self.tree_reads());
                 requests
             }
-            (Page::Settings, _) if refresh => vec![Request::Config],
+            (Page::Settings, _) if refresh || self.model.interfaces.is_none() => {
+                vec![Request::Config, Request::Interfaces]
+            }
             (Page::Overview, _) => {
                 let now = self.now();
                 let due = self
@@ -536,6 +604,14 @@ impl Ui {
     /// Takes a driver event; returns what to read next.
     pub fn event(&mut self, event: Event) -> Vec<Request> {
         let mut requests = Vec::new();
+        if self
+            .loading
+            .as_ref()
+            .is_some_and(|page| answers(page, &event))
+        {
+            self.loading = None;
+            self.model.mark_dirty();
+        }
         match &event {
             Event::Done(outcome) => {
                 if let Some(why) = &outcome.effect.refused {
@@ -553,7 +629,10 @@ impl Ui {
                 self.kperf.watching = None;
                 return self.page_reads(true);
             }
-            Event::Conn(_) => self.kperf.watching = None,
+            Event::Conn(_) => {
+                self.kperf.watching = None;
+                self.loading = None;
+            }
             Event::Frame(_) => {
                 let Event::Frame(frame) = event else {
                     unreachable!()
@@ -771,6 +850,26 @@ impl Ui {
             }
             return vec![];
         }
+        if let Key::Alt(c) = key {
+            self.choosing_mode = false;
+            return match mode_for(c) {
+                Some(mode) => self.choose_mode(mode),
+                None => vec![],
+            };
+        }
+        if std::mem::take(&mut self.choosing_mode) {
+            match key {
+                Key::Char(c) if mode_for(c).is_some() => {
+                    return self.choose_mode(mode_for(c).unwrap_or_default())
+                }
+                Key::Esc | Key::Char('m') => {
+                    self.say(Message::info("mode: unchanged"));
+                    return vec![];
+                }
+                // Anything else closes the chooser and does what it does.
+                _ => {}
+            }
+        }
         if let Some(confirm) = self.confirm.take() {
             match key {
                 Key::Enter => return self.confirmed(confirm),
@@ -902,7 +1001,7 @@ impl Ui {
                 self.page_reads(false)
             }
             Page::Alerts => {
-                if (index as usize) < self.model.alerts.len() {
+                if (index as usize) < self.alert_list().len() {
                     self.alert_selected = index as usize;
                 }
                 vec![]
@@ -1314,8 +1413,24 @@ impl Ui {
         requests
     }
 
+    /// The alerts the Alerts page lists, newest first.
+    fn alert_list(&self) -> Vec<&pb::Alert> {
+        self.model
+            .alerts
+            .iter()
+            .filter(|a| self.alert_show.shows(a.acknowledged))
+            .collect()
+    }
+
+    /// The selected alert's row, kept on the list (acknowledging one can take it off).
+    fn alert_row_selected(&self) -> usize {
+        self.alert_selected
+            .min(self.alert_list().len().saturating_sub(1))
+    }
+
     fn alerts_key(&mut self, key: Key) -> Vec<Request> {
-        let id = self.model.alerts.get(self.alert_selected).map(|a| a.id);
+        self.alert_selected = self.alert_row_selected();
+        let id = self.alert_list().get(self.alert_selected).map(|a| a.id);
         match key {
             Key::Char('a') if !self.marked_alerts.is_empty() => {
                 let ids: Vec<u64> = self
@@ -1391,7 +1506,7 @@ impl Ui {
                 None => vec![],
             },
             _ => {
-                let total = self.model.alerts.len() as u64;
+                let total = self.alert_list().len() as u64;
                 self.alert_selected =
                     Self::move_by(self.alert_selected as u64, total, key, self.rows) as usize;
                 vec![]
@@ -1725,7 +1840,105 @@ impl Ui {
             .map(Duration::from)
     }
 
+    /// Why a control switch can't be changed now (refused or not connected), said in the status
+    /// bar; `None` when it can.
+    fn control_refused(&mut self, switch: SwitchKey) -> Option<()> {
+        if let Some(why) = self.access.refusal() {
+            let text = format!("{}: not allowed — {why}", switch.label());
+            self.say(Message::warn(text));
+            return Some(());
+        }
+        if !self.model.conn.is_connected() {
+            self.say(Message::warn(format!(
+                "{}: not connected to scribed",
+                switch.label()
+            )));
+            return Some(());
+        }
+        None
+    }
+
+    /// A mode picked (the chooser, Alt+L / Alt+C / Alt+A, Settings): counts down to it like a
+    /// switch, so Enter applies it now and Esc cancels.
+    pub fn choose_mode(&mut self, mode: &str) -> Vec<Request> {
+        self.model.mark_dirty();
+        let switch = SwitchKey::Mode;
+        if !switch.values().contains(&mode) || self.control_refused(switch).is_some() {
+            return vec![];
+        }
+        let current = self.current(switch);
+        let now = self.now();
+        if let Press::Back { to } =
+            self.switches
+                .choose(switch, &current, mode, switch.values(), now)
+        {
+            self.say(Message::info(format!(
+                "mode: already {to} — nothing to change"
+            )));
+        }
+        vec![]
+    }
+
+    /// The mode chooser's line in the status bar.
+    fn mode_question(&self) -> String {
+        let now = self.current(SwitchKey::Mode);
+        let now = if now.is_empty() { "?".to_owned() } else { now };
+        format!("mode (now {now}): l learn · c caution · a alert · Esc keep")
+    }
+
+    /// A filter button above a list (`hosts:new`, `alerts:open`, `programs:active`, …):
+    /// applies at once, as the switches it stands for would after their countdown.
+    pub fn filter(&mut self, id: &str) -> Vec<Request> {
+        self.model.mark_dirty();
+        let (active, filter) = match id {
+            "alerts:open" | "alerts:acknowledged" | "alerts:all" => {
+                self.alert_show = match id {
+                    "alerts:open" => view::AlertShow::Open,
+                    "alerts:acknowledged" => view::AlertShow::Acknowledged,
+                    _ => view::AlertShow::All,
+                };
+                self.alert_selected = 0;
+                return vec![];
+            }
+            "hosts:active" => ("active", Some("all")),
+            "hosts:new" => ("all", Some("new")),
+            "hosts:flagged" => ("all", Some("alerted")),
+            "hosts:all" => ("all", Some("all")),
+            "programs:active" => ("active", None),
+            "programs:all" => ("all", None),
+            _ => return vec![],
+        };
+        let mut requests = Vec::new();
+        let mut changes = vec![(SwitchKey::Active, active)];
+        changes.extend(filter.map(|f| (SwitchKey::Filter, f)));
+        for (switch, value) in changes {
+            self.switches.cancel(switch);
+            if self.current(switch) != value {
+                self.settings.set(switch, value);
+                requests.extend(self.view_changed(switch));
+            }
+        }
+        requests
+    }
+
     fn press(&mut self, switch: SwitchKey) -> Vec<Request> {
+        if switch == SwitchKey::Filter && self.page == Page::Alerts {
+            // On Alerts, f steps through open, acknowledged and all at once.
+            self.alert_show = self.alert_show.next();
+            self.alert_selected = 0;
+            self.say(Message::info(format!(
+                "alerts: {} (f for the next)",
+                self.alert_show.label()
+            )));
+            return vec![];
+        }
+        if switch == SwitchKey::Mode {
+            // A chooser instead of a cycle: a wrong press can't land on alert.
+            if self.control_refused(switch).is_none() {
+                self.choosing_mode = true;
+            }
+            return vec![];
+        }
         let on_kperf = self.page == Page::Module("kperf".into());
         if matches!(switch, SwitchKey::KperfSections | SwitchKey::KperfCapture) && !on_kperf {
             self.say(Message::info(format!(
@@ -1768,19 +1981,8 @@ impl Ui {
                 return vec![];
             }
         }
-        if switch.kind() == SwitchKind::Control {
-            if let Some(why) = self.access.refusal() {
-                let text = format!("{}: not allowed — {why}", switch.label());
-                self.say(Message::warn(text));
-                return vec![];
-            }
-            if !self.model.conn.is_connected() {
-                self.say(Message::warn(format!(
-                    "{}: not connected to scribed",
-                    switch.label()
-                )));
-                return vec![];
-            }
+        if switch.kind() == SwitchKind::Control && self.control_refused(switch).is_some() {
+            return vec![];
         }
         let current = self.current(switch);
         let values = self.values(switch);
@@ -1925,6 +2127,12 @@ impl Ui {
         self.act(Action::Export { path })
     }
 
+    /// The desktop's Settings choice of capture adapters; empty: every connected one.
+    pub fn set_interfaces(&mut self, names: Vec<String>) -> Vec<Request> {
+        self.model.mark_dirty();
+        self.act(Action::SetInterfaces { names })
+    }
+
     /// A button of the desktop's Settings page or tray popover.
     pub fn control(&mut self, control: Control) -> Vec<Request> {
         self.model.mark_dirty();
@@ -1984,7 +2192,16 @@ impl Ui {
         let Some(id) = self.pending_alert else {
             return false;
         };
-        match self.model.alerts.iter().position(|a| a.id == id) {
+        if !self
+            .model
+            .alerts
+            .iter()
+            .any(|a| a.id == id && self.alert_show.shows(a.acknowledged))
+        {
+            // A linked alert is shown whatever the filter.
+            self.alert_show = view::AlertShow::All;
+        }
+        match self.alert_list().iter().position(|a| a.id == id) {
             Some(i) => {
                 self.alert_selected = i;
                 self.pending_alert = None;
@@ -2016,10 +2233,13 @@ impl Ui {
                 },
             })
             .collect();
+        let mode_question = self.choosing_mode.then(|| self.mode_question());
         let status_bar = StatusBar::build(
             &self.model,
             self.switches.view(now),
-            self.confirm.as_ref().map(|c| c.question.as_str()),
+            mode_question
+                .as_deref()
+                .or(self.confirm.as_ref().map(|c| c.question.as_str())),
             self.messages.current(now),
         );
         let mut key_items: Vec<KeyItem> = tabs
@@ -2058,7 +2278,21 @@ impl Ui {
         }
         let page = self.page_view(&tabs, now_ms);
         let banners: Vec<Banner> = view::banners(&self.model);
+        let loading = self
+            .loading
+            .as_ref()
+            .filter(|p| **p == self.page)
+            .map(loading_text);
+        let mut status_bar = status_bar;
+        // Brief, so it goes before the standing lines (ready, hibernating, critical metrics),
+        // not before countdowns, questions or messages.
+        if let (Some(text), view::Tone::Quiet | view::Tone::Critical) = (&loading, status_bar.tone)
+        {
+            status_bar.text = text.clone();
+            status_bar.tone = view::Tone::Info;
+        }
         Screen {
+            loading,
             summary: Summary::build(&self.model, &self.settings),
             tabs,
             page,
@@ -2095,21 +2329,25 @@ impl Ui {
                 (None, _) => PageView::Hosts(self.hosts_view(data_ms)),
             },
             Page::Alerts => {
+                let selected = self.alert_row_selected();
                 let rows: Vec<_> = self
-                    .model
-                    .alerts
-                    .iter()
+                    .alert_list()
+                    .into_iter()
                     .enumerate()
                     .map(|(i, a)| {
-                        let mut row = view::alert_row(a, data_ms, i == self.alert_selected);
+                        let mut row = view::alert_row(a, data_ms, i == selected);
                         row.marked = self.marked_alerts.contains(&a.id);
                         row
                     })
                     .collect();
                 let open = self.model.alerts.iter().filter(|a| !a.acknowledged).count() as u64;
                 PageView::Alerts(view::AlertsPage {
-                    selected: (!rows.is_empty()).then_some(self.alert_selected),
-                    empty: rows.is_empty().then(|| "no alerts".to_owned()),
+                    filters: view::alert_filters(self.alert_show),
+                    selected: (!rows.is_empty()).then_some(selected),
+                    empty: rows.is_empty().then(|| match self.alert_show {
+                        view::AlertShow::All => "no alerts".to_owned(),
+                        show => format!("no {} alerts (f shows the others)", show.label()),
+                    }),
                     rows,
                     open,
                     acknowledged: self.model.alerts.len() as u64 - open,
@@ -2233,6 +2471,7 @@ impl Ui {
                     footer = format!("{note} · {footer}");
                 }
                 PageView::Programs(view::ProgramsPage {
+                    filters: view::program_filters(active_only),
                     columns,
                     column_set: set,
                     per_second: self.settings.per_second(),
@@ -2438,6 +2677,7 @@ impl Ui {
             footer.push_str(" · addresses: the host list has names only");
         }
         view::HostsPage {
+            filters: view::host_filters(q.active, &self.settings.filter),
             columns,
             per_second: self.settings.per_second(),
             active_only: q.active,

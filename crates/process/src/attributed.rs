@@ -95,6 +95,14 @@ impl Sensor for Attributed {
         Some(self.stats())
     }
 
+    fn interfaces(&self) -> Vec<scribe_core::Interface> {
+        self.inner.interfaces()
+    }
+
+    fn set_interfaces(&mut self, names: Vec<String>) -> bool {
+        self.inner.set_interfaces(names)
+    }
+
     fn start(&mut self, out: scribe_core::ObservationSender) -> Result<(), SensorError> {
         let (tx, rx) = mpsc::channel::<Observation>();
         self.inner.start(tx.into())?;

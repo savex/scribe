@@ -652,3 +652,55 @@ fn the_kperf_summary_has_a_row_per_section() {
     );
     assert_eq!(text.lines().filter(|l| l.starts_with("note:")).count(), 1);
 }
+
+#[test]
+fn interfaces_show_what_is_captured_and_why() {
+    let adapter =
+        |name: &str, description: &str, addresses: &[&str], connected, captured| pb::Interface {
+            name: name.into(),
+            description: description.into(),
+            addresses: addresses.iter().map(|a| (*a).to_owned()).collect(),
+            connected,
+            captured,
+        };
+    let list = pb::InterfaceList {
+        interfaces: vec![
+            adapter(
+                "en0",
+                "Ethernet",
+                &["192.0.2.10", "2001:db8::10"],
+                true,
+                true,
+            ),
+            adapter("en1", "Wi-Fi", &["198.51.100.7"], true, false),
+        ],
+        chosen: vec!["en0".into()],
+        source: "scribed".into(),
+    };
+    let out = output::interfaces(&list);
+    let lines: Vec<&str> = out.lines().collect();
+    assert!(
+        lines[0].starts_with("CAPTURED  CONNECTED  ADAPTER"),
+        "{out}"
+    );
+    assert!(
+        lines[1].contains("192.0.2.10 2001:db8::10") && lines[1].ends_with("en0"),
+        "{out}"
+    );
+    assert!(lines[2].starts_with("no "), "{out}");
+    assert!(
+        lines[3].starts_with("capture on: en0; from chosen with `scribe interfaces set`"),
+        "{out}"
+    );
+    let auto = pb::InterfaceList {
+        chosen: vec![],
+        source: "auto".into(),
+        ..list
+    };
+    assert!(output::interfaces(&auto)
+        .contains("capture on: automatic (every connected adapter); from [sensor] interfaces in scribe.toml is empty"));
+    assert_eq!(
+        output::interfaces(&pb::InterfaceList::default()),
+        "this sensor sees every adapter itself; there are none to choose\n"
+    );
+}

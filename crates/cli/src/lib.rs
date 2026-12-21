@@ -118,6 +118,14 @@ pub enum Command {
         #[arg(short, long, value_name = "FILE")]
         output: Option<PathBuf>,
     },
+    /// Network adapters packet capture can use and which it captures on; `set` chooses them
+    Interfaces {
+        #[command(subcommand)]
+        action: Option<InterfacesAction>,
+        /// Print JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// Modules built into scribed: id, version, enabled, state, health, drops
     Modules {
         /// Print JSON
@@ -194,6 +202,20 @@ pub struct TuiArgs {
     /// Leave the mouse to the terminal (no clicks on tabs, rows and keys)
     #[arg(long)]
     pub no_mouse: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum InterfacesAction {
+    /// Capture on these adapters only (names as `scribe interfaces` prints them), or on every
+    /// connected one with --auto; kept until [sensor] interfaces in scribe.toml is edited
+    Set {
+        /// Adapter names
+        #[arg(required_unless_present = "auto", conflicts_with = "auto")]
+        names: Vec<String>,
+        /// Every connected adapter (the default)
+        #[arg(long)]
+        auto: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
@@ -452,6 +474,15 @@ impl Command {
             } => format!("baseline rm {}", hosts.join(" ")),
             Command::Export { .. } => "export".into(),
             Command::Modules { .. } => "modules".into(),
+            Command::Interfaces { action: None, .. } => "interfaces".into(),
+            Command::Interfaces {
+                action: Some(InterfacesAction::Set { auto: true, .. }),
+                ..
+            } => "interfaces set --auto".into(),
+            Command::Interfaces {
+                action: Some(InterfacesAction::Set { names, .. }),
+                ..
+            } => format!("interfaces set {}", names.join(" ")),
             Command::Metrics {
                 command: MetricsCommand::List { .. },
             } => "metrics list".into(),

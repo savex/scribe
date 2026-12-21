@@ -27,6 +27,17 @@ fn each_control_action_is_one_cli_command_for_the_same_socket() {
         "baseline rm -- a.example.com"
     );
     assert_eq!(
+        args(Action::SetInterfaces {
+            names: vec!["Ethernet 2".into(), "-x".into()]
+        }),
+        "interfaces set -- Ethernet 2 -x",
+        "`--`: an adapter is never an option"
+    );
+    assert_eq!(
+        args(Action::SetInterfaces { names: vec![] }),
+        "interfaces set --auto"
+    );
+    assert_eq!(
         args(Action::SetMode {
             mode: "alert".into()
         }),

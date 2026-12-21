@@ -52,6 +52,10 @@ service Scribe {
   // Stored series, one per name and label set (`scribe metrics list`).
   rpc ListMetricSeries(ListMetricSeriesRequest) returns (MetricSeriesList);
 
+  // The network adapters packet capture can use and which it captures on (`scribe interfaces`,
+  // the desktop app's Capture settings). Empty when the sensor sees every adapter itself (eBPF).
+  rpc ListInterfaces(ListInterfacesRequest) returns (InterfaceList);
+
   // Control calls.
   rpc AckAlert(AckAlertRequest) returns (AckAlertReply);
   rpc SetMode(SetModeRequest) returns (SetModeReply);
@@ -65,6 +69,11 @@ service Scribe {
   rpc StopCapture(StopCaptureRequest) returns (Capture);
   rpc Hibernate(HibernateRequest) returns (Status);
   rpc Wakeup(WakeupRequest) returns (Status);
+  // Capture on these adapters from now on (`scribe interfaces set`); none = automatic (every
+  // connected adapter). Kept in the data folder until `[sensor] interfaces` in scribe.toml is
+  // edited. INVALID_ARGUMENT names an adapter that isn't there; FAILED_PRECONDITION when the
+  // sensor has no adapters to choose.
+  rpc SetInterfaces(SetInterfacesRequest) returns (InterfaceList);
 }
 
 // ------------------------------------------------------------------------------------------ status
@@ -541,6 +550,33 @@ message ResetReply {
   repeated string applied = 2;
   repeated string needs_restart = 3;
   Status status = 4;
+}
+
+message ListInterfacesRequest {}
+
+message Interface {
+  // The capture device (`\\Device\\NPF_{…}` on Windows, `en0`, `eth0`).
+  string name = 1;
+  // What the system calls it (Windows: the adapter); may be empty.
+  string description = 2;
+  repeated string addresses = 3;
+  // Up, connected, with an address other than a link-local one: automatic capture takes it.
+  bool connected = 4;
+  // Captured on now.
+  bool captured = 5;
+}
+
+message InterfaceList {
+  repeated Interface interfaces = 1;
+  // The adapters chosen; empty = automatic.
+  repeated string chosen = 2;
+  // Where the choice comes from: "config" (scribe.toml) or "scribed" (SetInterfaces).
+  string source = 3;
+}
+
+message SetInterfacesRequest {
+  // Capture devices; empty = automatic.
+  repeated string names = 1;
 }
 
 message HibernateRequest {

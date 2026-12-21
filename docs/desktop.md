@@ -64,13 +64,20 @@ Closing the window keeps the app in the tray; *Quit scribe* in the tray icon's m
   connections, open alerts and the latest one, *Open scribe* and *Pause 1 h*.
 - **Pages** are on the left: Overview, Hosts, Alerts, Programs, the modules and Settings. A click on
   a host opens a drawer with its programs, a chart and the URL requests the `url` module saw.
-- **Keys** work as in the terminal UI (`?` lists them), and switches such as mode apply after a
-  3-second countdown in the status bar (Enter applies now, Esc cancels).
-- **Settings** shows the config as scribed reads it (secrets hidden), and has the mode, *Hibernate
-  for 1 hour*, the resets, *Reload config*, export, start at login and About.
+- **Keys** work as in the terminal UI (`?` lists them), and switches apply after a 3-second
+  countdown in the status bar (Enter applies now, Esc cancels). The mode is a choice: `m` asks
+  which, Alt+L, Alt+C and Alt+A (Option on a Mac) pick learn, caution or alert directly.
+- **Lists** (Hosts, Alerts, Programs) have filter buttons above them: Active / New / Flagged / All
+  hosts, Open / Acknowledged / All alerts, Active / All programs. Columns keep their width while
+  the numbers change; drag a column header's right edge to resize it, double-click there for the
+  default width. A page that is still waiting for scribed says *Loading …* at the top.
+- **Settings** shows the config as scribed reads it (secrets hidden), and has the mode (learn,
+  caution, alert), *Hibernate for 1 hour*, the resets, *Reload config*, the network adapters to
+  capture on (*Capture*: a box per adapter, or *Every connected adapter*), export, start at login
+  and About.
 - **Start at login** (Settings, off by default) starts the app hidden in the tray when you log in.
 
-Changes (mode, hibernate, the baseline, acknowledging alerts) ask for an administrator's password,
+Changes (mode, hibernate, the capture adapters, the baseline, acknowledging alerts) ask for an administrator's password,
 as in the terminal UI: polkit on Linux, Authorization Services on macOS, a UAC prompt on Windows.
 Members of `scribe-admin` are not asked.
 

@@ -6,6 +6,7 @@ mod chain;
 mod elevation;
 #[cfg(unix)]
 mod helper;
+mod interfaces;
 mod logging;
 mod module_host;
 mod modules;

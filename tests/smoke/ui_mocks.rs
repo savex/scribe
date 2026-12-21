@@ -57,6 +57,7 @@ fn every_mock_scenario_matches_the_api_messages() {
                 "baseline" => parse::<pb::Baseline>(&file, key, value),
                 "processes" => parse::<pb::ProcessPage>(&file, key, value),
                 "config" => parse::<pb::ConfigReply>(&file, key, value),
+                "interfaces" => parse::<pb::InterfaceList>(&file, key, value),
                 "host_hours" => {
                     for hours in value.as_array().expect("host_hours is a list") {
                         parse::<pb::HostHours>(&file, key, hours);

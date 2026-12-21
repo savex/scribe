@@ -13,7 +13,9 @@
     "allow-click-row",
     "allow-set-rows",
     "allow-sort",
+    "allow-filter",
     "allow-control",
+    "allow-set-interfaces",
     "allow-export",
     "allow-app-info",
     "allow-set-autostart"
