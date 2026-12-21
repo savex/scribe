@@ -86,6 +86,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 
 ### Fixed
+- Desktop app: at the smallest window (900 × 600) the Hosts table ran past the right edge and cut off
+  the Flags column's second badge; the host name column now takes the width the other columns leave
+  and shrinks with an ellipsis.
 - UI tests workflow: the Linux desktop job installs WebKitWebDriver as `webkitgtk-webdriver`;
   `ubuntu-latest` is now Ubuntu 26.04, which has no `webkit2gtk-driver` package.
 - UI tests workflow: when the Windows smoke test fails, `ui/tests/smoke/diagnose-windows.ps1` starts the

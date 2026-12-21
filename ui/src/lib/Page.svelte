@@ -114,7 +114,7 @@
               {#if row}
                 <tr class="click" class:sel={row.selected} class:marked={row.marked} onclick={() => onrow(row.index)}>
                   <td class="mark">{row.marked ? "●" : ""}</td>
-                  <td class:member={row.depth > 0}>
+                  <td class="name" class:member={row.depth > 0}>
                     {#if row.group !== null}<button class="disclose" aria-expanded={row.open} aria-label={row.open ? `Close ${row.name}` : `Open ${row.name}`} onclick={(e) => toggle(e, row.index, row.selected, row.open)}>{row.open ? "▾" : "▸"}</button>{/if}{row.name}{#if row.group !== null}<span class="pill p-mut">{row.group} hosts</span>{/if}
                   </td>
                   {#if page.column_set !== "traffic"}

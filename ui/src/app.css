@@ -59,6 +59,9 @@ td { padding: 0 8px; height: var(--row); border-bottom: 1px solid var(--border);
 tr.click { cursor: pointer; } tr.click:hover td { background: var(--card); } tr.sel td { background: var(--accent-bg); }
 tr.acked td { color: var(--sec); }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
+/* The name column takes the width the others leave and shrinks with an ellipsis, so the table never
+   runs past the window (at 900 × 600 the Flags column was cut off). */
+td.name { width: 100%; max-width: 0; }
 .mono { font-family: var(--mono); font-size: 12px; }
 table.keys { margin-bottom: 14px; } table.keys td:first-child { width: 90px; }
 .empty { text-align: center; color: var(--sec); padding: 48px 20px; }

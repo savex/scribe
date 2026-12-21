@@ -553,8 +553,9 @@ as `--socket=<path>`, and wry sets WebView2's browser arguments in code, so debu
 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` for the DevTools port; WebKitWebDriver's element text
 leaves out table cells' plain text, so rows are read with `textContent`. The Linux screenshots from
 that run are in `tests/visual/screens/linux/`, the macOS ones in `tests/visual/screens/darwin/`.
-Known: at the smallest window (900 × 600) the Hosts page's Flags column runs past the right edge
-(a second badge is cut off), as the screenshots show on both systems. Tests: Playwright 33
+At the smallest window (900 × 600) the Hosts page's Flags column ran past the right edge (a second
+badge was cut off) on both systems; fixed 2026-12-21: the name column takes the width the others
+leave and shrinks with an ellipsis (`td.name`). Tests: Playwright 33
 (9 flows, 24 screenshots), Vitest 29, the new fixtures through the `fixture` test.
 
 ## 9. Risks
