@@ -36,7 +36,9 @@ sudo apt install ./scribe-desktop_<version>_amd64.deb   # or: sudo dnf install .
 `C:\Program Files\scribe`, puts the folder on the system PATH and runs `install-service.ps1` there: the
 groups, NT SERVICE\scribed with its ETW and folder grants, started. A newer MSI (or another build of the
 same version) upgrades in place; uninstalling in Settings > Apps removes the service, the programs and
-the PATH entry and keeps `scribe.toml`, `data\` and `logs\` (delete the folder to remove them).
+the PATH entry and keeps `scribe.toml`, `data\` and `logs\` (delete the folder to remove them). The
+person installing joins `scribe` (`install-service.ps1 -Join "[LogonUser]"`, from their next sign-in;
+`NOJOIN=1` skips it; a system account, as with deployment tools, is skipped).
 
 ```powershell
 msiexec /i scribe-<version>-x86_64-pc-windows-msvc.msi /qn    # or double-click it
@@ -115,8 +117,8 @@ scripts\install\windows.ps1 uninstall    # -Purge also removes config, data, log
 
 All three create the groups `scribe` (may read the API: `scribe status`, `hosts`, `alerts`) and `scribe-admin`
 (may also control scribed), keep an existing config when run again (upgrade), and install the `scribe notify`
-unit, agent or script for each user to enable. On Linux and macOS they also add the person who ran `sudo` to
-`scribe` (`--no-join` skips it). A build found in this repository's `target/` must be of the checked-out
+unit, agent or script for each user to enable. They also add the person who ran them (`sudo` on Linux and
+macOS) to `scribe` (`--no-join` / `-NoJoin` skips it). A build found in this repository's `target/` must be of the checked-out
 commit, or the script stops and says to rebuild (an older build installs older code). Options: `--from <dir>` /
 `-From` (where the binaries are, installed as they are),
 `--as-root` (Linux), `-LocalSystem` and `-Dir` (Windows), `--dry-run` (Linux, macOS). Sensor tests run all

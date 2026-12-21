@@ -4,6 +4,8 @@
 # and `scribe-admin` (may also control scribed) when they are missing; nothing removes them.
 #   .\install-service.ps1                 install and start, as NT SERVICE\scribed
 #   .\install-service.ps1 -LocalSystem    install and start, as LocalSystem
+#   .\install-service.ps1 -Join <account> also add that account to `scribe` (the person installing;
+#                                         the MSI passes its LogonUser); never fails the install
 #   .\install-service.ps1 -Remove         stop and remove
 #
 # NT SERVICE\scribed is the service's own virtual account: no password, no rights beyond what is
@@ -16,6 +18,7 @@
 param(
     [switch]$Remove,
     [switch]$LocalSystem,
+    [string]$Join,
     [string[]]$Writable = @()
 )
 $ErrorActionPreference = 'Stop'
@@ -97,6 +100,21 @@ foreach ($g in @(@('scribe', 'scribe API (read)'), @('scribe-admin', 'scribe API
         $group.SetInfo()
     }
 }
+# The person installing scribe may read it (as the macOS .pkg and the Linux and macOS scripts do):
+# without it, the desktop app and `scribe status` are refused until someone adds them. Membership
+# applies from their next sign-in. System accounts (an install by a deployment tool) are skipped.
+$who = if ($Join) { $Join.Trim() } else { '' }
+if ($who -and $who -notmatch '^(NT AUTHORITY\\)?(SYSTEM|LOCAL SERVICE|NETWORK SERVICE)$' -and -not $who.EndsWith('$')) {
+    $out = & net.exe localgroup scribe $who /add 2>&1 | Out-String
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "Added $who to the group scribe (from their next sign-in)"
+    } elseif ($out -match '1378') {
+        Write-Host "$who is already in the group scribe"   # NERR 1378: already a member
+    } else {
+        Write-Warning "could not add $who to the group scribe: $($out.Trim())"
+    }
+}
+
 New-Service -Name $name -DisplayName 'scribe outgoing connection tracker' `
     -BinaryPathName "`"$exe`" --service" -StartupType Automatic | Out-Null
 sc.exe failure $name reset= 86400 actions= restart/5000/restart/5000/""/0 | Out-Null

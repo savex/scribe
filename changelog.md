@@ -75,6 +75,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- Windows: the MSI and `scripts/install/windows.ps1 install` add the person installing to the
+  `scribe` group, as the macOS `.pkg` and the other install scripts do (`NOJOIN=1` / `-NoJoin` skip
+  it): without it the desktop app showed *refused by the socket* until someone ran
+  `net localgroup`. The docs name that message (desktop, troubleshooting) and the new behaviour.
 - Release tooling for the desktop app: `scripts/build/linux-packages.sh --desktop`,
   `macos-pkg.sh --desktop <arm64> <x86_64>`, `windows-msi.ps1 -Desktop`, `pkg-check.sh --desktop`;
   `sign-local.sh` now needs the `scribe-desktop-<version>-…` archives of Linux and both Macs among

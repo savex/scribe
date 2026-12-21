@@ -1,8 +1,8 @@
 # Sensors workflow, Windows (Administrator, .NET SDK): the MSI from scripts\build\windows-msi.ps1.
 # Two builds of the same binaries (each has its own ProductCode): the first installs scribed as
-# NT SERVICE\scribed with ETW, on the PATH, with the groups; the second upgrades it in place and
-# keeps the changed scribe.toml; uninstalling removes the service, the programs and the PATH entry
-# and keeps scribe.toml, data and logs.
+# NT SERVICE\scribed with ETW, on the PATH, with the groups and the installing user in `scribe`;
+# the second upgrades it in place and keeps the changed scribe.toml; uninstalling removes the
+# service, the programs and the PATH entry and keeps scribe.toml, data and logs.
 #
 #   msi-check.ps1 <folder with scribed.exe and scribe.exe>
 param([Parameter(Mandatory)] [string]$Bin)
@@ -47,6 +47,8 @@ try {
     $start = (Get-CimInstance Win32_Service -Filter "Name='scribed'").StartName
     if ($start -ne 'NT SERVICE\scribed') { Fail "the service runs as '$start'" }
     if (-not ((Test-Group 'scribe') -and (Test-Group 'scribe-admin'))) { Fail 'the groups were not created' }
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().Name.Split('\')[-1]
+    if (-not ((& net.exe localgroup scribe) -match "(^|\\)$([regex]::Escape($me))\s*$")) { Fail "the installing user $me is not in the group scribe" }
     $path = [Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';' | ForEach-Object { $_.TrimEnd('\') }
     if ($path -notcontains $dir) { Fail "$dir is not on the system PATH" }
     $status = Wait-Status

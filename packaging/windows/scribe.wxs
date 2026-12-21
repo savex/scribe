@@ -8,6 +8,9 @@
   PATH. The service itself is set up by install-service.ps1 (NT SERVICE\scribed, its groups, ETW and
   folder grants), run as a deferred custom action, and removed by it before the files go.
 
+  The person installing joins the group `scribe` (may read scribed), as with the macOS .pkg; the
+  property NOJOIN=1 leaves group membership alone (install-service.ps1 -Join).
+
   Upgrades: a major upgrade with a new ProductCode for every build (same versions too), the old
   product removed first. scribe.toml is never overwritten and stays on uninstall, with data\ and
   logs\ (the MSI doesn't own them); delete the folder to remove them.
@@ -121,8 +124,10 @@
 
     <!-- install-service.ps1 through WixQuietExec: elevated (deferred, not impersonated), output in
          the MSI log. Its command line is the custom action data, set just before it. -->
+    <!-- Who joins `scribe`: the user who started the install, unless NOJOIN=1 (empty: nobody). -->
+    <SetProperty Id="JOINUSER" Sequence="execute" After="CostFinalize" Value="[LogonUser]" Condition="NOT NOJOIN" />
     <SetProperty Id="InstallService" Sequence="execute" Before="InstallService"
-                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]install-service.ps1&quot;" />
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]install-service.ps1&quot; -Join &quot;[JOINUSER]&quot;" />
     <SetProperty Id="InstallServiceRollback" Sequence="execute" Before="InstallServiceRollback"
                  Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[INSTALLFOLDER]install-service.ps1&quot; -Remove" />
     <SetProperty Id="RemoveService" Sequence="execute" Before="RemoveService"

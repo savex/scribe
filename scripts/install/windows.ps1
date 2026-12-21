@@ -5,7 +5,7 @@
   PowerShell.
 
 .DESCRIPTION
-  scripts\install\windows.ps1 install [-From <dir>] [-Dir <dir>] [-LocalSystem]
+  scripts\install\windows.ps1 install [-From <dir>] [-Dir <dir>] [-LocalSystem] [-NoJoin]
   scripts\install\windows.ps1 uninstall [-Dir <dir>] [-Purge]
 
   install    scribed.exe, scribe.exe, the service and notify scripts to -Dir (default
@@ -13,7 +13,7 @@
              data\ and logs\ next to it), the local groups `scribe` (may read the API) and
              `scribe-admin` (may also control scribed), -Dir on the system PATH, then the service
              through install-service.ps1: as NT SERVICE\scribed (-LocalSystem: as LocalSystem),
-             started. Run it again to upgrade.
+             started; the person running it joins `scribe` (-NoJoin skips it). Run it again to upgrade.
   uninstall  removes the service (and its ETW and group grants), the programs, the scripts and the
              PATH entry; keeps scribe.toml, data, logs and the groups unless -Purge.
   -From      the folder with scribed.exe and scribe.exe: an extracted release archive (the default
@@ -32,6 +32,7 @@ param(
     [string]$From,
     [string]$Dir = (Join-Path $env:ProgramFiles 'scribe'),
     [switch]$LocalSystem,
+    [switch]$NoJoin,
     [switch]$Purge
 )
 Set-StrictMode -Version Latest
@@ -135,7 +136,8 @@ function Install-Scribed {
     }
 
     Say 'service'
-    if ($LocalSystem) { & $installed -LocalSystem } else { & $installed }
+    $join = if ($NoJoin) { '' } else { [Security.Principal.WindowsIdentity]::GetCurrent().Name }
+    if ($LocalSystem) { & $installed -LocalSystem -Join $join } else { & $installed -Join $join }
 
     $pipe = $false
     foreach ($i in 1..30) {

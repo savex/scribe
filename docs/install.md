@@ -96,10 +96,12 @@ msiexec /i scribe-<version>-x86_64-pc-windows-msvc.msi /qn
 ```
 
 It installs to `C:\Program Files\scribe`, adds it to the PATH, and runs scribed as the service
-account `NT SERVICE\scribed`. Add yourself to the group, then sign out and in again:
+account `NT SERVICE\scribed`. It adds you (the person installing) to the `scribe` group; sign out and
+in again so it applies. `NOJOIN=1` on the `msiexec` line leaves the groups alone. Add other people
+with:
 
 ```powershell
-net localgroup scribe $env:USERNAME /add
+net localgroup scribe <name> /add
 ```
 
 **With the install script** (as Administrator):
@@ -107,6 +109,8 @@ net localgroup scribe $env:USERNAME /add
 ```powershell
 scripts\install\windows.ps1 install
 ```
+
+The script adds the person who ran it to `scribe` too (`-NoJoin` skips it).
 
 ## Check that it works
 

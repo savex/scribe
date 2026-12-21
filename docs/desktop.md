@@ -10,8 +10,9 @@ anywhere else. It is optional: scribed and `scribe` work without it, and servers
 
 ## Install
 
-First install scribe itself ([Install](install.md)) and join the `scribe` group, so the app can
-read scribed. Downloads are on the [releases page](https://github.com/savex/scribe/releases);
+First install scribe itself ([Install](install.md)) and be in the `scribe` group, so the app can
+read scribed: the macOS `.pkg` and the Windows MSI add the person installing (from their next
+sign-in); on Linux, add yourself (`sudo usermod -aG scribe $USER`). Downloads are on the [releases page](https://github.com/savex/scribe/releases);
 [check them](check-a-download.md) before you install.
 
 ### Linux
@@ -85,7 +86,7 @@ such as a browser or `open scribe://alert/42` (macOS) / `start scribe://alert/42
 | What you see | What to do |
 |---|---|
 | *not reachable* | scribed is not running (`scribe status`), or the app uses another socket (`scribe-desktop --socket PATH`) |
-| *permission denied* | join the `scribe` group and log out and in again |
+| *refused by the socket* | scribed refused you: join the `scribe` group (`net localgroup scribe <you> /add` on Windows; see [Troubleshooting](troubleshooting.md#the-scribe-command-cant-reach-scribed)), then log out and in again. The installers add the person who installed scribe, but only from their next sign-in |
 | *API version mismatch* | install the app of the same version as scribe |
 | no tray icon (Linux) | see the AppIndicator note above |
 

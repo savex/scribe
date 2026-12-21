@@ -24,9 +24,12 @@ For more detail, set `[log] level = "debug"` and reload (`sudo scribe daemon res
 
 ## The `scribe` command can't reach scribed
 
-**"cannot open … (permission denied): the scribe group may read it"**
+**"cannot open … (permission denied): the scribe group may read it"** (in `scribe tui` and the
+desktop app: *refused by the socket*)
 
-You aren't in the `scribe` group yet, or your login doesn't know it yet.
+You aren't in the `scribe` group yet, or your login doesn't know it yet. On Windows, being an
+Administrator doesn't help: programs you start without *Run as administrator* don't use that
+membership.
 
 - Add yourself: Linux `sudo usermod -aG scribe $USER`; macOS
   `sudo dseditgroup -o edit -a $USER -t user scribe`; Windows `net localgroup scribe <you> /add`.
