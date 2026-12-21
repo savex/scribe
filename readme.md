@@ -207,14 +207,19 @@ Besides the command line, scribe has two interfaces on the same local API (plan 
 [ui-spec.md](workfiles/ui-spec.md)): `scribe tui` in the terminal, and a desktop and tray app that is
 built and tested but not packaged yet. Both draw from one shared Rust crate, so they behave the
 same. They are read-only for members of the `scribe` group; a change asks the system for an
-administrator (polkit on Linux, Authorization Services on macOS, UAC on Windows). The pictures
-below are the clickable mockups the interfaces were built from, with made-up data.
+administrator (polkit on Linux, Authorization Services on macOS, UAC on Windows). The examples
+below come from the interfaces' tests, drawn from the mock API's made-up data: the desktop app's
+screenshots (`ui/tests/visual/screens/`) and the terminal UI's expected screens (`testdata/ui/tui/`).
 
 **Desktop and tray app** (Tauri 2 with Svelte 5; [mockup](workfiles/ui_mockup/tauri.html)): a five-line summary
 at the top, one page per module, and switches such as mode that apply after a 3-second countdown
 in the status bar. Changes ask for an administrator's password.
 
-![Desktop app mockup: host list with the summary, a mode change counting down and the key line](docs/images/mockup-desktop.png)
+![Desktop app: the Hosts page with the summary, the host list, the status bar and the key line](ui/tests/visual/screens/darwin/hosts-light.png)
+
+The tray icon's popover: the state, mode, connections, open alerts and the latest alert.
+
+![Desktop app: the tray popover](ui/tests/visual/screens/darwin/tray-typical.png)
 
 **Terminal UI** (`scribe tui`; [mockup](workfiles/ui_mockup/tui.html)): the same layout
 for servers over SSH, with a `top`-style summary and a HIEW-style key line.
@@ -228,7 +233,27 @@ hosts in place, and `g` folds hosts under their domain. Items past a limit (drop
 store not `ok`, a growing spool) turn yellow or red, and hosts, programs and new flows per second
 have trend lines.
 
-![Terminal UI mockup: host list with the summary, a mode change counting down and the key line](docs/images/mockup-tui.png)
+The Hosts page of `scribe tui` (100 × 30, blank lines left out):
+
+```text
+scribe 0.1.0 - 09:00:00 up 1d 0:00, ● running, mode caution, profile —, refresh 2s
+Flows:  18,342 total, 2.4 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic held
+Hosts:  5 total, 3 new, 2 plaintext, 1 unresolved, 1 alerts open, 1 acked
+Sensor: linux-ebpf ok  Mods: url
+Store:  state sqlite ok · local-history sqlite ok · central postgres degraded (spooling: 1,204 event
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ host                                    conns     sent  last▼ security  trend      flags
+ api.example.com                         1,532     7.0M  0s    tls
+ 198.51.100.7                                4      64B  30s   plain                new unres alert
+ an-extremely-long-subdomain-name-th…        1     517B  1m    tls                  new
+ docs.example.com                            1     517B  5m    tls                  new
+ plain.example.com                          12      20K  50m   tls·plain            alert
+ 5 hosts · sorted by last seen (s < > r) · filter all (f) · Enter details · b baseline · / search
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ! sink_spooling: central: spooling 1,204 events               connected · /var/run/scribe/api.sock
+1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit
+```
 
 Both have a **kperf** page for the kernel metrics module ([kperf-spec.md](workfiles/kperf-spec.md)):
 the summary and the sections (CPU, scheduler, system calls, file systems, disk, network, memory,
@@ -236,6 +261,8 @@ tracepoints) with their modes, the selected one's live view beside them with tre
 captures; `c` captures the selected section every second. The `v` switch shows other columns on
 the host and program lists: *security* (TLS, ECH, score, flags) or *quality* (handshake time,
 round-trip time and retransmits from kperf's last hour).
+
+![Desktop app, dark: the kperf page with the sections, the summary and the captures](ui/tests/visual/screens/darwin/kperf-dark.png)
 
 ## Documentation
 

@@ -62,6 +62,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- readme: the interfaces section shows the real interfaces instead of mockups: the desktop app's
+  Hosts page, tray popover and kperf page (from the visual tests' screenshots) and the Hosts screen
+  of `scribe tui` (its expected screen).
 - readme: the status table and the interfaces section say what is done (kperf, `scribe tui` and the
   desktop app in progress, the soak test, the first signed release) instead of *planned*.
 - Conventions skill: the UI tests of phase 16 step 7 (the UI tests workflow's jobs, `npm audit`,
