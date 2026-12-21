@@ -42,7 +42,8 @@ see [`packaging/README.md`](../packaging/README.md#running-scribed-as-a-service)
 ### Windows
 
 The MSI has the app as a feature that is **off by default**, because the app is not code-signed yet
-(Windows SmartScreen warns about unsigned apps). Turn it on when you install:
+(Windows SmartScreen warns about unsigned apps). Open the MSI and pick *scribe desktop app* in the
+feature list, or turn it on from the command line:
 
 ```powershell
 msiexec /i scribe-<version>-x86_64-pc-windows-msvc.msi DESKTOP=1
@@ -97,7 +98,7 @@ such as a browser or `open scribe://alert/42` (macOS) / `start scribe://alert/42
 | `.deb` | `sudo apt remove scribe-desktop` |
 | `.rpm` | `sudo dnf remove scribe-desktop` |
 | macOS `.pkg` | `sudo /usr/local/share/scribe/uninstall.sh uninstall` removes it with scribe; or drag *Scribe.app* to the Bin |
-| MSI | `msiexec /i scribe-<version>-x86_64-pc-windows-msvc.msi REMOVE=Desktop` with the MSI you installed, or uninstall scribe in Settings > Apps |
+| MSI | Settings > Apps > *scribe* > *Modify*: *Change* removes only the app (untick it in the feature list) and keeps scribed; *Remove* (or *Uninstall* in Apps) takes away scribe, the service and the app. From the command line: `msiexec /i scribe-<version>-x86_64-pc-windows-msvc.msi REMOVE=Desktop` with the MSI you installed |
 
 The app keeps its view settings in `view.json` in your user config folder. If you turned on start
 at login, turn it off in Settings first, or delete `~/.config/autostart/scribe.desktop` (Linux),

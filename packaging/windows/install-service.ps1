@@ -82,7 +82,10 @@ if ($Remove) {
     Stop-Service -Name $name -ErrorAction SilentlyContinue
     $sid = Get-ServiceSid
     if ($sid) { Revoke-Etw $sid }
+    # Not a member (NERR 1377) is fine; with 'Stop', net.exe's stderr would end the script here.
+    $ErrorActionPreference = 'Continue'
     & net.exe localgroup $perfLogUsers $account /delete 2>&1 | Out-Null
+    $ErrorActionPreference = 'Stop'
     sc.exe delete $name | Out-Null
     Write-Host "Removed service $name"
     return
@@ -105,7 +108,11 @@ foreach ($g in @(@('scribe', 'scribe API (read)'), @('scribe-admin', 'scribe API
 # applies from their next sign-in. System accounts (an install by a deployment tool) are skipped.
 $who = if ($Join) { $Join.Trim() } else { '' }
 if ($who -and $who -notmatch '^(NT AUTHORITY\\)?(SYSTEM|LOCAL SERVICE|NETWORK SERVICE)$' -and -not $who.EndsWith('$')) {
-    $out = & net.exe localgroup scribe $who /add 2>&1 | Out-String
+    # net.exe writes "already a member" (NERR 1378) to stderr, which this script's 'Stop' would turn
+    # into a failed install: run it with errors as plain output, and never let it stop the install.
+    $ErrorActionPreference = 'Continue'
+    try { $out = & net.exe localgroup scribe $who /add 2>&1 | Out-String } catch { $out = "$_" }
+    $ErrorActionPreference = 'Stop'
     if ($LASTEXITCODE -eq 0) {
         Write-Host "Added $who to the group scribe (from their next sign-in)"
     } elseif ($out -match '1378') {
@@ -124,7 +131,9 @@ sc.exe sidtype $name unrestricted | Out-Null
 if (-not $LocalSystem) {
     sc.exe config $name obj= $account | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "sc.exe config obj= $account failed ($LASTEXITCODE)" }
-    & net.exe localgroup $perfLogUsers $account /add 2>&1 | Out-Null   # fails when already a member
+    $ErrorActionPreference = 'Continue'   # already a member (NERR 1378) is fine
+    & net.exe localgroup $perfLogUsers $account /add 2>&1 | Out-Null
+    $ErrorActionPreference = 'Stop'
     if (-not ((& net.exe localgroup $perfLogUsers) -match [regex]::Escape($account))) {
         throw "cannot add $account to $perfLogUsers"
     }

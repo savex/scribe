@@ -10,9 +10,11 @@
   defaults to SCRIBE_VERSION, else the version scribed.exe reports; the MSI's own version is its x.y.z (MSI versions are numbers only),
   and every build gets a new ProductCode, so any build upgrades any other of the same version.
   WiX WIX_VERSION (scripts\build\config) is installed as a .NET tool into target\tools\ when
-  missing, with the Util extension of the same version. Needs the .NET SDK (8 or newer).
+  missing, with the Util and UI extensions of the same version. Needs the .NET SDK (8 or newer).
   -Desktop adds the desktop app as the feature Desktop, off by default (phase 16 step 8;
-  packaging\windows\scribe.wxs); msiexec ... DESKTOP=1 installs it.
+  packaging\windows\scribe.wxs), and the installer's dialogs: a feature choice when it is run by
+  hand, and Modify in Settings > Apps to remove only the app or everything; msiexec ... DESKTOP=1
+  installs it silently.
 #>
 [CmdletBinding()]
 param(
@@ -66,15 +68,20 @@ if (-not (Test-Path $wix)) {
     if ($LASTEXITCODE -ne 0) { throw "dotnet tool install wix $wixVersion failed ($LASTEXITCODE)" }
 }
 $env:WIX_EXTENSIONS = $tools
-$ext = "WixToolset.Util.wixext/$wixVersion"
-& $wix extension add -g $ext | Out-Host
-if ($LASTEXITCODE -ne 0 -and -not (& $wix extension list -g | Select-String -SimpleMatch 'WixToolset.Util.wixext')) {
-    throw "wix extension add $ext failed ($LASTEXITCODE)"
+# Util for WixQuietExec; UI for the dialogs of a build with the desktop feature.
+$exts = @()
+foreach ($name in 'WixToolset.Util.wixext', 'WixToolset.UI.wixext') {
+    $ext = "$name/$wixVersion"
+    & $wix extension add -g $ext | Out-Host
+    if ($LASTEXITCODE -ne 0 -and -not (& $wix extension list -g | Select-String -SimpleMatch $name)) {
+        throw "wix extension add $ext failed ($LASTEXITCODE)"
+    }
+    $exts += '-ext', $ext
 }
 
 $with = if ($Desktop) { ', with the desktop feature' } else { '' }
 Write-Host "==> building $(Split-Path -Leaf $Out) (MSI version $msiVersion$with)" -ForegroundColor Cyan
-& $wix build (Join-Path $Root 'packaging\windows\scribe.wxs') -arch x64 -ext $ext `
+& $wix build (Join-Path $Root 'packaging\windows\scribe.wxs') -arch x64 @exts `
     -d "Version=$msiVersion" -d "Bins=$Bins" -d "Root=$Root" @desktopArgs -o $Out | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "wix build failed ($LASTEXITCODE)" }
 Remove-Item -Force -ErrorAction SilentlyContinue ([IO.Path]::ChangeExtension($Out, '.wixpdb'))

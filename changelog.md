@@ -79,6 +79,13 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `scribe` group, as the macOS `.pkg` and the other install scripts do (`NOJOIN=1` / `-NoJoin` skip
   it): without it the desktop app showed *refused by the socket* until someone ran
   `net localgroup`. The docs name that message (desktop, troubleshooting) and the new behaviour.
+  Reinstalling or upgrading when that person is already in the group no longer fails the MSI (1603;
+  `net.exe` stderr under `Stop`), and uninstalling no longer stops early when the service account
+  isn't in Performance Log Users.
+- Windows: the MSI with the desktop app has dialogs: a feature list when it is opened by hand, and
+  *Modify* in Settings > Apps, whose *Change* removes only the desktop app (scribed keeps running)
+  and *Remove* everything, the service too. Change and Repair no longer re-run the service setup
+  (it failed on the existing service and its rollback deleted it). `/qn` installs are unchanged.
 - Release tooling for the desktop app: `scripts/build/linux-packages.sh --desktop`,
   `macos-pkg.sh --desktop <arm64> <x86_64>`, `windows-msi.ps1 -Desktop`, `pkg-check.sh --desktop`;
   `sign-local.sh` now needs the `scribe-desktop-<version>-…` archives of Linux and both Macs among

@@ -46,11 +46,18 @@ msiexec /x scribe-<version>-x86_64-pc-windows-msvc.msi /qn    # or Settings > Ap
 ```
 
 The desktop app is the MSI's feature `Desktop`, **off by default** until the app is Authenticode signed
-(ui-spec decision 3; the MSI has no dialogs, so it is chosen on the command line). It installs
+(ui-spec decision 3). It installs
 `scribe-desktop.exe` next to `scribe.exe` (whose elevated copy it runs for control calls: the UAC
 prompt), a Start menu shortcut and the `scribe://` handler in `HKLM\Software\Classes\scribe`. Without
 the WebView2 Runtime the install stops with Microsoft's download page in the message; it never
 downloads anything. Upgrades keep the feature as it was.
+
+An MSI built with the desktop feature (the release MSI) has dialogs when it is opened by hand: a
+feature list (the app unticked) and, in Settings > Apps > *scribe* > *Modify*, *Change* (add or remove
+only the app; scribed keeps running), *Repair* and *Remove* (everything, the service too). `/qn` shows
+none of it. Change and Repair never touch the service: `install-service.ps1` runs only when the product
+isn't installed yet (a first install or a major upgrade). An MSI built without `-Desktop` has no dialogs
+and no *Modify*, as before.
 
 ```powershell
 msiexec /i scribe-<version>-x86_64-pc-windows-msvc.msi DESKTOP=1 /qn   # with the desktop app

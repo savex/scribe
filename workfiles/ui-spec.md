@@ -201,7 +201,7 @@ it lands before step 7 freezes the screens in Playwright.
 | TUI | Ships inside `scribe` in every existing package and archive; nothing new |
 | Linux | Separate package `scribe-desktop` (`.deb`, `.rpm` through nfpm; depends on `scribe` and WebKitGTK 4.1), desktop file, icons, polkit policy (the policy itself ships with `scribe`, so the TUI can use it too) |
 | macOS | `Scribe.app` in the existing `.pkg` as an optional choice, signed with the Developer ID and notarized with the rest; the Authorization Services right is added by the `.pkg` |
-| Windows | A feature in the existing MSI, off by default (the MSI has no dialogs: `DESKTOP=1` turns it on); Authenticode signing needs a code-signing certificate the owner doesn't have yet (decision 3); unsigned, SmartScreen warns |
+| Windows | A feature in the existing MSI, off by default (picked in the MSI's feature list, or `DESKTOP=1`; Settings > Apps > Modify removes only the app or everything); Authenticode signing needs a code-signing certificate the owner doesn't have yet (decision 3); unsigned, SmartScreen warns |
 | Release | Release workflow builds the app on each system (Tauri bundler not used for installers; the existing nfpm / WiX / pkgbuild scripts take the binary) |
 
 ## 7. Tests
@@ -577,8 +577,11 @@ bundler stays off; the existing scripts take the `scribe-desktop` binary:
 - **Windows**: `windows-msi.ps1 -Desktop <folder>` adds the feature `Desktop`, off by default
   (`DESKTOP=1`, or `ADDLOCAL` / `REMOVE`): `scribe-desktop.exe` beside `scribe.exe` (for `runas`), a
   Start menu shortcut, `HKLM\Software\Classes\scribe`; without the WebView2 Runtime the install
-  stops with Microsoft's download page in the message. A feature-selection dialog can come with
-  code signing, when the feature turns on by default.
+  stops with Microsoft's download page in the message. Since 2026-12-21 such an MSI also has WiX's
+  feature-tree dialogs without the licence page, and *Modify* in Settings > Apps: *Change* removes
+  only the app and keeps scribed, *Remove* takes everything (the owner asked that uninstalling the
+  app offers to remove the service too; one MSI kept, no second Apps entry). The service actions
+  run only when the product isn't installed yet, so Change and Repair keep the service.
 - **Release workflow**: each build job also builds the app (`npx tauri build --no-bundle --target
   <target>`, `SCRIBE_VERSION` from the tag) into `scribe-desktop-<version>-<target>` archives, which
   are attested with the rest; the Windows job puts it into the MSI. `sign-local.sh` makes and signs

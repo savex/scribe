@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   MSI for scribe (plan phase 13), built with WiX 6 by scripts/build/windows-msi.ps1:
-    wix build scribe.wxs -arch x64 -ext WixToolset.Util.wixext -d Version=0.3.0 -d Bins=<dir> -d Root=<repo>
+    wix build scribe.wxs -arch x64 -ext WixToolset.Util.wixext -ext WixToolset.UI.wixext -d Version=0.3.0 -d Bins=<dir> -d Root=<repo>
 
   The same layout as scripts\install\windows.ps1: C:\Program Files\scribe holds the programs, the
   service and notify scripts, scribe.toml, and data\ and logs\ below it; the folder is on the system
@@ -24,6 +24,11 @@
   on with `msiexec /i scribe-….msi DESKTOP=1` (or ADDLOCAL=Main,Desktop). It needs the WebView2
   Runtime: without it the install stops and names Microsoft's download page; it never downloads
   anything itself. Upgrades keep the feature's state.
+  Such a build also has the installer's dialogs (WiX's feature-tree set without the licence page):
+  run by hand it lets you pick the desktop app (still off by default); Settings > Apps > scribe >
+  Modify offers Change (remove only the desktop app, or add it), Repair and Remove (everything,
+  the service too). Silent installs (/qn) show none of it. Without the desktop feature the MSI has
+  no dialogs and no Modify, as before.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
@@ -40,7 +45,9 @@
     <MediaTemplate EmbedCab="yes" />
 
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/savex/scribe" />
+<?ifndef Desktop?>
     <Property Id="ARPNOMODIFY" Value="1" />
+<?endif?>
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="scribe" />
@@ -80,7 +87,8 @@
       </Component>
     </ComponentGroup>
 
-    <Feature Id="Main" Title="scribe" Level="1">
+    <Feature Id="Main" Title="scribe" Level="1" AllowAbsent="no" AllowAdvertise="no" Display="expand"
+             Description="scribed (the service), the scribe command and scribe tui. Required.">
       <ComponentGroupRef Id="Programs" />
     </Feature>
 <?ifdef Desktop?>
@@ -104,7 +112,8 @@
     </ComponentGroup>
 
     <!-- Off by default (Level above INSTALLLEVEL 1); DESKTOP=1 turns it on. -->
-    <Feature Id="Desktop" Title="scribe desktop app" Level="1000">
+    <Feature Id="Desktop" Title="scribe desktop app" Level="1000" AllowAdvertise="no"
+             Description="A window and a tray icon over scribed, and scribe:// links. Needs the WebView2 Runtime. Not code signed yet: Windows may warn when it starts.">
       <Level Value="1" Condition="DESKTOP=1" />
       <ComponentGroupRef Id="DesktopApp" />
     </Feature>
@@ -118,6 +127,40 @@
       <RegistrySearch Root="HKCU" Key="Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
                       Name="pv" Type="raw" />
     </Property>
+    <!-- The dialogs: WixUI_FeatureTree's flow without its licence page (scribe is MIT OR Apache-2.0,
+         nothing to accept). Maintenance (Settings > Apps > Modify): Change goes to the feature tree,
+         where the desktop app can be removed on its own; Remove takes everything away. -->
+    <UI Id="ScribeUI">
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Tahoma" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Tahoma" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="WixUI_Font_Normal" />
+      <Property Id="WixUI_Mode" Value="FeatureTree" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <DialogRef Id="PrepareDlg" />
+      <DialogRef Id="ProgressDlg" />
+      <DialogRef Id="ResumeDlg" />
+      <DialogRef Id="UserExit" />
+      <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="CustomizeDlg" Condition="NOT Installed" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH" />
+      <Publish Dialog="CustomizeDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="1" Condition="Installed" />
+      <Publish Dialog="CustomizeDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" Condition="NOT Installed" />
+      <Publish Dialog="CustomizeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="CustomizeDlg" Order="1" Condition="NOT Installed OR WixUI_InstallMode = &quot;Change&quot;" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT PATCH" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="3" Condition="Installed AND PATCH" />
+      <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="ChangeButton" Event="NewDialog" Value="CustomizeDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="RemoveButton" Event="NewDialog" Value="VerifyReadyDlg" />
+      <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg" />
+    </UI>
+    <UIRef Id="WixUI_Common" />
+
     <CustomAction Id="NoWebView2"
                   Error="The scribe desktop app needs the Microsoft Edge WebView2 Runtime, which is not installed. Get the Evergreen Runtime from https://developer.microsoft.com/microsoft-edge/webview2/ and run this installer again (or install without the desktop app)." />
 <?endif?>
@@ -148,8 +191,12 @@
               Condition="(&amp;Desktop=3) AND (NOT WEBVIEW2MACHINE OR WEBVIEW2MACHINE=&quot;0.0.0.0&quot;) AND (NOT WEBVIEW2USER OR WEBVIEW2USER=&quot;0.0.0.0&quot;)" />
 <?endif?>
       <Custom Action="RemoveService" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot;" />
-      <Custom Action="InstallServiceRollback" Before="InstallService" Condition="NOT REMOVE~=&quot;ALL&quot;" />
-      <Custom Action="InstallService" Before="InstallFinalize" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <!-- Only when this product is not installed yet: a first install, or a major upgrade (the old
+           product's RemoveService has run). Change (Modify: adding or removing the desktop app)
+           and Repair keep the service: install-service.ps1 would fail on the existing service,
+           and its rollback would then delete it. -->
+      <Custom Action="InstallServiceRollback" Before="InstallService" Condition="NOT Installed AND NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="InstallService" Before="InstallFinalize" Condition="NOT Installed AND NOT REMOVE~=&quot;ALL&quot;" />
     </InstallExecuteSequence>
   </Package>
 </Wix>
