@@ -80,6 +80,11 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 
 ### Fixed
+- UI tests workflow: the Linux desktop job installs WebKitWebDriver as `webkitgtk-webdriver`;
+  `ubuntu-latest` is now Ubuntu 26.04, which has no `webkit2gtk-driver` package.
+- UI tests workflow: when the Windows smoke test fails, `ui/tests/smoke/diagnose-windows.ps1` starts the
+  app with WebView2's debugging port and `msedgedriver` with a verbose log, and uploads what it finds
+  (artifact `smoke-diagnostics-windows`).
 - `sign-local.sh`: the `.deb` and `.rpm` of a pre-release are named with `-` instead of `~`
   (`scribe_0.4.0-rc.1_amd64.deb`), because GitHub turns `~` in asset names into `.` and the files
   no longer matched `SHA256SUMS`; a rerun removes the signed files an earlier run put on the draft,
