@@ -62,6 +62,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- Conventions skill: the desktop smoke test's fixes (the socket as one argument, the main window made
+  in `setup` so debug builds on Windows pass `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` to both web
+  views, the pages saved on a failure).
 - readme: the interfaces section shows the real interfaces instead of mockups: the desktop app's
   Hosts page, tray popover and kperf page (from the visual tests' screenshots) and the Hosts screen
   of `scribe tui` (its expected screen).
