@@ -20,7 +20,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   target as `scribe-desktop-<version>-<target>` archives, attests them and puts the app into the
   MSI; `sign-local.sh` builds and signs the desktop packages and the `.pkg` choice; the dry run and
   Release check install the desktop packages in clean Ubuntu and Fedora containers
-  (`scripts/ci/desktop-package-check.sh`) and the `.pkg` with and without the app.
+  (`scripts/ci/desktop-package-check.sh`) and the `.pkg` with and without the app (Release dry run
+  `50854076543` green).
 - User guides: [the terminal UI](docs/tui.md), [the desktop app](docs/desktop.md) and
   [checking a download](docs/check-a-download.md).
 - UI tests for the desktop app (phase 16 step 7): Playwright drives the built front end in

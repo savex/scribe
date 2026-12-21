@@ -2,7 +2,7 @@
 
 **Status:** Draft (2026-12-14), plan phase 16, **steps 1–3 done 2026-12-17** (`crates/ui-core` with the API
 additions of 2.5, `scribe tui`, and elevation for control calls), **step 4 done 2026-12-18** (the desktop
-skeleton: `crates/ui-desktop`, `ui/src-tauri/`, `ui/src/`), **steps 5b and 5c code done 2026-12-20** (live view tiers A and B), **step 6 code done 2026-12-20** (the kperf page and the column sets), **step 7 code done 2026-12-20** (Playwright, the `tauri-driver` smoke test, `cargo deny` / `npm audit` in the UI tests workflow), **step 8 code done 2026-12-21** (packages, the Release workflow, user docs; the Release dry run waits for a push); live-view additions from htop, atop and nettop
+skeleton: `crates/ui-desktop`, `ui/src-tauri/`, `ui/src/`), **steps 5b and 5c code done 2026-12-20** (live view tiers A and B), **step 6 code done 2026-12-20** (the kperf page and the column sets), **step 7 code done 2026-12-20** (Playwright, the `tauri-driver` smoke test, `cargo deny` / `npm audit` in the UI tests workflow), **step 8 code done 2026-12-21** (packages, the Release workflow, user docs; Release dry run `50854076543` green); live-view additions from htop, atop and nettop
 added 2026-12-18 (2.6, steps 5b and 5c); gaps in section 8's notes. Every value here is **Proposed** until the phase
 starts; the choices in section 10 were decided on 2026-12-14 (the recommendations were accepted). Supersedes the short notes in
 [specs.md](specs.md) 6.4 and the *UI (after M3)* paragraph of the plan.
@@ -593,8 +593,12 @@ Checked 2026-12-21: `sign-local.sh --from … --test-keys` on the Mac with the r
 both Mac targets (the `.pkg` with `Scribe.app`, both desktop packages signed); on the Windows PC, `windows.sh check-all` green and the MSI built
 with `-Desktop` (a stand-in exe: no Node there) and without it, its tables as intended (feature level
 1000 raised by `DESKTOP=1`, the HKLM handler, the WebView2 stop after `CostFinalize`, the shortcut).
-Not checked yet: the Release dry run (after a push), installing the `.pkg` with the app
-(`pkg-check.sh --desktop` runs on the dry run's macOS runner) and installing the MSI with the app. Screenshots for the docs come from the UI
+Release dry run `50854076543` (2026-12-21, `1136567`) green: the app built for all four targets,
+the MSI with the desktop feature, `sign-local.sh --test-keys` with the desktop packages and
+`Scribe.app`, the `.pkg` installed, upgraded and removed with the app and installed without it
+(`pkg-check.sh --desktop`), and both desktop packages in clean `ubuntu:26.04` and `fedora:44`
+containers. Not checked yet: installing the MSI with the app, the desktop hand checks and a release
+signed with the real keys. Screenshots for the docs come from the UI
 tests (`ui/tests/visual/screens/`).
 
 ## 9. Risks
