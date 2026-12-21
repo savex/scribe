@@ -150,7 +150,15 @@ jobs:
         env:
           APP: ${{ github.workspace }}/ui/src-tauri/target/debug/scribe-desktop
           MOCK_API: ${{ github.workspace }}/target/debug/scribe-mock-api
+          SMOKE_OUT: ${{ runner.temp }}/smoke-page
         run: xvfb-run -a node tests/smoke/desktop.ts
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: failure()
+        with:
+          name: smoke-page-linux
+          path: ${{ runner.temp }}/smoke-page
+          if-no-files-found: ignore
 
   desktop-windows:
     name: Desktop app (Tauri, Windows; smoke test)
@@ -203,6 +211,7 @@ jobs:
         env:
           APP: ${{ github.workspace }}\ui\src-tauri\target\debug\scribe-desktop.exe
           MOCK_API: ${{ github.workspace }}\target\debug\scribe-mock-api.exe
+          SMOKE_OUT: ${{ runner.temp }}\smoke-diag\page
         run: node tests/smoke/desktop.ts
 
       # Whether the app opens WebView2's DevTools endpoint on its own, and msedgedriver's verbose log.

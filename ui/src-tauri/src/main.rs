@@ -168,6 +168,21 @@ fn socket() -> PathBuf {
         )
 }
 
+/// WebView2's browser arguments for both web views (Windows; ignored elsewhere). wry always sets
+/// them in code, and WebView2 then ignores `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, which is how
+/// `msedgedriver` asks for its DevTools port: debug builds (the smoke test's) add that variable to
+/// wry's defaults. Both web views share one WebView2 environment, so they must get the same value.
+/// Release builds keep wry's defaults.
+fn browser_args() -> Option<String> {
+    if !cfg!(all(windows, debug_assertions)) {
+        return None;
+    }
+    let extra = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").ok()?;
+    let extra = extra.trim();
+    (!extra.is_empty())
+        .then(|| format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {extra}"))
+}
+
 /// The tray icon for a state of [`scribe_ui_desktop::scribe_ui_core::view::Tray`].
 fn tray_icon(state: &str) -> Option<Image<'static>> {
     let bytes: &'static [u8] = match state {
@@ -285,6 +300,23 @@ fn main() {
                 .map(|d| d.join(prefs::FILE));
             let settings = prefs_path.as_deref().map(prefs::load).unwrap_or_default();
 
+            // The window, from tauri.conf.json (`create: false` there), made here so it gets the
+            // same browser arguments as the popover.
+            let args = browser_args();
+            let config = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|w| w.label == MAIN)
+                .cloned()
+                .ok_or("tauri.conf.json has no main window")?;
+            let mut window = WebviewWindowBuilder::from_config(app, &config)?;
+            if let Some(args) = &args {
+                window = window.additional_browser_args(args);
+            }
+            window.build()?;
+
             // The tray icon: a click shows the popover, the menu opens the window or quits.
             let open = MenuItemBuilder::with_id("open", "Open scribe").build(app)?;
             let quit = MenuItemBuilder::with_id("quit", "Quit scribe").build(app)?;
@@ -315,7 +347,7 @@ fn main() {
             tray.build(app)?;
 
             // The popover: hidden until the icon is clicked, hidden again when it loses focus.
-            let popover =
+            let mut popover =
                 WebviewWindowBuilder::new(app, POPOVER, WebviewUrl::App("tray.html".into()))
                     .title("scribe")
                     .inner_size(POPOVER_SIZE.0, POPOVER_SIZE.1)
@@ -326,8 +358,11 @@ fn main() {
                     // A tray click doesn't make the app active on macOS: without this the
                     // first click on the popover only focuses it.
                     .accept_first_mouse(true)
-                    .visible(false)
-                    .build()?;
+                    .visible(false);
+            if let Some(args) = &args {
+                popover = popover.additional_browser_args(args);
+            }
+            let popover = popover.build()?;
             let hide = popover.clone();
             popover.on_window_event(move |event| {
                 if let WindowEvent::Focused(false) = event {

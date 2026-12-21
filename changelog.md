@@ -85,6 +85,12 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 - UI tests workflow: when the Windows smoke test fails, `ui/tests/smoke/diagnose-windows.ps1` starts the
   app with WebView2's debugging port and `msedgedriver` with a verbose log, and uploads what it finds
   (artifact `smoke-diagnostics-windows`).
+- Desktop smoke test on Windows: the socket goes to the app as one argument (`--socket=<path>`;
+  `msedgedriver` turns each argument into a `--` switch and reorders them), and debug builds of the
+  app add `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` to wry's browser arguments for both web views (wry
+  sets them in code, so WebView2 never opened `msedgedriver`'s DevTools port); the main window is
+  made in code from `tauri.conf.json` for that. On a failure the smoke test saves a screenshot and
+  the page source (artifacts `smoke-page-linux`, `smoke-diagnostics-windows`).
 - `sign-local.sh`: the `.deb` and `.rpm` of a pre-release are named with `-` instead of `~`
   (`scribe_0.4.0-rc.1_amd64.deb`), because GitHub turns `~` in asset names into `.` and the files
   no longer matched `SHA256SUMS`; a rerun removes the signed files an earlier run put on the draft,

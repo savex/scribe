@@ -5,9 +5,11 @@
 // no WebDriver for its web view, so there the app is checked by hand.
 //
 //   APP=<scribe-desktop> MOCK_API=<scribe-mock-api> [TAURI_DRIVER=tauri-driver]
-//   [NATIVE_DRIVER=<msedgedriver.exe>] node tests/smoke/desktop.ts
+//   [NATIVE_DRIVER=<msedgedriver.exe>] [SMOKE_OUT=<dir>] node tests/smoke/desktop.ts
+//
+// On a failure it writes the page (screenshot.png, page.html) to SMOKE_OUT, if set.
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -75,7 +77,8 @@ async function main() {
 
   const session = await until("a session", () =>
     wd("POST", "/session", {
-      capabilities: { alwaysMatch: { "tauri:options": { application: APP, args: ["--socket", socket] } } },
+      // One argument: msedgedriver treats each as a Chromium switch (adds "--", reorders them).
+      capabilities: { alwaysMatch: { "tauri:options": { application: APP, args: [`--socket=${socket}`] } } },
     }),
   );
   const id: string = session.sessionId;
@@ -96,10 +99,13 @@ async function main() {
     await wd("POST", s(`/element/${hostsTab}/click`), {});
 
     // Shows hosts: the mock's host rows.
+    let seen: string[] = [];
     await until("host rows", async () => {
       const rows = await find('section[aria-label="Hosts"] tbody tr');
-      const names = await Promise.all(rows.map(text));
-      return names.some((n) => n.includes("api.example.com")) && names;
+      seen = await Promise.all(rows.map(text));
+      return seen.some((n) => n.includes("api.example.com")) && seen;
+    }).catch((e) => {
+      throw new Error(`${e instanceof Error ? e.message : e} (last rows: ${JSON.stringify(seen.slice(0, 5))})`);
     });
 
     // Applies a view switch: d (per second), Enter applies it now.
@@ -114,9 +120,22 @@ async function main() {
       return heads.some((h) => h.startsWith("Conns/s")) && heads;
     });
     console.log("desktop smoke: opened, hosts listed, per-second switch applied");
+  } catch (e) {
+    await dump(s).catch((d) => console.error(`desktop smoke: the page was not saved: ${d}`));
+    throw e;
   } finally {
     await wd("DELETE", s("")).catch(() => {});
   }
+}
+
+/** Saves what the app shows (screenshot, page source) to SMOKE_OUT. */
+async function dump(s: (p: string) => string) {
+  const out = process.env.SMOKE_OUT;
+  if (!out) return;
+  mkdirSync(out, { recursive: true });
+  writeFileSync(join(out, "screenshot.png"), Buffer.from(await wd("GET", s("/screenshot")), "base64"));
+  writeFileSync(join(out, "page.html"), await wd("GET", s("/source")));
+  console.error(`desktop smoke: the page is in ${out}`);
 }
 
 main()
