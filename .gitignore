@@ -53,3 +53,6 @@ fuzz/coverage/
 
 # Local working notes (not shared)
 /workfiles/notes/
+# Playwright's run output (screenshots it keeps are in ui/tests/visual/screens/)
+ui/test-results/
+ui/playwright-report/

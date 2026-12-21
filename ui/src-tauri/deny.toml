@@ -1,0 +1,51 @@
+# Supply-chain checks for the desktop app's own workspace (phase 16 step 7, security review
+# 2026-12-18), run by the UI tests workflow:
+#   cargo deny --manifest-path ui/src-tauri/Cargo.toml --locked check
+# The main workspace's deny.toml, plus the exceptions Tauri's tree needs: each named crate, no
+# license allowed in general. MPL-2.0 is file-level copyleft (the crates are used unmodified, their
+# source is public); CC0-1.0 is a public-domain dedication.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+# A finding we accept goes here with its id and the reason.
+ignore = []
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+# MPL-2.0: Tauri's HTML handling (tauri-utils → dom_query → selectors, cssparser) and dirs
+# (option-ext, through the autostart plugin's auto-launch). CC0-1.0: tiny-keccak (const-random,
+# through the deep-link plugin's rust-ini).
+exceptions = [
+    { crate = "cssparser", allow = ["MPL-2.0"] },
+    { crate = "cssparser-macros", allow = ["MPL-2.0"] },
+    { crate = "dtoa-short", allow = ["MPL-2.0"] },
+    { crate = "option-ext", allow = ["MPL-2.0"] },
+    { crate = "selectors", allow = ["MPL-2.0"] },
+    { crate = "tiny-keccak", allow = ["CC0-1.0"] },
+]
+
+# The workspace crates (MIT OR Apache-2.0) are not published.
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

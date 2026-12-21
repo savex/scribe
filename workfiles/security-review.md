@@ -65,8 +65,8 @@ Not applicable: option 9B (pcap + `libproc`) was chosen; the requirements stay f
 2. `storage.encrypt` (phase 13).
 3. UI security (phase 16): elevation done and reviewed (step 3, below); the desktop app's capabilities and CSP reviewed 2026-12-18 (step 4, below); the tray, `scribe://` links with a navigation guard and start at login reviewed 2026-12-19 (step 5, below).
 4. ~~Fuzzing~~ done: Fuzz run `49421848556` (2026-12-14, commit `9d13a15`): 30 min per target, no crashes; TLS ClientHello 256 M inputs, HTTP request 196 M, DNS message 145 M, QUIC Initial 138 M (735 M in all). Six more runs one after another on 2026-12-19 (commit `c913c08`, runs `50423751386`, `50427432952`, `50430736037`, `50433905196`, `50436975536`, `50439962226`), all clean: 3,695 M inputs (HTTP request 1,308 M, TLS ClientHello 1,244 M, DNS message 622 M, QUIC Initial 521 M); with the first, 7 clean runs in a row, the release criterion of NFR-11. Before each release, as the plan says.
-5. The desktop app's own dependencies (`ui/src-tauri/Cargo.lock`, `ui/package-lock.json`) are outside the main
-   workspace's `cargo deny`: a `cargo deny` and `npm audit` step in the UI tests workflow (phase 16 step 7).
+5. ~~The desktop app's own dependencies~~ covered 2026-12-20 (phase 16 step 7): `cargo deny` on
+   `ui/src-tauri/` with `ui/src-tauri/deny.toml` and `npm audit` in the UI tests workflow.
 
 ## Elevation for control calls (phase 16 step 3)
 
@@ -108,7 +108,7 @@ Design: [ui-spec.md](ui-spec.md) 2.4 and 4.
 | Navigation away from the app | **Met for step 4, guard in step 5.** The front end has no links or forms, and a page from any other origin would get no IPC (the capability names no `remote` URLs). Step 5 added the `on_navigation` guard (below) | — |
 | Export written as the user | Met: the dialog's path, written by the app with mode `0600` on a new file (`write_private`, as `scribe export`). **Accepted:** an existing file chosen in the dialog is truncated and keeps its own mode; the user picked it in the save dialog | `scribe-ui-core` `action::export` |
 | Settings file | Met: `view.json` in the app's config folder holds only view settings (refresh, sort, filter, window, names, freeze), read through `ViewSettings::checked`; no secrets or socket paths | `crates/ui-desktop/src/prefs.rs` |
-| Dependencies | Tauri 2.13 and its dialog plugin in their own workspace and `Cargo.lock` (`ui/src-tauri/`); the main workspace's `cargo deny` doesn't cover them yet: **open**, add a `cargo deny` / `npm audit` step to the UI tests workflow (step 7) | `ui/src-tauri/Cargo.lock`, `ui/package-lock.json` |
+| Dependencies | Tauri 2.13 and its dialog plugin in their own workspace and `Cargo.lock` (`ui/src-tauri/`); **Met (step 7, 2026-12-20):** the UI tests workflow runs `cargo deny --manifest-path ui/src-tauri/Cargo.toml --locked check` (its own `deny.toml`: the main policy plus per-crate exceptions, MPL-2.0 for five crates of Tauri's HTML handling and dirs, CC0-1.0 for tiny-keccak) and `npm audit` (any finding fails); both clean on 2026-12-20 | `ui/src-tauri/Cargo.lock`, `ui/package-lock.json` |
 
 ## Desktop app, step 5: tray, links, start at login (phase 16)
 

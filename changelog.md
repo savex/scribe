@@ -11,6 +11,13 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- UI tests for the desktop app (phase 16 step 7): Playwright drives the built front end in
+  Chromium with the app mocked from the view models `scribe-ui-core` makes (switch mode, acknowledge
+  an alert, confirm marked rows, search, filter, sort, the kperf page, column sets) and keeps
+  screenshots of the main pages light and dark, at the smallest window and of the tray popover; a
+  smoke test starts the built app against `scribe-mock-api` through `tauri-driver` on Linux and
+  Windows. The UI tests workflow now also runs `npm audit` and `cargo deny` on the desktop app's own
+  dependencies (`ui/src-tauri/deny.toml`).
 - kperf page in `scribe tui` and the desktop app (phase 16 step 6): the summary and the eight
   sections with their modes, the selected one's live view beside them (counters, or each series
   with a trend line), the captures with the running one's time left; `c` captures the selected
@@ -55,6 +62,11 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- readme: the status table and the interfaces section say what is done (kperf, `scribe tui` and the
+  desktop app in progress, the soak test, the first signed release) instead of *planned*.
+- Conventions skill: the UI tests of phase 16 step 7 (the UI tests workflow's jobs, `npm audit`,
+  `cargo deny` with `ui/src-tauri/deny.toml`, the smoke test, the Playwright screenshots folder, the
+  flows' view-model fixtures, `replay::Daemon` filtering host pages).
 - Conventions skill: the live view's tier B values (step 5c: `g` group switch, `DOMAIN_LIMIT`,
   `TREE_HOSTS`, `psl`, program trees showing hosts' totals).
 - Phase 14 done: the real-time 24 h soak on the Linux PC met NFR-5 (50 new flows/s, 4.32 M flows,

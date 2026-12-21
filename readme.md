@@ -201,13 +201,14 @@ query = "redact_values"
 Every setting is explained in [docs/configuration.md](docs/configuration.md), with all defaults in
 [config/scribe.toml](config/scribe.toml).
 
-## Planned interfaces
+## User interfaces
 
-Today scribe is used from the command line. Two interfaces are planned on top of the same
-local API (plan phase 16, [ui-spec.md](workfiles/ui-spec.md)), the terminal UI first. Both draw from one
-shared Rust crate, so they behave the same. They are read-only for members of the `scribe` group;
-a change asks the system for an administrator (polkit on Linux, Authorization Services on macOS,
-UAC on Windows). Below are clickable mockups with made-up data, not working apps yet.
+Besides the command line, scribe has two interfaces on the same local API (plan phase 16,
+[ui-spec.md](workfiles/ui-spec.md)): `scribe tui` in the terminal, and a desktop and tray app that is
+built and tested but not packaged yet. Both draw from one shared Rust crate, so they behave the
+same. They are read-only for members of the `scribe` group; a change asks the system for an
+administrator (polkit on Linux, Authorization Services on macOS, UAC on Windows). The pictures
+below are the clickable mockups the interfaces were built from, with made-up data.
 
 **Desktop and tray app** (Tauri 2 with Svelte 5; [mockup](workfiles/ui_mockup/tauri.html)): a five-line summary
 at the top, one page per module, and switches such as mode that apply after a 3-second countdown
@@ -215,7 +216,7 @@ in the status bar. Changes ask for an administrator's password.
 
 ![Desktop app mockup: host list with the summary, a mode change counting down and the key line](docs/images/mockup-desktop.png)
 
-**Terminal UI** (`scribe tui`, planned; [mockup](workfiles/ui_mockup/tui.html)): the same layout
+**Terminal UI** (`scribe tui`; [mockup](workfiles/ui_mockup/tui.html)): the same layout
 for servers over SSH, with a `top`-style summary and a HIEW-style key line.
 
 Both have the same live-view keys, after htop, atop and nettop: `d` shows connections and bytes
@@ -261,11 +262,11 @@ The [docs](docs/README.md) folder has guides in plain language:
 | Alert outputs (notifications, log, webhook), threat-list downloads, OS key stores | Done |
 | Native sensors for Linux (eBPF) and Windows (ETW); macOS keeps packet capture with the socket table | Done |
 | PostgreSQL: a central history and a shared state store | Done |
-| Installers: `.deb`, `.rpm`, MSI, macOS `.pkg`; signed releases | Done (first published with the next release) |
+| Installers: `.deb`, `.rpm`, MSI, macOS `.pkg`; signed releases | Done (first signed release `v0.4.0-rc.1`, 2026-12-19) |
 | Encrypted DNS detection module | Done |
-| Hardening: load tests, fuzzing, security review | Mostly done: under 2 % of one core at 50 new connections/s on macOS and Linux, about 13–14 % at 1,000/s, about 31 MiB of memory at most; 735 million fuzz inputs without a crash; review against the security design done. A 24-hour soak test is running |
-| Kernel metrics module (`kperf`) | Planned (phase 15) |
-| Terminal UI and desktop app | Planned (phase 16, terminal UI first) |
+| Hardening: load tests, fuzzing, security review | Mostly done: under 2 % of one core at 50 new connections/s on macOS and Linux, about 13–14 % at 1,000/s, about 31 MiB of memory at most; 735 million fuzz inputs without a crash; review against the security design done; a 24-hour soak test on Linux met the targets (2026-12-20) |
+| Kernel metrics module (`kperf`) | Done (2026-12-18; feature `kperf`, not built by default yet) |
+| Terminal UI and desktop app | In progress (phase 16): `scribe tui` and the desktop app have every page, the live view, the kperf page and elevation for changes; tested with view models, browser flows and screenshots, and a smoke test of the built app. Still to come: desktop packages and user docs |
 
 Details: [workfiles/status.md](workfiles/status.md), [workfiles/plan.md](workfiles/plan.md),
 [load tests](workfiles/load-test.md) and the [security review](workfiles/security-review.md).

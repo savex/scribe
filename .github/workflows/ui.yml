@@ -1,18 +1,27 @@
-# Manual: the desktop app (ui-spec 4, 7; test-approach section 4). The front end's checks and
-# Vitest run here only, never in Tests; the Tauri crate (ui/src-tauri, a workspace of its own with
-# its own minimum Rust) is built and linted here, so the main workspace never needs WebKitGTK or
-# Node. Playwright and tauri-driver come with phase 16 step 7.
+# Manual: the desktop app (ui-spec 4, 7; test-approach section 4). The front end's checks, Vitest
+# and Playwright run here only, never in Tests; the Tauri crate (ui/src-tauri, a workspace of its
+# own with its own minimum Rust) is built, linted and checked by cargo deny here, so the main
+# workspace never needs WebKitGTK or Node. The built app's smoke test (tauri-driver against
+# scribe-mock-api) runs on Linux and Windows; macOS is checked by hand (no WebDriver for WKWebView).
 name: UI tests
 
 on:
   workflow_dispatch:
+    inputs:
+      update-screenshots:
+        description: "Write the Linux screenshots (tests/visual/screens/linux) instead of checking them, and upload them"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+env:
+  TAURI_DRIVER_VERSION: 2.2.0
+
 jobs:
   front-end:
-    name: Front end (svelte-check, Vitest, build)
+    name: Front end (svelte-check, Vitest, Playwright, npm audit)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -29,7 +38,11 @@ jobs:
       - name: Install
         run: npm ci
 
-      - name: Type check (svelte-check)
+      # Advisories in the front end's packages (security review 2026-12-18): any finding fails.
+      - name: Dependencies (npm audit)
+        run: npm audit
+
+      - name: Type check (svelte-check, Playwright's files)
         run: npm run check
 
       - name: Component tests (Vitest)
@@ -38,34 +51,52 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Screen flows and screenshots (Playwright, mock API)
+      - name: Browser (Playwright's Chromium)
+        run: npx playwright install --with-deps chromium
+
+      - name: Screen flows and screenshots (Playwright)
+        id: playwright
+        env:
+          UPDATE: ${{ inputs.update-screenshots }}
         run: |
-          if ! find tests/e2e tests/visual -name '*.spec.ts' | grep -q .; then
-            echo "::notice::No Playwright tests yet (phase 16 step 7)."
-            exit 0
+          if [[ $UPDATE != true && ! -d tests/visual/screens/linux ]]; then
+            echo "::warning::No Linux screenshots in tests/visual/screens/linux yet: written now (artifact screenshots-linux); commit them so later runs check them."
+            UPDATE=true
           fi
-          npx playwright install --with-deps chromium
-          npx playwright test tests/e2e tests/visual
+          echo "wrote=$UPDATE" >> "$GITHUB_OUTPUT"
+          if [[ $UPDATE == true ]]; then
+            npx playwright test --update-snapshots
+          else
+            npx playwright test
+          fi
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        if: steps.playwright.outputs.wrote == 'true'
+        with:
+          name: screenshots-linux
+          path: ui/tests/visual/screens/linux
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: failure()
         with:
           name: playwright-report
-          path: ui/playwright-report
+          path: |
+            ui/playwright-report
+            ui/test-results
           if-no-files-found: ignore
 
   desktop:
-    name: Desktop app (Tauri, Linux)
+    name: Desktop app (Tauri, Linux; cargo deny, smoke test)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - name: WebKitGTK, the tray (AppIndicator) and the Tauri build dependencies
+      - name: WebKitGTK, its WebDriver, the tray (AppIndicator), Xvfb and the Tauri build dependencies
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends \
             libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev libssl-dev \
-            libayatana-appindicator3-dev
+            libayatana-appindicator3-dev webkit2gtk-driver xvfb
 
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
@@ -74,7 +105,18 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: ui/src-tauri -> target
+          workspaces: |
+            ui/src-tauri -> target
+            . -> target
+
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-deny
+
+      # The app's own workspace and Cargo.lock: RustSec advisories, licenses (ui/src-tauri/deny.toml),
+      # bans, sources (security review 2026-12-18).
+      - name: Dependencies (cargo deny)
+        run: cargo deny --manifest-path ui/src-tauri/Cargo.toml --locked check
 
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
@@ -97,3 +139,68 @@ jobs:
       - name: "Build the app (no installer: packaging is phase 16 step 8)"
         working-directory: ui
         run: npx tauri build --debug --no-bundle
+
+      - name: The mock API and tauri-driver
+        run: |
+          cargo build --locked -p scribe-test-support --features mock-api --bin scribe-mock-api
+          cargo install --locked tauri-driver --version "$TAURI_DRIVER_VERSION"
+
+      - name: Smoke test (tauri-driver, scribe-mock-api)
+        working-directory: ui
+        env:
+          APP: ${{ github.workspace }}/ui/src-tauri/target/debug/scribe-desktop
+          MOCK_API: ${{ github.workspace }}/target/debug/scribe-mock-api
+        run: xvfb-run -a node tests/smoke/desktop.ts
+
+  desktop-windows:
+    name: Desktop app (Tauri, Windows; smoke test)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            ui/src-tauri -> target
+            . -> target
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Front end and the app
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+          npx tauri build --debug --no-bundle
+
+      - name: The mock API and tauri-driver
+        run: |
+          cargo build --locked -p scribe-test-support --features mock-api --bin scribe-mock-api
+          cargo install --locked tauri-driver --version "$env:TAURI_DRIVER_VERSION"
+
+      # msedgedriver must match the WebView2 runtime the app runs in; it comes from Microsoft.
+      - name: msedgedriver for the installed WebView2
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $version = (Get-ItemProperty $key).pv
+          Write-Host "WebView2 $version"
+          $zip = Join-Path $env:RUNNER_TEMP 'edgedriver.zip'
+          Invoke-WebRequest "https://msedgedriver.microsoft.com/$version/edgedriver_win64.zip" -OutFile $zip
+          Expand-Archive $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'edgedriver')
+          "NATIVE_DRIVER=$(Join-Path $env:RUNNER_TEMP 'edgedriver\msedgedriver.exe')" >> $env:GITHUB_ENV
+
+      - name: Smoke test (tauri-driver, scribe-mock-api)
+        working-directory: ui
+        env:
+          APP: ${{ github.workspace }}\ui\src-tauri\target\debug\scribe-desktop.exe
+          MOCK_API: ${{ github.workspace }}\target\debug\scribe-mock-api.exe
+        run: node tests/smoke/desktop.ts

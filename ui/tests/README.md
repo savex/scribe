@@ -5,12 +5,27 @@ The UI talks to `scribed` only through the local API, so every UI test runs agai
 
 | Folder | Tool | Contents |
 |---|---|---|
-| `components/` | Vitest + Testing Library | Host table, counters, mode switch, alert list; empty / loading / error states |
-| `e2e/` | Playwright against the mock API | Switch mode, add host to list from an alert, acknowledge alert, filter and search |
-| `visual/` | Playwright screenshots | Light / dark, narrow window, long host names |
+| `components/` | Vitest + Testing Library | Host table, counters, mode switch, alert list, live view, trees, kperf page; empty / loading / error states |
+| `e2e/` | Playwright, Chromium | The built pages with the Tauri IPC mocked from the view-model fixtures (`e2e/app.ts`): switch mode, acknowledge an alert and add its host to the baseline, the confirmation of marked rows, search, filter, clicks and sort headers, the kperf page, column sets; each key or click must reach the app as its command |
+| `visual/` | Playwright screenshots | The main pages light and dark, the smallest window (900 × 600), long host names, the tray popover; kept per platform in `visual/screens/<platform>/` |
+| `smoke/` | `tauri-driver` (plain WebDriver) | The built app against `scribe-mock-api`: it opens, lists the hosts, applies a view switch (Linux and Windows in the UI tests workflow; macOS by hand) |
 | `mocks/api-scenarios/` | JSON | What the mock API returns for each scenario below |
+| `mocks/view-models/` | JSON | Desktop screens `scribe-ui-core` makes from the scenarios (generated, see below) |
 
-Desktop smoke test (`tauri-driver`) runs on Linux and Windows only; on macOS it is manual.
+```bash
+npm test                                          # Vitest
+npm run e2e                                       # Playwright: flows and screenshots (builds dist/ first)
+npx playwright test tests/visual --update-snapshots   # after a deliberate change to how a page looks
+```
+
+Screenshots differ between systems (fonts), so each platform keeps its own; the UI tests workflow
+checks the `linux` ones. When they are missing, the workflow writes them and uploads them as the
+artifact `screenshots-linux` (also with the *update-screenshots* input): commit that folder. The
+smoke test needs the built app and mock, `tauri-driver` and, on Windows, the `msedgedriver` of the
+installed WebView2: `APP=… MOCK_API=… node tests/smoke/desktop.ts`.
+
+View-model fixtures are written by `SCRIBE_WRITE_VIEW_MODELS=1 cargo nextest run -p
+scribe-ui-desktop fixture` and checked by the same test; never edit them by hand.
 
 ## Mock API scenarios
 

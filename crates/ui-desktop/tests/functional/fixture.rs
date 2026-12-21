@@ -9,11 +9,14 @@ use scribe_core::Clock;
 use scribe_test_support::mock_api::Scenario;
 use scribe_test_support::FakeClock;
 use scribe_ui_core::access::Access;
+use scribe_ui_core::action::{Action, Effect, Outcome};
 use scribe_ui_core::data::Event;
+use scribe_ui_core::driver::Request;
 use scribe_ui_core::replay::Daemon;
 use scribe_ui_core::settings::ViewSettings;
 use scribe_ui_core::ui::{Flavor, Key, Page, Ui};
 use scribe_ui_core::view::PageView;
+use scribe_ui_core::Message;
 
 use crate::repo;
 
@@ -22,7 +25,7 @@ const SCENARIO_NOW: u64 = 1_700_038_800;
 
 /// Each fixture: its file, its scenario, and what is done after connecting.
 #[allow(clippy::type_complexity)]
-const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 20] = [
+const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 25] = [
     // The screen the app starts on.
     ("typical", "typical", |_, _, _| {}),
     ("hosts", "typical", |ui, d, _| go(ui, d, Page::Hosts)),
@@ -141,7 +144,63 @@ const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 20] = [
         let reads = ui.key(Key::Right);
         d.serve(ui, reads, clock.now());
     }),
+    // The Playwright flows (phase 16 step 7): each state a flow passes through. `m` counting
+    // down on Hosts; a search being typed, then applied; the `new` filter applied; the first
+    // alert acknowledged (the driver's answer to `AckAlert` given as it would come).
+    ("hosts-countdown", "typical", |ui, d, clock| {
+        go(ui, d, Page::Hosts);
+        keys(ui, d, clock, &[Key::Char('m')]);
+    }),
+    ("hosts-search", "typical", |ui, d, clock| {
+        go(ui, d, Page::Hosts);
+        keys(
+            ui,
+            d,
+            clock,
+            &[Key::Char('/'), Key::Char('d'), Key::Char('o')],
+        );
+    }),
+    ("hosts-searched", "typical", |ui, d, clock| {
+        go(ui, d, Page::Hosts);
+        keys(
+            ui,
+            d,
+            clock,
+            &[Key::Char('/'), Key::Char('d'), Key::Char('o'), Key::Enter],
+        );
+    }),
+    ("hosts-filter-new", "typical", |ui, d, clock| {
+        go(ui, d, Page::Hosts);
+        keys(ui, d, clock, &[Key::Char('f'), Key::Enter]);
+    }),
+    ("alerts-acked", "typical", |ui, d, clock| {
+        go(ui, d, Page::Alerts);
+        let asked = ui.key(Key::Char('a'));
+        let id = asked
+            .iter()
+            .find_map(|r| match r {
+                Request::Act(Action::Acknowledge { id }) => Some(*id),
+                _ => None,
+            })
+            .expect("a asks AckAlert");
+        let reads = ui.event(Event::Done(Box::new(Outcome {
+            message: Message::ok(format!("acknowledged alert {id} (AckAlert, audited)")),
+            effect: Effect {
+                acknowledged: Some(id),
+                ..Default::default()
+            },
+        })));
+        d.serve(ui, reads, clock.now());
+    }),
 ];
+
+/// Presses `keys` in turn, answering the reads each asks for.
+fn keys(ui: &mut Ui, d: &Daemon, clock: &FakeClock, keys: &[Key]) {
+    for key in keys {
+        let reads = ui.key(*key);
+        d.serve(ui, reads, clock.now());
+    }
+}
 
 /// `steps` refreshes two seconds apart with made-up traffic (`Scenario::step`); returns the
 /// daemon as it ends.

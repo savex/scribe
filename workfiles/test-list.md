@@ -411,5 +411,5 @@ These stages keep their own time budgets (test approach section 11) and never bl
 | End-to-end | `tests/e2e/` on installed packages | 1–2 days with the release checklist |
 | Fuzzing | `fuzz/` targets, 30 min each | < 2 h |
 | Performance, soak, volume | 1,000 connections/s; 24 h soak; 10M events | Before release |
-| UI browser tests | UI tests workflow: svelte-check, Vitest (`ui/tests/components/`, the skeleton from the view-model fixture since phase 16 step 4), the Tauri app built and linted on Linux; Playwright, visual, `tauri-driver` in step 7 | < 15 min |
+| UI browser tests | UI tests workflow: svelte-check, Vitest (`ui/tests/components/`, the skeleton from the view-model fixture since phase 16 step 4), the Tauri app built and linted on Linux; since step 7: `npm audit`, Playwright flows (`ui/tests/e2e/`, IPC mocked from the view models) and screenshots (`ui/tests/visual/`, per platform), `cargo deny` on `ui/src-tauri/`, the `tauri-driver` smoke test of the built app against `scribe-mock-api` on Linux and Windows | < 15 min |
 | Live smoke | SMK-L1 – L6 against a running daemon | < 10 s |

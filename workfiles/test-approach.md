@@ -54,9 +54,9 @@ The UI talks to the daemon **only through the local API**, so it is tested again
 |---|---|---|
 | Frontend components | Vitest + Testing Library | Host table, counters, mode switch, alert list, empty/error/loading states |
 | Tauri commands (Rust side) | `cargo test` with a fake API client | Requests sent correctly; API errors shown as user messages |
-| Screen flows | Playwright against `MockApiServer` | Switch mode, add a host to the list from an alert, acknowledge an alert, filter and search hosts |
+| Screen flows | Playwright, the Tauri IPC mocked from the view models `scribe-ui-core` makes from the `MockApiServer` scenarios | Switch mode, add a host to the list from an alert, acknowledge an alert, filter and search hosts |
 | Visual checks | Playwright screenshots | Light/dark theme, narrow window, long host names |
-| Desktop smoke test | `tauri-driver` (WebDriver) on Linux and Windows | App starts, connects to the mock API, shows data |
+| Desktop smoke test | `tauri-driver` (WebDriver) on Linux and Windows, against `scribe-mock-api` | App starts, connects to the mock API, shows hosts, applies a view switch |
 
 **Scenarios the mock API must be able to play back:**
 - Daemon not running / connection refused
@@ -225,7 +225,7 @@ locally (`CLAUDE.md`).
 | **Tests** (manual) | Linux, macOS, Windows runners | Tag check; smoke, then the whole fast run with `cargo-nextest` (fails over 120 s); doc examples; natively on each OS; Postgres service container loading migrations and seeds; optional ignored conformance tests; `cargo deny` / `cargo audit` (planned) | < 15 min |
 | **Sensor tests** (manual) | Privileged runners, Linux kernel matrix | Sensor conformance per OS, integration tests | < 2 h |
 | **Fuzz** (manual) | Linux, nightly Rust | Every fuzz target for 30 min | < 2 h |
-| **UI tests** (manual) | Linux, Windows | Vitest and Playwright against the mock API (skips until the UI exists) | < 15 min |
+| **UI tests** (manual) | Linux, Windows | `npm audit`, type checks, Vitest, Playwright (flows, screenshots), `cargo deny` on the desktop app, its build and the `tauri-driver` smoke test | < 15 min |
 | **Release** (tag) | 4 targets | Build, archive, checksums; smoke test runs both binaries and checks the shipped config enables the URL module | < 30 min |
 | **Before release** (manual) | Lab machines | End-to-end on installed packages (including file modes, groups and the hardened service unit), release signature and provenance check, performance, 24 h soak, manual macOS checklist (extension approval, notarized install, UI smoke) | 1–2 days |
 
