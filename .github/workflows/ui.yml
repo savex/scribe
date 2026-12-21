@@ -136,7 +136,7 @@ jobs:
       - name: Clippy
         run: cargo clippy --manifest-path ui/src-tauri/Cargo.toml --locked --all-targets -- -D warnings
 
-      - name: "Build the app (no installer: packaging is phase 16 step 8)"
+      - name: "Build the app (debug, no installer: the Release workflow packages it)"
         working-directory: ui
         run: npx tauri build --debug --no-bundle
 

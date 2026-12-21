@@ -13,6 +13,14 @@
   logs\ (the MSI doesn't own them); delete the folder to remove them.
 
   UpgradeCode never changes: every scribe MSI must upgrade the ones before it.
+
+  Desktop app (phase 16 step 8), only when built with -d Desktop=<folder with scribe-desktop.exe>
+  (windows-msi.ps1 -Desktop): the feature Desktop, off by default until the app is Authenticode
+  signed (ui-spec decision 3). It installs scribe-desktop.exe next to scribe.exe (whose elevated
+  copy it runs for control calls), a Start menu shortcut and the scribe:// link handler; turn it
+  on with `msiexec /i scribe-….msi DESKTOP=1` (or ADDLOCAL=Main,Desktop). It needs the WebView2
+  Runtime: without it the install stops and names Microsoft's download page; it never downloads
+  anything itself. Upgrades keep the feature's state.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
@@ -72,6 +80,44 @@
     <Feature Id="Main" Title="scribe" Level="1">
       <ComponentGroupRef Id="Programs" />
     </Feature>
+<?ifdef Desktop?>
+
+    <ComponentGroup Id="DesktopApp" Directory="INSTALLFOLDER">
+      <Component Id="DesktopExe">
+        <File Id="ScribeDesktopExe" Source="$(var.Desktop)\scribe-desktop.exe" KeyPath="yes">
+          <Shortcut Id="DesktopStartMenu" Directory="ProgramMenuFolder" Name="scribe"
+                    Description="scribe: outgoing connections" WorkingDirectory="INSTALLFOLDER" Advertise="no" />
+        </File>
+      </Component>
+      <!-- scribe:// links (scribe notify's alerts, ui-spec 4): for every user of this computer. -->
+      <Component Id="DesktopLinks">
+        <RegistryKey Root="HKLM" Key="Software\Classes\scribe">
+          <RegistryValue Type="string" Value="URL:scribe" KeyPath="yes" />
+          <RegistryValue Type="string" Name="URL Protocol" Value="" />
+          <RegistryValue Type="string" Key="DefaultIcon" Value="&quot;[#ScribeDesktopExe]&quot;,0" />
+          <RegistryValue Type="string" Key="shell\open\command" Value="&quot;[#ScribeDesktopExe]&quot; &quot;%1&quot;" />
+        </RegistryKey>
+      </Component>
+    </ComponentGroup>
+
+    <!-- Off by default (Level above INSTALLLEVEL 1); DESKTOP=1 turns it on. -->
+    <Feature Id="Desktop" Title="scribe desktop app" Level="1000">
+      <Level Value="1" Condition="DESKTOP=1" />
+      <ComponentGroupRef Id="DesktopApp" />
+    </Feature>
+
+    <!-- WebView2 Runtime (per machine, or per user for the installing user): its version, if any. -->
+    <Property Id="WEBVIEW2MACHINE">
+      <RegistrySearch Root="HKLM" Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+                      Name="pv" Type="raw" Bitness="always32" />
+    </Property>
+    <Property Id="WEBVIEW2USER">
+      <RegistrySearch Root="HKCU" Key="Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+                      Name="pv" Type="raw" />
+    </Property>
+    <CustomAction Id="NoWebView2"
+                  Error="The scribe desktop app needs the Microsoft Edge WebView2 Runtime, which is not installed. Get the Evergreen Runtime from https://developer.microsoft.com/microsoft-edge/webview2/ and run this installer again (or install without the desktop app)." />
+<?endif?>
 
     <!-- install-service.ps1 through WixQuietExec: elevated (deferred, not impersonated), output in
          the MSI log. Its command line is the custom action data, set just before it. -->
@@ -90,6 +136,12 @@
                   Execute="deferred" Impersonate="no" Return="ignore" />
 
     <InstallExecuteSequence>
+<?ifdef Desktop?>
+      <!-- After costing, when feature states are known: only an install of the desktop app needs it
+           ("0.0.0.0" is what a broken WebView2 install leaves behind). -->
+      <Custom Action="NoWebView2" After="CostFinalize"
+              Condition="(&amp;Desktop=3) AND (NOT WEBVIEW2MACHINE OR WEBVIEW2MACHINE=&quot;0.0.0.0&quot;) AND (NOT WEBVIEW2USER OR WEBVIEW2USER=&quot;0.0.0.0&quot;)" />
+<?endif?>
       <Custom Action="RemoveService" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot;" />
       <Custom Action="InstallServiceRollback" Before="InstallService" Condition="NOT REMOVE~=&quot;ALL&quot;" />
       <Custom Action="InstallService" Before="InstallFinalize" Condition="NOT REMOVE~=&quot;ALL&quot;" />

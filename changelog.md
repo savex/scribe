@@ -11,6 +11,18 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Desktop app packages (phase 16 step 8): `scribe-desktop` `.deb` / `.rpm` on Linux (the app, its
+  desktop entry and icons; depends on `scribe` and WebKitGTK 4.1), *Scribe.app* as an optional choice
+  in the macOS `.pkg` (selected by default, signed and notarized with the rest; `uninstall.sh`
+  removes it), and the MSI feature `Desktop`, off by default until the app is code signed
+  (`msiexec /i … DESKTOP=1`; it stops without the WebView2 Runtime and names Microsoft's download
+  page). Each installer registers `scribe://` links. The Release workflow builds the app for every
+  target as `scribe-desktop-<version>-<target>` archives, attests them and puts the app into the
+  MSI; `sign-local.sh` builds and signs the desktop packages and the `.pkg` choice; the dry run and
+  Release check install the desktop packages in clean Ubuntu and Fedora containers
+  (`scripts/ci/desktop-package-check.sh`) and the `.pkg` with and without the app.
+- User guides: [the terminal UI](docs/tui.md), [the desktop app](docs/desktop.md) and
+  [checking a download](docs/check-a-download.md).
 - UI tests for the desktop app (phase 16 step 7): Playwright drives the built front end in
   Chromium with the app mocked from the view models `scribe-ui-core` makes (switch mode, acknowledge
   an alert, confirm marked rows, search, filter, sort, the kperf page, column sets) and keeps
@@ -62,6 +74,11 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- Release tooling for the desktop app: `scripts/build/linux-packages.sh --desktop`,
+  `macos-pkg.sh --desktop <arm64> <x86_64>`, `windows-msi.ps1 -Desktop`, `pkg-check.sh --desktop`;
+  `sign-local.sh` now needs the `scribe-desktop-<version>-…` archives of Linux and both Macs among
+  the build files and finds the version from the `scribe-<version>-…` Linux archive only; `check.sh`
+  wants the desktop packages and archives in a release.
 - Conventions skill: the desktop smoke test's fixes (the socket as one argument, the main window made
   in `setup` so debug builds on Windows pass `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` to both web
   views, the pages saved on a failure).

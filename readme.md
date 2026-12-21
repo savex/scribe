@@ -12,8 +12,8 @@ It tells you which hosts are contacted, by which program, how often, and whether
 It learns what is normal for your machine and warns you when something new or unusual appears.
 
 > **Status: preview.** scribe captures live traffic on Linux, macOS and Windows and runs as a service.
-> Packages come with the first release. Hardening is being finished; kernel metrics and the terminal and
-> desktop interfaces are planned next. See [Project status](#project-status).
+> Signed packages come with each release. The terminal and desktop interfaces are written and packaged;
+> hand checks of the desktop app remain. See [Project status](#project-status).
 
 ## Why use it
 
@@ -204,8 +204,10 @@ Every setting is explained in [docs/configuration.md](docs/configuration.md), wi
 ## User interfaces
 
 Besides the command line, scribe has two interfaces on the same local API (plan phase 16,
-[ui-spec.md](workfiles/ui-spec.md)): `scribe tui` in the terminal, and a desktop and tray app that is
-built and tested but not packaged yet. Both draw from one shared Rust crate, so they behave the
+[ui-spec.md](workfiles/ui-spec.md)): `scribe tui` in the terminal, inside `scribe` everywhere
+([guide](docs/tui.md)), and a desktop and tray app: the `scribe-desktop` package on Linux, a choice
+in the macOS installer, a feature of the Windows MSI that is off by default until the app is code
+signed ([guide](docs/desktop.md)). Both draw from one shared Rust crate, so they behave the
 same. They are read-only for members of the `scribe` group; a change asks the system for an
 administrator (polkit on Linux, Authorization Services on macOS, UAC on Windows). The examples
 below come from the interfaces' tests, drawn from the mock API's made-up data: the desktop app's
@@ -268,6 +270,8 @@ round-trip time and retransmits from kperf's last hour).
 
 The [docs](docs/README.md) folder has guides in plain language:
 [how scribe works](docs/how-it-works.md), [install](docs/install.md),
+[the terminal UI](docs/tui.md), [the desktop app](docs/desktop.md),
+[checking a download](docs/check-a-download.md),
 [status and health](docs/status-and-health.md), [troubleshooting](docs/troubleshooting.md),
 [configuration](docs/configuration.md), [privacy](docs/privacy.md), [security](docs/security.md),
 [many computers with Postgres](docs/fleet-postgres.md), the [local API](docs/api.md),
@@ -293,7 +297,7 @@ The [docs](docs/README.md) folder has guides in plain language:
 | Encrypted DNS detection module | Done |
 | Hardening: load tests, fuzzing, security review | Mostly done: under 2 % of one core at 50 new connections/s on macOS and Linux, about 13–14 % at 1,000/s, about 31 MiB of memory at most; 735 million fuzz inputs without a crash; review against the security design done; a 24-hour soak test on Linux met the targets (2026-12-20) |
 | Kernel metrics module (`kperf`) | Done (2026-12-18; feature `kperf`, not built by default yet) |
-| Terminal UI and desktop app | In progress (phase 16): `scribe tui` and the desktop app have every page, the live view, the kperf page and elevation for changes; tested with view models, browser flows and screenshots, and a smoke test of the built app. Still to come: desktop packages and user docs |
+| Terminal UI and desktop app | In progress (phase 16): `scribe tui` and the desktop app have every page, the live view, the kperf page and elevation for changes; tested with view models, browser flows and screenshots, and a smoke test of the built app; packaged (`scribe-desktop` on Linux, a choice in the macOS `.pkg`, an MSI feature off by default) and documented ([tui](docs/tui.md), [desktop](docs/desktop.md)). Still to come: hand checks of the desktop app and the first release with it |
 
 Details: [workfiles/status.md](workfiles/status.md), [workfiles/plan.md](workfiles/plan.md),
 [load tests](workfiles/load-test.md) and the [security review](workfiles/security-review.md).
@@ -374,7 +378,7 @@ crates/
   cli/                  the scribe command
 proto/                  gRPC protocol files
 macos/                  Network Extension (optional, later)
-ui/                     optional desktop app (planned)
+ui/                     optional desktop app (Tauri 2 shell in src-tauri/, Svelte 5 front end)
 config/                 default configuration
 testdata/               sample captures, scenarios, database snapshots
 fuzz/                   fuzz targets and seeds

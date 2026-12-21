@@ -11,7 +11,11 @@ install adds the polkit policy (Linux) or the Authorization Services right (macO
 uninstalling removes it (see [Who may call what](api.md#who-may-call-what)).
 
 Downloads are on the [releases page](https://github.com/savex/scribe/releases). Check a download
-before you install it: see [Checking a download](../packaging/README.md#checking-a-download).
+before you install it: see [Check a download](check-a-download.md).
+
+`scribe tui`, the terminal UI, comes with every install ([Terminal UI](tui.md)). The desktop and
+tray app is optional: a `scribe-desktop` package on Linux, a choice in the macOS installer, a
+feature of the Windows MSI that is off by default ([Desktop app](desktop.md)).
 
 The install scripts below are in this repository under `scripts/install/`, and inside each release
 archive as `install.sh` (`install.ps1` on Windows): unpack the archive and run
@@ -153,6 +157,7 @@ Uninstalling keeps your config, data and logs unless you ask to remove them.
 | macOS `.pkg` | `sudo /usr/local/share/scribe/uninstall.sh uninstall` | add `--purge` |
 | macOS script | `sudo scripts/install/macos.sh uninstall` | add `--purge` |
 | MSI | Settings > Apps > scribe > Uninstall | then delete `C:\Program Files\scribe` |
+| Desktop app | `scribe-desktop` package: `sudo apt remove scribe-desktop` / `sudo dnf remove scribe-desktop`; macOS and Windows: removed with scribe | see [Desktop app](desktop.md#remove) |
 | Windows script | `scripts\install\windows.ps1 uninstall` | add `-Purge` |
 
 More options (running scribed as root, a different install folder, a dry run) are in

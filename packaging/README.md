@@ -17,6 +17,19 @@ upgrades as a changed config file), and enables and starts scribed on a first in
 restarts it if it runs; without systemd, as in containers, it only puts the files in place). The install
 scripts below refuse to run while the package is installed.
 
+The desktop app is a package of its own, `scribe-desktop` (phase 16 step 8, from
+[`linux/nfpm-desktop.yaml`](linux/nfpm-desktop.yaml) by `scripts/build/linux-packages.sh --desktop`), so
+servers never get a web engine: `/usr/bin/scribe-desktop`, the desktop entry
+`/usr/share/applications/io.github.savex.scribe.desktop.desktop` (the menu item and the `scribe://`
+handler) and its icons; it depends on `scribe`, WebKitGTK 4.1, GTK 3, libxdo and Ayatana AppIndicator.
+The polkit policy for control calls ships with `scribe`. Both are signed like `scribe`; the Release
+dry run and Release check install them in clean Ubuntu and Fedora containers
+(`scripts/ci/desktop-package-check.sh`).
+
+```sh
+sudo apt install ./scribe-desktop_<version>_amd64.deb   # or: sudo dnf install ./scribe-desktop-<version>.x86_64.rpm
+```
+
 **Windows MSI:** each release has `scribe-<version>-x86_64-pc-windows-msvc.msi`, built with WiX 6 from
 [`windows/scribe.wxs`](windows/scribe.wxs) by `scripts/build/windows-msi.ps1` (also part of
 `scripts\build\windows.ps1 release` when the .NET SDK is installed). It installs to
@@ -28,6 +41,18 @@ the PATH entry and keeps `scribe.toml`, `data\` and `logs\` (delete the folder t
 ```powershell
 msiexec /i scribe-<version>-x86_64-pc-windows-msvc.msi /qn    # or double-click it
 msiexec /x scribe-<version>-x86_64-pc-windows-msvc.msi /qn    # or Settings > Apps
+```
+
+The desktop app is the MSI's feature `Desktop`, **off by default** until the app is Authenticode signed
+(ui-spec decision 3; the MSI has no dialogs, so it is chosen on the command line). It installs
+`scribe-desktop.exe` next to `scribe.exe` (whose elevated copy it runs for control calls: the UAC
+prompt), a Start menu shortcut and the `scribe://` handler in `HKLM\Software\Classes\scribe`. Without
+the WebView2 Runtime the install stops with Microsoft's download page in the message; it never
+downloads anything. Upgrades keep the feature as it was.
+
+```powershell
+msiexec /i scribe-<version>-x86_64-pc-windows-msvc.msi DESKTOP=1 /qn   # with the desktop app
+msiexec /i scribe-<version>-x86_64-pc-windows-msvc.msi REMOVE=Desktop  # the installed MSI again: app only
 ```
 
 **macOS package:** each release has `scribe-<version>-universal-apple-darwin.pkg` (Apple silicon and
@@ -43,6 +68,28 @@ and adds the person at the console to `scribe`; the default config and `uninstal
 sudo installer -pkg scribe-<version>-universal-apple-darwin.pkg -target /   # or double-click it
 sudo /usr/local/share/scribe/uninstall.sh uninstall    # keeps config, data and logs; --purge removes them
 ```
+
+The desktop app is an optional choice in the same `.pkg` (phase 16 step 8; component
+`io.github.savex.scribe.desktop`, selected by default, under **Customize** in Installer):
+`/Applications/Scribe.app`, put together by `macos-pkg.sh --desktop` from the two `scribe-desktop`
+builds (universal, [`macos/desktop/Info.plist`](macos/desktop/Info.plist) registers `scribe://`),
+signed and notarized with the rest. `uninstall.sh uninstall` removes it with its receipt. To install
+from the command line without it, unselect the choice:
+
+```sh
+cat > no-desktop.plist <<'EOF'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><array><dict>
+  <key>choiceIdentifier</key><string>io.github.savex.scribe.desktop</string>
+  <key>choiceAttribute</key><string>selected</string>
+  <key>attributeSetting</key><integer>0</integer>
+</dict></array></plist>
+EOF
+sudo installer -pkg scribe-<version>-universal-apple-darwin.pkg -target / -applyChoiceChangesXML no-desktop.plist
+```
+
+Using the app: [docs/desktop.md](../docs/desktop.md); `scribe tui`: [docs/tui.md](../docs/tui.md).
 
 **The quick way without packages:** the install scripts put everything in place, from a release archive
 (`install.sh` / `install.ps1` in it) or from this repository's release build, and take it out again. On
@@ -124,11 +171,14 @@ read scribed's socket (the `scribe` group).
 
 ## Checking a download
 
+A step-by-step guide for users is in [docs/check-a-download.md](../docs/check-a-download.md).
+
 Each release has `SHA256SUMS`, signed with minisign (`SHA256SUMS.minisig`, public key
-[`minisign.pub`](minisign.pub)). The archives and the MSI also have a GitHub build-provenance
-attestation: this repository's Release workflow built them. The `.deb`, `.rpm` and `.pkg` are made
-from those archives on the owner's Mac when the release is signed (below), so they are covered by
-the signatures, not by an attestation:
+[`minisign.pub`](minisign.pub)). The archives (`scribe-…` and the desktop app's `scribe-desktop-…`)
+and the MSI also have a GitHub build-provenance attestation: this repository's Release workflow
+built them. The `.deb`, `.rpm` (`scribe` and `scribe-desktop`) and `.pkg` are made from those
+archives on the owner's Mac when the release is signed (below), so they are covered by the
+signatures, not by an attestation:
 
 ```sh
 minisign -Vm SHA256SUMS -p minisign.pub              # the signature
@@ -145,19 +195,22 @@ scripts/ci/package-signature-check.sh scribe-packages.asc scribe_<version>_amd64
 ```
 
 The macOS `.pkg` carries Apple's checks: `pkgutil --check-signature <pkg>` names the Developer ID, and
-`spctl --assess --type install -v <pkg>` says `source=Notarized Developer ID`.
+`spctl --assess --type install -v <pkg>` says `source=Notarized Developer ID`; once installed,
+`spctl --assess -v /Applications/Scribe.app` says the same of the app. The Windows MSI and
+`scribe-desktop.exe` are not Authenticode signed yet: check them with `SHA256SUMS` and the attestation.
 
 ## Signing a release (the repository owner, on a Mac)
 
 No signing key is stored on GitHub (decided 2026-12-19). The Release workflow tests, builds the
-archives and the MSI, gives each file a build-provenance attestation and leaves them in a **draft**
+archives, the desktop app's archives and the MSI (with the desktop feature), gives each file a build-provenance attestation and leaves them in a **draft**
 release. The owner signs on their Mac with `scripts/release/sign-local.sh`, which:
 
 1. downloads the draft's files and checks their attestations (built by `release.yml` from that tag);
-2. builds the `.deb` and `.rpm` from the Linux archive and signs them with gpg (so a key on a
-   smartcard such as a YubiKey works; gpg asks for the passphrase or PIN);
-3. builds the universal `.pkg` from the two macOS archives, signs it with the Developer ID
-   certificates in the login keychain and notarizes it;
+2. builds the `.deb` and `.rpm` of `scribe` and `scribe-desktop` from the Linux archives and signs
+   them with gpg (so a key on a smartcard such as a YubiKey works; gpg asks for the passphrase or PIN);
+3. builds the universal `.pkg` with the optional *Scribe.app* from the four macOS archives, signs the
+   programs, the app and the package with the Developer ID certificates in the login keychain and
+   notarizes it;
 4. writes `SHA256SUMS` and signs it with minisign (it asks for the key's password);
 5. uploads the signed files to the draft and starts **Release check** (`release-check.yml`), which
    checks the draft on Linux and macOS as a user would.

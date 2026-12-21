@@ -2,7 +2,7 @@
 
 **Status:** Draft (2026-12-14), plan phase 16, **steps 1–3 done 2026-12-17** (`crates/ui-core` with the API
 additions of 2.5, `scribe tui`, and elevation for control calls), **step 4 done 2026-12-18** (the desktop
-skeleton: `crates/ui-desktop`, `ui/src-tauri/`, `ui/src/`), **steps 5b and 5c code done 2026-12-20** (live view tiers A and B), **step 6 code done 2026-12-20** (the kperf page and the column sets), **step 7 code done 2026-12-20** (Playwright, the `tauri-driver` smoke test, `cargo deny` / `npm audit` in the UI tests workflow); live-view additions from htop, atop and nettop
+skeleton: `crates/ui-desktop`, `ui/src-tauri/`, `ui/src/`), **steps 5b and 5c code done 2026-12-20** (live view tiers A and B), **step 6 code done 2026-12-20** (the kperf page and the column sets), **step 7 code done 2026-12-20** (Playwright, the `tauri-driver` smoke test, `cargo deny` / `npm audit` in the UI tests workflow), **step 8 code done 2026-12-21** (packages, the Release workflow, user docs; the Release dry run waits for a push); live-view additions from htop, atop and nettop
 added 2026-12-18 (2.6, steps 5b and 5c); gaps in section 8's notes. Every value here is **Proposed** until the phase
 starts; the choices in section 10 were decided on 2026-12-14 (the recommendations were accepted). Supersedes the short notes in
 [specs.md](specs.md) 6.4 and the *UI (after M3)* paragraph of the plan.
@@ -201,7 +201,7 @@ it lands before step 7 freezes the screens in Playwright.
 | TUI | Ships inside `scribe` in every existing package and archive; nothing new |
 | Linux | Separate package `scribe-desktop` (`.deb`, `.rpm` through nfpm; depends on `scribe` and WebKitGTK 4.1), desktop file, icons, polkit policy (the policy itself ships with `scribe`, so the TUI can use it too) |
 | macOS | `Scribe.app` in the existing `.pkg` as an optional choice, signed with the Developer ID and notarized with the rest; the Authorization Services right is added by the `.pkg` |
-| Windows | A feature in the existing MSI (off by default in silent installs); Authenticode signing needs a code-signing certificate the owner doesn't have yet (decision 3); unsigned, SmartScreen warns |
+| Windows | A feature in the existing MSI, off by default (the MSI has no dialogs: `DESKTOP=1` turns it on); Authenticode signing needs a code-signing certificate the owner doesn't have yet (decision 3); unsigned, SmartScreen warns |
 | Release | Release workflow builds the app on each system (Tauri bundler not used for installers; the existing nfpm / WiX / pkgbuild scripts take the binary) |
 
 ## 7. Tests
@@ -382,8 +382,8 @@ empty; the fixtures use the scenario's fixed time. Pages and states:
   single-instance so a second start hands its link over); `parse_link` is strict and a link only
   opens a page. `scribe notify` puts `scribe://alert/<id>` on each alert's notification and, on
   Linux, opens it (`xdg-open`) when the notification is clicked. **Gap:** notify-rust has no click
-  action on macOS and Windows, so there a click opens nothing yet (a follow-up, with packaging in
-  step 8, which also registers the scheme in the installers).
+  action on macOS and Windows, so there a click opens nothing yet (a follow-up; step 8 registers the
+  scheme in the installers, so the links work from anywhere else).
 - **Start at login** (tauri-plugin-autostart): off by default, per user, `scribe-desktop --tray`
   (starts hidden in the tray).
 - **Windows `runas`**: when the user may not make a control call, `scribe-ui-core` (`uac`) runs
@@ -557,6 +557,45 @@ At the smallest window (900 × 600) the Hosts page's Flags column ran past the r
 badge was cut off) on both systems; fixed 2026-12-21: the name column takes the width the others
 leave and shrinks with an ellipsis (`td.name`). Tests: Playwright 33
 (9 flows, 24 screenshots), Vitest 29, the new fixtures through the `fixture` test.
+
+**Step 8 (code done 2026-12-21).** Packaging (6), the Release workflow and the user docs. The Tauri
+bundler stays off; the existing scripts take the `scribe-desktop` binary:
+
+- **Linux**: package `scribe-desktop` (`packaging/linux/nfpm-desktop.yaml`,
+  `scripts/build/linux-packages.sh --desktop <folder>`): the binary, the desktop entry
+  `io.github.savex.scribe.desktop.desktop` (named after the app id so the window finds its icon;
+  `MimeType=x-scheme-handler/scribe;` registers the links system-wide, the app's own run-time
+  registration stays for archives) and hicolor icons; depends on `scribe`, WebKitGTK 4.1, GTK 3,
+  libxdo and Ayatana AppIndicator. The polkit policy stays in `scribe`.
+- **macOS**: `macos-pkg.sh --desktop <arm64> <x86_64>` puts `Scribe.app` together (universal binary,
+  `packaging/macos/desktop/Info.plist` with `CFBundleURLTypes` `scribe`, `icon.icns`), signs it with
+  the hardened runtime and no entitlements, and adds it as component `io.github.savex.scribe.desktop`
+  and an optional choice, **selected by default** (WKWebView is part of macOS; the app is signed
+  and notarized with the rest); a postinstall registers it with the console user's Launch
+  Services. The Authorization Services right stays in the main component. `uninstall.sh` removes
+  the app.
+- **Windows**: `windows-msi.ps1 -Desktop <folder>` adds the feature `Desktop`, off by default
+  (`DESKTOP=1`, or `ADDLOCAL` / `REMOVE`): `scribe-desktop.exe` beside `scribe.exe` (for `runas`), a
+  Start menu shortcut, `HKLM\Software\Classes\scribe`; without the WebView2 Runtime the install
+  stops with Microsoft's download page in the message. A feature-selection dialog can come with
+  code signing, when the feature turns on by default.
+- **Release workflow**: each build job also builds the app (`npx tauri build --no-bundle --target
+  <target>`, `SCRIBE_VERSION` from the tag) into `scribe-desktop-<version>-<target>` archives, which
+  are attested with the rest; the Windows job puts it into the MSI. `sign-local.sh` makes and signs
+  the desktop `.deb` / `.rpm` and the `.pkg` with the choice; `check.sh` wants them; the dry run and
+  Release check install the desktop packages in clean `ubuntu:26.04` and `fedora:44` containers
+  (`scripts/ci/desktop-package-check.sh`: `ldd`, `desktop-file-validate`) and the `.pkg` with and
+  without the app (`pkg-check.sh --desktop`).
+- **Docs**: `docs/tui.md`, `docs/desktop.md`, `docs/check-a-download.md`; `packaging/README.md`,
+  `docs/install.md` and the readme updated.
+
+Checked 2026-12-21: `sign-local.sh --from … --test-keys` on the Mac with the release app built for
+both Mac targets (the `.pkg` with `Scribe.app`, both desktop packages signed); on the Windows PC, `windows.sh check-all` green and the MSI built
+with `-Desktop` (a stand-in exe: no Node there) and without it, its tables as intended (feature level
+1000 raised by `DESKTOP=1`, the HKLM handler, the WebView2 stop after `CostFinalize`, the shortcut).
+Not checked yet: the Release dry run (after a push), installing the `.pkg` with the app
+(`pkg-check.sh --desktop` runs on the dry run's macOS runner) and installing the MSI with the app. Screenshots for the docs come from the UI
+tests (`ui/tests/visual/screens/`).
 
 ## 9. Risks
 

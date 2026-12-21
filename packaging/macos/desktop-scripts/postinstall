@@ -1,0 +1,12 @@
+#!/bin/sh
+# Scribe.app component of the scribe .pkg (phase 16 step 8): registers the app with the console
+# user's Launch Services right away, so scribe:// links (scribe notify's alerts) open it before its
+# first start. Installer registers it too, later; a failure here never fails the install.
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+app="${2%/}/Applications/Scribe.app"
+user=$(stat -f %Su /dev/console 2>/dev/null || true)
+if [ -x "$LSREGISTER" ] && [ -d "$app" ] && [ -n "$user" ] && [ "$user" != root ]; then
+  sudo -u "$user" "$LSREGISTER" -f "$app" 2>/dev/null \
+    || echo "scribe: lsregister failed; scribe:// links work after the app's first start" >&2
+fi
+exit 0

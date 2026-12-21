@@ -5,19 +5,23 @@
 # /usr/local/share/scribe/uninstall.sh uninstall --purge leaves nothing behind, not even the receipt.
 # With --signed, the programs and the package must carry Developer ID signatures and, with
 # --notarized, the package a stapled notarization ticket that Gatekeeper accepts.
+# With --desktop (phase 16 step 8), the package must offer the desktop app as a choice the user can
+# unselect, install /Applications/Scribe.app by default (universal, claiming scribe:// links, signed
+# like the programs) and the uninstall must remove it with its receipt.
 #
-#   pkg-check.sh [--signed] [--notarized] <scribe-…-universal-apple-darwin.pkg>
+#   pkg-check.sh [--signed] [--notarized] [--desktop] <scribe-…-universal-apple-darwin.pkg>
 set -euo pipefail
 
-signed="" notarized=""
+signed="" notarized="" desktop=""
 while [[ $# -gt 1 ]]; do
   case $1 in
     --signed) signed=1; shift ;;
     --notarized) signed=1 notarized=1; shift ;;
+    --desktop) desktop=1; shift ;;
     *) break ;;
   esac
 done
-[[ $# == 1 ]] || { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[[ $# == 1 ]] || { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 pkg=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 me=$(id -un)
 config="/Library/Application Support/scribe/scribe.toml"
@@ -25,6 +29,8 @@ fail() { echo "::error::$*"; exit 1; }
 
 [[ $(uname -s) == Darwin ]] || fail "pkg-check.sh runs on macOS"
 [[ ! -e /usr/local/bin/scribed ]] || fail "/usr/local/bin/scribed exists (a manual install?)"
+app=/Applications/Scribe.app
+[[ -z $desktop || ! -e $app ]] || fail "$app exists"
 
 cleanup() {
   local status=$?
@@ -51,7 +57,35 @@ if [[ -n $notarized ]]; then
     || fail "Gatekeeper does not accept the package as notarized"
 fi
 
+choices=$(installer -showChoiceChangesXML -pkg "$pkg" -target /)
+if [[ -n $desktop ]]; then
+  grep -q '<string>io.github.savex.scribe.desktop</string>' <<<"$choices" \
+    || fail "the package has no desktop choice: $choices"
+else
+  ! grep -q 'io.github.savex.scribe.desktop' <<<"$choices" || fail "the package has a desktop choice (check it with --desktop)"
+fi
+
 sudo installer -pkg "$pkg" -target / -verboseR | tail -5
+if [[ -n $desktop ]]; then
+  [[ -d $app ]] || fail "$app was not installed by default"
+  archs=$(lipo -archs "$app/Contents/MacOS/scribe-desktop")
+  [[ $archs == *arm64* && $archs == *x86_64* ]] || fail "scribe-desktop is not universal: $archs"
+  [[ $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == io.github.savex.scribe.desktop ]] \
+    || fail "Scribe.app has the wrong bundle identifier"
+  [[ $(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw "$app/Contents/Info.plist") == scribe ]] \
+    || fail "Scribe.app does not claim scribe:// links"
+  codesign --verify --strict --deep "$app" || fail "Scribe.app: signature broken"
+  if [[ -n $signed ]]; then
+    codesign -dvv "$app" 2>&1 | grep -q 'Authority=Developer ID Application' \
+      || fail "Scribe.app is not signed with a Developer ID Application certificate"
+    codesign -dvv "$app" 2>&1 | grep -q 'flags=.*runtime' || fail "Scribe.app lacks the hardened runtime"
+  fi
+  if [[ -n $notarized ]]; then
+    spctl --assess --type execute --verbose=2 "$app" 2>&1 | tee /dev/stderr | grep -q 'source=Notarized Developer ID' \
+      || fail "Gatekeeper does not accept Scribe.app as notarized"
+  fi
+  pkgutil --pkg-info io.github.savex.scribe.desktop >/dev/null || fail "no receipt for io.github.savex.scribe.desktop"
+fi
 for b in scribed scribe; do
   archs=$(lipo -archs "/usr/local/bin/$b")
   [[ $archs == *arm64* && $archs == *x86_64* ]] || fail "/usr/local/bin/$b is not universal: $archs"
@@ -95,6 +129,24 @@ for f in /usr/local/bin/scribed /usr/local/bin/scribe /usr/local/share/scribe \
   sudo test ! -e "$f" || fail "$f left after uninstall --purge"
 done
 ! pkgutil --pkg-info io.github.savex.scribe >/dev/null 2>&1 || fail "the receipt is left"
+if [[ -n $desktop ]]; then
+  [[ ! -e $app ]] || fail "$app left after uninstall"
+  ! pkgutil --pkg-info io.github.savex.scribe.desktop >/dev/null 2>&1 || fail "the desktop receipt is left"
+  # The choice unselected, as packaging/README.md shows it: scribe without the app.
+  cat >"${TMPDIR:-/tmp}/no-desktop.plist" <<'XML'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><array><dict>
+  <key>choiceIdentifier</key><string>io.github.savex.scribe.desktop</string>
+  <key>choiceAttribute</key><string>selected</string>
+  <key>attributeSetting</key><integer>0</integer>
+</dict></array></plist>
+XML
+  sudo installer -pkg "$pkg" -target / -applyChoiceChangesXML "${TMPDIR:-/tmp}/no-desktop.plist" | tail -2
+  [[ -x /usr/local/bin/scribed ]] || fail "scribed not installed with the desktop choice unselected"
+  [[ ! -e $app ]] || fail "$app installed although its choice was unselected"
+  sudo /usr/local/share/scribe/uninstall.sh uninstall --purge >/dev/null
+fi
 ! security authorizationdb read io.github.savex.scribe.control >/dev/null 2>&1 || fail "the authorization right is left"
 ! dseditgroup -o read scribe >/dev/null 2>&1 || fail "group scribe left"
 ! id -u _scribe >/dev/null 2>&1 || fail "user _scribe left"

@@ -4,7 +4,7 @@
 #   scripts/release/sign-local.sh <tag>                      the draft release the Release workflow made
 #   scripts/release/sign-local.sh --from <dir> [--test-keys] [--out <dir>]
 #
-# With a tag: downloads the draft's build files (archives and the MSI), checks their GitHub
+# With a tag: downloads the draft's build files (archives, the desktop app's archives and the MSI), checks their GitHub
 # build-provenance attestations (made by .github/workflows/release.yml from that tag), signs, uploads
 # the signed files to the draft and starts the Release check workflow; you publish the draft after it.
 # With --from: takes the build files from a folder (a Release dry run's `release-build` artifact) and
@@ -13,9 +13,11 @@
 # It makes from the build files, as the Release workflow did before:
 #   scribe_<v>_amd64.deb, scribe-<v>.x86_64.rpm  scripts/build/linux-packages.sh, then signed with
 #                       gpg (debsigs origin signature `_gpgorigin`; rpmsign), so a smartcard key works
-#   scribe-<v>-universal-apple-darwin.pkg       scripts/build/macos-pkg.sh: Developer ID signed,
-#                       notarized and stapled (skipped, with a warning, while packaging/macos/team-id
-#                       is missing)
+#   scribe-desktop_<v>_amd64.deb, scribe-desktop-<v>.x86_64.rpm   the same for the desktop app
+#                       (linux-packages.sh --desktop, from scribe-desktop-<v>-x86_64-unknown-linux-gnu)
+#   scribe-<v>-universal-apple-darwin.pkg       scripts/build/macos-pkg.sh --desktop: Developer ID
+#                       signed (Scribe.app too), notarized and stapled (skipped, with a warning, while
+#                       packaging/macos/team-id is missing)
 #   scribe-packages.asc  the package key, copied from packaging/
 #   SHA256SUMS, SHA256SUMS.minisig              every file, signed with minisign
 #
@@ -33,7 +35,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 say() { echo "sign-local: $*" >&2; }
 die() { echo "sign-local: error: $*" >&2; exit 1; }
-usage() { sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 tag="" from="" out="" test_keys="" upload=1
 while [[ $# -gt 0 ]]; do
@@ -92,8 +94,8 @@ else
   done
 fi
 
-# The version from the Linux archive's name; it must match the tag.
-linux_archive=$(cd "$in" && ls scribe-*-x86_64-unknown-linux-gnu.tar.gz 2>/dev/null | head -1)
+# The version from the Linux archive's name (not the desktop one's); it must match the tag.
+linux_archive=$(cd "$in" && ls scribe-[0-9]*-x86_64-unknown-linux-gnu.tar.gz 2>/dev/null | head -1)
 [[ -n $linux_archive ]] || die "no scribe-<version>-x86_64-unknown-linux-gnu.tar.gz among the build files"
 version=${linux_archive#scribe-}
 version=${version%-x86_64-unknown-linux-gnu.tar.gz}
@@ -101,6 +103,9 @@ version=${version%-x86_64-unknown-linux-gnu.tar.gz}
 [[ -z $tag || $tag == "v$version" ]] || die "the build files are version $version, not $tag"
 for t in aarch64-apple-darwin x86_64-apple-darwin; do
   [[ -f $in/scribe-$version-$t.tar.gz ]] || die "no scribe-$version-$t.tar.gz among the build files"
+done
+for t in x86_64-unknown-linux-gnu aarch64-apple-darwin x86_64-apple-darwin; do
+  [[ -f $in/scribe-desktop-$version-$t.tar.gz ]] || die "no scribe-desktop-$version-$t.tar.gz among the build files"
 done
 say "version $version"
 
@@ -172,6 +177,18 @@ mv "$rpm" "$out/$rpm_name"
 deb=$out/$deb_name
 rpm=$out/$rpm_name
 
+# The desktop app's packages (phase 16 step 8), named and signed the same way.
+tar xzf "$in/scribe-desktop-$version-x86_64-unknown-linux-gnu.tar.gz" -C "$work"
+pkgs=$(cd "$ROOT" && env -u SCRIBE_PACKAGE_KEY scripts/build/linux-packages.sh --desktop \
+  "$work/scribe-desktop-$version-x86_64-unknown-linux-gnu" x86_64-unknown-linux-gnu "$version")
+desktop_deb=$(grep '\.deb$' <<<"$pkgs")
+desktop_rpm=$(grep '\.rpm$' <<<"$pkgs")
+[[ -f $desktop_deb && -f $desktop_rpm ]] || die "linux-packages.sh --desktop made no .deb and .rpm: $pkgs"
+mv "$desktop_deb" "$out/$(basename "$desktop_deb" | tr '~' '-')"
+mv "$desktop_rpm" "$out/$(basename "$desktop_rpm" | tr '~' '-')"
+desktop_deb=$out/$(basename "$desktop_deb" | tr '~' '-')
+desktop_rpm=$out/$(basename "$desktop_rpm" | tr '~' '-')
+
 keyring=$work/keyring.gpg
 gpg --batch --dearmor <"$gpg_pub" >"$keyring"
 
@@ -221,14 +238,20 @@ GPG_TTY=$(tty 2>/dev/null) || GPG_TTY=""
 export GPG_TTY # gpg's pinentry asks on this terminal when no graphical one is set up
 sign_deb "$deb"
 sign_rpm "$rpm"
+sign_deb "$desktop_deb"
+sign_rpm "$desktop_rpm"
 
 # ---- macOS package -----------------------------------------------------------------------------
 if [[ -n $team || -n $test_keys ]]; then
-  for t in aarch64 x86_64; do tar xzf "$in/scribe-$version-$t-apple-darwin.tar.gz" -C "$work"; done
+  for t in aarch64 x86_64; do
+    tar xzf "$in/scribe-$version-$t-apple-darwin.tar.gz" -C "$work"
+    tar xzf "$in/scribe-desktop-$version-$t-apple-darwin.tar.gz" -C "$work"
+  done
   pkg=$(cd "$ROOT" && env -u SCRIBE_NOTARY_KEY -u SCRIBE_NOTARY_KEY_ID -u SCRIBE_NOTARY_ISSUER \
     -u SCRIBE_KEYCHAIN SCRIBE_SIGN_APP="$app" SCRIBE_SIGN_INSTALLER="$installer" \
     SCRIBE_NOTARY_PROFILE="${team:+${SCRIBE_NOTARY_PROFILE:-scribe-notary}}" \
-    scripts/build/macos-pkg.sh "$work/scribe-$version-aarch64-apple-darwin" \
+    scripts/build/macos-pkg.sh --desktop "$work/scribe-desktop-$version-aarch64-apple-darwin" \
+    "$work/scribe-desktop-$version-x86_64-apple-darwin" "$work/scribe-$version-aarch64-apple-darwin" \
     "$work/scribe-$version-x86_64-apple-darwin" "$version" | tail -1)
   [[ -f $pkg ]] || die "macos-pkg.sh made no .pkg: $pkg"
   mv "$pkg" "$out/"
@@ -259,7 +282,7 @@ if [[ -n $upload ]]; then
       *[!A-Za-z0-9._-]*) die "$(basename "$f"): GitHub would rename it (only letters, digits, . _ - keep)" ;;
     esac
   done
-  signed=("$deb" "$rpm" "$out/scribe-packages.asc" "$out/SHA256SUMS" "$out/SHA256SUMS.minisig")
+  signed=("$deb" "$rpm" "$desktop_deb" "$desktop_rpm" "$out/scribe-packages.asc" "$out/SHA256SUMS" "$out/SHA256SUMS.minisig")
   for p in "$out"/*.pkg; do [[ -f $p ]] && signed+=("$p"); done
   # A rerun replaces what an earlier run uploaded, whatever its names were.
   old_assets=$(gh release view "$tag" -R "$repo" --json assets -q '.assets[].name' \

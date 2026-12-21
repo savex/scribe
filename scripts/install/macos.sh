@@ -14,7 +14,7 @@
 #            and running. Run it again to upgrade. The `scribe notify` LaunchAgent goes to
 #            /Library/LaunchAgents/ (each user loads it).
 # uninstall  stops and removes the daemon, the agent and the binaries (and what the .pkg added:
-#            /usr/local/share/scribe and its receipt); keeps the config, data, logs and groups
+#            /usr/local/share/scribe, /Applications/Scribe.app and their receipts); keeps the config, data, logs and groups
 #            unless --purge (which removes the user `_scribe` too).
 # --from     the folder with scribed and scribe: an extracted release archive (the default when
 #            this script sits in one), else this repository's release build
@@ -40,6 +40,8 @@ AGENT=/Library/LaunchAgents/io.github.savex.scribe-notify.plist
 SHARE=/usr/local/share/scribe
 RIGHT=io.github.savex.scribe.control
 PKG_ID=io.github.savex.scribe
+DESKTOP_PKG_ID=io.github.savex.scribe.desktop
+DESKTOP_APP=/Applications/Scribe.app
 ACCOUNT=_scribe
 DATA="$SUPPORT/data"
 
@@ -285,6 +287,12 @@ uninstall_scribed() {
   # Installed from the .pkg: its shared files and the receipt, so Installer sees no scribe left.
   if [[ -n $DRY || -d $SHARE ]]; then run rm -rf "$SHARE"; fi
   if [[ -n $DRY ]] || pkgutil --pkg-info "$PKG_ID" >/dev/null 2>&1; then run pkgutil --forget "$PKG_ID"; fi
+  # The desktop app, the .pkg's optional choice (phase 16 step 8): only the one it installed.
+  if [[ -n $DRY ]] || pkgutil --pkg-info "$DESKTOP_PKG_ID" >/dev/null 2>&1; then
+    run rm -rf "$DESKTOP_APP"
+    run pkgutil --forget "$DESKTOP_PKG_ID"
+    echo "    users who turned on start at login: rm ~/Library/LaunchAgents/scribe.plist"
+  fi
   if [[ -n $purge ]]; then
     say "removing config, data, logs, the user and the groups"
     run rm -rf "$SUPPORT" "$LOGS" "$STDERR_LOGS" /var/run/scribe

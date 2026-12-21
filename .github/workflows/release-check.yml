@@ -1,11 +1,13 @@
 # Manual (started by scripts/release/sign-local.sh): checks a draft release after the owner signed it
 # on their Mac, as a user would, before it is published (plan phase 13):
 #   Linux  SHA256SUMS against packaging/minisign.pub, every file against SHA256SUMS, the .deb / .rpm
-#          OpenPGP signatures against packaging/scribe-packages.asc (scripts/release/check.sh), and the
-#          build-provenance attestations of the files this repository's Release workflow built
-#   macOS  the .pkg installed, upgraded and removed, with Developer ID signatures and a stapled
-#          notarization ticket (scripts/ci/pkg-check.sh --notarized); skipped while
-#          packaging/macos/team-id is missing
+#          OpenPGP signatures against packaging/scribe-packages.asc (scripts/release/check.sh), the
+#          build-provenance attestations of the files this repository's Release workflow built, and
+#          the scribe-desktop packages installed in clean Ubuntu and Fedora containers
+#          (scripts/ci/desktop-package-check.sh)
+#   macOS  the .pkg installed, upgraded and removed, with Developer ID signatures, a stapled
+#          notarization ticket and the desktop choice (scripts/ci/pkg-check.sh --notarized
+#          --desktop); skipped while packaging/macos/team-id is missing
 # No secret is used: the signing keys never leave the owner's Mac.
 name: Release check
 
@@ -54,6 +56,9 @@ jobs:
             echo "ok  $(basename "$f") (attested)"
           done
 
+      - name: Desktop packages in clean containers
+        run: scripts/ci/desktop-package-check.sh release
+
   macos:
     name: macOS installer
     runs-on: macos-latest
@@ -68,4 +73,4 @@ jobs:
             echo "::warning::no packaging/macos/team-id: this release has no .pkg"; exit 0
           fi
           gh release download "$TAG" -D release -p '*.pkg'
-          scripts/ci/pkg-check.sh --notarized release/*.pkg
+          scripts/ci/pkg-check.sh --notarized --desktop release/*.pkg

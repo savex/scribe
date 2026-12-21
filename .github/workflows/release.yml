@@ -3,16 +3,20 @@
 # and can be re-run by hand for an existing tag.
 #
 # Signing happens on the owner's Mac, never here (plan phase 13, decided 2026-12-19): no signing key is
-# stored on GitHub. This workflow tests, builds the archives for 4 targets and the Windows MSI, gives
-# each file a GitHub build-provenance attestation and puts them in a draft release. Then the owner runs
-# scripts/release/sign-local.sh <tag>: it checks the attestations, builds the .deb / .rpm (OpenPGP
-# signed) and the universal .pkg (Developer ID signed, notarized) from those files, signs SHA256SUMS
-# with minisign, uploads to the draft and starts "Release check" (release-check.yml), which checks the
-# draft as a user would. The owner publishes the draft after that (packaging/README.md).
+# stored on GitHub. This workflow tests, builds the archives for 4 targets, the desktop app's archives
+# for the same targets (scribe-desktop-<version>-<target>, phase 16 step 8: the Tauri app in
+# ui/src-tauri, its own workspace) and the Windows MSI (with the desktop app as a feature that is off
+# by default), gives each file a GitHub build-provenance attestation and puts them in a draft release.
+# Then the owner runs scripts/release/sign-local.sh <tag>: it checks the attestations, builds the
+# .deb / .rpm of scribe and scribe-desktop (OpenPGP signed) and the universal .pkg with the optional
+# desktop choice (Developer ID signed, notarized) from those files, signs SHA256SUMS with minisign,
+# uploads to the draft and starts "Release check" (release-check.yml), which checks the draft as a
+# user would. The owner publishes the draft after that (packaging/README.md).
 #
 # Dry run (dispatch with dry_run, any branch): builds that branch, runs sign-local.sh on the files
 # with throwaway keys (unsigned .pkg, installed on a macOS runner), checks the result on Linux and
-# uploads it as the run's artifact `release-dry-run`; no tag needed, no release, no attestations.
+# installs the desktop packages in clean containers, and uploads it as the run's artifact
+# `release-dry-run`; no tag needed, no release, no attestations.
 name: Release
 
 on:
@@ -110,7 +114,23 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.target }}
+          workspaces: |
+            . -> target
+            ui/src-tauri -> target
       - uses: ./.github/actions/linux-build-deps
+
+      - name: Desktop app build dependencies (WebKitGTK, GTK, AppIndicator)
+        if: contains(matrix.target, 'linux')
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libxdo-dev libssl-dev libayatana-appindicator3-dev
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
 
       - name: Build
         shell: bash
@@ -161,10 +181,32 @@ jobs:
           if [[ -n "$exe" ]]; then 7z a -tzip "$name.zip" "$name" >/dev/null; else tar czf "$name.tar.gz" "$name"; fi
           rm -rf "$name"
 
+      # The desktop app (ui-spec 6): the Tauri bundler is not used; the installers take the binary.
+      - name: Desktop app
+        shell: bash
+        working-directory: ui
+        run: |
+          npm ci
+          npx tauri build --no-bundle --target ${{ matrix.target }} -- --locked
+
+      - name: Package the desktop app
+        shell: bash
+        run: |
+          name="scribe-desktop-$VERSION-${{ matrix.target }}"
+          exe=""; [[ "${{ matrix.target }}" == *windows* ]] && exe=".exe"
+          mkdir -p "dist/$name"
+          cp "ui/src-tauri/target/${{ matrix.target }}/release/scribe-desktop$exe" "dist/$name/"
+          cp docs/desktop.md LICENSE-MIT LICENSE-APACHE "dist/$name/"
+          cd dist
+          if [[ -n "$exe" ]]; then 7z a -tzip "$name.zip" "$name" >/dev/null; else tar czf "$name.tar.gz" "$name"; fi
+          rm -rf "$name"
+
       - name: Windows MSI
         if: contains(matrix.target, 'windows')
         shell: pwsh
-        run: scripts/build/windows-msi.ps1 -Bins "target/${{ matrix.target }}/release" -Version $env:VERSION
+        run: |
+          scripts/build/windows-msi.ps1 -Bins "target/${{ matrix.target }}/release" `
+            -Desktop "ui/src-tauri/target/${{ matrix.target }}/release" -Version $env:VERSION
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
@@ -195,7 +237,7 @@ jobs:
         run: scripts/release/sign-local.sh --from in --test-keys --out out
 
       - name: Install, upgrade and remove the .pkg
-        run: scripts/ci/pkg-check.sh out/*.pkg
+        run: scripts/ci/pkg-check.sh --desktop out/*.pkg
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
@@ -223,6 +265,9 @@ jobs:
           sudo apt-get update -q >/dev/null
           sudo apt-get install -yq --no-install-recommends minisign rpm >/dev/null
           scripts/release/check.sh out out/scribe-packages.asc.test out/minisign.pub.test
+
+      - name: Desktop packages in clean containers
+        run: scripts/ci/desktop-package-check.sh out
 
   draft:
     name: Draft release

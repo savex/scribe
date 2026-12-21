@@ -2,9 +2,11 @@
 # Builds the scribe .deb and .rpm (plan phase 13) with nfpm from packaging/linux/nfpm.yaml.
 #
 #   scripts/build/linux-packages.sh <folder with scribed and scribe> <target triple> [<version>]
+#   scripts/build/linux-packages.sh --desktop <folder with scribe-desktop> <target triple> [<version>]
 #
 # Writes dist/scribe_<version>_<arch>.deb and dist/scribe-<version>.<arch>.rpm and prints their
-# paths; the caller adds checksums (scripts/build/linux.sh release, .github/workflows/release.yml).
+# paths; with --desktop, the desktop app's scribe-desktop_<version>_<arch>.deb and
+# scribe-desktop-<version>.<arch>.rpm instead (packaging/linux/nfpm-desktop.yaml, phase 16 step 8); the caller adds checksums (scripts/build/linux.sh release, .github/workflows/release.yml).
 # <version> defaults to SCRIBE_VERSION, else the one this checkout builds. The shipped config gets
 # `user = "scribe"` under [daemon]: scribed leaves root once its sensor is open.
 # nfpm NFPM_VERSION (scripts/build/config) is taken from the PATH, else downloaded once into
@@ -16,11 +18,19 @@ set -euo pipefail
 # shellcheck source=common.sh
 source "$(dirname "$0")/common.sh"
 
-[[ $# -ge 2 ]] || { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+desktop=""
+if [[ ${1:-} == --desktop ]]; then desktop=1; shift; fi
+[[ $# -ge 2 ]] || { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 bins=$(cd "$1" && pwd)
 target=$2
 version=${3:-${SCRIBE_VERSION:-$(build_version)}}
-[[ -x $bins/scribed && -x $bins/scribe ]] || die "no scribed and scribe in $bins"
+if [[ -n $desktop ]]; then
+  [[ -x $bins/scribe-desktop ]] || die "no scribe-desktop in $bins"
+  config=$ROOT/packaging/linux/nfpm-desktop.yaml
+else
+  [[ -x $bins/scribed && -x $bins/scribe ]] || die "no scribed and scribe in $bins"
+  config=$ROOT/packaging/linux/nfpm.yaml
+fi
 
 case $target in
   x86_64-*linux*) arch=amd64 ;;
@@ -57,8 +67,10 @@ nfpm_tool() {
 nfpm=$(nfpm_tool)
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-sed 's/^# user = "scribe"$/user = "scribe"/' "$ROOT/config/scribe.toml" >"$stage/scribe.toml"
-grep -q '^user = "scribe"$' "$stage/scribe.toml" || die 'config/scribe.toml has no `# user = "scribe"` line to turn on'
+if [[ -z $desktop ]]; then
+  sed 's/^# user = "scribe"$/user = "scribe"/' "$ROOT/config/scribe.toml" >"$stage/scribe.toml"
+  grep -q '^user = "scribe"$' "$stage/scribe.toml" || die 'config/scribe.toml has no `# user = "scribe"` line to turn on'
+fi
 
 # nfpm expands variables only in some fields, not in file paths: fill them all in here.
 for v in "$version" "$arch" "$bins" "$stage"; do
@@ -66,13 +78,13 @@ for v in "$version" "$arch" "$bins" "$stage"; do
 done
 sed -e "s|\${SCRIBE_VERSION}|$version|g" -e "s|\${PKG_ARCH}|$arch|g" \
   -e "s|\${BINS}|$bins|g" -e "s|\${STAGE}|$stage|g" \
-  "$ROOT/packaging/linux/nfpm.yaml" >"$stage/nfpm.yaml"
-if grep -q '\${' "$stage/nfpm.yaml"; then die "packaging/linux/nfpm.yaml uses a variable this script doesn't set"; fi
+  "$config" >"$stage/nfpm.yaml"
+if grep -q '\${' "$stage/nfpm.yaml"; then die "${config#"$ROOT"/} uses a variable this script doesn't set"; fi
 if [[ -n ${SCRIBE_PACKAGE_KEY:-} ]]; then
   key=$(cd "$(dirname "$SCRIBE_PACKAGE_KEY")" && pwd)/$(basename "$SCRIBE_PACKAGE_KEY")
   [[ -r $key ]] || die "SCRIBE_PACKAGE_KEY: cannot read $SCRIBE_PACKAGE_KEY"
   [[ $key != *$'\n'* && $key != *'"'* ]] || die "SCRIBE_PACKAGE_KEY: odd characters in the path"
-  grep -q '^\(deb\|rpm\):' "$stage/nfpm.yaml" && die "packaging/linux/nfpm.yaml has its own deb: / rpm: section"
+  grep -q '^\(deb\|rpm\):' "$stage/nfpm.yaml" && die "${config#"$ROOT"/} has its own deb: / rpm: section"
   printf 'deb:\n  signature:\n    type: origin\n    key_file: "%s"\nrpm:\n  signature:\n    key_file: "%s"\n' \
     "$key" "$key" >>"$stage/nfpm.yaml"
   say "signing the packages with $(basename "$key")"

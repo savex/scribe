@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=scribe
+GenericName=Connection tracker
+Comment=Outgoing connections recorded by scribed
+Exec=scribe-desktop %u
+Icon=io.github.savex.scribe.desktop
+Terminal=false
+Categories=System;Monitor;Network;
+Keywords=network;connections;hosts;alerts;
+MimeType=x-scheme-handler/scribe;
+StartupNotify=true
+StartupWMClass=scribe-desktop

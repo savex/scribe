@@ -3,7 +3,7 @@
   Builds the scribe MSI (plan phase 13) with WiX from packaging\windows\scribe.wxs.
 
 .DESCRIPTION
-  scripts\build\windows-msi.ps1 -Bins <folder with scribed.exe and scribe.exe> [-Version <version>] [-Out <file>]
+  scripts\build\windows-msi.ps1 -Bins <folder with scribed.exe and scribe.exe> [-Desktop <folder with scribe-desktop.exe>] [-Version <version>] [-Out <file>]
 
   Writes dist\scribe-<version>-x86_64-pc-windows-msvc.msi (or -Out) and prints its path; the caller
   adds checksums (scripts\build\windows.ps1 release, .github\workflows\release.yml). -Version
@@ -11,10 +11,13 @@
   and every build gets a new ProductCode, so any build upgrades any other of the same version.
   WiX WIX_VERSION (scripts\build\config) is installed as a .NET tool into target\tools\ when
   missing, with the Util extension of the same version. Needs the .NET SDK (8 or newer).
+  -Desktop adds the desktop app as the feature Desktop, off by default (phase 16 step 8;
+  packaging\windows\scribe.wxs); msiexec ... DESKTOP=1 installs it.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string]$Bins,
+    [string]$Desktop,
     [string]$Version = $env:SCRIBE_VERSION,
     [string]$Out
 )
@@ -34,6 +37,12 @@ $wixVersion = $Config['WIX_VERSION']
 $Bins = (Resolve-Path $Bins).Path
 foreach ($exe in 'scribed.exe', 'scribe.exe') {
     if (-not (Test-Path (Join-Path $Bins $exe))) { throw "no $exe in $Bins" }
+}
+$desktopArgs = @()
+if ($Desktop) {
+    $Desktop = (Resolve-Path $Desktop).Path
+    if (-not (Test-Path (Join-Path $Desktop 'scribe-desktop.exe'))) { throw "no scribe-desktop.exe in $Desktop" }
+    $desktopArgs = @('-d', "Desktop=$Desktop")
 }
 if (-not $Version) {
     # The version the binary reports: `scribed <version>`.
@@ -63,9 +72,10 @@ if ($LASTEXITCODE -ne 0 -and -not (& $wix extension list -g | Select-String -Sim
     throw "wix extension add $ext failed ($LASTEXITCODE)"
 }
 
-Write-Host "==> building $(Split-Path -Leaf $Out) (MSI version $msiVersion)" -ForegroundColor Cyan
+$with = if ($Desktop) { ', with the desktop feature' } else { '' }
+Write-Host "==> building $(Split-Path -Leaf $Out) (MSI version $msiVersion$with)" -ForegroundColor Cyan
 & $wix build (Join-Path $Root 'packaging\windows\scribe.wxs') -arch x64 -ext $ext `
-    -d "Version=$msiVersion" -d "Bins=$Bins" -d "Root=$Root" -o $Out | Out-Host
+    -d "Version=$msiVersion" -d "Bins=$Bins" -d "Root=$Root" @desktopArgs -o $Out | Out-Host
 if ($LASTEXITCODE -ne 0) { throw "wix build failed ($LASTEXITCODE)" }
 Remove-Item -Force -ErrorAction SilentlyContinue ([IO.Path]::ChangeExtension($Out, '.wixpdb'))
 Write-Output $Out

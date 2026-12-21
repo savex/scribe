@@ -6,6 +6,9 @@ Guides for people who install and use scribe. For a quick start, see the [readme
 |---|---|
 | [How scribe works](how-it-works.md) | understand the parts and the path of a connection, with a diagram |
 | [Install and uninstall](install.md) | set scribe up on Linux, macOS or Windows, upgrade it or remove it |
+| [Terminal UI](tui.md) | use `scribe tui`: the pages, keys and switches, changing things |
+| [Desktop app](desktop.md) | install and use the desktop and tray app, and open `scribe://` links |
+| [Check a download](check-a-download.md) | make sure a release file is the one the project signed |
 | [Status and health](status-and-health.md) | read `scribe status`, and know what each warning means and what to do |
 | [Troubleshooting](troubleshooting.md) | fix common problems: no access, not starting, no hosts, too many alerts |
 | [Configuration](configuration.md) | change modes, alerts, storage, logs and the other options |

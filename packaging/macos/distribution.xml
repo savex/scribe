@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- scribe .pkg (plan phase 13), built by scripts/build/macos-pkg.sh: one universal package.
-     The build script fills in the version placeholder below. -->
+     The build script fills in the version placeholder below and, for the desktop app, keeps the
+     optional desktop choice between the DESKTOP markers (phase 16 step 8); without it that part is
+     dropped. -->
 <installer-gui-script minSpecVersion="2">
     <title>scribe</title>
     <organization>io.github.savex</organization>
-    <options customize="never" require-scripts="true" rootVolumeOnly="true" hostArchitectures="arm64,x86_64"/>
+    <options customize="@CUSTOMIZE@" require-scripts="true" rootVolumeOnly="true" hostArchitectures="arm64,x86_64"/>
     <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
     <volume-check>
         <allowed-os-versions>
@@ -16,10 +18,23 @@
         <line choice="default">
             <line choice="io.github.savex.scribe"/>
         </line>
+        <!--DESKTOP-->
+        <line choice="io.github.savex.scribe.desktop"/>
+        <!--/DESKTOP-->
     </choices-outline>
     <choice id="default"/>
     <choice id="io.github.savex.scribe" visible="false">
         <pkg-ref id="io.github.savex.scribe"/>
     </choice>
     <pkg-ref id="io.github.savex.scribe" version="@VERSION@" onConclusion="none">scribe-component.pkg</pkg-ref>
+    <!--DESKTOP-->
+    <!-- Optional: unselect it under Customize, or for `installer` with -applyChoiceChangesXML
+         (packaging/README.md). Selected by default: the app is signed and notarized like the rest,
+         and macOS has its web engine already. -->
+    <choice id="io.github.savex.scribe.desktop" visible="true" start_selected="true"
+            title="Desktop app" description="Scribe.app in /Applications: a window and a menu bar icon over scribed, and scribe:// links from notifications.">
+        <pkg-ref id="io.github.savex.scribe.desktop"/>
+    </choice>
+    <pkg-ref id="io.github.savex.scribe.desktop" version="@VERSION@" onConclusion="none">scribe-desktop-component.pkg</pkg-ref>
+    <!--/DESKTOP-->
 </installer-gui-script>
