@@ -7,8 +7,9 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 /// Keys a scenario file may have besides the API messages: how the mock server behaves.
-const SCENARIO_KEYS: [&str; 7] = [
+const SCENARIO_KEYS: [&str; 8] = [
     "scenario",
+    "capture_series",
     "description",
     "extends",
     "stream",
@@ -61,6 +62,23 @@ fn every_mock_scenario_matches_the_api_messages() {
                         parse::<pb::HostHours>(&file, key, hours);
                     }
                 }
+                // `<module>` or `<module>/<view>` → frames `WatchModule` sends.
+                "live" => {
+                    for (k, frames) in value.as_object().expect("live is an object") {
+                        for f in frames.as_array().expect("live frames are a list") {
+                            parse::<pb::LiveFrame>(&file, &format!("live.{k}"), f);
+                        }
+                    }
+                }
+                // Metric name → stored points `QueryMetrics` answers from.
+                "metrics" => {
+                    for (k, points) in value.as_object().expect("metrics is an object") {
+                        for p in points.as_array().expect("metric points are a list") {
+                            parse::<pb::MetricPoint>(&file, &format!("metrics.{k}"), p);
+                        }
+                    }
+                }
+                "captures" => parse::<pb::CaptureList>(&file, key, value),
                 "stream" => {
                     if let Some(t) = value.pointer("/alerts/template") {
                         parse::<pb::Alert>(&file, "stream.alerts.template", t);

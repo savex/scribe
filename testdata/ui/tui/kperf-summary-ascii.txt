@@ -1,0 +1,30 @@
+scribe 0.1.0 - 09:00:00 up 1d 0:00, * running, mode caution, profile -, refresh 2s
+Flows:  18,342 total, 2.4 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic held
+Hosts:  5 total, 3 new, 2 plaintext, 1 unresolved, 1 alerts open, 1 acked
+Sensor: linux-ebpf ok  Mods: url kperf
+Store:  state sqlite ok . local-history sqlite ok . central postgres degraded (spooling: 1,204 event
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 Kperf
+----------------------------------------------------------------------------------------------------
+ kperf  v1  * running  ok
+ interval 1m . summary logged . connection times by host and program . captures up to 10m
+ ..................................................................................................
+ > Summary            | Summary  up to three counters per section, live  09:00:00
+   CPU          live  | CPU 22.4%  IPC 1.42  cache misses 3.10%
+   Scheduler    live  | run queue p99 1.20 ms  switches 8,400/s  execs 3.20/s
+   System calls off   | off
+   File systems off   | off
+   Disk         live  | IOPS 180  throughput 6.20 MB/s  I/O p99 4.80 ms
+   Network      log   | retransmits 0.400%  connect p50 18 ms  DNS p90 21 ms
+   Memory       live  | available 5,120 MB  major faults 0.600/s  pressure 0.500%
+   Tracepoints  off   | off
+                      |
+                      |
+                      |
+
+ captures
+   20231115-083000  done  net every 1s for 1m  540 rows  30m ago
+   20231114-221500  stopped (stopped by alice (uid 1000, pid 4242))  summary every 1s for 5m  1,350~
+ j k section . c capture the summary every 1s . scribe kperf summary | live | capture
+----------------------------------------------------------------------------------------------------
+ ! sink_spooling: central: spooling 1,204 events               connected . /var/run/scribe/api.sock
+1Keys   2Hosts  3Alerts 4Procs  5Url    6Kperf  mMode   iIntvl  hHiber  dPerSec xActive FFollow

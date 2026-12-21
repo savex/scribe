@@ -186,6 +186,7 @@
         "numeric": false
       }
     ],
+    "column_set": "traffic",
     "per_second": false,
     "active_only": false,
     "following": null,
@@ -209,7 +210,8 @@
         "open": false,
         "tree": [],
         "tree_loading": false,
-        "tree_more": null
+        "tree_more": null,
+        "cells": []
       },
       {
         "index": 1,
@@ -230,7 +232,8 @@
         "open": false,
         "tree": [],
         "tree_loading": false,
-        "tree_more": null
+        "tree_more": null,
+        "cells": []
       },
       {
         "index": 2,
@@ -251,7 +254,8 @@
         "open": false,
         "tree": [],
         "tree_loading": false,
-        "tree_more": null
+        "tree_more": null,
+        "cells": []
       },
       {
         "index": 3,
@@ -292,7 +296,8 @@
             "selected": true,
             "depth": 1,
             "group": null,
-            "open": false
+            "open": false,
+            "cells": []
           },
           {
             "index": 5,
@@ -317,11 +322,13 @@
             "selected": false,
             "depth": 1,
             "group": null,
-            "open": false
+            "open": false,
+            "cells": []
           }
         ],
         "tree_loading": false,
-        "tree_more": null
+        "tree_more": null,
+        "cells": []
       },
       {
         "index": 6,
@@ -342,7 +349,8 @@
         "open": false,
         "tree": [],
         "tree_loading": false,
-        "tree_more": null
+        "tree_more": null,
+        "cells": []
       }
     ],
     "selected": 4,

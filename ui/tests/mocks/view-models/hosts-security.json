@@ -1,0 +1,461 @@
+{
+  "summary": {
+    "header": {
+      "version": "0.1.0",
+      "clock": "09:00:00",
+      "uptime": "1d 0:00",
+      "run_state": "running",
+      "run_detail": "",
+      "mode": "caution",
+      "profile": "",
+      "refresh": "2s",
+      "frozen": false,
+      "learn_left": null
+    },
+    "flows": {
+      "total": "18,342",
+      "new_per_s": "2.4",
+      "new_trend": "",
+      "new_trend_values": [
+        24
+      ],
+      "payloads_per_s": "0.0",
+      "dns_per_s": "0.0",
+      "dropped": "0",
+      "dropped_critical": false,
+      "dropped_tone": "normal",
+      "quic_held": "0",
+      "quic_tone": "normal"
+    },
+    "hosts": {
+      "total": "5",
+      "new": "3",
+      "plaintext": "2",
+      "unresolved": "1",
+      "alerts_open": "1",
+      "alerts_acked": "1",
+      "alerts_critical": true
+    },
+    "sensor": {
+      "name": "linux-ebpf",
+      "health": "ok",
+      "attribution": null,
+      "critical": false,
+      "tone": "normal"
+    },
+    "store": {
+      "state": {
+        "name": "",
+        "kind": "sqlite",
+        "health": "ok",
+        "detail": "",
+        "critical": false,
+        "tone": "normal",
+        "spooled": null
+      },
+      "sinks": [
+        {
+          "name": "local-history",
+          "kind": "sqlite",
+          "health": "ok",
+          "detail": "",
+          "critical": false,
+          "tone": "normal",
+          "spooled": null
+        },
+        {
+          "name": "central",
+          "kind": "postgres",
+          "health": "degraded",
+          "detail": "spooling: 1,204 events",
+          "critical": true,
+          "tone": "warning",
+          "spooled": "1,204"
+        }
+      ],
+      "modules": [
+        {
+          "id": "url",
+          "state": "running",
+          "critical": false,
+          "tone": "normal"
+        }
+      ]
+    },
+    "critical": [
+      {
+        "kind": "sink_spooling",
+        "detail": "central: spooling 1,204 events"
+      }
+    ]
+  },
+  "tabs": [
+    {
+      "key": "1",
+      "label": "Keys",
+      "active": false,
+      "section": "more"
+    },
+    {
+      "key": "2",
+      "label": "Overview",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "3",
+      "label": "Hosts",
+      "active": true,
+      "section": "main"
+    },
+    {
+      "key": "4",
+      "label": "Alerts",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "5",
+      "label": "Programs",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "6",
+      "label": "Url",
+      "active": false,
+      "section": "modules"
+    },
+    {
+      "key": "7",
+      "label": "Settings",
+      "active": false,
+      "section": "more"
+    }
+  ],
+  "page": {
+    "page": "hosts",
+    "columns": [
+      {
+        "id": "name",
+        "label": "host",
+        "sort": "name",
+        "sorted": null,
+        "numeric": false
+      },
+      {
+        "id": "security",
+        "label": "security",
+        "sort": null,
+        "sorted": null,
+        "numeric": false
+      },
+      {
+        "id": "ech",
+        "label": "ech",
+        "sort": null,
+        "sorted": null,
+        "numeric": false
+      },
+      {
+        "id": "score",
+        "label": "score",
+        "sort": null,
+        "sorted": null,
+        "numeric": true
+      },
+      {
+        "id": "flags",
+        "label": "flags",
+        "sort": null,
+        "sorted": null,
+        "numeric": false
+      },
+      {
+        "id": "last",
+        "label": "last▼",
+        "sort": "last seen",
+        "sorted": "desc",
+        "numeric": false
+      }
+    ],
+    "per_second": false,
+    "active_only": false,
+    "domains": false,
+    "column_set": "security",
+    "marked": 0,
+    "following": null,
+    "rows": [
+      {
+        "index": 0,
+        "name": "api.example.com",
+        "conns": "1,532",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "7.0M",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": true,
+        "marked": false,
+        "last": "0s",
+        "security": "tls",
+        "flags": [],
+        "plaintext": false,
+        "new": false,
+        "alerted": false,
+        "selected": true,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": [
+          "tls",
+          "—",
+          "—",
+          "",
+          "0s"
+        ]
+      },
+      {
+        "index": 1,
+        "name": "198.51.100.7",
+        "conns": "4",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "64B",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": false,
+        "marked": false,
+        "last": "30s",
+        "security": "plain",
+        "flags": [
+          "new",
+          "unres",
+          "alert"
+        ],
+        "plaintext": true,
+        "new": true,
+        "alerted": true,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": [
+          "plain",
+          "—",
+          "80",
+          "new unres alert",
+          "30s"
+        ]
+      },
+      {
+        "index": 2,
+        "name": "an-extremely-long-subdomain-name-that-tests-truncation.region-1.service.example.net",
+        "conns": "1",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "517B",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": false,
+        "marked": false,
+        "last": "1m",
+        "security": "tls",
+        "flags": [
+          "new"
+        ],
+        "plaintext": false,
+        "new": true,
+        "alerted": false,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": [
+          "tls",
+          "—",
+          "—",
+          "new",
+          "1m"
+        ]
+      },
+      {
+        "index": 3,
+        "name": "docs.example.com",
+        "conns": "1",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "517B",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": false,
+        "marked": false,
+        "last": "5m",
+        "security": "tls",
+        "flags": [
+          "new"
+        ],
+        "plaintext": false,
+        "new": true,
+        "alerted": false,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": [
+          "tls",
+          "—",
+          "—",
+          "new",
+          "5m"
+        ]
+      },
+      {
+        "index": 4,
+        "name": "plain.example.com",
+        "conns": "12",
+        "conns_rate": "—",
+        "requests": "40",
+        "sent": "20K",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": false,
+        "marked": false,
+        "last": "50m",
+        "security": "tls·plain",
+        "flags": [
+          "alert"
+        ],
+        "plaintext": true,
+        "new": false,
+        "alerted": true,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": [
+          "tls·plain",
+          "—",
+          "60",
+          "alert",
+          "50m"
+        ]
+      }
+    ],
+    "first": 0,
+    "selected": 0,
+    "total": 5,
+    "sort": "last seen",
+    "filter": "all",
+    "process": null,
+    "search": null,
+    "editing": null,
+    "names": "names",
+    "empty": null,
+    "footer": "security columns (v): score = the highest of the alerts held; the TLS name is the host's · sorted by last seen (s < > r) · filter all (f) · Enter details · b baseline · / search",
+    "detail": null
+  },
+  "banners": [],
+  "status_bar": {
+    "pending": [],
+    "confirm": null,
+    "message": {
+      "level": "ok",
+      "text": "columns: traffic → security (host and program columns: traffic, security, or quality (kperf's last hour))"
+    },
+    "critical": [
+      "sink_spooling: central: spooling 1,204 events"
+    ],
+    "connection": "connected · /var/run/scribe/api.sock",
+    "connected": true,
+    "text": "columns: traffic → security (host and program columns: traffic, security, or quality (kperf's last hour))",
+    "tone": "ok"
+  },
+  "key_line": {
+    "items": [
+      {
+        "key": "1",
+        "label": "Keys",
+        "active": false
+      },
+      {
+        "key": "2",
+        "label": "Overview",
+        "active": false
+      },
+      {
+        "key": "3",
+        "label": "Hosts",
+        "active": true
+      },
+      {
+        "key": "4",
+        "label": "Alerts",
+        "active": false
+      },
+      {
+        "key": "5",
+        "label": "Programs",
+        "active": false
+      },
+      {
+        "key": "6",
+        "label": "Url",
+        "active": false
+      },
+      {
+        "key": "7",
+        "label": "Settings",
+        "active": false
+      },
+      {
+        "key": "m",
+        "label": "Mode",
+        "active": false
+      },
+      {
+        "key": "i",
+        "label": "Intvl",
+        "active": false
+      },
+      {
+        "key": "h",
+        "label": "Hiber",
+        "active": false
+      },
+      {
+        "key": "d",
+        "label": "PerSec",
+        "active": false
+      },
+      {
+        "key": "x",
+        "label": "Active",
+        "active": false
+      },
+      {
+        "key": "F",
+        "label": "Follow",
+        "active": false
+      }
+    ]
+  },
+  "tray": {
+    "state": "degraded",
+    "label": "degraded",
+    "mode": "caution",
+    "connections": "18,342",
+    "open_alerts": 1,
+    "latest": [
+      "198.51.100.7",
+      "raw_ip"
+    ],
+    "hibernating": false,
+    "detail": null
+  }
+}

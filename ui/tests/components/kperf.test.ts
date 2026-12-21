@@ -1,0 +1,86 @@
+// kperf's page and the host and program column sets of phase 16 step 6, drawn from view models
+// scribe-ui-core made (ui/tests/mocks/view-models/, written by the crates/ui-desktop `fixture`
+// test).
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import Window from "../../src/lib/Window.svelte";
+import type { Screen } from "../../src/lib/types";
+import kperf from "../mocks/view-models/kperf.json";
+import kperfNet from "../mocks/view-models/kperf-net.json";
+import hostsSecurity from "../mocks/view-models/hosts-security.json";
+import programsQuality from "../mocks/view-models/programs-quality.json";
+
+const as = (v: unknown) => v as Screen;
+
+function draw(s: Screen) {
+  const handlers = {
+    onkey: vi.fn(),
+    onrow: vi.fn(),
+    onsort: vi.fn(),
+    oncontrol: vi.fn(),
+    onexport: vi.fn(),
+    onautostart: vi.fn(),
+    onrows: vi.fn(),
+  };
+  render(Window, { screen: s, info: null, ...handlers });
+  return handlers;
+}
+
+const cellTexts = (row: Element) => [...row.querySelectorAll("td")].map((td) => td.textContent?.replace(/[▸▾]/g, "").trim());
+
+describe("kperf page", () => {
+  it("lists the summary and the sections with their modes, the counters beside them", () => {
+    draw(as(kperf));
+    const page = screen.getByRole("region", { name: "Module kperf" });
+    const list = within(page).getByRole("list", { name: "Sections" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows.map((r) => r.firstElementChild?.textContent)).toEqual([
+      "Summary", "CPU", "Scheduler", "System calls", "File systems", "Disk", "Network", "Memory", "Tracepoints",
+    ]);
+    expect(rows[0].getAttribute("aria-current")).toBe("true");
+    expect(rows[3].textContent).toContain("off");
+    expect(rows[6].textContent).toContain("log");
+    const counters = page.querySelector("table.counters") as HTMLElement;
+    expect(counters.textContent).toContain("22.4");
+    expect(within(page).getByRole("table", { name: "Captures" }).textContent).toContain("20231115-083000");
+  });
+
+  it("selects a section on a click", async () => {
+    const h = draw(as(kperf));
+    const list = screen.getByRole("list", { name: "Sections" });
+    await fireEvent.click(within(list).getByText("Network"));
+    expect(h.onrow).toHaveBeenCalledWith(6);
+  });
+
+  it("shows a section's series with their trend lines and notes", () => {
+    draw(as(kperfNet));
+    const page = screen.getByRole("region", { name: "Module kperf" });
+    const series = page.querySelector("table.series") as HTMLElement;
+    const rtt = [...series.querySelectorAll("tbody tr")].find((r) => r.textContent?.includes("host=api.example.com,stat=p50"));
+    expect(rtt && cellTexts(rtt).slice(0, 3)).toEqual(["connect_rtt_ms", "host=api.example.com,stat=p50", "18"]);
+    expect(rtt?.querySelector("td.trend")?.textContent).not.toBe("");
+    expect(within(page).getByRole("list", { name: "Sections" }).querySelector("[aria-current]")?.textContent).toContain("Network");
+  });
+});
+
+describe("column sets", () => {
+  it("draws the security columns of Hosts from the cells", () => {
+    draw(as(hostsSecurity));
+    const table = within(screen.getByRole("region", { name: "Hosts" })).getByRole("table");
+    const heads = [...table.querySelectorAll("thead th")].map((th) => th.textContent?.trim()).slice(1);
+    expect(heads.map((h) => h?.replace(/[▲▼]/g, ""))).toEqual(["Host", "Security", "Ech", "Score", "Flags", "Last"]);
+    const plain = [...table.querySelectorAll("tbody tr")].find((r) => r.textContent?.includes("198.51.100.7"));
+    expect(plain && cellTexts(plain).slice(1, 5)).toEqual(["198.51.100.7", "plain", "—", "80"]);
+  });
+
+  it("draws the quality columns of Programs, an open program's hosts too", () => {
+    draw(as(programsQuality));
+    const table = within(screen.getByRole("region", { name: "Programs" })).getByRole("table");
+    const rows = [...table.querySelectorAll("tbody tr")];
+    const curl = rows.find((r) => r.textContent?.includes("curl"));
+    expect(curl && cellTexts(curl).slice(1)).toEqual(["curl", "1", "21 ms", "19 ms", "1", "0s"]);
+    const docs = rows.find((r) => r.classList.contains("tree") && r.textContent?.includes("docs.example.com"));
+    expect(docs && cellTexts(docs).slice(1)).toEqual(["docs.example.com", "", "—", "9.20 ms", "—", "5m"]);
+    expect(screen.getByText(/quality columns \(v\)/)).toBeTruthy();
+  });
+});

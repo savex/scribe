@@ -3,7 +3,10 @@
 //! or real traffic. Feature `mock-api`.
 //!
 //! A scenario holds the messages the read calls return (`status`, `hosts`, `alerts`,
-//! `baseline`, `processes`, `config`), may `extends` another file and `generate` many hosts.
+//! `baseline`, `processes`, `config`, `metrics`, `captures`), may `extends` another file and
+//! `generate` many hosts. `live` holds the frames `WatchModule` streams, by `<module>` or
+//! `<module>/<view>` (one view asked: its frames, else the module's), all sent at once before
+//! the stream ends (a UI follows the view again at its next refresh); `step` moves their values.
 //! Without `processes`, `ListProcesses` adds up the hosts each program reached. Control calls change the
 //! mock's state the way scribed would (mode, acknowledgements, baseline, hibernation), without
 //! access checks. `connect` (refused connections) and the `stream` / `timeline` sections are for the
@@ -40,13 +43,17 @@ pub struct Scenario {
     pub host_hours: Vec<pb::HostHours>,
     /// The scenario expects connections to be refused (`daemon-down`).
     pub refuses_connections: bool,
-    /// Stored metric samples as (name, point), oldest first; tests set them.
+    /// Stored metric samples as (name, point), oldest first; `metrics` in the file (an object of
+    /// metric names and `MetricPoint` lists) or set by tests.
     pub metrics: Vec<(String, pb::MetricPoint)>,
-    /// Live frames by module id, sent in order by `WatchModule` (then the stream ends); tests
-    /// set them. A module in the status without frames has no live view.
+    /// Live frames by module id, or `<module>/<view>` for one view (a kperf section, `summary`),
+    /// sent in order by `WatchModule` (then the stream ends); `live` in the file (an object of
+    /// such keys and frame lists) or set by tests. A module in the status without frames has no
+    /// live view.
     pub live: Vec<(String, pb::LiveFrame)>,
     /// Captures, the running one first; `StartCapture` adds one (id `20270115-080000`, started
-    /// at 1,800,000,000 s) estimating `capture_series` samples a step.
+    /// at 1,800,000,000 s) estimating `capture_series` samples a step. `captures` (a
+    /// `CaptureList`) and `capture_series` in the file.
     pub captures: Vec<pb::Capture>,
     pub capture_series: u64,
     /// Steps of made-up traffic taken ([`MockApiServer::step`]).
@@ -88,6 +95,23 @@ fn section<T: serde::de::DeserializeOwned + Default>(doc: &Value, key: &str) -> 
         Some(v) => serde_json::from_value(v.clone()).map_err(|e| format!("{key}: {e}")),
         None => Ok(T::default()),
     }
+}
+
+/// An object of lists (`live`, `metrics`) as (key, item) pairs, in key order.
+fn keyed<T: serde::de::DeserializeOwned>(
+    doc: &Value,
+    key: &str,
+) -> Result<Vec<(String, T)>, String> {
+    let Some(map) = doc.get(key).and_then(Value::as_object) else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for (name, list) in map {
+        let items: Vec<T> =
+            serde_json::from_value(list.clone()).map_err(|e| format!("{key}.{name}: {e}"))?;
+        out.extend(items.into_iter().map(|item| (name.clone(), item)));
+    }
+    Ok(out)
 }
 
 /// `generate.hosts`: `count` hosts named by `name_pattern` (`{n}` = 1, 2, …), deterministic.
@@ -174,6 +198,14 @@ impl Scenario {
                 t.detail = grow_spool(&t.detail, flows);
             }
         }
+        // Live frames move up and down a little (bounded: two steps up, two down).
+        for (i, (_, frame)) in self.live.iter_mut().enumerate() {
+            for (j, sample) in frame.samples.iter_mut().enumerate() {
+                let up = (step / 2 + (i + j) as u64).is_multiple_of(2);
+                sample.value *= if up { 1.05 } else { 1.0 / 1.05 };
+            }
+            frame.ts_ms = now_ms;
+        }
         self.status.uptime_s += 1;
     }
 
@@ -200,10 +232,10 @@ impl Scenario {
             config: section(&doc, "config")?,
             host_hours: section(&doc, "host_hours")?,
             refuses_connections: doc.get("connect").is_some(),
-            metrics: Vec::new(),
-            live: Vec::new(),
-            captures: Vec::new(),
-            capture_series: 0,
+            metrics: keyed::<pb::MetricPoint>(&doc, "metrics")?,
+            live: keyed::<pb::LiveFrame>(&doc, "live")?,
+            captures: section::<pb::CaptureList>(&doc, "captures")?.items,
+            capture_series: doc["capture_series"].as_u64().unwrap_or(0),
             steps: 0,
         })
     }
@@ -537,15 +569,29 @@ impl Scribe for MockApi {
         &self,
         r: Request<pb::WatchModuleRequest>,
     ) -> Reply<Self::WatchModuleStream> {
-        let module = r.into_inner().module;
-        let (known, frames) = self.with(|s| {
-            (
-                s.status.modules.iter().any(|m| m.id == module),
+        let r = r.into_inner();
+        let module = r.module;
+        // One view (a section, `summary`): its own frames when the scenario has them.
+        let view = (r.views.len() == 1).then(|| format!("{module}/{}", r.views[0]));
+        let (known, frames, any) = self.with(|s| {
+            let of = |key: &str| -> Vec<Result<pb::LiveFrame, RpcStatus>> {
                 s.live
                     .iter()
-                    .filter(|(id, _)| *id == module)
+                    .filter(|(id, _)| id == key)
                     .map(|(_, f)| Ok(f.clone()))
-                    .collect::<Vec<_>>(),
+                    .collect()
+            };
+            let mut frames = view.as_deref().map(of).unwrap_or_default();
+            if frames.is_empty() {
+                frames = of(&module);
+            }
+            let prefix = format!("{module}/");
+            (
+                s.status.modules.iter().any(|m| m.id == module),
+                frames,
+                s.live
+                    .iter()
+                    .any(|(id, _)| *id == module || id.starts_with(&prefix)),
             )
         });
         if !known {
@@ -553,11 +599,23 @@ impl Scribe for MockApi {
                 "no module {module} is built and enabled"
             )));
         }
-        if frames.is_empty() {
+        if !any {
             return Err(RpcStatus::unimplemented(format!(
                 "module {module} has no live view"
             )));
         }
+        let frames = if frames.is_empty() {
+            vec![Ok(pb::LiveFrame {
+                ts_ms: now_ms(),
+                notes: vec![format!(
+                    "the mock scenario has no frames for {}",
+                    r.views.join(", ")
+                )],
+                ..Default::default()
+            })]
+        } else {
+            frames
+        };
         Ok(Response::new(Box::pin(tokio_stream::iter(frames))))
     }
 

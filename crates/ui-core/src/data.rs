@@ -268,6 +268,15 @@ pub enum Event {
     Busiest(pb::HostPage),
     Config(pb::ConfigReply),
     Modules(pb::ModuleList),
+    /// A frame of the module live view being followed (`WatchModule`, the kperf page).
+    Frame(Box<pb::LiveFrame>),
+    /// That live view ended: why, when it failed or couldn't open; `None` when scribed ended it.
+    WatchEnded(Option<String>),
+    /// A module's captures (`ListCaptures`), the running one first.
+    Captures(pb::CaptureList),
+    /// kperf's per-host connection times of the last hour (the quality columns, ui-spec 2.6
+    /// item 10).
+    Quality(Box<crate::kperf::Quality>),
     /// An action's outcome: its message for the status bar, and what it changed.
     Done(Box<Outcome>),
 }
@@ -307,6 +316,10 @@ pub struct Model {
     pub busiest: Option<Vec<pb::Host>>,
     pub config: Option<pb::ConfigReply>,
     pub modules: Vec<pb::Module>,
+    /// kperf's captures, the running one first (the kperf page).
+    pub captures: Option<pb::CaptureList>,
+    /// kperf's connection times by host and program (the quality columns).
+    pub quality: Option<crate::kperf::Quality>,
     /// New flows per second of the last [`crate::live::TREND_POLLS`] statuses, in tenths,
     /// oldest first (the summary's trend line, ui-spec 2.6 item 6).
     new_per_s: std::collections::VecDeque<u64>,
@@ -333,6 +346,8 @@ impl Default for Model {
             busiest: None,
             config: None,
             modules: Vec::new(),
+            captures: None,
+            quality: None,
             new_per_s: Default::default(),
             messages: Vec::new(),
             dirty: true,
@@ -380,6 +395,17 @@ impl Model {
             payloads_per_s: per_s(a.payloads, b.payloads),
             dns_per_s: per_s(a.dns_responses, b.dns_responses),
         }
+    }
+
+    /// A module as the status reports it.
+    pub fn module(&self, id: &str) -> Option<&pb::Module> {
+        self.modules.iter().find(|m| m.id == id)
+    }
+
+    /// Whether `id` is enabled and running (its calls answer).
+    pub fn module_running(&self, id: &str) -> bool {
+        self.module(id)
+            .is_some_and(|m| m.enabled && m.state == "running")
     }
 
     /// Whether a host has an alert among those held.
@@ -444,6 +470,10 @@ impl Model {
             Event::Busiest(page) => self.busiest = Some(page.items),
             Event::Config(config) => self.config = Some(config),
             Event::Modules(list) => self.modules = list.items,
+            Event::Captures(list) => self.captures = Some(list),
+            Event::Quality(q) => self.quality = Some(*q),
+            // The page's own state keeps frames ([`crate::ui::Ui`]).
+            Event::Frame(_) | Event::WatchEnded(_) => {}
             Event::Done(outcome) => {
                 let Outcome { message, effect } = *outcome;
                 if let Some(id) = effect.acknowledged {

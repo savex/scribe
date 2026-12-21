@@ -1,0 +1,520 @@
+{
+  "scenario": "kperf",
+  "description": "typical with the kperf module: live summary and sections, stored connection times, captures (ui-spec 5, phase 16 step 6)",
+  "extends": "typical.json",
+  "status": {
+    "modules": [
+      {
+        "id": "url",
+        "version": 1,
+        "state": "running",
+        "health": "ok",
+        "over_budget": 0,
+        "drops": 0,
+        "enabled": true
+      },
+      {
+        "id": "kperf",
+        "version": 1,
+        "state": "running",
+        "health": "ok",
+        "over_budget": 0,
+        "drops": 0,
+        "enabled": true,
+        "details_json": "{\"interval_s\":60,\"summary\":\"log\",\"sections\":{\"cpu\":\"demand\",\"sched\":\"demand\",\"syscalls\":\"off\",\"fs\":\"off\",\"disk\":\"demand\",\"net\":\"log\",\"mem\":\"demand\",\"tracepoints\":\"off\"},\"hosts\":true,\"top_hosts\":20,\"by_process\":true,\"running\":true,\"capture_max_s\":600}"
+      }
+    ]
+  },
+  "live": {
+    "kperf/summary": [
+      {
+        "ts_ms": 1700038800000,
+        "samples": [
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "cpu",
+              "counter": "cpu_pct"
+            },
+            "value": 22.4
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "cpu",
+              "counter": "ipc"
+            },
+            "value": 1.42
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "cpu",
+              "counter": "cache_miss_pct"
+            },
+            "value": 3.1
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "sched",
+              "counter": "runq_p99_ms"
+            },
+            "value": 1.2
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "sched",
+              "counter": "ctx_switches"
+            },
+            "value": 8400
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "sched",
+              "counter": "execs"
+            },
+            "value": 3.2
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "disk",
+              "counter": "iops"
+            },
+            "value": 180
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "disk",
+              "counter": "mb"
+            },
+            "value": 6.2
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "disk",
+              "counter": "io_p99_ms"
+            },
+            "value": 4.8
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "retrans_pct"
+            },
+            "value": 0.4
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "connect_p50_ms"
+            },
+            "value": 18
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "dns_p90_ms"
+            },
+            "value": 21
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "mem",
+              "counter": "available_mb"
+            },
+            "value": 5120
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "mem",
+              "counter": "major_faults"
+            },
+            "value": 0.6
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "mem",
+              "counter": "pressure_pct"
+            },
+            "value": 0.5
+          }
+        ],
+        "notes": [
+          "sections off: syscalls, fs, tracepoints"
+        ]
+      }
+    ],
+    "kperf/net": [
+      {
+        "ts_ms": 1700038798000,
+        "samples": [
+          {
+            "name": "kperf.tcp_out_segs",
+            "labels": {},
+            "value": 1900.0
+          },
+          {
+            "name": "kperf.tcp_retrans_segs",
+            "labels": {},
+            "value": 7.6
+          },
+          {
+            "name": "kperf.tcp_retrans_ratio",
+            "labels": {},
+            "value": 0.004
+          },
+          {
+            "name": "kperf.tcp_connect_fails",
+            "labels": {},
+            "value": 0.2
+          },
+          {
+            "name": "kperf.if_bytes_out",
+            "labels": {
+              "iface": "eth0"
+            },
+            "value": 125000
+          },
+          {
+            "name": "kperf.if_bytes_in",
+            "labels": {
+              "iface": "eth0"
+            },
+            "value": 830000
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "api.example.com",
+              "stat": "p50"
+            },
+            "value": 18
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "api.example.com",
+              "stat": "count"
+            },
+            "value": 42
+          },
+          {
+            "name": "kperf.dns_ms",
+            "labels": {
+              "resolver": "192.0.2.53",
+              "stat": "p90"
+            },
+            "value": 21
+          }
+        ]
+      },
+      {
+        "ts_ms": 1700038799000,
+        "samples": [
+          {
+            "name": "kperf.tcp_out_segs",
+            "labels": {},
+            "value": 1995.0
+          },
+          {
+            "name": "kperf.tcp_retrans_segs",
+            "labels": {},
+            "value": 7.98
+          },
+          {
+            "name": "kperf.tcp_retrans_ratio",
+            "labels": {},
+            "value": 0.004
+          },
+          {
+            "name": "kperf.tcp_connect_fails",
+            "labels": {},
+            "value": 0.2
+          },
+          {
+            "name": "kperf.if_bytes_out",
+            "labels": {
+              "iface": "eth0"
+            },
+            "value": 131250
+          },
+          {
+            "name": "kperf.if_bytes_in",
+            "labels": {
+              "iface": "eth0"
+            },
+            "value": 871500
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "api.example.com",
+              "stat": "p50"
+            },
+            "value": 18
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "api.example.com",
+              "stat": "count"
+            },
+            "value": 42
+          },
+          {
+            "name": "kperf.dns_ms",
+            "labels": {
+              "resolver": "192.0.2.53",
+              "stat": "p90"
+            },
+            "value": 21
+          }
+        ]
+      },
+      {
+        "ts_ms": 1700038800000,
+        "samples": [
+          {
+            "name": "kperf.tcp_out_segs",
+            "labels": {},
+            "value": 2090.0
+          },
+          {
+            "name": "kperf.tcp_retrans_segs",
+            "labels": {},
+            "value": 8.36
+          },
+          {
+            "name": "kperf.tcp_retrans_ratio",
+            "labels": {},
+            "value": 0.004
+          },
+          {
+            "name": "kperf.tcp_connect_fails",
+            "labels": {},
+            "value": 0.2
+          },
+          {
+            "name": "kperf.if_bytes_out",
+            "labels": {
+              "iface": "eth0"
+            },
+            "value": 137500
+          },
+          {
+            "name": "kperf.if_bytes_in",
+            "labels": {
+              "iface": "eth0"
+            },
+            "value": 913000
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "api.example.com",
+              "stat": "p50"
+            },
+            "value": 18
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "api.example.com",
+              "stat": "count"
+            },
+            "value": 42
+          },
+          {
+            "name": "kperf.dns_ms",
+            "labels": {
+              "resolver": "192.0.2.53",
+              "stat": "p90"
+            },
+            "value": 21
+          }
+        ]
+      }
+    ],
+    "kperf/sched": [
+      {
+        "ts_ms": 1700038800000,
+        "samples": [
+          {
+            "name": "kperf.load",
+            "labels": {},
+            "value": 0.84
+          },
+          {
+            "name": "kperf.ctx_switches",
+            "labels": {},
+            "value": 8400
+          },
+          {
+            "name": "kperf.cpu_migrations",
+            "labels": {},
+            "value": 310
+          },
+          {
+            "name": "kperf.execs",
+            "labels": {},
+            "value": 3.2
+          },
+          {
+            "name": "kperf.forks",
+            "labels": {},
+            "value": 4.1
+          }
+        ],
+        "notes": [
+          "runqlat: probe not loaded (needs the privileged keeper)"
+        ]
+      }
+    ]
+  },
+  "metrics": {
+    "kperf.srtt_ms": [
+      {
+        "ts_ms": 1700037000000,
+        "labels": {
+          "host": "api.example.com",
+          "process": "/usr/bin/curl",
+          "stat": "p50"
+        },
+        "value": 19.0
+      },
+      {
+        "ts_ms": 1700038200000,
+        "labels": {
+          "host": "api.example.com",
+          "process": "/usr/lib/firefox/firefox",
+          "stat": "p50"
+        },
+        "value": 17.5
+      },
+      {
+        "ts_ms": 1700038200000,
+        "labels": {
+          "host": "docs.example.com",
+          "process": "/usr/lib/firefox/firefox",
+          "stat": "p50"
+        },
+        "value": 9.2
+      },
+      {
+        "ts_ms": 1700038200000,
+        "labels": {
+          "host": "198.51.100.7",
+          "process": "/opt/agent/bin/agent",
+          "stat": "p50"
+        },
+        "value": 64.0
+      }
+    ],
+    "kperf.connect_rtt_ms": [
+      {
+        "ts_ms": 1700038200000,
+        "labels": {
+          "host": "api.example.com",
+          "process": "/usr/bin/curl",
+          "stat": "p50"
+        },
+        "value": 21.0
+      },
+      {
+        "ts_ms": 1700038200000,
+        "labels": {
+          "host": "plain.example.com",
+          "process": "/usr/bin/apt",
+          "stat": "p50"
+        },
+        "value": 33.0
+      },
+      {
+        "ts_ms": 1700038200000,
+        "labels": {
+          "host": "198.51.100.7",
+          "process": "/opt/agent/bin/agent",
+          "stat": "p50"
+        },
+        "value": 71.0
+      }
+    ],
+    "kperf.retrans": [
+      {
+        "ts_ms": 1700037000000,
+        "labels": {
+          "host": "api.example.com",
+          "process": "/usr/bin/curl",
+          "stat": "count"
+        },
+        "value": 1
+      },
+      {
+        "ts_ms": 1700038200000,
+        "labels": {
+          "host": "198.51.100.7",
+          "process": "/opt/agent/bin/agent",
+          "stat": "count"
+        },
+        "value": 2
+      },
+      {
+        "ts_ms": 1700038200000,
+        "labels": {
+          "host": "198.51.100.7",
+          "process": "/opt/agent/bin/agent",
+          "stat": "count"
+        },
+        "value": 1
+      }
+    ]
+  },
+  "captures": {
+    "items": [
+      {
+        "id": "20231115-083000",
+        "module": "kperf",
+        "views": [
+          "net"
+        ],
+        "every_ms": 1000,
+        "for_ms": 60000,
+        "started_ms": 1700037000000,
+        "ended_ms": 1700037060000,
+        "rows": 540,
+        "state": "done",
+        "series": 9,
+        "expected_rows": 540
+      },
+      {
+        "id": "20231114-221500",
+        "module": "kperf",
+        "views": [
+          "summary"
+        ],
+        "every_ms": 1000,
+        "for_ms": 300000,
+        "started_ms": 1700000100000,
+        "ended_ms": 1700000190000,
+        "rows": 1350,
+        "state": "stopped",
+        "detail": "stopped by alice (uid 1000, pid 4242)",
+        "series": 15,
+        "expected_rows": 4500
+      }
+    ]
+  },
+  "capture_series": 15
+}

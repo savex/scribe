@@ -100,9 +100,14 @@ struct Session {
 /// The desktop session against the `typical` scenario, connected, on the Hosts page (it starts
 /// on the Overview) with its host rows read.
 async fn typical() -> Session {
+    session("typical").await
+}
+
+/// [`typical`] with another mock scenario.
+async fn session(name: &str) -> Session {
     let dir = scribe_test_support::tempdir().unwrap();
     let socket = endpoint(dir.path());
-    let scenario = Scenario::named(&repo(), "typical").unwrap();
+    let scenario = Scenario::named(&repo(), name).unwrap();
     let server = MockApiServer::start(scenario, &socket).unwrap();
     let clock = FakeClock::at_unix(1_700_038_800);
     let mut options = Options::new(socket);
@@ -532,4 +537,70 @@ async fn a_programs_hosts_open_under_it_and_hosts_fold_by_domain_over_the_mock()
         })
         .await;
     assert!(hosts(&folded).footer.contains("by domain (g)"));
+}
+
+fn kperf(s: &Screen) -> &scribe_ui_core::kperf::KperfPage {
+    match &s.page {
+        PageView::Kperf(k) => k,
+        other => panic!("not the kperf page: {other:?}"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_kperf_page_follows_the_mocks_live_view_and_lists_its_captures() {
+    let s = session("kperf").await;
+    let tab = s
+        .desktop
+        .screen()
+        .tabs
+        .iter()
+        .find(|t| t.label.eq_ignore_ascii_case("kperf"))
+        .map(|t| t.key.clone())
+        .expect("a kperf tab");
+    let after = s.pushed.count();
+    s.desktop.key(&tab);
+    // The summary frame comes over WatchModule, the captures over ListCaptures.
+    let screen = s
+        .pushed
+        .wait(after, Some(&s.clock), |screen| {
+            matches!(&screen.page, PageView::Kperf(k)
+                if !k.sections[1].counters.is_empty() && !k.captures.is_empty())
+        })
+        .await;
+    let page = kperf(&screen);
+    assert_eq!(page.captures.len(), 2);
+    assert!(page.panel.summary);
+
+    // A click on Network follows its view instead: its series come with trend lines as the mock
+    // sends frame after frame.
+    let net = page.sections.iter().find(|r| r.id == "net").unwrap().index;
+    let after = s.pushed.count();
+    s.desktop.click_row(net);
+    let screen = s
+        .pushed
+        .wait(after, Some(&s.clock), |screen| {
+            matches!(&screen.page, PageView::Kperf(k) if k.panel.rows.iter().any(|r| {
+                r.metric == "connect_rtt_ms" && r.trend_values.len() > 1
+            }))
+        })
+        .await;
+    assert!(kperf(&screen).panel.title.contains("Network"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_quality_columns_come_from_the_mocks_stored_times() {
+    let s = session("kperf").await;
+    s.desktop.key("v");
+    s.desktop.key("v");
+    s.desktop.key("Enter");
+    let after = s.pushed.count();
+    let screen = s
+        .pushed
+        .wait(after, Some(&s.clock), |screen| {
+            matches!(&screen.page, PageView::Hosts(h) if h.rows.iter().flatten().any(|r| {
+                r.name == "api.example.com" && r.cells.get(1).is_some_and(|c| c == "21 ms")
+            }))
+        })
+        .await;
+    assert_eq!(hosts(&screen).columns[2].id, "handshake");
 }

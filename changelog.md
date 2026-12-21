@@ -11,6 +11,14 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- kperf page in `scribe tui` and the desktop app (phase 16 step 6): the summary and the eight
+  sections with their modes, the selected one's live view beside them (counters, or each series
+  with a trend line), the captures with the running one's time left; `c` captures the selected
+  section every second (needs `scribe-admin`); `o` says which `scribe.toml` line sets a section's
+  mode (the API has no call for it yet). The `v` switch shows other columns on Hosts and Programs:
+  *security* (TLS, ECH, score, flags) or *quality* (handshake, RTT and retransmits from kperf's
+  last hour). The terminal's Keys page names the switches it has no room for. `scribe-mock-api`
+  streams live frames and serves stored metrics and captures (scenario `kperf`).
 - Live view in `scribe tui` and the desktop app (phase 16 step 5b, ui-spec 2.6 items 1–7), the same
   keys in both: `d` connections and bytes per second instead of totals, `x` only hosts and programs
   with something new, `F` follows the selected row, `<` `>` step the sort column and `r` reverses it

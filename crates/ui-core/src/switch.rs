@@ -28,6 +28,8 @@ pub enum SwitchKey {
     Active,
     /// Hosts one per row or folded by domain (2.6 item 9).
     Group,
+    /// The columns of the host and program lists (2.6 item 10).
+    Columns,
     KperfSections,
     KperfCapture,
 }
@@ -41,7 +43,7 @@ pub enum SwitchKind {
 }
 
 impl SwitchKey {
-    pub const ALL: [SwitchKey; 13] = [
+    pub const ALL: [SwitchKey; 14] = [
         SwitchKey::Mode,
         SwitchKey::Hibernate,
         SwitchKey::Refresh,
@@ -53,6 +55,7 @@ impl SwitchKey {
         SwitchKey::Rates,
         SwitchKey::Active,
         SwitchKey::Group,
+        SwitchKey::Columns,
         SwitchKey::KperfSections,
         SwitchKey::KperfCapture,
     ];
@@ -71,6 +74,7 @@ impl SwitchKey {
             SwitchKey::Rates => 'd',
             SwitchKey::Active => 'x',
             SwitchKey::Group => 'g',
+            SwitchKey::Columns => 'v',
             SwitchKey::KperfSections => 'o',
             SwitchKey::KperfCapture => 'c',
         }
@@ -94,6 +98,7 @@ impl SwitchKey {
             SwitchKey::Rates => "counters",
             SwitchKey::Active => "show",
             SwitchKey::Group => "group",
+            SwitchKey::Columns => "columns",
             SwitchKey::KperfSections => "kperf section",
             SwitchKey::KperfCapture => "kperf capture",
         }
@@ -114,6 +119,7 @@ impl SwitchKey {
             SwitchKey::Rates => &["totals", "per second"],
             SwitchKey::Active => &["all", "active"],
             SwitchKey::Group => &["hosts", "domains"],
+            SwitchKey::Columns => &COLUMN_SETS,
             SwitchKey::KperfSections => &["off", "demand", "log"],
             SwitchKey::KperfCapture => &["off", "10s", "60s", "5m"],
         }
@@ -143,13 +149,23 @@ impl SwitchKey {
             SwitchKey::Rates => "conns and sent as totals or per second since the last refresh",
             SwitchKey::Active => "hide hosts and programs with nothing since the last refresh",
             SwitchKey::Group => "fold hosts under their domain, counters added up",
-            SwitchKey::KperfSections => "kperf page: section mode · needs scribe-admin",
-            SwitchKey::KperfCapture => "kperf page: StartCapture every 1s · needs scribe-admin",
+            SwitchKey::Columns => {
+                "host and program columns: traffic, security, or quality (kperf's last hour)"
+            }
+            SwitchKey::KperfSections => {
+                "kperf page: the selected section's mode · no API call yet: set in the config"
+            }
+            SwitchKey::KperfCapture => {
+                "kperf page: StartCapture of the selected section, every 1s · needs scribe-admin"
+            }
         }
     }
 }
 
 const HIBERNATE: [&str; 4] = ["off", "15m", "1h", "4h"];
+
+/// The column sets of the host and program lists (ui-spec 2.6 item 10).
+pub const COLUMN_SETS: [&str; 3] = ["traffic", "security", "quality"];
 
 /// The hibernation values up to `max` (`daemon.max_hibernate`; `None`: no limit), `off` first.
 pub fn hibernate_values(max: Option<Duration>) -> Vec<&'static str> {

@@ -45,6 +45,13 @@ pub enum Request {
     Status,
     /// Poll at this interval from now on.
     SetRefresh(Duration),
+    /// Follow a module's live view (`WatchModule`; one at a time, a new one replaces the old);
+    /// `None` stops following, so scribed can close what it opened for it.
+    Watch(Option<pb::WatchModuleRequest>),
+    /// A module's captures (`ListCaptures`).
+    Captures(String),
+    /// kperf's per-host connection times of the last hour (`QueryMetrics`, the quality columns).
+    Quality,
     Act(Action),
 }
 
@@ -235,8 +242,30 @@ impl Driver {
         let mut counts = tokio::time::interval(HOST_COUNTS_EVERY);
         counts.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         counts.tick().await;
+        // The module live view being followed (the kperf page).
+        let mut watch: Option<tonic::Streaming<pb::LiveFrame>> = None;
         loop {
             tokio::select! {
+                frame = next_frame(&mut watch) => match frame {
+                    Some(Ok(frame)) => {
+                        if !self.emit(Event::Frame(Box::new(frame))) {
+                            return End::Closed;
+                        }
+                    }
+                    Some(Err(e)) if is_lost(&e) => return End::Lost(e.message().to_owned()),
+                    Some(Err(e)) => {
+                        watch = None;
+                        if !self.emit(Event::WatchEnded(Some(e.message().to_owned()))) {
+                            return End::Closed;
+                        }
+                    }
+                    None => {
+                        watch = None;
+                        if !self.emit(Event::WatchEnded(None)) {
+                            return End::Closed;
+                        }
+                    }
+                },
                 _ = poll.tick() => {
                     match self.poll(&mut client).await {
                         Ok(true) => {}
@@ -272,6 +301,21 @@ impl Driver {
                         Err(why) => return End::Lost(why),
                     },
                     Some(Request::Act(action)) => self.start_action(action, &client),
+                    Some(Request::Watch(None)) => watch = None,
+                    Some(Request::Watch(Some(r))) => {
+                        watch = None;
+                        // The first frame answers the call, a step later.
+                        let limit = self.options.timeout + Duration::from_millis(u64::from(r.every_ms));
+                        match timed(limit, client.watch_module(r)).await {
+                            Ok(stream) => watch = Some(stream),
+                            Err(e) if is_lost(&e) => return End::Lost(e.message().to_owned()),
+                            Err(e) => {
+                                if !self.emit(Event::WatchEnded(Some(e.message().to_owned()))) {
+                                    return End::Closed;
+                                }
+                            }
+                        }
+                    }
                     Some(read) => {
                         if !self.read(&mut client, read).await {
                             return End::Closed;
@@ -406,7 +450,24 @@ impl Driver {
                     Err(e) => self.say_failed("config", &e),
                 }
             }
-            Request::Status | Request::SetRefresh(_) | Request::Act(_) => true,
+            Request::Captures(module) => {
+                let r = pb::ListCapturesRequest {
+                    module,
+                    since_ms: None,
+                };
+                match timed(timeout, client.list_captures(r)).await {
+                    Ok(list) => self.emit(Event::Captures(list)),
+                    // An older scribed or a module without captures: the page says none.
+                    Err(e) if e.code() == tonic::Code::Unimplemented => true,
+                    Err(e) => self.say_failed("captures", &e),
+                }
+            }
+            Request::Quality => match quality(client, timeout).await {
+                Ok(q) => self.emit(Event::Quality(Box::new(q))),
+                Err(e) if e.code() == tonic::Code::Unimplemented => true,
+                Err(e) => self.say_failed("connection times", &e),
+            },
+            Request::Status | Request::SetRefresh(_) | Request::Watch(_) | Request::Act(_) => true,
         }
     }
 
@@ -436,6 +497,46 @@ async fn run(
     }
     .run()
     .await;
+}
+
+/// The next frame of the live view followed; never, while none is.
+async fn next_frame(
+    watch: &mut Option<tonic::Streaming<pb::LiveFrame>>,
+) -> Option<Result<pb::LiveFrame, tonic::Status>> {
+    match watch {
+        Some(stream) => stream.next().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// kperf's stored per-host times: smoothed RTT and handshake p50, retransmitting connections.
+/// No `since_ms`: scribed answers with its last hour.
+async fn quality(
+    client: &mut ScribeClient<Channel>,
+    timeout: Duration,
+) -> Result<crate::kperf::Quality, tonic::Status> {
+    let query = |name: &'static str, stat: &'static str| {
+        let mut client = client.clone();
+        async move {
+            timed(
+                timeout,
+                client.query_metrics(pb::QueryMetricsRequest {
+                    name: name.into(),
+                    labels: [("stat".to_owned(), stat.to_owned())].into(),
+                    ..Default::default()
+                }),
+            )
+            .await
+            .map(|page| page.items)
+        }
+    };
+    use crate::kperf::{CONNECT_RTT, RETRANS, SRTT};
+    let srtt = query(SRTT, "p50").await?;
+    let handshake = query(CONNECT_RTT, "p50").await?;
+    let retrans = query(RETRANS, "count").await?;
+    Ok(crate::kperf::Quality::from_points(
+        &srtt, &handshake, &retrans,
+    ))
 }
 
 /// Whether an error means the connection is gone.

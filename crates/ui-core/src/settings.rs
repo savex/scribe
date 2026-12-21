@@ -7,6 +7,18 @@ use serde::{Deserialize, Serialize};
 
 use crate::switch::{duration_of, SwitchKey};
 
+/// The columns the host and program lists show (`v`, ui-spec 2.6 item 10).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColumnSet {
+    /// Connections, bytes, rates, trend (and last seen, security, flags as before).
+    Traffic,
+    /// TLS / plaintext, ECH, flags, the highest alert score.
+    Security,
+    /// kperf's connection times: handshake, smoothed RTT, retransmits.
+    Quality,
+}
+
 /// The view switches. Values outside a switch's list read as its default.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -22,6 +34,8 @@ pub struct ViewSettings {
     pub active: String,
     /// `hosts` or `domains` (2.6 item 9).
     pub group: String,
+    /// `traffic`, `security` or `quality` (2.6 item 10).
+    pub columns: String,
     /// The sort runs the other way (`r`, 2.6 item 4): fewest, oldest or Z first.
     pub reverse: bool,
     /// Not remembered: a UI always starts live.
@@ -40,6 +54,7 @@ impl Default for ViewSettings {
             rates: "totals".into(),
             active: "all".into(),
             group: "hosts".into(),
+            columns: "traffic".into(),
             reverse: false,
             freeze: "live".into(),
         }
@@ -60,6 +75,7 @@ impl ViewSettings {
             SwitchKey::Rates,
             SwitchKey::Active,
             SwitchKey::Group,
+            SwitchKey::Columns,
         ] {
             let value = self.get(key).unwrap_or_default().to_owned();
             if !key.values().contains(&value.as_str()) {
@@ -81,6 +97,7 @@ impl ViewSettings {
             SwitchKey::Rates => &self.rates,
             SwitchKey::Active => &self.active,
             SwitchKey::Group => &self.group,
+            SwitchKey::Columns => &self.columns,
             _ => return None,
         })
     }
@@ -97,6 +114,7 @@ impl ViewSettings {
             SwitchKey::Rates => &mut self.rates,
             SwitchKey::Active => &mut self.active,
             SwitchKey::Group => &mut self.group,
+            SwitchKey::Columns => &mut self.columns,
             _ => return,
         };
         *field = value.to_owned();
@@ -129,6 +147,15 @@ impl ViewSettings {
     /// Hosts folded by domain.
     pub fn domains(&self) -> bool {
         self.group == "domains"
+    }
+
+    /// The lists' column set.
+    pub fn column_set(&self) -> ColumnSet {
+        match self.columns.as_str() {
+            "security" => ColumnSet::Security,
+            "quality" => ColumnSet::Quality,
+            _ => ColumnSet::Traffic,
+        }
     }
 
     pub fn addresses(&self) -> bool {

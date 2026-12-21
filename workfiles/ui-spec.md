@@ -2,7 +2,7 @@
 
 **Status:** Draft (2026-12-14), plan phase 16, **steps 1–3 done 2026-12-17** (`crates/ui-core` with the API
 additions of 2.5, `scribe tui`, and elevation for control calls), **step 4 done 2026-12-18** (the desktop
-skeleton: `crates/ui-desktop`, `ui/src-tauri/`, `ui/src/`), **steps 5b and 5c code done 2026-12-20** (live view tiers A and B); live-view additions from htop, atop and nettop
+skeleton: `crates/ui-desktop`, `ui/src-tauri/`, `ui/src/`), **steps 5b and 5c code done 2026-12-20** (live view tiers A and B), **step 6 code done 2026-12-20** (the kperf page and the column sets); live-view additions from htop, atop and nettop
 added 2026-12-18 (2.6, steps 5b and 5c); gaps in section 8's notes. Every value here is **Proposed** until the phase
 starts; the choices in section 10 were decided on 2026-12-14 (the recommendations were accepted). Supersedes the short notes in
 [specs.md](specs.md) 6.4 and the *UI (after M3)* paragraph of the plan.
@@ -476,6 +476,48 @@ and the 2,000 cut, opening and closing a tree, clicks and refreshes, `+N more`, 
 TUI screens `typical-tree*` and `typical-domains*` (100 × 30, 72 × 30, `--ascii`), view-model
 fixtures `programs-tree` and `hosts-domains`, a `scribe-ui-desktop` test against the mock, Vitest
 `tree.test.ts`.
+
+**Step 6 (code done 2026-12-20).** kperf's page and the column sets of 2.6 item 10, in
+`scribe-ui-core` (module `kperf`), drawn by both UIs.
+- **kperf page** (the module's tab): the summary and the eight sections (kperf spec 12) on the
+  left, each with its mode (`log`, `live` for demand, `off`) from `details_json`; beside them the
+  selected row: the summary's counters per section (named as `scribe kperf summary` names them,
+  `—` for those with no source on this system), or the section's series as metric, labels, value
+  and a trend line of the last 16 frames, with the frame's notes. One `WatchModule` at a time
+  (views `summary` or the section, every = the refresh switch, 250 ms – 10 s); moving the
+  selection replaces it, an off section follows nothing and says so, leaving the page stops it
+  (`Request::Watch(None)`), a failed view says why and is followed again at the next refresh.
+  `j k ↑ ↓ Home End PgUp PgDn` move, Esc / `←` go back to the summary, a click selects. Captures:
+  `ListCaptures` on opening, every 10 s, and at every refresh while one runs (the newest five, the
+  running one in the header with its time left). `c` counts down and starts a capture of the
+  selected section (or the summary) every 1 s for the switch's window (`StartCapture`, needs
+  `scribe-admin`); refused for an off section.
+- **Column sets** (`v`, switch `columns`: traffic / security / quality, setting `columns`): Hosts
+  and Programs (and a program's open hosts) show other columns; the rows carry them as `cells`.
+  *Security*: TLS / plain, ECH, score, flags, last seen (hosts); hosts, new, alerts, score, last
+  (programs). *Quality*: conns or hosts, handshake (`kperf.connect_rtt_ms`), RTT (`kperf.srtt_ms`),
+  retransmits (`kperf.retrans`), last; the newest p50 per host and program of the last hour
+  (`QueryMetrics` without `since_ms`, every 30 s at most while the set is shown and kperf runs),
+  a host's value the median over its programs, retransmits summed. The footer says what the set
+  means and when there is nothing (kperf not running, none stored, `by_process` off).
+
+Missing from the API, so done with what is there (no API change): there is no
+`SetModuleConfig`, so `o` (a section's mode) is refused up front with the `scribe.toml` line to set
+and how to reload; `Host` has no TLS name (SNI) or score, so the security set shows the score of
+the alerts held for the host and no SNI column; DNS times are per resolver in kperf
+(`kperf.dns_ms`), not per host, so the quality set has no DNS column (the kperf page's Network
+section shows them); programs' quality columns need kperf's `by_process`. The mock's stored times
+and captures are dated 2023 (the scenario's fixed time), so against the real clock the capture
+times read as old. Tests: functional `scribe-ui-core` `kperf` (15: the summary and captures, a
+section replacing the view with trends, an off section, leaving the page, a failed view, `c` and
+its refusal, `o`'s refusal, a running capture, the three column sets and their notes) and
+`format::value`; `MockApiServer` streams `live` frames per module or view and serves `metrics`
+and `captures` (scenario `kperf.json`); TUI screens `kperf-*` (summary, a section, an off section;
+72 × 30, 100 × 20, `--ascii`), `typical-columns-security`, `typical-programs-security`,
+`kperf-hosts-quality*`, `kperf-programs-quality`; the Keys page names the switches it has no room
+for; view-model fixtures `kperf`, `kperf-net`, `hosts-security`, `programs-quality`; two
+`scribe-ui-desktop` tests against the mock (the page's live view and captures, the quality
+columns); Vitest `kperf.test.ts`.
 
 ## 9. Risks
 

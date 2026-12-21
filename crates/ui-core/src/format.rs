@@ -15,6 +15,26 @@ pub fn number(n: u64) -> String {
 }
 
 /// A rate with one decimal: `2.4`; negative or not-a-number reads `0.0`.
+/// A measured value (a kperf counter, a time): whole numbers grouped (`8,400`), else two
+/// significant decimals at most (`1.42`, `22.4`, `0.004`); `—` when not finite.
+pub fn value(v: f64) -> String {
+    if !v.is_finite() {
+        return "—".into();
+    }
+    if v.abs() >= 100.0 || (v.fract() == 0.0 && v.abs() < 1e15) {
+        let n = number(v.abs().round() as u64);
+        return if v < 0.0 { format!("-{n}") } else { n };
+    }
+    let digits = if v.abs() >= 10.0 {
+        1
+    } else if v.abs() >= 1.0 {
+        2
+    } else {
+        3
+    };
+    format!("{v:.digits$}")
+}
+
 pub fn rate(per_s: f64) -> String {
     if per_s.is_finite() && per_s > 0.0 {
         format!("{per_s:.1}")

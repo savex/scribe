@@ -1,0 +1,30 @@
+scribe 0.1.0 - 09:00:00 up 1d 0:00, ● running, mode caution, profile —, refresh 2s
+Flows:  18,342 total, 2.4 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic held
+Hosts:  5 total, 3 new, 2 plaintext, 1 unresolved, 1 alerts open, 1 acked
+Sensor: linux-ebpf ok  Mods: url
+Store:  state sqlite ok · local-history sqlite ok · central postgres degraded (spooling: 1,204 event
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ host                                              security  ech   score  flags           last▼
+ api.example.com                                   tls       —         —                  0s
+ 198.51.100.7                                      plain     —        80  new unres alert 30s
+ an-extremely-long-subdomain-name-that-tests-trun… tls       —         —  new             1m
+ docs.example.com                                  tls       —         —  new             5m
+ plain.example.com                                 tls·plain —        60  alert           50m
+
+
+
+
+
+
+
+
+
+
+
+
+
+ 5 hosts · security columns (v): score = the highest of the alerts held; the TLS name is the host's…
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ columns: traffic → security (host and program columns: traff… connected · /var/run/scribe/api.sock
+1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

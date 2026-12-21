@@ -192,6 +192,7 @@
     "per_second": false,
     "active_only": true,
     "domains": false,
+    "column_set": "traffic",
     "marked": 0,
     "following": null,
     "rows": [
@@ -224,7 +225,8 @@
         "selected": true,
         "depth": 0,
         "group": null,
-        "open": false
+        "open": false,
+        "cells": []
       },
       {
         "index": 1,
@@ -251,7 +253,8 @@
         "selected": false,
         "depth": 0,
         "group": null,
-        "open": false
+        "open": false,
+        "cells": []
       }
     ],
     "first": 0,

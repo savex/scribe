@@ -16,7 +16,9 @@ Desktop smoke test (`tauri-driver`) runs on Linux and Windows only; on macOS it 
 
 Each JSON file sets the mock's responses. The API sections (`status`, `hosts`, `alerts`, `baseline`,
 `processes` (a `ProcessPage`; without it the mock adds up the hosts each program reached), `config` (a
-`ConfigReply`), an alert `template`, a `status_override`) are the messages of `proto/scribe/v1/api.proto` as JSON: same field
+`ConfigReply`), an alert `template`, a `status_override`, `live` (`LiveFrame` lists by `<module>` or
+`<module>/<view>`, what `WatchModule` streams), `metrics` (`MetricPoint` lists by metric, what `QueryMetrics`
+returns), `captures` (a `CaptureList`) and `capture_series`) are the messages of `proto/scribe/v1/api.proto` as JSON: same field
 names, times as epoch milliseconds (`*_ms`). The smoke test `ui_mocks` parses every file against them and
 refuses unknown fields, so the mocks change together with `proto/`. `degraded` is a health result, never a
 `run_state` (`running` or `hibernating`).
@@ -43,6 +45,7 @@ then `SCRIBE_SOCKET=/tmp/scribe-mock.sock scribe status` (or point the UI at the
 | `hibernating.json` | Daemon hibernating on purpose: banner with the planned end, `hibernated` alert, wakeup action |
 | `degraded-drops.json` | Degraded daemon: fallback sensor, spooling sink, drops; critical metrics listed first |
 | `module-failed.json` | A module switched off after a fault; the rest keeps working |
+| `kperf.json` | kperf running: summary and section live views, stored connection times (quality columns), captures |
 
 Status messages carry the run state, live counters, critical metrics and a per-module section
 (`scribe daemon status`, specs 6.2.1); alerts carry module notes (the URL for plaintext alerts), and

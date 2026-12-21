@@ -16,8 +16,9 @@ use crate::action::{self, Action};
 use crate::data::{Event, HostQuery, Model, RedrawGate, ACTIVE_LIMIT, DOMAIN_LIMIT, PAGE_SIZE};
 use crate::driver::Request;
 use crate::group::{self, Folded, Row};
+use crate::kperf::{self, Kperf};
 use crate::live::{self, SortBy, Tracker};
-use crate::settings::ViewSettings;
+use crate::settings::{ColumnSet, ViewSettings};
 use crate::switch::{duration_of, hibernate_values, Apply, Press, SwitchKey, SwitchKind, Switches};
 use crate::view::{
     self, Banner, KeyItem, KeyLine, PageView, RowLive, Screen, Section, StatusBar, Summary, Tab,
@@ -209,6 +210,12 @@ pub struct Ui {
     /// That page came back: redraw now.
     list_arrived: bool,
     confirm: Option<Confirm>,
+    /// The kperf page: its selected row, the live view followed and its frames.
+    kperf: Kperf,
+    /// When kperf's connection times (the quality columns) and its captures were last asked
+    /// for.
+    quality_read: Option<SystemTime>,
+    captures_read: Option<SystemTime>,
     gate: RedrawGate,
     /// The status-bar message on the last screen drawn (its text and end), so a new message or
     /// one that ended redraws at once instead of waiting for the data interval.
@@ -272,6 +279,9 @@ impl Ui {
             list_waiting: false,
             list_arrived: false,
             confirm: None,
+            kperf: Kperf::default(),
+            quality_read: None,
+            captures_read: None,
             gate: RedrawGate::default(),
             drawn_message: None,
             quit: false,
@@ -373,11 +383,32 @@ impl Ui {
 
     /// Opens a page.
     pub fn go(&mut self, page: Page) -> Vec<Request> {
+        let mut requests = self.leave_kperf(&page);
         self.page = page;
         self.detail = None;
         self.editing = None;
+        if self.on_kperf() {
+            self.captures_read = None;
+        }
         self.model.mark_dirty();
-        self.page_reads(true)
+        requests.extend(self.page_reads(true));
+        requests
+    }
+
+    /// Whether the kperf page is open.
+    fn on_kperf(&self) -> bool {
+        matches!(&self.page, Page::Module(id) if id == kperf::MODULE)
+    }
+
+    /// Leaving the kperf page for `to`: its live view is no longer followed, so scribed can
+    /// close what it opened for it.
+    fn leave_kperf(&mut self, to: &Page) -> Vec<Request> {
+        let staying = matches!(to, Page::Module(id) if id == kperf::MODULE);
+        if self.on_kperf() && !staying && self.kperf.watching.take().is_some() {
+            vec![Request::Watch(None)]
+        } else {
+            vec![]
+        }
     }
 
     /// The reads the current page needs: missing pages only, or everything again (`refresh`).
@@ -385,6 +416,75 @@ impl Ui {
         if !self.model.conn.is_connected() {
             return vec![];
         }
+        if self.on_kperf() {
+            return self.kperf_reads(refresh);
+        }
+        let mut requests = self.list_page_reads(refresh);
+        if matches!(self.page, Page::Hosts | Page::Programs) && self.detail.is_none() {
+            requests.extend(self.quality_reads());
+        }
+        requests
+    }
+
+    /// The kperf page's reads: its live view (opened, replaced when the selection or the step
+    /// changed, stopped for a section that is off or a module that isn't running) and, every
+    /// [`kperf::CAPTURES_EVERY`] or while one runs, the captures.
+    fn kperf_reads(&mut self, refresh: bool) -> Vec<Request> {
+        let mut requests = Vec::new();
+        let want = if self.model.module_running(kperf::MODULE) {
+            let modes = kperf::modes(self.model.module(kperf::MODULE));
+            self.kperf.request(self.settings.refresh_interval(), &modes)
+        } else {
+            None
+        };
+        if want != self.kperf.watching {
+            self.kperf.watching = want.clone();
+            requests.push(Request::Watch(want));
+        }
+        let now = self.now();
+        let running = self
+            .model
+            .captures
+            .as_ref()
+            .is_some_and(|l| l.items.iter().any(|c| c.state == "running"));
+        let due = self.captures_read.is_none_or(|at| {
+            running
+                || now
+                    .duration_since(at)
+                    .is_ok_and(|d| d >= kperf::CAPTURES_EVERY)
+        });
+        if (refresh || self.captures_read.is_none())
+            && due
+            && self.model.module(kperf::MODULE).is_some_and(|m| m.enabled)
+        {
+            self.captures_read = Some(now);
+            requests.push(Request::Captures(kperf::MODULE.into()));
+        }
+        requests
+    }
+
+    /// kperf's connection times for the quality columns, every [`kperf::QUALITY_EVERY`] at
+    /// most, while that set is shown and kperf runs.
+    fn quality_reads(&mut self) -> Vec<Request> {
+        if self.settings.column_set() != ColumnSet::Quality
+            || !self.model.module_running(kperf::MODULE)
+        {
+            return vec![];
+        }
+        let now = self.now();
+        let due = self.quality_read.is_none_or(|at| {
+            now.duration_since(at)
+                .is_ok_and(|d| d >= kperf::QUALITY_EVERY)
+        });
+        if !due {
+            return vec![];
+        }
+        self.quality_read = Some(now);
+        vec![Request::Quality]
+    }
+
+    /// The host list's, the programs', the Overview's and Settings' reads.
+    fn list_page_reads(&mut self, refresh: bool) -> Vec<Request> {
         match (&self.page, &self.detail) {
             (Page::Hosts, Some(host)) => vec![self.hours_request(host)],
             (Page::Hosts, None) => {
@@ -441,12 +541,33 @@ impl Ui {
                 if let Some(why) = &outcome.effect.refused {
                     self.access = Access::Refused(why.clone());
                 }
+                // A capture started or stopped: its list is read with the next status.
+                self.captures_read = None;
             }
             Event::Conn(state) if state.is_connected() => {
                 // (Re)connected: everything on screen is read again.
                 self.model.apply(event);
                 self.overview_read = None;
+                self.quality_read = None;
+                self.captures_read = None;
+                self.kperf.watching = None;
                 return self.page_reads(true);
+            }
+            Event::Conn(_) => self.kperf.watching = None,
+            Event::Frame(_) => {
+                let Event::Frame(frame) = event else {
+                    unreachable!()
+                };
+                if self.on_kperf() {
+                    self.kperf.frame(*frame);
+                    self.model.mark_dirty();
+                }
+                return vec![];
+            }
+            Event::WatchEnded(why) => {
+                self.kperf.ended(why.clone());
+                self.model.mark_dirty();
+                return vec![];
             }
             Event::Alerts(_) | Event::Alert(_) if self.pending_alert.is_some() => {
                 self.model.apply(event);
@@ -712,8 +833,33 @@ impl Ui {
             Page::Hosts => self.hosts_key(key),
             Page::Alerts => self.alerts_key(key),
             Page::Programs => self.programs_key(key),
+            Page::Module(id) if id == kperf::MODULE => self.kperf_key(key),
             _ => vec![],
         }
+    }
+
+    /// Keys on the kperf page: `j k ↑ ↓ Home End` move over the summary and the sections (the
+    /// selected one is shown live beside the list), Esc and `←` go back to the summary.
+    fn kperf_key(&mut self, key: Key) -> Vec<Request> {
+        let rows = Kperf::ROWS as u64;
+        let row = match key {
+            Key::Esc | Key::Left => 0,
+            Key::Down | Key::Up | Key::Char('j') | Key::Char('k') | Key::Home | Key::End => {
+                Self::move_by(self.kperf.selected as u64, rows, key, rows) as usize
+            }
+            Key::PageDown => rows as usize - 1,
+            Key::PageUp => 0,
+            _ => return vec![],
+        };
+        self.kperf_select(row)
+    }
+
+    fn kperf_select(&mut self, row: usize) -> Vec<Request> {
+        if !self.kperf.select(row) {
+            return vec![];
+        }
+        self.model.mark_dirty();
+        self.page_reads(false)
     }
 
     /// A click on row `index` of the page's list (counted from the top of the whole list):
@@ -761,6 +907,7 @@ impl Ui {
                 }
                 vec![]
             }
+            Page::Module(ref id) if id == kperf::MODULE => self.kperf_select(index as usize),
             Page::Programs => {
                 let rows = self.program_flat();
                 let Some(&(i, j)) = rows.get(index as usize) else {
@@ -1526,8 +1673,31 @@ impl Ui {
                 Some(s) if s.run_state == "hibernating" => "hibernating".into(),
                 _ => "off".into(),
             },
-            // No API call reports these yet (kperf page, step 6).
-            SwitchKey::KperfSections | SwitchKey::KperfCapture => "off".into(),
+            SwitchKey::KperfSections => match self.kperf.view() {
+                kperf::SUMMARY_VIEW => crate::view::UNKNOWN.into(),
+                view => kperf::modes(self.model.module(kperf::MODULE))
+                    .remove(view)
+                    .unwrap_or_else(|| crate::view::UNKNOWN.into()),
+            },
+            // The running capture's window when it is one of the switch's values.
+            SwitchKey::KperfCapture => {
+                let running = self
+                    .model
+                    .captures
+                    .as_ref()
+                    .and_then(|l| l.items.iter().find(|c| c.state == "running"));
+                match running {
+                    Some(c) => {
+                        let window = kperf::step_text(c.for_ms);
+                        if switch.values().contains(&window.as_str()) {
+                            window
+                        } else {
+                            "on".into()
+                        }
+                    }
+                    None => "off".into(),
+                }
+            }
             _ => String::new(),
         }
     }
@@ -1563,6 +1733,40 @@ impl Ui {
                 switch.key()
             )));
             return vec![];
+        }
+        if on_kperf && switch == SwitchKey::KperfSections {
+            // No API call changes a section's mode (no SetModuleConfig): say how instead of
+            // counting down to a refusal.
+            let view = self.kperf.view();
+            if view == kperf::SUMMARY_VIEW {
+                self.say(Message::info("o: select a section first (j k)"));
+                return vec![];
+            }
+            let current = self.current(switch);
+            let values = switch.values();
+            let next = values
+                .iter()
+                .position(|v| *v == current)
+                .map_or(values[0], |i| values[(i + 1) % values.len()]);
+            self.say(Message::warn(format!(
+                "kperf {view}: scribed has no call to change a section's mode yet — set \
+                 [modules.kperf.sections] {view} = \"{next}\" in scribe.toml, then reload the \
+                 config (Settings, or scribe daemon reset --config)"
+            )));
+            return vec![];
+        }
+        if on_kperf && switch == SwitchKey::KperfCapture && self.kperf.view() != kperf::SUMMARY_VIEW
+        {
+            let view = self.kperf.view();
+            if kperf::modes(self.model.module(kperf::MODULE))
+                .get(view)
+                .is_some_and(|m| m == "off")
+            {
+                self.say(Message::warn(format!(
+                    "c: {view} is off — nothing to capture"
+                )));
+                return vec![];
+            }
         }
         if switch.kind() == SwitchKind::Control {
             if let Some(why) = self.access.refusal() {
@@ -1646,9 +1850,9 @@ impl Ui {
             },
             SwitchKey::KperfCapture => match duration_of(&apply.to) {
                 Some(d) => Action::StartCapture {
-                    module: "kperf".into(),
-                    views: vec![],
-                    every_ms: 1000,
+                    module: kperf::MODULE.into(),
+                    views: vec![self.kperf.view().into()],
+                    every_ms: kperf::CAPTURE_STEP_MS,
                     for_ms: d.as_millis() as u64,
                 },
                 None => Action::StopCapture,
@@ -1660,7 +1864,18 @@ impl Ui {
     /// What a changed view switch needs.
     fn view_changed(&mut self, key: SwitchKey) -> Vec<Request> {
         match key {
-            SwitchKey::Refresh => vec![Request::SetRefresh(self.settings.refresh_interval())],
+            SwitchKey::Refresh => {
+                let mut requests = vec![Request::SetRefresh(self.settings.refresh_interval())];
+                // The kperf live view steps at the refresh interval.
+                if self.on_kperf() {
+                    requests.extend(self.page_reads(false));
+                }
+                requests
+            }
+            SwitchKey::Columns => {
+                self.quality_read = None;
+                self.page_reads(false)
+            }
             SwitchKey::Sort | SwitchKey::Filter | SwitchKey::Active | SwitchKey::Group => {
                 if key == SwitchKey::Active {
                     self.program_selected = 0;
@@ -1718,6 +1933,7 @@ impl Ui {
 
     /// Opens a host's details on the Hosts page (from the Overview or a `scribe://host/` link).
     pub fn open_host(&mut self, name: &str) -> Vec<Request> {
+        let mut requests = self.leave_kperf(&Page::Hosts);
         self.page = Page::Hosts;
         self.editing = None;
         self.model.host_hours = None;
@@ -1728,7 +1944,7 @@ impl Ui {
             self.scroll_to_selection();
         }
         self.model.mark_dirty();
-        let mut requests = vec![self.hours_request(name)];
+        requests.push(self.hours_request(name));
         if self.flavor == Flavor::Desktop {
             // The list beside the drawer.
             requests.extend(self.list_reads());
@@ -1913,6 +2129,8 @@ impl Ui {
             Page::Programs => {
                 let page = self.model.processes.as_ref();
                 let every = self.settings.refresh_interval();
+                let columns = view::program_columns(&self.settings);
+                let set = self.settings.column_set();
                 let mut flat = 0u64;
                 let cursor = self.program_cursor();
                 let rows: Vec<_> = self
@@ -1940,6 +2158,9 @@ impl Ui {
                         );
                         row.index = flat;
                         flat += 1;
+                        if set != ColumnSet::Traffic {
+                            row.cells = view::program_cells(&columns, &self.model, p, &row);
+                        }
                         if self.open_programs.contains(&p.path) {
                             row.open = true;
                             row.tree_loading = !self.trees.contains_key(&p.path);
@@ -1982,6 +2203,14 @@ impl Ui {
                                     );
                                     host.depth = 1;
                                     flat += 1;
+                                    if set != ColumnSet::Traffic {
+                                        host.cells = view::tree_host_cells(
+                                            &columns,
+                                            &self.model,
+                                            &p.path,
+                                            &host,
+                                        );
+                                    }
                                     host
                                 })
                                 .collect();
@@ -2000,8 +2229,12 @@ impl Ui {
                 if !self.open_programs.is_empty() {
                     footer.push_str(" · under a program: each host's totals, ← closes");
                 }
+                if let Some(note) = self.column_note(true) {
+                    footer = format!("{note} · {footer}");
+                }
                 PageView::Programs(view::ProgramsPage {
-                    columns: view::program_columns(&self.settings),
+                    columns,
+                    column_set: set,
                     per_second: self.settings.per_second(),
                     active_only,
                     following: self.follow_program.clone(),
@@ -2019,6 +2252,9 @@ impl Ui {
                     footer,
                 })
             }
+            Page::Module(id) if id == kperf::MODULE => {
+                PageView::Kperf(kperf::page(&self.model, &self.kperf, data_ms))
+            }
             Page::Module(id) => PageView::Module(view::module_page(&self.model, id, data_ms)),
             Page::Settings => {
                 PageView::Settings(view::settings_page(&self.model, &self.access, now_ms))
@@ -2026,8 +2262,42 @@ impl Ui {
         }
     }
 
+    /// What a column set other than *traffic* says in a list's footer (`programs`: the
+    /// Programs page's).
+    fn column_note(&self, programs: bool) -> Option<String> {
+        match self.settings.column_set() {
+            ColumnSet::Traffic => None,
+            ColumnSet::Security => Some(
+                "security columns (v): score = the highest of the alerts held; the TLS name is \
+                 the host's"
+                    .into(),
+            ),
+            ColumnSet::Quality => Some(if !self.model.module_running(kperf::MODULE) {
+                "quality columns (v): kperf is not running here, so no connection times".into()
+            } else {
+                match &self.model.quality {
+                    None => "quality columns (v): reading kperf's connection times…".into(),
+                    Some(q) if q.is_empty() => {
+                        "quality columns (v): kperf stored no connection times in the last hour"
+                            .into()
+                    }
+                    Some(q) if programs && !q.by_process() => {
+                        "quality columns (v): kperf's by_process is off, so times are per host \
+                         (→ opens a program's hosts)"
+                            .into()
+                    }
+                    Some(_) => "quality columns (v): kperf's last hour, p50 · retrans: \
+                                connections that retransmitted · DNS is per resolver (kperf page)"
+                        .into(),
+                }
+            }),
+        }
+    }
+
     fn hosts_view(&self, now_ms: i64) -> view::HostsPage {
         let q = self.model.hosts.query();
+        let columns = view::host_columns(&self.settings);
+        let set = self.settings.column_set();
         let rows: Vec<Option<view::HostRow>> = self
             .model
             .hosts
@@ -2080,6 +2350,20 @@ impl Ui {
                         }
                         Some(Row::Member { .. }) => row.depth = 1,
                         _ => {}
+                    }
+                    if set != ColumnSet::Traffic {
+                        let members = match fold {
+                            Some(Row::Group { hosts, .. }) => hosts.clone(),
+                            _ => vec![h.name.clone()],
+                        };
+                        row.cells = view::host_cells(
+                            &columns,
+                            &self.model,
+                            h,
+                            &row,
+                            &members,
+                            self.settings.per_second(),
+                        );
                     }
                     row
                 })
@@ -2147,14 +2431,18 @@ impl Ui {
         if let Some(name) = &self.follow_host {
             footer = format!("following {name} (F) · {footer}");
         }
+        if let Some(note) = self.column_note(false) {
+            footer = format!("{note} · {footer}");
+        }
         if self.settings.addresses() {
             footer.push_str(" · addresses: the host list has names only");
         }
         view::HostsPage {
-            columns: view::host_columns(&self.settings),
+            columns,
             per_second: self.settings.per_second(),
             active_only: q.active,
             domains: q.domains,
+            column_set: set,
             marked: self.marked_hosts.len() as u64,
             following: self.follow_host.clone(),
             rows,

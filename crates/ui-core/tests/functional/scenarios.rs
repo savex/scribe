@@ -17,8 +17,9 @@ use scribe_ui_core::view::{Banner, PageView, Screen, Tone};
 
 use crate::repo;
 
-pub const SCENARIOS: [&str; 10] = [
+pub const SCENARIOS: [&str; 11] = [
     "typical",
+    "kperf",
     "alert-burst",
     "daemon-down",
     "daemon-restart",
@@ -42,6 +43,9 @@ pub fn daemon(scenario: &Scenario) -> Daemon {
         processes: scenario.processes.clone().unwrap_or_default(),
         config: scenario.config.clone(),
         host_hours: scenario.host_hours.clone(),
+        live: scenario.live.clone(),
+        metrics: scenario.metrics.clone(),
+        captures: scenario.captures.clone(),
         reachable: !scenario.refuses_connections,
     }
 }
@@ -112,6 +116,7 @@ fn every_scenario_gives_every_page() {
                     | (PageView::Alerts(_), Page::Alerts)
                     | (PageView::Programs(_), Page::Programs)
                     | (PageView::Module(_), Page::Module(_))
+                    | (PageView::Kperf(_), Page::Module(_))
                     | (PageView::Settings(_), Page::Settings)
             );
             assert!(tag, "{name}: {page:?} shows another page");

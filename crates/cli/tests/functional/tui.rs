@@ -59,6 +59,9 @@ fn daemon(scenario: &Scenario) -> Daemon {
         processes: scenario.processes.clone().unwrap_or_default(),
         config: scenario.config.clone(),
         host_hours: scenario.host_hours.clone(),
+        live: scenario.live.clone(),
+        metrics: scenario.metrics.clone(),
+        captures: scenario.captures.clone(),
         reachable: !scenario.refuses_connections,
     }
 }
@@ -271,6 +274,82 @@ fn every_screen() -> Vec<(String, String)> {
     out.push(("many-hosts-search-typing.txt".into(), search.text()));
     // The live view (ui-spec 2.6 tier A).
     out.extend(live_screens());
+    // The kperf page and the column sets (phase 16 step 6).
+    out.extend(kperf_screens());
+    out
+}
+
+/// The kperf page: the summary, a section live, a section that is off, small and ASCII
+/// terminals; the security and quality column sets of the host and program lists (`v`).
+fn kperf_screens() -> Vec<(String, String)> {
+    let kperf = || Page::Module("kperf".into());
+    let mut out = Vec::new();
+    for (file, width, height, ascii) in [
+        ("kperf-summary.txt", 100, 30, false),
+        ("kperf-summary-narrow-72x30.txt", 72, 30, false),
+        ("kperf-summary-ascii.txt", 100, 30, true),
+    ] {
+        let mut shot = Shot::sized("kperf", width, height);
+        shot.look.ascii = ascii;
+        shot.go(kperf());
+        out.push((file.into(), shot.text()));
+    }
+    for (file, width, height, downs) in [
+        ("kperf-net.txt", 100, 30, 6),
+        ("kperf-net-short-100x20.txt", 100, 20, 6),
+        ("kperf-net-narrow-72x30.txt", 72, 30, 6),
+        ("kperf-off.txt", 100, 30, 3),
+    ] {
+        let mut shot = Shot::sized("kperf", width, height);
+        shot.go(kperf());
+        for _ in 0..downs {
+            shot.key(Key::Down);
+        }
+        out.push((file.into(), shot.text()));
+    }
+    for (file, scenario, page, presses, width) in [
+        (
+            "typical-columns-security.txt",
+            "typical",
+            Page::Hosts,
+            1,
+            100,
+        ),
+        (
+            "typical-programs-security.txt",
+            "typical",
+            Page::Programs,
+            1,
+            100,
+        ),
+        ("kperf-hosts-quality.txt", "kperf", Page::Hosts, 2, 100),
+        (
+            "kperf-hosts-quality-narrow-72x30.txt",
+            "kperf",
+            Page::Hosts,
+            2,
+            72,
+        ),
+        (
+            "kperf-programs-quality.txt",
+            "kperf",
+            Page::Programs,
+            2,
+            100,
+        ),
+    ] {
+        let mut shot = Shot::sized(scenario, width, 30);
+        shot.go(page.clone());
+        for _ in 0..presses {
+            shot.key(Key::Char('v'));
+        }
+        shot.key(Key::Enter);
+        if page == Page::Programs {
+            shot.select_program("/usr/lib/firefox/firefox");
+            shot.key(Key::Right);
+        }
+        out.push((file.into(), shot.text()));
+    }
     out
 }
 

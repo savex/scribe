@@ -76,3 +76,15 @@ fn text_is_cut_with_an_ellipsis() {
     );
     assert_eq!(program_name("agent"), "agent");
 }
+
+#[test]
+fn live_values_as_scribe_kperf_prints_them() {
+    assert_eq!(value(18.0), "18");
+    assert_eq!(value(125_000.0), "125,000");
+    assert_eq!(value(830_000.4), "830,000");
+    assert_eq!(value(21.37), "21.4");
+    assert_eq!(value(1.426), "1.43");
+    assert_eq!(value(0.004), "0.004");
+    assert_eq!(value(-250.0), "-250");
+    assert_eq!(value(f64::NAN), "—");
+}

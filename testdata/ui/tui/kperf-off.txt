@@ -1,0 +1,30 @@
+scribe 0.1.0 - 09:00:00 up 1d 0:00, ● running, mode caution, profile —, refresh 2s
+Flows:  18,342 total, 2.4 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic held
+Hosts:  5 total, 3 new, 2 plaintext, 1 unresolved, 1 alerts open, 1 acked
+Sensor: linux-ebpf ok  Mods: url kperf
+Store:  state sqlite ok · local-history sqlite ok · central postgres degraded (spooling: 1,204 event
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 Kperf
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ kperf  v1  ● running  ok
+ interval 1m · summary logged · connection times by host and program · captures up to 10m
+ ··································································································
+   Summary            │ System calls  off · nothing opened or stored
+   CPU          live  │ syscalls is off: nothing is opened or stored (o: how to turn it on)
+   Scheduler    live  │
+ ▸ System calls off   │
+   File systems off   │
+   Disk         live  │
+   Network      log   │
+   Memory       live  │
+   Tracepoints  off   │
+                      │
+                      │
+                      │
+
+ captures
+   20231115-083000  done  net every 1s for 1m  540 rows  30m ago
+   20231114-221500  stopped (stopped by alice (uid 1000, pid 4242))  summary every 1s for 5m  1,350…
+ Esc summary · c capture syscalls every 1s · o mode · scribe kperf live syscalls
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ! sink_spooling: central: spooling 1,204 events               connected · /var/run/scribe/api.sock
+1Keys   2Hosts  3Alerts 4Procs  5Url    6Kperf  mMode   iIntvl  hHiber  dPerSec xActive FFollow

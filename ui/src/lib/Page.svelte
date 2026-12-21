@@ -5,6 +5,7 @@
   import Overview from "./Overview.svelte";
   import HostDrawer from "./HostDrawer.svelte";
   import ModuleView from "./ModuleView.svelte";
+  import KperfView from "./KperfView.svelte";
   import SettingsView from "./SettingsView.svelte";
   import type { AppInfo, Column, PageView } from "./types";
 
@@ -45,6 +46,7 @@
     alerts: "Alerts",
     programs: "Programs",
     module: "Module",
+    kperf: "kperf",
     settings: "Settings",
   };
 </script>
@@ -68,6 +70,14 @@
   </thead>
 {/snippet}
 
+<!-- The cells after the name in the security and quality column sets (`v`, 2.6 item 10),
+     each lined up as its column says. -->
+{#snippet cells(columns: Column[], values: string[])}
+  {#each values as v, i (i)}
+    <td class:num={columns[i + 1]?.numeric}>{v}</td>
+  {/each}
+{/snippet}
+
 <!-- Rows are clicked with the mouse; the keyboard moves the selection through scribe's keys
      (j k ↑ ↓ Enter), so rows take no focus of their own. -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -75,6 +85,8 @@
   <Overview {page} {onrow} {onkey} />
 {:else if page.page === "module"}
   <ModuleView {page} />
+{:else if page.page === "kperf"}
+  <KperfView {page} {onrow} />
 {:else if page.page === "settings"}
   <SettingsView {page} {info} {onkey} {oncontrol} {onexport} {onautostart} />
 {:else}
@@ -105,6 +117,9 @@
                   <td class:member={row.depth > 0}>
                     {#if row.group !== null}<button class="disclose" aria-expanded={row.open} aria-label={row.open ? `Close ${row.name}` : `Open ${row.name}`} onclick={(e) => toggle(e, row.index, row.selected, row.open)}>{row.open ? "▾" : "▸"}</button>{/if}{row.name}{#if row.group !== null}<span class="pill p-mut">{row.group} hosts</span>{/if}
                   </td>
+                  {#if page.column_set !== "traffic"}
+                    {@render cells(page.columns, row.cells)}
+                  {:else}
                   <td class="num">{page.per_second ? row.conns_rate : row.conns}</td>
                   <td class="num">{page.per_second ? row.sent_rate : row.sent}</td>
                   <td>{row.last}</td>
@@ -114,6 +129,7 @@
                     {#if row.new}<span class="pill p-warn">new</span>{/if}
                     {#if row.alerted}<span class="pill p-err">alert</span>{/if}
                   </td>
+                  {/if}
                 </tr>
               {:else}
                 <tr><td colspan={page.columns.length + 1} class="c-mut">…</td></tr>
@@ -161,12 +177,16 @@
             <tr class="click" class:sel={row.selected} onclick={() => onrow(row.index)}>
               <td class="mark"></td>
               <td title={row.path}><button class="disclose" aria-expanded={row.open} aria-label={row.open ? `Close the hosts of ${row.name}` : `Open the hosts of ${row.name}`} onclick={(e) => toggle(e, row.index, row.selected, row.open)}>{row.open ? "▾" : "▸"}</button>{row.name}</td>
+              {#if page.column_set !== "traffic"}
+                {@render cells(page.columns, row.cells)}
+              {:else}
               <td class="num">{row.hosts}</td>
               <td class="num">{page.per_second ? row.conns_rate : row.conns}</td>
               <td class="num">{page.per_second ? row.sent_rate : row.sent}</td>
               <td class:c-warn={row.has_new}>{row.new_hosts}</td>
               <td>{row.last}</td>
               <td class="trend c-acc">{row.trend}</td>
+              {/if}
             </tr>
             {#if row.open && row.tree_loading}
               <tr class="tree-note"><td class="mark"></td><td colspan={page.columns.length} class="member c-mut">loading…</td></tr>
@@ -175,6 +195,9 @@
               <tr class="click tree" class:sel={host.selected} onclick={() => onrow(host.index)}>
                 <td class="mark"></td>
                 <td class="member">{host.name}</td>
+                {#if page.column_set !== "traffic"}
+                  {@render cells(page.columns, host.cells)}
+                {:else}
                 <td class="num"></td>
                 <td class="num">{page.per_second ? host.conns_rate : host.conns}</td>
                 <td class="num">{page.per_second ? host.sent_rate : host.sent}</td>
@@ -184,6 +207,7 @@
                 </td>
                 <td>{host.last}</td>
                 <td class="trend c-acc">{host.trend}</td>
+                {/if}
               </tr>
             {/each}
             {#if row.tree_more}

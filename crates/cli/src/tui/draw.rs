@@ -8,6 +8,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 use scribe_ui_core::format::{self, Severity};
+use scribe_ui_core::kperf::KperfPage;
+use scribe_ui_core::settings::ColumnSet;
 use scribe_ui_core::view::{
     AlertRow, AlertsPage, Banner, Column, HostDetail, HostRow, HostsPage, KeysPage, ModulePage,
     OverviewPage, PageView, ProgramRow, ProgramsPage, Screen, SettingsPage, StatusBar, Summary,
@@ -548,6 +550,7 @@ fn draw_page(frame: &mut Frame, page: &PageView, body: Rect, look: Look, areas: 
         PageView::Alerts(p) => alerts_page(p, look, width, height, body.y, areas),
         PageView::Programs(p) => programs_page(p, look, width, height, body.y, areas),
         PageView::Module(p) => module_page(p, look, width),
+        PageView::Kperf(p) => kperf_page(p, look, width, height, body.y, areas),
         PageView::Settings(p) => settings_page(p, look),
         PageView::Overview(p) => overview_page(p, look),
     };
@@ -638,7 +641,14 @@ fn keys_page(p: &KeysPage, look: Look, width: usize, height: usize) -> Vec<Line<
         })
         .max()
         .unwrap_or(0);
-    for row in &p.switches {
+    // Rows that don't fit are named on one last line (the desktop's Keys page lists them all).
+    let room = height.saturating_sub(lines.len());
+    let (shown, cut) = if p.switches.len() > room {
+        p.switches.split_at(room.saturating_sub(1))
+    } else {
+        (&p.switches[..], &[][..])
+    };
+    for row in shown {
         let mut spans = vec![
             Span::raw("  "),
             look.span(pad(&row.key, 3), look.accent()),
@@ -662,6 +672,19 @@ fn keys_page(p: &KeysPage, look: Look, width: usize, height: usize) -> Vec<Line<
         let call_w = width.saturating_sub(2 + 3 + 15 + used.max(values_w));
         spans.push(look.span(format::truncate(&row.call, call_w), look.dim()));
         lines.push(Line::from(spans));
+    }
+    if !cut.is_empty() {
+        let names: Vec<String> = cut
+            .iter()
+            .map(|r| format!("{} {} ({})", r.key, r.label, r.current))
+            .collect();
+        lines.push(Line::from(look.span(
+            format::truncate(
+                &format!("  +{} more: {}", cut.len(), names.join(" · ")),
+                width,
+            ),
+            look.dim(),
+        )));
     }
     lines
 }
@@ -700,6 +723,9 @@ fn hosts_page(
     top: u16,
     areas: &mut Areas,
 ) -> Vec<Line<'static>> {
+    if p.column_set != ColumnSet::Traffic {
+        return hosts_set_page(p, look, width, height, top, areas);
+    }
     let (name_w, wide) = host_columns(width);
     areas.list_rows = list_room(height) as u64;
     let col = |id: &str| label(&p.columns, id).to_owned();
@@ -787,7 +813,12 @@ fn hosts_page(
         }
         lines.push(Line::from(spans));
     }
-    let footer = match &p.editing {
+    with_footer(lines, hosts_footer(p, look, width), height)
+}
+
+/// The host list's last line: the search being typed, or the counts and the page's footer.
+fn hosts_footer(p: &HostsPage, look: Look, width: usize) -> Line<'static> {
+    match &p.editing {
         Some(text) => Line::from(vec![
             look.span(" search: ", look.accent()),
             look.span(format!("{text}▏"), look.bold()),
@@ -808,8 +839,135 @@ fn hosts_page(
             parts.push(p.footer.clone());
             footer_line(&parts.join(" · "), width, look)
         }
-    };
-    with_footer(lines, footer, height)
+    }
+}
+
+/// A column of the *security* and *quality* sets (2.6 item 10): its width and whether it is
+/// a number (right-aligned).
+fn set_column(id: &str) -> (usize, bool) {
+    match id {
+        "security" => (10, false),
+        "ech" => (5, false),
+        "score" => (6, true),
+        "flags" => (16, false),
+        "last" => (6, false),
+        "conns" => (9, true),
+        "handshake" => (11, true),
+        "rtt" => (10, true),
+        "retrans" => (9, true),
+        "hosts" => (6, true),
+        "new" => (11, false),
+        "alerts" => (7, true),
+        _ => (8, false),
+    }
+}
+
+/// The cells after the first column, each in its width with a space after numbers.
+fn set_cells(columns: &[Column], cells: &[String]) -> String {
+    columns
+        .iter()
+        .skip(1)
+        .zip(
+            cells
+                .iter()
+                .map(String::as_str)
+                .chain(std::iter::repeat("")),
+        )
+        .map(|(c, text)| {
+            let (w, numeric) = set_column(&c.id);
+            if numeric {
+                format!("{}  ", lpad(text, w))
+            } else {
+                pad(text, w)
+            }
+        })
+        .collect()
+}
+
+/// The width of the cells after the first column.
+fn set_width(columns: &[Column]) -> usize {
+    columns
+        .iter()
+        .skip(1)
+        .map(|c| {
+            let (w, numeric) = set_column(&c.id);
+            w + if numeric { 2 } else { 0 }
+        })
+        .sum()
+}
+
+/// The header of a set: the first column's label in `first_w`, then the others.
+fn set_header(columns: &[Column], first_w: usize) -> String {
+    let labels: Vec<String> = columns.iter().map(|c| c.label.clone()).collect();
+    format!(
+        " {} {}",
+        pad(
+            labels.first().map_or("", String::as_str),
+            first_w.saturating_sub(1)
+        ),
+        set_cells(columns, &labels[1.min(labels.len())..])
+    )
+}
+
+/// The host list in the *security* or *quality* column set.
+fn hosts_set_page(
+    p: &HostsPage,
+    look: Look,
+    width: usize,
+    height: usize,
+    top: u16,
+    areas: &mut Areas,
+) -> Vec<Line<'static>> {
+    areas.list_rows = list_room(height) as u64;
+    let name_w = width
+        .saturating_sub(1 + set_width(&p.columns))
+        .clamp(12, 50);
+    let mut lines = vec![Line::from(
+        look.span(set_header(&p.columns, name_w), look.dim()),
+    )];
+    if let Some(empty) = &p.empty {
+        lines.push(Line::from(look.span(format!("  {empty}"), look.dim())));
+    } else if p.total.is_none() {
+        lines.push(Line::from(look.span("  loading…", look.dim())));
+    }
+    for (i, row) in p.rows.iter().enumerate() {
+        let index = p.first + i as u64;
+        let line_y = top + lines.len() as u16;
+        let Some(r) = row else {
+            if p.total.is_some() {
+                lines.push(Line::from(look.span("  …", look.dim())));
+            }
+            continue;
+        };
+        areas.rows.push((line_y, index));
+        let name = format!("{} ", pad(&tree_name(r), name_w.saturating_sub(1)));
+        let cells = set_cells(&p.columns, &r.cells);
+        if r.selected {
+            let all = format!("{}{name}{cells}", mark(r.marked));
+            lines.push(Line::from(look.span(pad(&all, width), look.selected())));
+            continue;
+        }
+        let style = if r.alerted {
+            look.error()
+        } else if r.plaintext && p.column_set == ColumnSet::Security {
+            look.warn()
+        } else {
+            Style::default()
+        };
+        lines.push(Line::from(vec![
+            look.span(mark(r.marked), look.accent().add_modifier(Modifier::BOLD)),
+            look.span(
+                name,
+                if r.marked {
+                    look.accent()
+                } else {
+                    Style::default()
+                },
+            ),
+            look.span(cells, style),
+        ]));
+    }
+    with_footer(lines, hosts_footer(p, look, width), height)
 }
 
 /// A host row's name as the list shows it: a domain with its host count and `▸` / `▾`, a host
@@ -1003,6 +1161,9 @@ fn programs_page(
     top: u16,
     areas: &mut Areas,
 ) -> Vec<Line<'static>> {
+    if p.column_set != ColumnSet::Traffic {
+        return programs_set_page(p, look, width, height, top, areas);
+    }
     let wide = width >= NARROW as usize;
     let fixed = 1 + 6 + 9 + 9 + 2 + 11 + 6 + if wide { 11 } else { 0 };
     let path_w = width.saturating_sub(fixed).clamp(16, 60);
@@ -1131,6 +1292,10 @@ fn programs_page(
             look.span(trend, look.accent()),
         ]));
     }
+    with_footer(lines, programs_footer(p, look, width), height)
+}
+
+fn programs_footer(p: &ProgramsPage, look: Look, width: usize) -> Line<'static> {
     let mut footer = String::new();
     if let Some(total) = p.total {
         footer.push_str(&format!("{} programs · ", format::number(total)));
@@ -1139,7 +1304,308 @@ fn programs_page(
         footer.push_str(&format!("following {} (F) · ", format::program_name(path)));
     }
     footer.push_str(&p.footer);
-    with_footer(lines, footer_line(&footer, width, look), height)
+    footer_line(&footer, width, look)
+}
+
+/// Each program, then its open tree's hosts and notes, as one list of lines.
+fn program_lines(p: &ProgramsPage) -> Vec<ProgramLine<'_>> {
+    let mut items = Vec::new();
+    for r in &p.rows {
+        items.push(ProgramLine::Program(r));
+        if r.open && r.tree_loading {
+            items.push(ProgramLine::Note("  └ loading…".into()));
+        }
+        items.extend(r.tree.iter().map(ProgramLine::Host));
+        if let Some(more) = &r.tree_more {
+            items.push(ProgramLine::Note(format!("  └ {more}")));
+        }
+    }
+    items
+}
+
+/// The program list in the *security* or *quality* column set.
+fn programs_set_page(
+    p: &ProgramsPage,
+    look: Look,
+    width: usize,
+    height: usize,
+    top: u16,
+    areas: &mut Areas,
+) -> Vec<Line<'static>> {
+    let path_w = width
+        .saturating_sub(1 + set_width(&p.columns))
+        .clamp(16, 60);
+    let mut lines = vec![Line::from(
+        look.span(set_header(&p.columns, path_w), look.dim()),
+    )];
+    if p.loading {
+        lines.push(Line::from(look.span("  loading…", look.dim())));
+    } else if let Some(empty) = &p.empty {
+        lines.push(Line::from(look.span(format!("  {empty}"), look.dim())));
+    }
+    let items = program_lines(p);
+    let room = list_room(height);
+    let selected_line = items
+        .iter()
+        .position(|l| match l {
+            ProgramLine::Program(r) => r.selected,
+            ProgramLine::Host(h) => h.selected,
+            ProgramLine::Note(_) => false,
+        })
+        .unwrap_or(0);
+    let first = scroll(selected_line, room);
+    let mut row_index = items[..first.min(items.len())]
+        .iter()
+        .filter(|l| !matches!(l, ProgramLine::Note(_)))
+        .count() as u64;
+    for item in items.iter().skip(first).take(room) {
+        let (name, cells, selected, alerted) = match item {
+            ProgramLine::Note(text) => {
+                lines.push(Line::from(look.span(format!(" {text}"), look.dim())));
+                continue;
+            }
+            ProgramLine::Program(r) => (
+                format!("{} {}", if r.open { "▾" } else { "▸" }, r.path),
+                &r.cells,
+                r.selected,
+                false,
+            ),
+            ProgramLine::Host(h) => (tree_name(h), &h.cells, h.selected, h.alerted),
+        };
+        areas.rows.push((top + lines.len() as u16, row_index));
+        row_index += 1;
+        let text = format!(
+            " {} {}",
+            pad(&name, path_w.saturating_sub(1)),
+            set_cells(&p.columns, cells)
+        );
+        if selected {
+            lines.push(Line::from(look.span(pad(&text, width), look.selected())));
+            continue;
+        }
+        lines.push(Line::from(look.span(
+            text,
+            if alerted {
+                look.error()
+            } else {
+                Style::default()
+            },
+        )));
+    }
+    with_footer(lines, programs_footer(p, look, width), height)
+}
+
+/// The kperf page (ui-spec 5, phase 16 step 6; the mockup's kperf page): the module's line,
+/// the summary and sections on the left, the selected one beside them, then the captures.
+fn kperf_page(
+    p: &KperfPage,
+    look: Look,
+    width: usize,
+    height: usize,
+    top: u16,
+    areas: &mut Areas,
+) -> Vec<Line<'static>> {
+    let state_style = if p.failed {
+        look.error().add_modifier(Modifier::BOLD)
+    } else if p.state == "running" {
+        look.ok()
+    } else {
+        look.dim()
+    };
+    let mut lines = vec![Line::from(vec![
+        look.span(" kperf", look.bold()),
+        look.span(format!("  v{}  ", p.version), look.dim()),
+        look.span(format!("● {}", p.state), state_style),
+        look.span(
+            format!("  {}", p.health),
+            if p.failed { look.error() } else { look.dim() },
+        ),
+    ])];
+    if !p.found {
+        lines.push(Line::default());
+        lines.push(Line::from(look.span(
+            format!(" {}", format::truncate(&p.hint, width.saturating_sub(2))),
+            look.dim(),
+        )));
+        return lines;
+    }
+    lines.push(Line::from(look.span(
+        format!(" {}", format::truncate(&p.facts, width.saturating_sub(2))),
+        look.dim(),
+    )));
+    if let Some(capture) = &p.capture {
+        lines.push(Line::from(look.span(
+            format!(" ● {}", format::truncate(capture, width.saturating_sub(4))),
+            look.accent(),
+        )));
+    }
+    for c in &p.conditions {
+        lines.push(Line::from(look.span(
+            format::truncate(
+                &format!(" ! {}: {} (since {})", c.id, c.detail, c.since),
+                width,
+            ),
+            look.warn(),
+        )));
+    }
+    lines.push(Line::from(look.span(
+        format!(" {}", "·".repeat(width.saturating_sub(2))),
+        look.dim(),
+    )));
+
+    // Below the list: the captures (a header and up to three) and the footer.
+    let capture_lines = 1 + p.captures.len().clamp(1, 3);
+    let room = height
+        .saturating_sub(lines.len() + 1 + capture_lines + 1)
+        .max(p.sections.len());
+    const LEFT: usize = 22;
+    let right_w = width.saturating_sub(LEFT + 2);
+    let panel = kperf_panel(p, look, right_w, room);
+    for i in 0..room.max(panel.len()).min(room) {
+        let mut spans = Vec::new();
+        match p.sections.get(i) {
+            Some(s) => {
+                areas.rows.push((top + lines.len() as u16, s.index));
+                let marker = if s.selected { " ▸ " } else { "   " };
+                let tag_style = match s.tag.as_str() {
+                    "log" => look.ok(),
+                    "live" => look.accent(),
+                    _ => look.dim(),
+                };
+                if s.selected {
+                    spans.push(look.span(
+                        format!("{marker}{}{}", pad(&s.label, 13), pad(&s.tag, 6)),
+                        look.selected(),
+                    ));
+                } else {
+                    spans.push(
+                        look.span(format!("{marker}{}", pad(&s.label, 13)), Style::default()),
+                    );
+                    spans.push(look.span(pad(&s.tag, 6), tag_style));
+                }
+            }
+            None => spans.push(Span::raw(" ".repeat(LEFT))),
+        }
+        spans.push(look.span("│ ", look.dim()));
+        if let Some(line) = panel.get(i) {
+            spans.extend(line.spans.iter().cloned());
+        }
+        lines.push(Line::from(spans));
+    }
+    lines.push(Line::default());
+    let mut captures = vec![look.span(" captures", look.bold())];
+    if p.captures.is_empty() {
+        captures.push(look.span("  none yet · c starts one", look.dim()));
+    }
+    lines.push(Line::from(captures));
+    for c in p.captures.iter().take(3) {
+        let text = format!(
+            "   {}  {}  {} every {} for {}  {} rows  {} ago",
+            c.id, c.state, c.sections, c.step, c.window, c.rows, c.started
+        );
+        lines.push(Line::from(look.span(
+            format::truncate(&text, width),
+            if c.running {
+                look.accent()
+            } else {
+                Style::default()
+            },
+        )));
+    }
+    with_footer(lines, footer_line(&p.hint, width, look), height)
+}
+
+/// The panel beside kperf's section list: the summary's counters on the sections' lines, or
+/// a section's series with their trends.
+fn kperf_panel(p: &KperfPage, look: Look, width: usize, room: usize) -> Vec<Line<'static>> {
+    let panel = &p.panel;
+    let mut title = vec![
+        look.span(panel.title.clone(), look.bold()),
+        look.span(format!("  {}", panel.how), look.dim()),
+    ];
+    if !panel.at.is_empty() {
+        title.push(look.span(format!("  {}", panel.at), look.dim()));
+    }
+    let mut out = vec![Line::from(title)];
+    if panel.summary {
+        for s in p.sections.iter().skip(1) {
+            if s.mode == "off" {
+                out.push(Line::from(look.span("off", look.dim())));
+                continue;
+            }
+            let mut spans = Vec::new();
+            let mut used = 0;
+            for c in &s.counters {
+                let text = if c.label.is_empty() {
+                    c.value.clone()
+                } else {
+                    format!("{} {}", c.label, c.value)
+                };
+                let cell = format!("{text}  ");
+                used += cell.chars().count();
+                if used > width {
+                    break;
+                }
+                spans.push(look.span(
+                    cell,
+                    if c.missing {
+                        look.dim()
+                    } else {
+                        Style::default()
+                    },
+                ));
+            }
+            out.push(Line::from(spans));
+        }
+    } else if !panel.rows.is_empty() {
+        let wide = width >= 70;
+        let metric_w = 22;
+        let value_w = 11;
+        let trend_w = if wide { TREND_CELLS + 6 + 2 } else { 0 };
+        let labels_w = width
+            .saturating_sub(metric_w + value_w + trend_w + 1)
+            .max(6);
+        out.push(Line::from(look.span(
+            format!(
+                "{}{}{}{}",
+                pad("metric", metric_w),
+                pad("labels", labels_w),
+                lpad("now", value_w),
+                if wide { "  trend" } else { "" }
+            ),
+            look.dim(),
+        )));
+        let fit = room.saturating_sub(out.len() + panel.notes.len().min(2) + 1);
+        for r in panel.rows.iter().take(fit) {
+            let mut spans = vec![
+                look.span(pad(&r.metric, metric_w), Style::default()),
+                look.span(pad(&r.labels, labels_w), look.dim()),
+                look.span(lpad(&r.value, value_w), look.bold()),
+            ];
+            if wide {
+                spans.push(look.span(format!("  {}", look.text(&r.trend)), look.accent()));
+            }
+            out.push(Line::from(spans));
+        }
+        if panel.rows.len() > fit {
+            out.push(Line::from(look.span(
+                format!("+{} more series", panel.rows.len() - fit),
+                look.dim(),
+            )));
+        }
+    }
+    if let Some(empty) = &panel.empty {
+        out.push(Line::from(
+            look.span(format::truncate(empty, width), look.dim()),
+        ));
+    }
+    for note in panel.notes.iter().take(2) {
+        out.push(Line::from(look.span(
+            format::truncate(&format!("note: {note}"), width),
+            look.warn(),
+        )));
+    }
+    out
 }
 
 /// One line of the Programs page: a program, a host of its open tree, or a note under it.

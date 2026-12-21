@@ -12,7 +12,7 @@ use crate::conn::ConnState;
 use crate::data::{alert_host, Model, Rates};
 use crate::format::{self, age_ms, Severity};
 use crate::live::{RowRate, SortBy};
-use crate::settings::ViewSettings;
+use crate::settings::{ColumnSet, ViewSettings};
 use crate::switch::{PendingView, SwitchKey, SwitchKind};
 use crate::Message;
 
@@ -660,6 +660,8 @@ pub enum PageView {
     Alerts(AlertsPage),
     Programs(ProgramsPage),
     Module(ModulePage),
+    /// kperf's own page (ui-spec 5, phase 16 step 6).
+    Kperf(crate::kperf::KperfPage),
     Settings(SettingsPage),
 }
 
@@ -807,50 +809,71 @@ pub fn columns(
         .collect()
 }
 
-/// The host list's columns.
+/// The host list's columns for the column set (`v`, ui-spec 2.6 item 10).
 pub fn host_columns(settings: &ViewSettings) -> Vec<Column> {
     let per_s = settings.per_second();
-    columns(
-        &[
-            (
-                "name",
-                if settings.addresses() {
-                    "address"
-                } else {
-                    "host"
-                },
-                Some("name"),
-                false,
-            ),
-            (
-                "conns",
-                if per_s { "conns/s" } else { "conns" },
-                Some("connections"),
-                true,
-            ),
+    let name = (
+        "name",
+        if settings.addresses() {
+            "address"
+        } else {
+            "host"
+        },
+        Some("name"),
+        false,
+    );
+    let conns = (
+        "conns",
+        if per_s { "conns/s" } else { "conns" },
+        Some("connections"),
+        true,
+    );
+    let last = ("last", "last", Some("last seen"), false);
+    let spec: Vec<(&str, &str, Option<&str>, bool)> = match settings.column_set() {
+        ColumnSet::Traffic => vec![
+            name,
+            conns,
             (
                 "sent",
                 if per_s { "sent/s" } else { "sent" },
                 Some("sent"),
                 true,
             ),
-            ("last", "last", Some("last seen"), false),
+            last,
             ("security", "security", None, false),
             ("trend", "trend", None, false),
             ("flags", "flags", None, false),
         ],
-        &settings.sort,
-        settings.reverse,
-    )
+        ColumnSet::Security => vec![
+            name,
+            ("security", "security", None, false),
+            ("ech", "ech", None, false),
+            ("score", "score", None, true),
+            ("flags", "flags", None, false),
+            last,
+        ],
+        ColumnSet::Quality => vec![
+            name,
+            conns,
+            ("handshake", "handshake", None, true),
+            ("rtt", "rtt", None, true),
+            ("retrans", "retrans", None, true),
+            last,
+        ],
+    };
+    columns(&spec, &settings.sort, settings.reverse)
 }
 
-/// The program list's columns.
+/// The program list's columns for the column set.
 pub fn program_columns(settings: &ViewSettings) -> Vec<Column> {
     let per_s = settings.per_second();
-    columns(
-        &[
-            ("program", "program", Some("name"), false),
-            ("hosts", "hosts", None, true),
+    let program = ("program", "program", Some("name"), false);
+    let hosts = ("hosts", "hosts", None, true);
+    let last = ("last", "last", Some("last seen"), false);
+    let spec: Vec<(&str, &str, Option<&str>, bool)> = match settings.column_set() {
+        ColumnSet::Traffic => vec![
+            program,
+            hosts,
             (
                 "conns",
                 if per_s { "conns/s" } else { "conns" },
@@ -864,12 +887,153 @@ pub fn program_columns(settings: &ViewSettings) -> Vec<Column> {
                 true,
             ),
             ("new", "new hosts", None, false),
-            ("last", "last", Some("last seen"), false),
+            last,
             ("trend", "trend", None, false),
         ],
-        &settings.sort,
-        settings.reverse,
-    )
+        ColumnSet::Security => vec![
+            program,
+            hosts,
+            ("new", "new hosts", None, false),
+            ("alerts", "alerts", None, true),
+            ("score", "score", None, true),
+            last,
+        ],
+        ColumnSet::Quality => vec![
+            program,
+            hosts,
+            ("handshake", "handshake", None, true),
+            ("rtt", "rtt", None, true),
+            ("retrans", "retrans", None, true),
+            last,
+        ],
+    };
+    columns(&spec, &settings.sort, settings.reverse)
+}
+
+/// The highest score of the alerts held about any of `hosts`.
+fn hosts_score(model: &Model, hosts: &[String]) -> Option<u32> {
+    model
+        .alerts
+        .iter()
+        .filter(|a| hosts.iter().any(|h| h == alert_host(a)))
+        .map(|a| a.score)
+        .filter(|s| *s > 0)
+        .max()
+}
+
+fn score_text(score: Option<u32>) -> String {
+    score.map_or(UNKNOWN.into(), |s| s.to_string())
+}
+
+/// The cells after the name of a host row in a column set other than *traffic* (2.6 item 10),
+/// one per column of `columns` but the first; `members` are a domain's hosts (or the host).
+pub fn host_cells(
+    columns: &[Column],
+    model: &Model,
+    h: &pb::Host,
+    row: &HostRow,
+    members: &[String],
+    per_second: bool,
+) -> Vec<String> {
+    let times = || {
+        model
+            .quality
+            .as_ref()
+            .map(|q| q.hosts(members))
+            .unwrap_or_default()
+    };
+    columns
+        .iter()
+        .skip(1)
+        .map(|c| match c.id.as_str() {
+            "security" => row.security.clone(),
+            "ech" => if h.ech { "ech" } else { UNKNOWN }.into(),
+            "score" => score_text(hosts_score(model, members)),
+            "flags" => row.flags.join(" "),
+            "last" => row.last.clone(),
+            "conns" if per_second => row.conns_rate.clone(),
+            "conns" => row.conns.clone(),
+            "handshake" => times().handshake_text(),
+            "rtt" => times().rtt_text(),
+            "retrans" => times().retrans_text(),
+            _ => String::new(),
+        })
+        .collect()
+}
+
+/// The cells after the name of a program row in a column set other than *traffic*.
+pub fn program_cells(
+    columns: &[Column],
+    model: &Model,
+    p: &pb::Process,
+    row: &ProgramRow,
+) -> Vec<String> {
+    let mine = || {
+        model
+            .alerts
+            .iter()
+            .filter(|a| a.process_path.as_deref() == Some(p.path.as_str()))
+    };
+    let times = || {
+        model
+            .quality
+            .as_ref()
+            .map(|q| q.program(&p.path))
+            .unwrap_or_default()
+    };
+    columns
+        .iter()
+        .skip(1)
+        .map(|c| match c.id.as_str() {
+            "hosts" => row.hosts.clone(),
+            "new" => row.new_hosts.clone(),
+            "alerts" => format::number(mine().filter(|a| !a.acknowledged).count() as u64),
+            "score" => score_text(mine().map(|a| a.score).filter(|s| *s > 0).max()),
+            "last" => row.last.clone(),
+            "handshake" => times().handshake_text(),
+            "rtt" => times().rtt_text(),
+            "retrans" => times().retrans_text(),
+            _ => String::new(),
+        })
+        .collect()
+}
+
+/// The cells of a host listed under program `path` (Programs, `→`) in the program columns of
+/// a set other than *traffic*: its flags as the new column, its own alerts and times.
+pub fn tree_host_cells(
+    columns: &[Column],
+    model: &Model,
+    path: &str,
+    row: &HostRow,
+) -> Vec<String> {
+    let times = || {
+        model
+            .quality
+            .as_ref()
+            .map(|q| q.pair(&row.name, path))
+            .unwrap_or_default()
+    };
+    let name = std::slice::from_ref(&row.name);
+    columns
+        .iter()
+        .skip(1)
+        .map(|c| match c.id.as_str() {
+            "new" => row.flags.join(" "),
+            "alerts" => format::number(
+                model
+                    .alerts
+                    .iter()
+                    .filter(|a| alert_host(a) == row.name && !a.acknowledged)
+                    .count() as u64,
+            ),
+            "score" => score_text(hosts_score(model, name)),
+            "last" => row.last.clone(),
+            "handshake" => times().handshake_text(),
+            "rtt" => times().rtt_text(),
+            "retrans" => times().retrans_text(),
+            _ => String::new(),
+        })
+        .collect()
 }
 
 /// A rate column's text: `—` until the row was read twice.
@@ -923,6 +1087,8 @@ pub struct HostRow {
     pub group: Option<u64>,
     /// A domain whose hosts are listed under it.
     pub open: bool,
+    /// In a column set other than *traffic*: the cells after the name, one per column.
+    pub cells: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -935,6 +1101,8 @@ pub struct HostsPage {
     pub active_only: bool,
     /// Folded by domain (`g`, 2.6 item 9).
     pub domains: bool,
+    /// The columns shown (`v`, 2.6 item 10); other than *traffic*, rows carry `cells`.
+    pub column_set: ColumnSet,
     /// Marked hosts, on screen or not.
     pub marked: u64,
     /// The host the cursor follows (`F`).
@@ -1018,6 +1186,7 @@ pub fn host_row(
         depth: 0,
         group: None,
         open: false,
+        cells: Vec::new(),
     }
 }
 
@@ -1158,11 +1327,15 @@ pub struct ProgramRow {
     pub tree_loading: bool,
     /// More hosts than the tree lists: `+12 more · Enter: all of them`.
     pub tree_more: Option<String>,
+    /// In a column set other than *traffic*: the cells after the name, one per column.
+    pub cells: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ProgramsPage {
     pub columns: Vec<Column>,
+    /// The columns shown (`v`, 2.6 item 10); other than *traffic*, rows carry `cells`.
+    pub column_set: ColumnSet,
     pub per_second: bool,
     pub active_only: bool,
     /// The program the cursor follows (`F`).
@@ -1200,6 +1373,7 @@ pub fn program_row(p: &pb::Process, now_ms: i64, selected: bool, live: &RowLive)
         tree: Vec::new(),
         tree_loading: false,
         tree_more: None,
+        cells: Vec::new(),
     }
 }
 

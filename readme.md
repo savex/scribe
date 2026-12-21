@@ -229,10 +229,12 @@ have trend lines.
 
 ![Terminal UI mockup: host list with the summary, a mode change counting down and the key line](docs/images/mockup-tui.png)
 
-Both have a **kperf** page for the planned kernel metrics module (plan phase 15,
-[kperf-spec.md](workfiles/kperf-spec.md)): sections such as CPU, scheduler, system calls, disk,
-network and memory, a summary with a few counters from each, a live view, and timed captures from
-a quarter of a second to an hour.
+Both have a **kperf** page for the kernel metrics module ([kperf-spec.md](workfiles/kperf-spec.md)):
+the summary and the sections (CPU, scheduler, system calls, file systems, disk, network, memory,
+tracepoints) with their modes, the selected one's live view beside them with trend lines, and the
+captures; `c` captures the selected section every second. The `v` switch shows other columns on
+the host and program lists: *security* (TLS, ECH, score, flags) or *quality* (handshake time,
+round-trip time and retransmits from kperf's last hour).
 
 ## Documentation
 

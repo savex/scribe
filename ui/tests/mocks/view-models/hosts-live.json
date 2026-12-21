@@ -195,6 +195,7 @@
     "per_second": true,
     "active_only": false,
     "domains": false,
+    "column_set": "traffic",
     "marked": 1,
     "following": "198.51.100.7",
     "rows": [
@@ -226,7 +227,8 @@
         "selected": false,
         "depth": 0,
         "group": null,
-        "open": false
+        "open": false,
+        "cells": []
       },
       {
         "index": 1,
@@ -258,7 +260,8 @@
         "selected": false,
         "depth": 0,
         "group": null,
-        "open": false
+        "open": false,
+        "cells": []
       },
       {
         "index": 2,
@@ -292,7 +295,8 @@
         "selected": true,
         "depth": 0,
         "group": null,
-        "open": false
+        "open": false,
+        "cells": []
       },
       {
         "index": 3,
@@ -324,7 +328,8 @@
         "selected": false,
         "depth": 0,
         "group": null,
-        "open": false
+        "open": false,
+        "cells": []
       },
       {
         "index": 4,
@@ -356,7 +361,8 @@
         "selected": false,
         "depth": 0,
         "group": null,
-        "open": false
+        "open": false,
+        "cells": []
       }
     ],
     "first": 0,

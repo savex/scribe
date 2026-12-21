@@ -28,6 +28,14 @@ pub struct Daemon {
     /// answered from. A named host's chart is made up (one connection more each hour back), as
     /// the TUI's expected screens were drawn with.
     pub host_hours: Vec<pb::HostHours>,
+    /// Live frames by `<module>` or `<module>/<view>` (as the mock scenarios hold them): a
+    /// `Watch` is answered with every frame of its view (else of its module), in order, and
+    /// stays open.
+    pub live: Vec<(String, pb::LiveFrame)>,
+    /// Stored metric samples as (name, point), oldest first (the quality columns).
+    pub metrics: Vec<(String, pb::MetricPoint)>,
+    /// `ListCaptures`' answer.
+    pub captures: Vec<pb::Capture>,
     /// `false`: nothing answers on the socket.
     pub reachable: bool,
 }
@@ -94,10 +102,56 @@ impl Daemon {
                     host: r.host,
                 })),
                 Request::Config => ui.event(Event::Config(self.config.clone())),
+                Request::Watch(Some(w)) => {
+                    let mut more = Vec::new();
+                    for frame in self.frames(&w) {
+                        more.extend(ui.event(Event::Frame(Box::new(frame))));
+                    }
+                    more
+                }
+                Request::Captures(_) => ui.event(Event::Captures(pb::CaptureList {
+                    items: self.captures.clone(),
+                })),
+                Request::Quality => {
+                    let points = |name: &str, stat: &str| -> Vec<pb::MetricPoint> {
+                        self.metrics
+                            .iter()
+                            .filter(|(n, p)| {
+                                n == name && p.labels.get("stat").map(String::as_str) == Some(stat)
+                            })
+                            .map(|(_, p)| p.clone())
+                            .collect()
+                    };
+                    use crate::kperf::{Quality, CONNECT_RTT, RETRANS, SRTT};
+                    ui.event(Event::Quality(Box::new(Quality::from_points(
+                        &points(SRTT, "p50"),
+                        &points(CONNECT_RTT, "p50"),
+                        &points(RETRANS, "count"),
+                    ))))
+                }
                 _ => vec![],
             };
             requests.extend(more);
         }
+    }
+
+    /// The frames a live view `w` gets: those of its one view, else its module's.
+    pub fn frames(&self, w: &pb::WatchModuleRequest) -> Vec<pb::LiveFrame> {
+        let of = |key: &str| -> Vec<pb::LiveFrame> {
+            self.live
+                .iter()
+                .filter(|(k, _)| k == key)
+                .map(|(_, f)| f.clone())
+                .collect()
+        };
+        let mut frames = match w.views.as_slice() {
+            [view] => of(&format!("{}/{view}", w.module)),
+            _ => vec![],
+        };
+        if frames.is_empty() {
+            frames = of(&w.module);
+        }
+        frames
     }
 
     /// Every host's hours added up per hour from the hour holding `since_ms` on.

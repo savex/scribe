@@ -1,0 +1,512 @@
+{
+  "summary": {
+    "header": {
+      "version": "0.1.0",
+      "clock": "09:00:00",
+      "uptime": "1d 0:00",
+      "run_state": "running",
+      "run_detail": "",
+      "mode": "caution",
+      "profile": "",
+      "refresh": "2s",
+      "frozen": false,
+      "learn_left": null
+    },
+    "flows": {
+      "total": "18,342",
+      "new_per_s": "2.4",
+      "new_trend": "",
+      "new_trend_values": [
+        24
+      ],
+      "payloads_per_s": "0.0",
+      "dns_per_s": "0.0",
+      "dropped": "0",
+      "dropped_critical": false,
+      "dropped_tone": "normal",
+      "quic_held": "0",
+      "quic_tone": "normal"
+    },
+    "hosts": {
+      "total": "5",
+      "new": "3",
+      "plaintext": "2",
+      "unresolved": "1",
+      "alerts_open": "1",
+      "alerts_acked": "1",
+      "alerts_critical": true
+    },
+    "sensor": {
+      "name": "linux-ebpf",
+      "health": "ok",
+      "attribution": null,
+      "critical": false,
+      "tone": "normal"
+    },
+    "store": {
+      "state": {
+        "name": "",
+        "kind": "sqlite",
+        "health": "ok",
+        "detail": "",
+        "critical": false,
+        "tone": "normal",
+        "spooled": null
+      },
+      "sinks": [
+        {
+          "name": "local-history",
+          "kind": "sqlite",
+          "health": "ok",
+          "detail": "",
+          "critical": false,
+          "tone": "normal",
+          "spooled": null
+        },
+        {
+          "name": "central",
+          "kind": "postgres",
+          "health": "degraded",
+          "detail": "spooling: 1,204 events",
+          "critical": true,
+          "tone": "warning",
+          "spooled": "1,204"
+        }
+      ],
+      "modules": [
+        {
+          "id": "url",
+          "state": "running",
+          "critical": false,
+          "tone": "normal"
+        },
+        {
+          "id": "kperf",
+          "state": "running",
+          "critical": false,
+          "tone": "normal"
+        }
+      ]
+    },
+    "critical": [
+      {
+        "kind": "sink_spooling",
+        "detail": "central: spooling 1,204 events"
+      }
+    ]
+  },
+  "tabs": [
+    {
+      "key": "1",
+      "label": "Keys",
+      "active": false,
+      "section": "more"
+    },
+    {
+      "key": "2",
+      "label": "Overview",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "3",
+      "label": "Hosts",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "4",
+      "label": "Alerts",
+      "active": false,
+      "section": "main"
+    },
+    {
+      "key": "5",
+      "label": "Programs",
+      "active": true,
+      "section": "main"
+    },
+    {
+      "key": "6",
+      "label": "Url",
+      "active": false,
+      "section": "modules"
+    },
+    {
+      "key": "7",
+      "label": "Kperf",
+      "active": false,
+      "section": "modules"
+    },
+    {
+      "key": "8",
+      "label": "Settings",
+      "active": false,
+      "section": "more"
+    }
+  ],
+  "page": {
+    "page": "programs",
+    "columns": [
+      {
+        "id": "program",
+        "label": "program",
+        "sort": "name",
+        "sorted": null,
+        "numeric": false
+      },
+      {
+        "id": "hosts",
+        "label": "hosts",
+        "sort": null,
+        "sorted": null,
+        "numeric": true
+      },
+      {
+        "id": "handshake",
+        "label": "handshake",
+        "sort": null,
+        "sorted": null,
+        "numeric": true
+      },
+      {
+        "id": "rtt",
+        "label": "rtt",
+        "sort": null,
+        "sorted": null,
+        "numeric": true
+      },
+      {
+        "id": "retrans",
+        "label": "retrans",
+        "sort": null,
+        "sorted": null,
+        "numeric": true
+      },
+      {
+        "id": "last",
+        "label": "last▼",
+        "sort": "last seen",
+        "sorted": "desc",
+        "numeric": false
+      }
+    ],
+    "column_set": "quality",
+    "per_second": false,
+    "active_only": false,
+    "following": null,
+    "rows": [
+      {
+        "index": 0,
+        "path": "/usr/bin/curl",
+        "name": "curl",
+        "hosts": "1",
+        "conns": "1,400",
+        "conns_rate": "—",
+        "sent": "6.5M",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": true,
+        "new_hosts": "",
+        "has_new": false,
+        "last": "0s",
+        "selected": false,
+        "open": false,
+        "tree": [],
+        "tree_loading": false,
+        "tree_more": null,
+        "cells": [
+          "1",
+          "21 ms",
+          "19 ms",
+          "1",
+          "0s"
+        ]
+      },
+      {
+        "index": 1,
+        "path": "/opt/agent/bin/agent",
+        "name": "agent",
+        "hosts": "1",
+        "conns": "4",
+        "conns_rate": "—",
+        "sent": "64B",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": false,
+        "new_hosts": "1",
+        "has_new": true,
+        "last": "30s",
+        "selected": false,
+        "open": false,
+        "tree": [],
+        "tree_loading": false,
+        "tree_more": null,
+        "cells": [
+          "1",
+          "71 ms",
+          "64 ms",
+          "3",
+          "30s"
+        ]
+      },
+      {
+        "index": 2,
+        "path": "C:\\Program Files\\Example Corp\\Example Application With Long Name\\bin\\example.exe",
+        "name": "example.exe",
+        "hosts": "1",
+        "conns": "1",
+        "conns_rate": "—",
+        "sent": "517B",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": false,
+        "new_hosts": "1",
+        "has_new": true,
+        "last": "1m",
+        "selected": false,
+        "open": false,
+        "tree": [],
+        "tree_loading": false,
+        "tree_more": null,
+        "cells": [
+          "1",
+          "—",
+          "—",
+          "—",
+          "1m"
+        ]
+      },
+      {
+        "index": 3,
+        "path": "/usr/lib/firefox/firefox",
+        "name": "firefox",
+        "hosts": "2",
+        "conns": "133",
+        "conns_rate": "—",
+        "sent": "513K",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": false,
+        "new_hosts": "1",
+        "has_new": true,
+        "last": "5m",
+        "selected": true,
+        "open": true,
+        "tree": [
+          {
+            "index": 4,
+            "name": "api.example.com",
+            "conns": "1,532",
+            "conns_rate": "—",
+            "requests": "0",
+            "sent": "7.0M",
+            "sent_rate": "—",
+            "trend": "",
+            "trend_values": [],
+            "active": true,
+            "marked": false,
+            "last": "0s",
+            "security": "tls",
+            "flags": [],
+            "plaintext": false,
+            "new": false,
+            "alerted": false,
+            "selected": false,
+            "depth": 1,
+            "group": null,
+            "open": false,
+            "cells": [
+              "",
+              "—",
+              "17.5 ms",
+              "—",
+              "0s"
+            ]
+          },
+          {
+            "index": 5,
+            "name": "docs.example.com",
+            "conns": "1",
+            "conns_rate": "—",
+            "requests": "0",
+            "sent": "517B",
+            "sent_rate": "—",
+            "trend": "",
+            "trend_values": [],
+            "active": false,
+            "marked": false,
+            "last": "5m",
+            "security": "tls",
+            "flags": [
+              "new"
+            ],
+            "plaintext": false,
+            "new": true,
+            "alerted": false,
+            "selected": false,
+            "depth": 1,
+            "group": null,
+            "open": false,
+            "cells": [
+              "",
+              "—",
+              "9.20 ms",
+              "—",
+              "5m"
+            ]
+          }
+        ],
+        "tree_loading": false,
+        "tree_more": null,
+        "cells": [
+          "2",
+          "—",
+          "13.3 ms",
+          "—",
+          "5m"
+        ]
+      },
+      {
+        "index": 6,
+        "path": "/usr/bin/apt",
+        "name": "apt",
+        "hosts": "1",
+        "conns": "12",
+        "conns_rate": "—",
+        "sent": "20K",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "active": false,
+        "new_hosts": "",
+        "has_new": false,
+        "last": "50m",
+        "selected": false,
+        "open": false,
+        "tree": [],
+        "tree_loading": false,
+        "tree_more": null,
+        "cells": [
+          "1",
+          "33 ms",
+          "—",
+          "—",
+          "50m"
+        ]
+      }
+    ],
+    "selected": 3,
+    "total": 5,
+    "loading": false,
+    "empty": null,
+    "footer": "quality columns (v): kperf's last hour, p50 · retrans: connections that retransmitted · DNS is per resolver (kperf page) · sorted by last seen (< > r) · → its hosts here · Enter: hosts of this program · F follow · under a program: each host's totals, ← closes"
+  },
+  "banners": [],
+  "status_bar": {
+    "pending": [],
+    "confirm": null,
+    "message": {
+      "level": "ok",
+      "text": "columns: traffic → quality (host and program columns: traffic, security, or quality (kperf's last hour))"
+    },
+    "critical": [
+      "sink_spooling: central: spooling 1,204 events"
+    ],
+    "connection": "connected · /var/run/scribe/api.sock",
+    "connected": true,
+    "text": "columns: traffic → quality (host and program columns: traffic, security, or quality (kperf's last hour))",
+    "tone": "ok"
+  },
+  "key_line": {
+    "items": [
+      {
+        "key": "1",
+        "label": "Keys",
+        "active": false
+      },
+      {
+        "key": "2",
+        "label": "Overview",
+        "active": false
+      },
+      {
+        "key": "3",
+        "label": "Hosts",
+        "active": false
+      },
+      {
+        "key": "4",
+        "label": "Alerts",
+        "active": false
+      },
+      {
+        "key": "5",
+        "label": "Programs",
+        "active": true
+      },
+      {
+        "key": "6",
+        "label": "Url",
+        "active": false
+      },
+      {
+        "key": "7",
+        "label": "Kperf",
+        "active": false
+      },
+      {
+        "key": "8",
+        "label": "Settings",
+        "active": false
+      },
+      {
+        "key": "m",
+        "label": "Mode",
+        "active": false
+      },
+      {
+        "key": "i",
+        "label": "Intvl",
+        "active": false
+      },
+      {
+        "key": "h",
+        "label": "Hiber",
+        "active": false
+      },
+      {
+        "key": "d",
+        "label": "PerSec",
+        "active": false
+      },
+      {
+        "key": "x",
+        "label": "Active",
+        "active": false
+      },
+      {
+        "key": "F",
+        "label": "Follow",
+        "active": false
+      }
+    ]
+  },
+  "tray": {
+    "state": "degraded",
+    "label": "degraded",
+    "mode": "caution",
+    "connections": "18,342",
+    "open_alerts": 1,
+    "latest": [
+      "198.51.100.7",
+      "raw_ip"
+    ],
+    "hibernating": false,
+    "detail": null
+  }
+}

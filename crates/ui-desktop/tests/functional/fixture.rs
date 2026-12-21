@@ -22,7 +22,7 @@ const SCENARIO_NOW: u64 = 1_700_038_800;
 
 /// Each fixture: its file, its scenario, and what is done after connecting.
 #[allow(clippy::type_complexity)]
-const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 16] = [
+const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 20] = [
     // The screen the app starts on.
     ("typical", "typical", |_, _, _| {}),
     ("hosts", "typical", |ui, d, _| go(ui, d, Page::Hosts)),
@@ -106,6 +106,41 @@ const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 16] = [
         let reads = ui.key(Key::Right);
         d.serve(ui, reads, clock.now());
     }),
+    // kperf's page (phase 16 step 6): the summary, then the Network section's live view.
+    ("kperf", "kperf", |ui, d, _| {
+        go(ui, d, Page::Module("kperf".into()))
+    }),
+    ("kperf-net", "kperf", |ui, d, clock| {
+        go(ui, d, Page::Module("kperf".into()));
+        for _ in 0..6 {
+            let reads = ui.key(Key::Down);
+            d.serve(ui, reads, clock.now());
+        }
+    }),
+    // The column sets (`v`, 2.6 item 10): security on Hosts, quality on Programs with
+    // firefox's hosts open.
+    ("hosts-security", "typical", |ui, d, clock| {
+        go(ui, d, Page::Hosts);
+        for key in [Key::Char('v'), Key::Enter] {
+            let reads = ui.key(key);
+            d.serve(ui, reads, clock.now());
+        }
+    }),
+    ("programs-quality", "kperf", |ui, d, clock| {
+        go(ui, d, Page::Programs);
+        for key in [Key::Char('v'), Key::Char('v'), Key::Enter] {
+            let reads = ui.key(key);
+            d.serve(ui, reads, clock.now());
+        }
+        while !matches!(ui.screen().page, PageView::Programs(ref p)
+            if p.rows.iter().any(|r| r.selected && r.path == "/usr/lib/firefox/firefox"))
+        {
+            let reads = ui.key(Key::Down);
+            d.serve(ui, reads, clock.now());
+        }
+        let reads = ui.key(Key::Right);
+        d.serve(ui, reads, clock.now());
+    }),
 ];
 
 /// `steps` refreshes two seconds apart with made-up traffic (`Scenario::step`); returns the
@@ -153,6 +188,9 @@ fn screen(scenario: &str, then: fn(&mut Ui, &Daemon, &FakeClock)) -> String {
         processes: scenario.processes.clone().unwrap_or_default(),
         config: scenario.config.clone(),
         host_hours: scenario.host_hours.clone(),
+        live: scenario.live.clone(),
+        metrics: scenario.metrics.clone(),
+        captures: scenario.captures.clone(),
         reachable: !scenario.refuses_connections,
     };
     let clock = FakeClock::at(now());

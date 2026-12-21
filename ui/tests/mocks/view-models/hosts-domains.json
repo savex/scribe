@@ -189,6 +189,7 @@
     "per_second": false,
     "active_only": false,
     "domains": true,
+    "column_set": "traffic",
     "marked": 0,
     "following": null,
     "rows": [
@@ -216,7 +217,8 @@
         "selected": true,
         "depth": 0,
         "group": 3,
-        "open": true
+        "open": true,
+        "cells": []
       },
       {
         "index": 1,
@@ -239,7 +241,8 @@
         "selected": false,
         "depth": 1,
         "group": null,
-        "open": false
+        "open": false,
+        "cells": []
       },
       {
         "index": 2,
@@ -264,7 +267,8 @@
         "selected": false,
         "depth": 1,
         "group": null,
-        "open": false
+        "open": false,
+        "cells": []
       },
       {
         "index": 3,
@@ -289,7 +293,8 @@
         "selected": false,
         "depth": 1,
         "group": null,
-        "open": false
+        "open": false,
+        "cells": []
       },
       {
         "index": 4,
@@ -316,7 +321,8 @@
         "selected": false,
         "depth": 0,
         "group": null,
-        "open": false
+        "open": false,
+        "cells": []
       },
       {
         "index": 5,
@@ -341,7 +347,8 @@
         "selected": false,
         "depth": 0,
         "group": null,
-        "open": false
+        "open": false,
+        "cells": []
       }
     ],
     "first": 0,

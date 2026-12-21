@@ -6,6 +6,7 @@ mod conn;
 mod desktop;
 mod elevation;
 mod format;
+mod kperf;
 mod live;
 mod scenarios;
 mod switch;

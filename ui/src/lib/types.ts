@@ -156,6 +156,8 @@ export interface HostRow {
   group: number | null;
   /** A domain whose hosts are listed under it. */
   open: boolean;
+  /** In a column set other than traffic (`v`): the cells after the name, one per column. */
+  cells: string[];
 }
 
 export interface AlertRow {
@@ -195,7 +197,12 @@ export interface ProgramRow {
   tree_loading: boolean;
   /** `+12 more · Enter: all of them`. */
   tree_more: string | null;
+  /** In a column set other than traffic (`v`): the cells after the name, one per column. */
+  cells: string[];
 }
+
+/** The host and program columns (`v`, ui-spec 2.6 item 10). */
+export type ColumnSet = "traffic" | "security" | "quality";
 
 export interface SwitchRow {
   key: string;
@@ -256,6 +263,7 @@ export interface HostsPage {
   active_only: boolean;
   /** Folded by domain (`g`, 2.6 item 9). */
   domains: boolean;
+  column_set: ColumnSet;
   marked: number;
   following: string | null;
   rows: (HostRow | null)[];
@@ -300,6 +308,74 @@ export interface ModulePage {
   hint: string;
 }
 
+/** kperf's page (phase 16 step 6): the summary and sections beside their live view. */
+export interface KperfPage {
+  page: "kperf";
+  found: boolean;
+  version: number;
+  state: string;
+  health: string;
+  failed: boolean;
+  /** `interval 1m · summary logged · …`. */
+  facts: string;
+  /** The running capture in words; null when none runs. */
+  capture: string | null;
+  /** The summary row, then one per section. */
+  sections: KperfSection[];
+  selected: number;
+  panel: KperfPanel;
+  conditions: Condition[];
+  captures: CaptureRow[];
+  hint: string;
+}
+
+export interface KperfSection {
+  index: number;
+  id: string;
+  label: string;
+  /** `log`, `demand`, `off`; `—` when not reported; empty for the summary row. */
+  mode: string;
+  /** `log`, `live`, `off` (empty for the summary row). */
+  tag: string;
+  selected: boolean;
+  counters: KperfCounter[];
+}
+
+export interface KperfCounter {
+  label: string;
+  value: string;
+  missing: boolean;
+}
+
+export interface KperfPanel {
+  summary: boolean;
+  title: string;
+  how: string;
+  rows: KperfRow[];
+  notes: string[];
+  empty: string | null;
+  at: string;
+}
+
+export interface KperfRow {
+  metric: string;
+  labels: string;
+  value: string;
+  trend: string;
+  trend_values: number[];
+}
+
+export interface CaptureRow {
+  id: string;
+  state: string;
+  running: boolean;
+  sections: string;
+  step: string;
+  window: string;
+  started: string;
+  rows: string;
+}
+
 export interface SettingsPage {
   page: "settings";
   available: boolean;
@@ -332,6 +408,7 @@ export type PageView =
   | {
       page: "programs";
       columns: Column[];
+      column_set: ColumnSet;
       per_second: boolean;
       active_only: boolean;
       following: string | null;
@@ -343,6 +420,7 @@ export type PageView =
       footer: string;
     }
   | ModulePage
+  | KperfPage
   | SettingsPage;
 
 /** The tray popover and icon. */

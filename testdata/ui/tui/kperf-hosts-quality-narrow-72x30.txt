@@ -1,0 +1,30 @@
+scribe 0.1.0 - 09:00:00 up 1d 0:00, ● running, mode caution, profile —,
+Flows:  18,342 total, 2.4 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0
+Hosts:  5 total, 3 new, 2 plaintext, 1 unresolved, 1 alerts open, 1 acke
+Sensor: linux-ebpf ok  Mods: url kperf
+Store:  state sqlite ok · local-history sqlite ok · central postgres deg
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 Kperf
+────────────────────────────────────────────────────────────────────────
+ host                  conns    handshake         rtt    retrans  last▼
+ api.example.com       1,532        21 ms     18.2 ms          1  0s
+ 198.51.100.7              4        71 ms       64 ms          3  30s
+ an-extremely-lon…         1            —           —          —  1m
+ docs.example.com          1            —     9.20 ms          —  5m
+ plain.example.com        12        33 ms           —          —  50m
+
+
+
+
+
+
+
+
+
+
+
+
+
+ 5 hosts · quality columns (v): kperf's last hour, p50 · retrans: conne…
+────────────────────────────────────────────────────────────────────────
+ columns: traffic → quality (host and program columns: traff… connected
+1Keys   2Hosts  3Alerts 4Procs  5Url    6Kperf  mMode   iIntvl  hHiber

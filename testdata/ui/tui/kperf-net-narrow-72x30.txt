@@ -1,0 +1,30 @@
+scribe 0.1.0 - 09:00:00 up 1d 0:00, ● running, mode caution, profile —,
+Flows:  18,342 total, 2.4 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0
+Hosts:  5 total, 3 new, 2 plaintext, 1 unresolved, 1 alerts open, 1 acke
+Sensor: linux-ebpf ok  Mods: url kperf
+Store:  state sqlite ok · local-history sqlite ok · central postgres deg
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 Kperf
+────────────────────────────────────────────────────────────────────────
+ kperf  v1  ● running  ok
+ interval 1m · summary logged · connection times by host and program ·…
+ ······································································
+   Summary            │ Network  logged every 1m · live while open  09:0
+   CPU          live  │ metric                labels                now
+   Scheduler    live  │ connect_rtt_ms        host=api.exam…         42
+   System calls off   │ connect_rtt_ms        host=api.exam…         18
+   File systems off   │ dns_ms                resolver=192.…         21
+   Disk         live  │ if_bytes_in           iface=eth0        913,000
+ ▸ Network      log   │ if_bytes_out          iface=eth0        137,500
+   Memory       live  │ tcp_connect_fails                         0.200
+   Tracepoints  off   │ tcp_out_segs                              2,090
+                      │ tcp_retrans_ratio                         0.004
+                      │ tcp_retrans_segs                           8.36
+                      │
+
+ captures
+   20231115-083000  done  net every 1s for 1m  540 rows  30m ago
+   20231114-221500  stopped (stopped by alice (uid 1000, pid 4242))  su…
+ Esc summary · c capture net every 1s · o mode · scribe kperf live net
+────────────────────────────────────────────────────────────────────────
+ ! sink_spooling: central: spooling 1,204 events              connected
+1Keys   2Hosts  3Alerts 4Procs  5Url    6Kperf  mMode   iIntvl  hHiber
