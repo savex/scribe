@@ -86,6 +86,13 @@ async function main() {
   const find = async (css: string): Promise<string[]> =>
     ((await wd("POST", s("/elements"), { using: "css selector", value: css })) as Record<string, string>[]).map((e) => e[ELEMENT]);
   const text = (el: string): Promise<string> => wd("GET", s(`/element/${el}/text`));
+  // The text of every match, read in the page: WebKitWebDriver's element text leaves out the plain
+  // text of table cells (it returned only the rows' badges), msedgedriver's doesn't.
+  const texts = (css: string): Promise<string[]> =>
+    wd("POST", s("/execute/sync"), {
+      script: "return Array.from(document.querySelectorAll(arguments[0]), (e) => e.textContent.trim());",
+      args: [css],
+    });
   try {
     // Opens: connected to the mock, the navigation drawn.
     await until("connected", async () => {
@@ -101,8 +108,7 @@ async function main() {
     // Shows hosts: the mock's host rows.
     let seen: string[] = [];
     await until("host rows", async () => {
-      const rows = await find('section[aria-label="Hosts"] tbody tr');
-      seen = await Promise.all(rows.map(text));
+      seen = await texts('section[aria-label="Hosts"] tbody tr');
       return seen.some((n) => n.includes("api.example.com")) && seen;
     }).catch((e) => {
       throw new Error(`${e instanceof Error ? e.message : e} (last rows: ${JSON.stringify(seen.slice(0, 5))})`);
@@ -116,7 +122,7 @@ async function main() {
       await sleep(300);
     }
     await until("conns/s in the header", async () => {
-      const heads = await Promise.all((await find('section[aria-label="Hosts"] thead th')).map(text));
+      const heads = await texts('section[aria-label="Hosts"] thead th');
       return heads.some((h) => h.startsWith("Conns/s")) && heads;
     });
     console.log("desktop smoke: opened, hosts listed, per-second switch applied");
