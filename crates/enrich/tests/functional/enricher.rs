@@ -144,3 +144,50 @@ fn udp_is_classified_from_its_first_datagram() {
     assert_eq!(quic.event.security, Security::Quic);
     assert_eq!(quic.event.hostname, None);
 }
+
+/// The security a UDP flow gets from its first datagram.
+fn udp_security(datagram: &[u8]) -> Security {
+    let mut obs = flow("192.0.2.40:443").udp().payload(datagram).observe();
+    obs.event.security = Security::Unknown;
+    enricher().enrich(&mut obs);
+    obs.event.security
+}
+
+#[test]
+fn a_quic_connection_joined_midway_is_unknown_not_plaintext() {
+    use scribe_test_support::packets::quic::{hex, RFC9001_CLIENT_INITIAL};
+    // Ciphertext behind a short header: what is first seen of a connection already open.
+    let ciphertext = &hex(RFC9001_CLIENT_INITIAL)[100..];
+    for first in [0x40, 0x5c, 0x7f] {
+        for len in [21, 30, 41, 1000] {
+            let mut packet = ciphertext[..len].to_vec();
+            packet[0] = first;
+            assert_eq!(
+                udp_security(&packet),
+                Security::Unknown,
+                "{first:#x} {len} bytes"
+            );
+        }
+    }
+    // Too short for QUIC, or the fixed bit missing: not QUIC.
+    assert_eq!(udp_security(&[0x40; 20]), Security::Plaintext);
+    let mut no_fixed_bit = ciphertext[..100].to_vec();
+    no_fixed_bit[0] = 0x01;
+    assert_eq!(udp_security(&no_fixed_bit), Security::Plaintext);
+}
+
+#[test]
+fn readable_udp_stays_plaintext_even_when_it_starts_like_quic() {
+    use scribe_test_support::packets::dns;
+    // A DNS id is random: a quarter of them look like a short header's first byte.
+    for id in 0..=u16::MAX {
+        let query = dns::query(id, "a-long-enough-name.example.com", dns::TYPE_A);
+        assert_eq!(udp_security(&query), Security::Plaintext, "id {id:#x}");
+    }
+    let text = b"M-SEARCH * HTTP/1.1\r\nHOST: 192.0.2.250:1900\r\nMAN: \"ssdp:discover\"\r\n\r\n";
+    assert_eq!(udp_security(text), Security::Plaintext);
+    // A binary header with zero bytes.
+    let mut binary = vec![0x45, 0, 0, 1, 0, 0, 0, 7, 0, 0, 0, 0];
+    binary.extend([0x9d; 40]);
+    assert_eq!(udp_security(&binary), Security::Plaintext);
+}

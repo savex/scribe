@@ -76,9 +76,9 @@ runs without the rights it needs, but it isn't the only one.
 | Cause | Where you see it | Can it be fixed? |
 |---|---|---|
 | scribed can't read other processes | Linux or Windows with a changed service account; a scribed you started yourself without `sudo` | Yes: run scribed as the installers set it up. |
-| Apple's own services use their own network stack, which the socket table doesn't list | macOS: `*.apple.com`, `*.icloud.com`, `api.smoot.apple.com` | Not with the current macOS sensor. A Network Extension sensor (planned as an option) would see them. |
+| Programs that use Apple's newer networking (Network framework) have connections the socket table doesn't list | macOS: Apple's own services (`*.apple.com`, `*.icloud.com`), and other apps such as Creative Cloud | Not with the current macOS sensor. A Network Extension sensor (planned as an option) would see them. |
 | iCloud Private Relay and VPNs carry other apps' traffic | macOS: `apple-relay.cloudflare.com`; any system: VPN servers | Partly: the program shown is the relay or VPN, not the app behind it. |
 | Virtual machines and containers | Traffic that passes through your computer from a VM; no program on your computer owns it | No: the program runs inside the VM. Run scribe inside the VM to see it. |
 | Very short connections | A connection opened and closed between two socket-table reads (packet capture only) | Mostly no; the native sensors (Linux eBPF, Windows ETW) don't have this gap. |
 
-On a Mac with many Apple services, about half of the connections getting a program is normal for now.
+On a Mac with many such programs, about half of the connections getting a program is normal for now.

@@ -449,3 +449,19 @@ fn ended_dedupe_windows_are_forgotten_without_changing_decisions() {
     assert!(reason(&mut p, first).is_none(), "acknowledged for good");
     assert!(reason(&mut p, event(1_005)).is_none(), "still deduplicated");
 }
+
+#[test]
+fn a_flow_of_unknown_security_is_not_a_plaintext_alert() {
+    for mode in [Mode::Caution, Mode::Alert] {
+        let (mut p, _) = policy(mode, &["api.example.com"]);
+        let mut event = flow("192.0.2.10:443").udp().host("api.example.com").build();
+        event.security = scribe_core::Security::Unknown;
+        assert!(p.decide(&event, &[]).alert.is_none(), "{mode:?}, listed");
+    }
+    // An unlisted host still alerts in alert mode, whatever its security.
+    let (mut p, _) = policy(Mode::Alert, &[]);
+    let mut event = flow("192.0.2.10:443").udp().host("api.example.com").build();
+    event.security = scribe_core::Security::Unknown;
+    let alert = p.decide(&event, &[]).alert.expect("an alert");
+    assert_eq!(alert.reason, "unlisted_host");
+}

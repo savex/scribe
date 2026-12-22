@@ -172,6 +172,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 
 ### Fixed
+- QUIC connections already open when capture starts (scribed starting or waking) are no longer called
+  plaintext, which raised false `plaintext` alerts in caution and alert mode; their security is
+  `unknown`. DNS and other readable UDP is still plaintext.
+- Docs: programs other than Apple's own can also be missing from the socket table on macOS.
 - Capture that couldn't start is tried again, after 2 s and then less often, at most a minute apart.
   scribed that was up before the network (a Mac starting with Wi-Fi) recorded nothing until it was
   restarted. Capture that runs on no connected adapter, because it began on one nothing goes

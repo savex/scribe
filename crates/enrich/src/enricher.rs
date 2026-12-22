@@ -76,6 +76,8 @@ impl Enricher {
             } else if event.security == Security::Unknown {
                 event.security = if looks_like_quic(head) {
                     Security::Quic
+                } else if maybe_quic_midway(head) {
+                    Security::Unknown
                 } else {
                     Security::Plaintext
                 };
@@ -112,4 +114,28 @@ fn looks_like_quic(datagram: &[u8]) -> bool {
             u32::from_be_bytes([datagram[1], datagram[2], datagram[3], datagram[4]]),
             crate::quic::VERSION_1 | crate::quic::VERSION_2
         )
+}
+
+/// How much of a datagram [`maybe_quic_midway`] looks at.
+const MIDWAY_LOOK: usize = 64;
+
+/// Could this be a packet from the middle of a QUIC connection (a short header, RFC 9000 17.3)?
+/// scribed sees those first when the connection was open before capture started. Nothing in them
+/// says QUIC for sure, so the flow is "unknown": neither QUIC nor plaintext. All but the first
+/// byte is a connection ID and ciphertext, so datagrams with readable text or with the zero bytes
+/// of binary headers (every DNS message has at least 5 in its header) stay plaintext.
+fn maybe_quic_midway(datagram: &[u8]) -> bool {
+    // The shortest packet an endpoint sends that the peer can tell from a stateless reset.
+    const SHORTEST: usize = 21;
+    if datagram.len() < SHORTEST || datagram[0] & 0xc0 != 0x40 {
+        return false;
+    }
+    let look = &datagram[..datagram.len().min(MIDWAY_LOOK)];
+    let zeros = look.iter().filter(|b| **b == 0).count();
+    let text = look
+        .iter()
+        .filter(|b| matches!(b, b' '..=b'~' | b'\r' | b'\n' | b'\t'))
+        .count();
+    // Random bytes pass both but about once in 10,000 (short packets; longer ones far less).
+    zeros <= 1 + look.len() / 32 && text * 5 < look.len() * 4
 }
