@@ -110,6 +110,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- Docs: the macOS password prompt checklist was run on an installed `.pkg`; steps 1–10 pass and the open
+  point in the security review is closed (scribed as `_scribe` accepts the caller's authorization).
 - Desktop Overview: the figures and the latest three alerts on the left and the daemon card on the
   right of one row of the same height; connections per hour and the busiest hosts (now up to 25)
   across the page, the busiest down to the bottom of the window.

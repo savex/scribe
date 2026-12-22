@@ -155,7 +155,14 @@ earlier edit (`111411c`); they are restored.
 Hosted runners have no GUI session to answer the Authorization Services prompt, so this is checked
 by hand on a Mac with the `.pkg` (or `scripts/install/macos.sh`) installed, as a user in `scribe`
 but not in `scribe-admin` (`dseditgroup -o checkmember -m "$USER" scribe-admin` says no), from a
-Terminal in the console session. Not run yet (2026-12-17).
+Terminal in the console session.
+
+**Run 2026-12-22** on an Apple silicon Mac (Darwin 27.3.0, `.pkg` `0.4.0-rc.1+25.g59fa30c`, unsigned): steps
+1–10 pass; step 11 is still to do (the install is kept for the desktop app checks). `_scribe` accepts
+the external form (step 5). Step 6: Hibernate 17 s and Wakeup 4 min 16 s after the password were
+accepted; in one `scribe tui` a change 19 min after the password showed the dialog again. Steps 2–4,
+the dialogs and the SSH messages are as the tester reported them; the calls, callers and times are from
+the log and the audit records (`scribe audit verify`: chain intact).
 
 1. `security authorizationdb read io.github.savex.scribe.control` shows `class user`, `group admin`,
    `timeout 300`.
