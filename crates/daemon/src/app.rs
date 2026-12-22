@@ -21,7 +21,7 @@ use scribe_storage_api::{AlertRecord, StorageError, StoredEvent};
 use scribe_storage_manager::{
     BufferLimits, CacheLimits, Registry, RunOptions, SpoolOptions, Storage, StorageManager,
 };
-use tracing::{error, info, warn};
+use tracing::{debug, error, info, warn};
 
 use crate::api::{Api, ApiServer, Layout, SensorInfo, Snapshot};
 use crate::chain::Chain;
@@ -856,7 +856,7 @@ pub async fn serve_full(
         Err(e) => {
             warn!(
                 sensor = sensor.name(),
-                "capture is not available ({e}); scribed runs without a sensor"
+                "capture is not available ({e}); scribed runs without a sensor and keeps trying"
             );
             false
         }
@@ -977,6 +977,7 @@ pub async fn serve_full(
         crate::interfaces::effective(&settings.data_dir, &settings.config.sensor.devices());
     let mut hup = hangup_signal();
     let mut drain = Drain::default();
+    let mut watch = crate::capture::Watch::default();
     let mut ticker = tokio::time::interval(Duration::from_secs(1));
     let mut feeds = threats::Feeds::start(&settings.threat_sources(), clock.clone());
     tokio::pin!(shutdown);
@@ -1207,6 +1208,9 @@ pub async fn serve_full(
                 writer.apply(&storage, pipeline.profile(), writes).await;
                 writer.outputs.tick();
                 follow_state(was, &pipeline, &mut sensor, keeper_slot.get(), &restart_tx, &mut capturing);
+                if !pipeline.is_hibernating() {
+                    keep_capturing(&mut watch, &mut sensor, keeper_slot.get(), &restart_tx, &chosen, &mut capturing);
+                }
                 pipeline.modules_mut().tick();
                 drain.run(queue.take(), &storage).await;
                 rates.sample(clock.now(), pipeline.counters().flows, events_queued(&storage));
@@ -1756,6 +1760,35 @@ fn restart_capture(
             warn!(sensor = sensor.name(), "capture did not start again ({e})");
             false
         }
+    }
+}
+
+/// Every second: start capture again while it isn't running (at boot, scribed can be up before the
+/// network), and move it when it runs on no connected adapter ([`crate::capture`]).
+fn keep_capturing(
+    watch: &mut crate::capture::Watch,
+    sensor: &mut Box<dyn Sensor>,
+    keeper: Option<&crate::privileges::Keeper>,
+    tx: &ObservationSender,
+    chosen: &[String],
+    capturing: &mut bool,
+) {
+    if !*capturing {
+        if watch.retry_now() {
+            match start_sensor(sensor, keeper, tx.clone()) {
+                Ok(()) => {
+                    *capturing = true;
+                    info!(sensor = sensor.name(), "capture started after a retry");
+                }
+                Err(e) => debug!(sensor = sensor.name(), "capture still not available ({e})"),
+            }
+        }
+    } else if watch.running() && watch.misses_all(&sensor.interfaces(), chosen) {
+        info!(
+            sensor = sensor.name(),
+            "capture runs on no connected adapter; restarting it"
+        );
+        *capturing = restart_capture(sensor, keeper, tx);
     }
 }
 

@@ -228,7 +228,15 @@ impl Sensor for PcapSensor {
         let Ok(devices) = Lib::load().and_then(|lib| lib.devices()) else {
             return Vec::new();
         };
-        let captured: &[String] = self.running.as_ref().map_or(&[], |r| &r.devices);
+        // A capture that ended by itself (its adapter went away) captures nothing any more.
+        let captured: Vec<&str> = self.running.as_ref().map_or_else(Vec::new, |r| {
+            r.devices
+                .iter()
+                .zip(&r.threads)
+                .filter(|(_, t)| !t.is_finished())
+                .map(|(d, _)| d.as_str())
+                .collect()
+        });
         devices
             .iter()
             .filter(|d| !d.is_loopback() && d.name != "any")
@@ -237,7 +245,7 @@ impl Sensor for PcapSensor {
                 description: d.description.clone(),
                 addresses: d.addresses.clone(),
                 connected: d.is_capturable(),
-                captured: captured.contains(&d.name) || captured.iter().any(|c| c == "any"),
+                captured: captured.contains(&d.name.as_str()) || captured.contains(&"any"),
             })
             .collect()
     }

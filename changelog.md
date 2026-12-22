@@ -170,6 +170,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 
 ### Fixed
+- Capture that couldn't start is tried again, after 2 s and then less often, at most a minute apart.
+  scribed that was up before the network (a Mac starting with Wi-Fi) recorded nothing until it was
+  restarted. Capture that runs on no connected adapter, because it began on one nothing goes
+  through or its adapter went away, moves to a connected one within about 15 s.
 - A reload with a changed `[modules] enabled` list said the modules were applied but neither
   started nor stopped any: it now says scribed must restart (`modules.enabled`) and keeps the
   running list until it does.

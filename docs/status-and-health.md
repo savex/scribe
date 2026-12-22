@@ -54,7 +54,7 @@ ask scribed directly.
 
 | Warning | What it means | What to do |
 |---|---|---|
-| `sensor_detached` (unhealthy) | The sensor stopped capturing. No connections are recorded. | Look at scribed's log. Often scribed lost its rights to capture; restart it. |
+| `sensor_detached` (unhealthy) | The sensor isn't capturing. No connections are recorded. | If the computer just started, wait: scribed starts capturing within a minute of a network adapter coming up. Otherwise look at scribed's log. Often scribed lost its rights to capture; restart it. |
 | `state_unhealthy` (unhealthy) | The main database (known hosts, alerts) can't be used. | Check the disk and the database path. scribed keeps the latest writes in memory and catches up when the database is back. |
 | `sink_unhealthy` | A history database (an event sink) is down. | Check that database. Its events wait on disk meanwhile. |
 | `sink_spooling` | Events for a history database wait on disk. | Nothing, if the database is coming back. They are sent in order when it does. |

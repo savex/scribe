@@ -13,6 +13,8 @@ pub struct FakeSensor {
     has_process_info: bool,
     running: bool,
     starts: usize,
+    /// Starts that still fail ([`FakeSensor::failing_starts`]).
+    failures: usize,
     /// Adapters as `(name, connected)`; none = a sensor with nothing to choose.
     adapters: Vec<(String, bool)>,
     /// The adapters chosen (`set_interfaces`); empty = every connected one.
@@ -31,6 +33,7 @@ impl FakeSensor {
             has_process_info: true,
             running: false,
             starts: 0,
+            failures: 0,
             adapters: Vec::new(),
             chosen: Vec::new(),
         }
@@ -42,6 +45,12 @@ impl FakeSensor {
             .iter()
             .map(|(n, c)| ((*n).to_owned(), *c))
             .collect();
+        self
+    }
+
+    /// Fail the first `n` starts, as when no adapter is up yet.
+    pub fn failing_starts(mut self, n: usize) -> Self {
+        self.failures = n;
         self
     }
 
@@ -71,8 +80,14 @@ impl Sensor for FakeSensor {
     }
 
     fn start(&mut self, out: scribe_core::ObservationSender) -> Result<(), SensorError> {
-        self.running = true;
         self.starts += 1;
+        if self.failures > 0 {
+            self.failures -= 1;
+            return Err(SensorError::Io(std::io::Error::other(
+                "no capture device is up with an address",
+            )));
+        }
+        self.running = true;
         for observation in &self.observations {
             if out.send(observation.clone()).is_err() {
                 break; // receiver gone; the test is over

@@ -1548,3 +1548,34 @@ async fn a_kperf_capture_is_stored_and_listed() {
     assert!(ids.contains(&c.id.as_str()) && ids.contains(&long.id.as_str()));
     daemon.stop().await;
 }
+
+/// scribed can be up before the network: capture that couldn't start is tried again.
+#[tokio::test(flavor = "multi_thread")]
+async fn capture_that_could_not_start_starts_once_an_adapter_is_up() {
+    let sensor = Box::new(
+        FakeSensor::from_observations(two_flows())
+            .with_adapters(&[("eth0", true)])
+            .failing_starts(1),
+    );
+    let daemon =
+        Daemon::start_sensor(scribe_test_support::tempdir().unwrap(), "learn", "", sensor).await;
+    let mut client = daemon.client().await;
+    let deadline = tokio::time::Instant::now() + WAIT;
+    loop {
+        let status = client
+            .get_status(pb::StatusRequest {})
+            .await
+            .unwrap()
+            .into_inner();
+        let detached = status.critical.iter().any(|c| c.kind == "sensor_detached");
+        if !detached && status.counters.as_ref().is_some_and(|c| c.flows == 2) {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "capture never started: {status:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    daemon.stop().await;
+}

@@ -129,3 +129,38 @@ fn the_sensor_reports_no_process_info() {
     s.set_payload(false);
     s.stop(); // stopping a sensor that never started is fine
 }
+
+/// A capture that ended by itself (its adapter went away) isn't listed as capturing, so scribed
+/// can tell and start it again. Skipped where libpcap or an adapter is missing.
+#[cfg(unix)]
+#[test]
+fn a_capture_that_ended_is_not_listed_as_captured() {
+    use std::sync::{mpsc, Arc};
+    use std::time::{Duration, Instant};
+
+    use scribe_sensor_pcap::bpf::HandOver;
+
+    let Some(adapter) = PcapSensor::new(None).interfaces().into_iter().next() else {
+        return;
+    };
+    let name = adapter.name.clone();
+    let mut sensor = PcapSensor::new(None).with_opener(Arc::new(move |_| {
+        // Reading a write-only descriptor fails at once.
+        let file = std::fs::File::options().write(true).open("/dev/null")?;
+        Ok(HandOver {
+            fd: file.into(),
+            device: name.clone(),
+            local: Vec::new(),
+            linktype: scribe_sensor_pcap::decode::LINKTYPE_ETHERNET,
+            buffer_len: 4096,
+        })
+    }));
+    let (tx, _rx) = mpsc::channel();
+    sensor.start(tx.into()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while sensor.interfaces().iter().any(|i| i.captured) {
+        assert!(Instant::now() < deadline, "still listed as captured");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    sensor.stop();
+}
