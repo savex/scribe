@@ -110,6 +110,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- Docs: the desktop app's open macOS hand checks are done (tray right-click menu, start at login, program
+  trees and domain groups); a real login, Linux and Windows are still to check.
 - Docs: the macOS password prompt checklist was run on an installed `.pkg`; steps 1–10 pass and the open
   point in the security review is closed (scribed as `_scribe` accepts the caller's authorization).
 - Desktop Overview: the figures and the latest three alerts on the left and the daemon card on the

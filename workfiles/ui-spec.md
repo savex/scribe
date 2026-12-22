@@ -405,9 +405,10 @@ mock the macOS authorization is withheld, as step 3 means), *Open scribe*, closi
 Fixes that came of it: a link selects the host's row; About shows scribe's version rather than the
 shell's stale one; the popover is placed with the scale of the monitor holding the icon (it landed
 far off on a second monitor) and takes the first click (`accept_first_mouse`: a tray click
-doesn't make the app active on macOS); a shorter popover with square corners. Not checked by hand:
-the tray's right-click menu (an automated right-click showed nothing; to try with a real one),
-start at login, Linux and Windows. The mock's hourly counts are fixed in 2023, so against the real clock the charts are
+doesn't make the app active on macOS); a shorter popover with square corners. Checked by hand on
+macOS 2026-12-22 (the installed `.pkg`): the tray's right-click menu (*Open scribe*, *Quit scribe*)
+and start at login (its LaunchAgent loaded with `launchctl bootstrap` starts the app hidden in the
+tray; a real login is still to be looked at). Not checked by hand: Linux and Windows. The mock's hourly counts are fixed in 2023, so against the real clock the charts are
 empty; the fixtures use the scenario's fixed time. Pages and states:
 - **Overview** is the desktop's start page (the TUI keeps Hosts and its summary): five figures
   (connections, hosts, new, open alerts, sent), connections per hour over the last 24 h for every
@@ -519,9 +520,10 @@ program but returns each host's totals over every program (the per-program count
 store, `process_hosts`, but no call returns them), so a tree's hosts show their totals and the
 footer says so; hosts by domain beyond 2,000 are not folded. Checked by hand on macOS against
 `scribe-mock-api --live typical`: the TUI in a pseudo-terminal (a tree opened, stepped into and
-closed; domains folded, opened, closed from a member, marked). Not yet by hand: the desktop app
-(the debug `.app` needs the screen; covered by the command-layer test against the mock and
-Vitest). Tests:
+closed; domains folded, opened, closed from a member, marked). The
+desktop app was checked by hand on macOS 2026-12-22 against the installed scribed: trees and domain
+groups by click and by key. The left and right arrows did nothing at first (`keys.ts` dropped them;
+fixed in `6cc8e33`, then checked again). Tests:
 functional `scribe-ui-core` `tree` (10: the domain of a name, folding and its sums and order,
 `g` with Enter / `→` / `←`, marks and `b` on a group, a group's rate, domains with active only
 and the 2,000 cut, opening and closing a tree, clicks and refreshes, `+N more`, the Keys page),
