@@ -2,9 +2,10 @@
   // kperf's page (phase 16 step 6): the summary and the eight sections on the left, the
   // selected one's live view beside them, then the captures. scribe-ui-core decides what is
   // followed and what every cell says; a click selects a row (as j k do), keys do the rest.
-  import type { KperfPage } from "./types";
+  import ModuleSwitch from "./ModuleSwitch.svelte";
+  import type { Actions, KperfPage } from "./types";
 
-  let { page, onrow }: { page: KperfPage; onrow: (index: number) => void } = $props();
+  let { page, onrow, actions }: { page: KperfPage; onrow: (index: number) => void; actions: Actions } = $props();
   const tagPill = (tag: string) => (tag === "log" ? "p-ok" : tag === "live" ? "p-acc" : "p-mut");
 </script>
 
@@ -15,6 +16,8 @@
     {#if page.found}<span class="pill p-mut">v{page.version}</span>{/if}
     {#if page.capture}<span class="pill p-acc">● {page.capture}</span>{/if}
   </h2>
+  {#if page.description}<p class="about">{page.description}</p>{/if}
+  {#if page.built}<ModuleSwitch id="kperf" enabled={page.enabled} {actions} />{/if}
   {#if !page.found}
     <p class="empty">{page.hint}</p>
   {:else}
@@ -92,8 +95,8 @@
   .sections { list-style: none; margin: 0; }
   .sections .sel { background: var(--accent-bg); }
   .panel h3 { display: flex; justify-content: space-between; margin: 0 0 2px; }
-  .at { font-weight: 400; font-size: 12px; }
-  .how, .facts { font-size: 12px; margin: 0 0 8px; }
+  .at { font-weight: 400; font-size: calc(12px * var(--scale)); }
+  .how, .facts { font-size: calc(12px * var(--scale)); margin: 0 0 8px; }
   .counter { margin-right: 14px; white-space: nowrap; }
-  .note { font-size: 12px; margin: 6px 0 0; }
+  .note { font-size: calc(12px * var(--scale)); margin: 6px 0 0; }
 </style>

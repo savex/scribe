@@ -1,0 +1,30 @@
+scribe 0.1.0 - 09:00:00 up 1d 0:00, ● running, mode caution, profile —, refresh 2s
+Flows:  18,342 total, 2.4 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic held
+Hosts:  10,000 total, 989 new, 0 plaintext, 0 unresolved, 1 alerts open, 1 acked
+Sensor: linux-ebpf ok  Mods: url
+Store:  state sqlite ok · local-history sqlite ok · central postgres degraded (spooling: 1,204 event
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 EncDNS·off  7 Beat·off  8 Kperf·off  9 Doctor
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ encdns  v1  ● stopped  not enabled
+ ··································································································
+ drops 0 · off
+ Spots programs that look up names over encrypted DNS (DNS over TLS, QUIC or HTTPS) with known
+ resolvers: they bypass the system's resolver, so the names they look up stay hidden.
+
+ off: e or the switch turns it on (scribed restarts)
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ! sink_spooling: central: spooling 1,204 events               connected · /var/run/scribe/api.sock
+1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

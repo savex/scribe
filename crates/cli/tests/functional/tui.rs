@@ -58,6 +58,7 @@ fn daemon(scenario: &Scenario) -> Daemon {
         alerts: scenario.alerts.clone(),
         processes: scenario.processes.clone().unwrap_or_default(),
         config: scenario.config.clone(),
+        config_file: scenario.config_file.clone(),
         interfaces: scenario.interfaces.clone(),
         host_hours: scenario.host_hours.clone(),
         live: scenario.live.clone(),

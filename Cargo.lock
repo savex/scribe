@@ -2567,6 +2567,7 @@ dependencies = [
  "libc",
  "prost",
  "protox",
+ "ring",
  "scribe-api",
  "scribe-core",
  "scribe-test-support",
@@ -2575,6 +2576,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-stream",
+ "toml_edit",
  "tonic",
  "tonic-prost",
  "tonic-prost-build",
@@ -2603,6 +2605,7 @@ dependencies = [
  "tokio-stream",
  "toml",
  "tonic",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3626,6 +3629,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 

@@ -186,6 +186,7 @@ impl Desktop {
         // Authorization Services right (macOS), for each control call (ui-spec 2.4).
         options.elevation = access.elevation();
         let mut ui = Ui::new(Flavor::Desktop, clock.clone(), settings, access);
+        ui.set_local(scribe_ui_core::doctor::LocalFacts::probe());
         let (handle, events) = driver::spawn(options);
         let first = ui.start();
         let state = State { ui, handle };
@@ -272,6 +273,50 @@ impl Desktop {
     pub fn set_interfaces(&self, names: Vec<String>) -> Screen {
         let mut state = self.lock();
         let requests = state.ui.set_interfaces(names);
+        state.send(requests);
+        state.drawn_screen()
+    }
+
+    /// Settings' config editor: open it, the text typed (scribed checks it), cancel, save
+    /// (through the OS prompt).
+    pub fn edit_config(&self) -> Screen {
+        self.with_ui(|ui| ui.edit_config())
+    }
+
+    pub fn config_text(&self, text: String) -> Screen {
+        self.with_ui(|ui| ui.config_text(text))
+    }
+
+    pub fn cancel_config_edit(&self) -> Screen {
+        self.with_ui(|ui| ui.cancel_config_edit())
+    }
+
+    pub fn save_config(&self) -> Screen {
+        self.with_ui(|ui| ui.save_config())
+    }
+
+    /// A module's on/off switch (through the OS prompt; scribed restarts).
+    pub fn set_module(&self, id: &str, on: bool) -> Screen {
+        self.with_ui(|ui| ui.set_module(id, on))
+    }
+
+    /// A click on the `index`th page of the navigation.
+    pub fn open_tab(&self, index: usize) -> Screen {
+        self.with_ui(|ui| ui.open_tab(index))
+    }
+
+    /// The × next to the host list's search and program filter.
+    pub fn clear_search(&self) -> Screen {
+        self.with_ui(|ui| ui.clear_search())
+    }
+
+    pub fn clear_process(&self) -> Screen {
+        self.with_ui(|ui| ui.clear_process())
+    }
+
+    fn with_ui(&self, f: impl FnOnce(&mut Ui) -> Vec<Request>) -> Screen {
+        let mut state = self.lock();
+        let requests = f(&mut state.ui);
         state.send(requests);
         state.drawn_screen()
     }

@@ -183,7 +183,7 @@ async fn the_screen_has_the_summary_navigation_status_bar_and_key_line() {
         ["Overview", "Hosts", "Alerts", "Programs"]
     );
     assert!(!in_section(Section::Modules).is_empty());
-    assert_eq!(in_section(Section::More), ["Keys", "Settings"]);
+    assert_eq!(in_section(Section::More), ["Keys", "Settings", "Doctor"]);
     assert_eq!(screen.tabs.iter().filter(|t| t.active).count(), 1);
 
     // The key line: pages and the main switches; the desktop doesn't quit on q.

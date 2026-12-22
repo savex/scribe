@@ -25,7 +25,7 @@ const SCENARIO_NOW: u64 = 1_700_038_800;
 
 /// Each fixture: its file, its scenario, and what is done after connecting.
 #[allow(clippy::type_complexity)]
-const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 25] = [
+const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 32] = [
     // The screen the app starts on.
     ("typical", "typical", |_, _, _| {}),
     ("hosts", "typical", |ui, d, _| go(ui, d, Page::Hosts)),
@@ -39,6 +39,34 @@ const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 25] = [
     ("settings", "typical", |ui, d, _| go(ui, d, Page::Settings)),
     ("module-url", "typical", |ui, d, _| {
         go(ui, d, Page::Module("url".into()))
+    }),
+    // A module built in but off: its description and switch.
+    ("module-off", "typical", |ui, d, _| {
+        go(ui, d, Page::Module("encdns".into()))
+    }),
+    // Doctor with scribed running, and with it unreachable.
+    ("doctor", "typical", |ui, d, _| go(ui, d, Page::Doctor)),
+    ("doctor-down", "daemon-down", |ui, d, _| {
+        go(ui, d, Page::Doctor)
+    }),
+    // Settings' config editor: opened, a valid change checked, a broken one checked.
+    ("settings-edit", "typical", |ui, d, _| {
+        go(ui, d, Page::Settings);
+        let reads = ui.edit_config();
+        d.serve(ui, reads, now());
+    }),
+    ("settings-edit-ok", "typical", |ui, d, _| {
+        edit(ui, d, |text| {
+            text.replace("mode = \"caution\"", "mode = \"learn\"")
+        })
+    }),
+    ("settings-edit-bad", "typical", |ui, d, _| {
+        edit(ui, d, |text| text.replace("[modules]", "[modules"))
+    }),
+    // Hosts opened from Programs: the program filter shown by the title.
+    ("hosts-program", "typical", |ui, d, clock| {
+        go(ui, d, Page::Programs);
+        keys(ui, d, clock, &[Key::Enter]);
     }),
     ("daemon-down", "daemon-down", |_, _, _| {}),
     ("hibernating", "hibernating", |_, _, _| {}),
@@ -194,6 +222,16 @@ const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 25] = [
     }),
 ];
 
+/// Opens Settings' config editor and types `change` of the file into it.
+fn edit(ui: &mut Ui, d: &Daemon, change: fn(&str) -> String) {
+    go(ui, d, Page::Settings);
+    let reads = ui.edit_config();
+    d.serve(ui, reads, now());
+    let text = change(&ui.config_editor().expect("the editor is open").text);
+    let reads = ui.config_text(text);
+    d.serve(ui, reads, now());
+}
+
 /// Presses `keys` in turn, answering the reads each asks for.
 fn keys(ui: &mut Ui, d: &Daemon, clock: &FakeClock, keys: &[Key]) {
     for key in keys {
@@ -246,6 +284,7 @@ fn screen(scenario: &str, then: fn(&mut Ui, &Daemon, &FakeClock)) -> String {
         alerts: scenario.alerts.clone(),
         processes: scenario.processes.clone().unwrap_or_default(),
         config: scenario.config.clone(),
+        config_file: scenario.config_file.clone(),
         interfaces: scenario.interfaces.clone(),
         host_hours: scenario.host_hours.clone(),
         live: scenario.live.clone(),

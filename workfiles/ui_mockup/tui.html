@@ -11,6 +11,10 @@
   kperf page (2026-12-14, kperf-spec section 12): section list beside a summary, live / logged /
   off sections, timed captures. Summary counters as built in kperf step 11 (2026-12-16): the
   `summary` live view of `WatchModule`, the same as `scribe kperf summary`.
+  2026-12-21 (ui-spec 2.7, 2.8): every module built in has a tab, the ones that are off marked
+  `·off` (Beat here) with what the module is for on its page and `e` for the command that turns
+  it on; a Doctor tab (9) with what may be wrong and what to do; the key line names only the
+  pages in use.
   Self-contained: open this file in any browser. All data is made up (example.com / example.net
   names, documentation addresses) and changes on a timer to look live.
 -->
@@ -135,7 +139,9 @@ const SW={
  o:{k:'kperf sec',vals:['off','demand','log'],call:'kperf page: SetModuleConfig kperf.sections · audited · needs scribe-admin'},
  c:{k:'capture',vals:['off','10s','60s','5m'],call:'kperf page: Kperf.Capture, every 1s · needs scribe-admin'}};
 const getV=k=>k=='kperf sec'?(K.sel?KSEC[K.sel-1].mode:'—'):k=='capture'?(K.cap?K.cap.len:'off'):S.v[k];
-const PAGES=[[1,'Keys'],[2,'Hosts'],[3,'Alerts'],[4,'Procs'],[5,'Url'],[6,'EncDNS'],[7,'Beat'],[8,'Kperf']];
+const PAGES=[[1,'Keys'],[2,'Hosts'],[3,'Alerts'],[4,'Procs'],[5,'Url'],[6,'EncDNS'],[7,'Beat'],[8,'Kperf'],[9,'Doctor']];
+// Modules that are off: their tab says so and their page only says what they are for.
+const OFF={7:'heartbeat'};
 
 function startSwitch(key){const s=SW[key];
  if((key=='o'||key=='c')&&S.page!=8){say(key+': works on the kperf page (8)','d',3000);return}
@@ -171,11 +177,11 @@ function header(){const v=S.v,hib=v.hibernate!='off',open=D.alerts.filter(a=>!a.
  const l3=L('Hosts:')+lpad(fmt(1205+D.hosts.length),7)+' total, '+sp(nw?'wn':'d',lpad(nw,5))+' new,   '+sp(pl?'er':'d',lpad(pl,4))+' plaintext, '+lpad(un,4)+' unresolved, '+(open?sp('er b',lpad(open,3)):sp('ok',lpad(0,3)))+' alerts open, '+D.alerts.filter(a=>a.ack).length+' acked';
  const q=hib?0:(S.t%7==0?3:0),hit=0.987;
  const l4=L('Sensor:')+'linux-ebpf '+sp('ok','99.2%')+' attributed  Queue'+sp('ac',meter(q/1024,10))+lpad(q,4)+'/1024  Cache'+sp('ac',meter(hit,10))+' '+(hit*100).toFixed(1)+'% hit  Batch '+lpad(hib?0:(S.t*37)%120,3);
- const l5=L('Store:')+'state sqlite '+sp('ok','ok')+' · local-history '+sp('ok','ok')+' · central '+sp('wn','spool 1,204')+'  '+sp('b','Mods: ')+'url encdns beat kperf'+(K.cap?sp('er',' ●rec'):'')+'  '+sp('b','CPU ')+(hib?'0.1':(1.4+(S.t%5)/10).toFixed(1))+'% '+sp('b','Mem ')+'31M';
+ const l5=L('Store:')+'state sqlite '+sp('ok','ok')+' · local-history '+sp('ok','ok')+' · central '+sp('wn','spool 1,204')+'  '+sp('b','Mods: ')+'url encdns kperf'+(K.cap?sp('er',' ●rec'):'')+'  '+sp('b','CPU ')+(hib?'0.1':(1.4+(S.t%5)/10).toFixed(1))+'% '+sp('b','Mem ')+'31M';
  return [l1,l2,l3,l4,l5].join('\n')+'\n'}
 function clock(){const d=new Date(Date.UTC(2026,11,14,14,2,11)+S.t*1000);return d.toISOString().slice(11,19)}
 
-function tabs(){let t='';PAGES.forEach(([n,l])=>{t+=`<span class="tab ${S.page==n?'tabon':''}" data-k="${n}"> ${n} ${l} </span>`});return t+'\n'+sp('d','─'.repeat(W))+'\n'}
+function tabs(){let t='';PAGES.forEach(([n,l])=>{t+=`<span class="tab ${S.page==n?'tabon':''}" data-k="${n}"> ${n} ${l}${OFF[n]?'·off':''} </span>`});return t+'\n'+sp('d','─'.repeat(W))+'\n'}
 
 // ─── pages ───────────────────────────────────────────────────────────────────────
 function keysPage(){const r=(k,t)=>' '+sp('ac',pad(k,12))+esc(t)+'\n';let o=sp('b',' Pages')+'\n';
@@ -260,16 +266,23 @@ function statusBar(){let left='',cls='';const p=Object.entries(S.pending);
  else{left=S.v.hibernate!='off'?'hibernating: capture paused, nothing recorded · h to wake up':'ready';cls='d'}
  const right='connected · /var/run/scribe/api.sock';
  return `<span class="st">${cls=='inv'?sp('inv',pad(' '+left,W-right.length-1)):' '+sp(cls,pad(left,W-right.length-2))}${sp('d',right)} </span>`}
-function keyLine(){const items=PAGES.map(([n,l])=>[String(n),l]).concat([['m','Mode'],['i','Intvl'],['h','Hiber'],['q','Quit']]);
+function keyLine(){const items=PAGES.filter(([n,l])=>!OFF[n]&&l!='Doctor').map(([n,l])=>[String(n),l]).concat([['m','Mode'],['i','Intvl'],['h','Hiber'],['q','Quit']]);
  return items.map(([k,l])=>`<span data-k="${k}">${esc(k)}<span class="${S.page==+k?'blkon':'blk'}">${esc(pad(l,6))}</span></span>`).join(' ')}
 
-function render(){const body={1:keysPage,2:hostsPage,3:alertsPage,4:procsPage,5:urlPage,6:encdnsPage,7:beatPage,8:kperfPage}[S.page]();
+function offPage(){return ' '+sp('b',OFF[S.page])+'  '+sp('d','● stopped  not enabled')+'\n'+sp('d',' '+'·'.repeat(W-2))+'\n drops 0 · off\n '+sp('d','Writes a numbered heartbeat to the event sinks at a fixed interval, so a central database can')+'\n '+sp('d','tell a computer that is quiet from one that stopped reporting or was tampered with.')+'\n off: e or the switch turns it on (scribed restarts)\n'}
+function doctorPage(){const l=(t,c,title,lines)=>'\n '+sp(c,t)+' '+sp('b',title)+'\n'+lines.map(x=>'   '+x+'\n').join('');
+ return ' '+sp('b','Doctor')+'  '+sp('er','1 to look at')+'\n'
+  +l('!','wn','Event sink central is degraded',[sp('d','spooling: 1,204 events'),'Events are spooled and written when it comes back; see scribed\'s log.'])
+  +l('i','ac','Beat is built in but off',[sp('d','Writes a numbered heartbeat to the event sinks at a fixed interval…'),'Turn it on from its page (scribed restarts), or run `scribe modules enable heartbeat` with sudo.'])
+  +l('✓','ok','scribed 0.3.0 is running',[sp('d','up 1d 0:12 · 2 adapters captured')])}
+function render(){const body=OFF[S.page]?offPage():{1:keysPage,2:hostsPage,3:alertsPage,4:procsPage,5:urlPage,6:encdnsPage,7:beatPage,8:kperfPage,9:doctorPage}[S.page]();
  const n=body.split('\n').length;const fill='\n'.repeat(Math.max(1,BODY-n+1));
  document.getElementById('tui').innerHTML=header()+tabs()+body+fill+sp('d','─'.repeat(W))+'\n'+statusBar()+'\n'+keyLine()}
 
 // ─── input ───────────────────────────────────────────────────────────────────────
 function key(k){
- if(k>='1'&&k<='8'){S.page=+k;S.detail=null}
+ if(k>='1'&&k<='9'){S.page=+k;S.detail=null}
+ else if(k=='e'&&OFF[S.page]){say('turn '+OFF[S.page]+' on: run `scribe modules enable '+OFF[S.page]+'` with sudo (it restarts scribed)');}
  else if(k=='?')S.page=1;
  else if(SW[k])startSwitch(k);
  else if(k=='Enter'){if(Object.keys(S.pending).length)applyAll();else if(S.page==2&&S.detail===null&&sortedHosts().length)S.detail=S.sel;

@@ -5,7 +5,8 @@
   import Window from "./lib/Window.svelte";
   import * as ipc from "./lib/ipc";
   import { scribeKey } from "./lib/keys";
-  import type { AppInfo, Screen } from "./lib/types";
+  import { applyScale } from "./lib/prefs.svelte";
+  import type { Actions, AppInfo, Screen } from "./lib/types";
 
   let current = $state<Screen | null>(null);
   let info = $state<AppInfo | null>(null);
@@ -23,10 +24,25 @@
     onSettings = now;
   });
 
+  const actions: Actions = {
+    editConfig: () => send(ipc.editConfig()),
+    configText: (text) => send(ipc.configText(text)),
+    cancelConfig: () => send(ipc.cancelConfigEdit()),
+    saveConfig: () => send(ipc.saveConfig()),
+    setModule: (id, on) => send(ipc.setModule(id, on)),
+    clearSearch: () => send(ipc.clearSearch()),
+    clearProcess: () => send(ipc.clearProcess()),
+    openTab: (index) => send(ipc.openTab(index)),
+  };
+
   onMount(() => {
+    applyScale();
     const unlisten = ipc.onScreen(draw);
     send(ipc.screen());
     const onKey = (e: KeyboardEvent) => {
+      // Typing in the config editor stays there.
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.isContentEditable)) return;
       const name = scribeKey(e);
       if (name === null) return;
       e.preventDefault();
@@ -60,6 +76,7 @@
     onexport={() => send(ipc.exportData())}
     onautostart={(on) => readInfo(ipc.setAutostart(on))}
     {onrows}
+    {actions}
   />
 {:else}
   <div class="starting">scribe</div>

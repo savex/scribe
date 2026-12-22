@@ -24,6 +24,8 @@ pub struct Daemon {
     pub alerts: Vec<pb::Alert>,
     pub processes: Vec<pb::Process>,
     pub config: pb::ConfigReply,
+    /// `GetConfigFile`'s answer; `CheckConfig` is answered against it as `MockApiServer` does.
+    pub config_file: pb::ConfigFile,
     /// `ListInterfaces`' answer.
     pub interfaces: pb::InterfaceList,
     /// Hourly counters per host: what an empty host (every host added up, the Overview) is
@@ -122,6 +124,15 @@ impl Daemon {
                     host: r.host,
                 })),
                 Request::Config => ui.event(Event::Config(self.config.clone())),
+                Request::ConfigFile => ui.event(Event::ConfigFile(self.config_file.clone())),
+                Request::CheckConfig { toml, fingerprint } => {
+                    let check = scribe_api::config_file::offline_check(
+                        &self.config_file,
+                        &toml,
+                        &fingerprint,
+                    );
+                    ui.event(Event::ConfigCheck(toml, check))
+                }
                 Request::Interfaces => ui.event(Event::Interfaces(self.interfaces.clone())),
                 Request::Watch(Some(w)) => {
                     let mut more = Vec::new();

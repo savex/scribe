@@ -3,12 +3,54 @@
 import { expect, test } from "@playwright/test";
 import { calls, open, push } from "./app";
 
-test("the app starts on the Overview and the navigation sends the page's key", async ({ page }) => {
-  await open(page, "typical", [{ call: "key:3", then: "hosts" }]);
+test("the app starts on the Overview and the navigation opens pages by their place", async ({ page }) => {
+  await open(page, "typical", [{ call: "open_tab:2", then: "hosts" }]);
   await expect(page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /Overview/ })).toHaveAttribute("aria-current", "page");
   await page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /Hosts/ }).click();
   await expect(page.getByRole("region", { name: "Hosts" })).toBeVisible();
-  expect(await calls(page)).toEqual(["key:3"]);
+  expect(await calls(page)).toEqual(["open_tab:2"]);
+});
+
+test("Doctor is last in the navigation and says what to do", async ({ page }) => {
+  await open(page, "typical", [{ call: "open_tab:10", then: "doctor" }]);
+  await page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: /Doctor/ }).click();
+  const doctor = page.getByRole("region", { name: "Doctor" });
+  await expect(doctor).toContainText("Event sink central is degraded");
+  await expect(doctor).toContainText("scribe modules enable kperf");
+  expect(await calls(page)).toEqual(["open_tab:10"]);
+});
+
+test("a module that is off: its description and the switch that turns it on", async ({ page }) => {
+  await open(page, "module-off");
+  await expect(page.getByText(/Spots programs that look up names over encrypted DNS/)).toBeVisible();
+  await page.getByRole("switch").click();
+  expect(await calls(page)).toEqual(["set_module:encdns true"]);
+});
+
+test("the config editor: Edit, typing is checked, Save once the check passed", async ({ page }) => {
+  await open(page, "settings", [
+    { call: "edit_config:", then: "settings-edit" },
+    { call: "config_text:", then: "settings-edit-ok" },
+  ]);
+  await page.getByRole("button", { name: "Edit" }).click();
+  const area = page.getByRole("textbox", { name: "scribe.toml" });
+  await expect(area).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save…" })).toBeDisabled();
+  // The same change the fixture's check was made for, so Save opens.
+  const text = await area.inputValue();
+  await area.fill(text.replace('mode = "caution"', 'mode = "learn"'));
+  await expect(page.getByText(/ok — applies at once: mode/)).toBeVisible();
+  await page.getByRole("button", { name: "Save…" }).click();
+  expect(await calls(page)).toEqual(["edit_config:", "config_text:", "save_config:"]);
+});
+
+test("Hosts from Programs: the program filter by the title, its ✕ shows every program", async ({ page }) => {
+  await open(page, "hosts-program", [{ call: "clear_process:", then: "hosts" }]);
+  const title = page.getByRole("region", { name: "Hosts" }).getByRole("heading", { level: 2 });
+  await expect(title).toContainText("program: curl");
+  await title.getByRole("button", { name: "Show every program's hosts" }).click();
+  await expect(title).not.toContainText("program:");
+  expect(await calls(page)).toEqual(["clear_process:"]);
 });
 
 test("switch mode: Alt+A counts down in the status bar, Apply now sends Enter", async ({ page }) => {
@@ -55,7 +97,10 @@ test("search: / and the text type into the search, Enter lists the matches", asy
   const list = page.getByRole("region", { name: "Hosts" });
   await expect(list.locator(".search")).toHaveText("/ do▏");
   await page.keyboard.press("Enter");
-  await expect(list.locator(".search")).toHaveText("“do”");
+  // The active search sits by the title with a close icon.
+  const chip = list.locator(".chip");
+  await expect(chip).toContainText("“do”");
+  await expect(chip.getByRole("button", { name: "Clear the search" })).toBeVisible();
   await expect(list.locator("tbody tr")).toHaveCount(2);
   expect(await calls(page)).toEqual(["key:/", "key:d", "key:o", "key:Enter"]);
 });

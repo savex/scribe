@@ -7,8 +7,11 @@
   import ModuleView from "./ModuleView.svelte";
   import KperfView from "./KperfView.svelte";
   import SettingsView from "./SettingsView.svelte";
+  import DoctorView from "./DoctorView.svelte";
+  import Chart from "./Chart.svelte";
   import { MARK, reset, resize, width } from "./columns.svelte";
-  import type { AppInfo, Column, FilterButton, PageView } from "./types";
+  import { prefs } from "./prefs.svelte";
+  import type { Actions, AppInfo, Column, FilterButton, PageView, ProgramRow } from "./types";
 
   interface Props {
     page: PageView;
@@ -24,8 +27,9 @@
     onexport: () => void;
     onautostart: (on: boolean) => void;
     onrows: (rows: number) => void;
+    actions: Actions;
   }
-  let { page, info, onkey, onrow, onsort, oncontrol, oninterfaces = () => {}, onfilter = () => {}, onexport, onautostart, onrows }: Props = $props();
+  let { page, info, onkey, onrow, onsort, oncontrol, oninterfaces = () => {}, onfilter = () => {}, onexport, onautostart, onrows, actions }: Props = $props();
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   // ▸ / ▾ before a program or a domain (2.6 items 8–9): select its row, then → or ←. A click on
   // a row already selected would be Enter, so the row is clicked only when it isn't.
@@ -44,12 +48,25 @@
   }));
   const ariaSort = (c: Column) => (c.sorted === "asc" ? "ascending" : c.sorted === "desc" ? "descending" : undefined);
 
-  // Host rows that fit: the list's height over one row's (CSS --row, 30 px).
-  const ROW = 30;
+  // Host rows that fit: the list's height over one row's (CSS --row: 30 px at 100 % text).
   let listHeight = $state(0);
   $effect(() => {
-    if (page.page === "hosts" && listHeight > 0) onrows(Math.max(1, Math.floor(listHeight / ROW) - 1));
+    const row = (30 * prefs.scale) / 100;
+    if (page.page === "hosts" && listHeight > 0) onrows(Math.max(1, Math.floor(listHeight / row) - 1));
   });
+  // Programs whose trend is opened under their row (the ⤢ next to the trend line).
+  let trends = $state<string[]>([]);
+  const toggleTrend = (e: MouseEvent, path: string) => {
+    e.stopPropagation();
+    trends = trends.includes(path) ? trends.filter((p) => p !== path) : [...trends, path];
+  };
+  const trendChart = (row: ProgramRow) => ({
+    window: `${row.trend_values.length} refreshes`,
+    sparkline: row.trend,
+    values: row.trend_values,
+    total: String(row.trend_values.reduce((a, b) => a + b, 0)),
+  });
+  const program = (path: string) => path.split(/[\\/]/).pop() || path;
   const titles: Record<string, string> = {
     keys: "Keys",
     overview: "Overview",
@@ -60,6 +77,7 @@
     module: "Module",
     kperf: "kperf",
     settings: "Settings",
+    doctor: "Doctor",
   };
 </script>
 
@@ -119,11 +137,13 @@
 {#if page.page === "overview"}
   <Overview {page} {onrow} {onkey} />
 {:else if page.page === "module"}
-  <ModuleView {page} />
+  <ModuleView {page} {actions} />
 {:else if page.page === "kperf"}
-  <KperfView {page} {onrow} />
+  <KperfView {page} {onrow} {actions} />
 {:else if page.page === "settings"}
-  <SettingsView {page} {info} {onkey} {oncontrol} {oninterfaces} {onexport} {onautostart} />
+  <SettingsView {page} {info} {onkey} {oncontrol} {oninterfaces} {onexport} {onautostart} {actions} />
+{:else if page.page === "doctor"}
+  <DoctorView {page} />
 {:else}
 <section class="page" class:with-drawer={page.page === "hosts" && page.detail !== null} aria-label={titles[page.page]}>
   {#if page.page === "hosts"}
@@ -134,7 +154,14 @@
       {#if page.domains}<span class="pill p-acc">by domain</span>{/if}
       {#if page.marked > 0}<span class="pill p-acc">{page.marked} marked</span>{/if}
       {#if page.following}<span class="pill p-acc">following {page.following}</span>{/if}
-      {#if page.editing !== null}<span class="search">/ {page.editing}▏</span>{:else if page.search}<span class="search">“{page.search}”</span>{/if}
+      {#if page.process}
+        <span class="chip" title={page.process}><span>program: {program(page.process)}</span><button type="button" tabindex="-1"
+          aria-label="Show every program's hosts" onmousedown={(e) => e.preventDefault()} onclick={() => actions.clearProcess()}>✕</button></span>
+      {/if}
+      {#if page.editing !== null}<span class="search">/ {page.editing}▏</span>{:else if page.search}
+        <span class="chip"><span>“{page.search}”</span><button type="button" tabindex="-1"
+          aria-label="Clear the search" onmousedown={(e) => e.preventDefault()} onclick={() => actions.clearSearch()}>✕</button></span>
+      {/if}
     </h2>
     {@render filters(page.filters, "Hosts")}
     <div class="list" bind:clientHeight={listHeight}>
@@ -177,7 +204,7 @@
     </div>
     <p class="foot">{page.footer}</p>
     </div>
-    {#if page.detail}<HostDrawer d={page.detail} {onkey} />{/if}
+    {#if page.detail}<HostDrawer d={page.detail} {onkey} docked />{/if}
   {:else if page.page === "alerts"}
     <h2>Alerts<span class="pill p-err">{page.open} open</span><span class="pill p-mut">{page.acknowledged} acked</span>{#if page.marked > 0}<span class="pill p-acc">{page.marked} marked</span>{/if}</h2>
     {@render filters(page.filters, "Alerts")}
@@ -223,9 +250,16 @@
               <td class="num">{page.per_second ? row.sent_rate : row.sent}</td>
               <td class:c-warn={row.has_new}>{row.new_hosts}</td>
               <td>{row.last}</td>
-              <td class="trend c-acc">{row.trend}</td>
+              <td class="trend c-acc">{row.trend}<button type="button" tabindex="-1" class="expand"
+                aria-expanded={trends.includes(row.path)} aria-label={trends.includes(row.path) ? `Close the trend of ${row.name}` : `Open the trend of ${row.name}`}
+                title="Trend" onmousedown={(e) => e.preventDefault()} onclick={(e) => toggleTrend(e, row.path)}>{trends.includes(row.path) ? "⤡" : "⤢"}</button></td>
               {/if}
             </tr>
+            {#if trends.includes(row.path)}
+              <tr class="trendrow"><td class="mark"></td><td colspan={page.columns.length}>
+                <Chart chart={trendChart(row)} label="Connections per refresh of {row.name}" />
+              </td></tr>
+            {/if}
             {#if row.open && row.tree_loading}
               <tr class="tree-note"><td class="mark"></td><td colspan={page.columns.length} class="member c-mut">loading…</td></tr>
             {/if}

@@ -41,7 +41,8 @@ As in the mockups (reworked 2026-12-14):
   batch); storage per sink, modules, scribed's CPU and memory. Critical metrics (specs 6.2.1) turn
   their field red and are listed first in the status bar.
 - **Pages:** Keys, Hosts (with details), Alerts, Programs, then one page per enabled module (url,
-  encdns, heartbeat, kperf). The desktop adds Overview and Settings (read-only).
+  encdns, heartbeat, kperf; every module built in is listed, the ones that are off dimmed), then
+  Doctor (2.8). The desktop adds Overview and Settings (the config editable in place, 2.7).
 - **Status bar:** switch countdowns, messages (one at a time, newest wins; several applied together
   are joined), connection state.
 - **Key line** (HIEW style): page numbers and the main switches; clicking works on the desktop.
@@ -153,6 +154,57 @@ Rates (1) come first: the trend lines, active only and the *traffic* column set 
 The TUI's expected screens (`testdata/ui/tui/`) and the view-model fixtures change with tier A, so
 it lands before step 7 freezes the screens in Playwright.
 
+### 2.7 Config editor and module switch (added 2026-12-21)
+
+The owner asked for the config to be editable in place and for modules to be turned on and off from
+the UI. scribed can't write `scribe.toml` (root-owned, `0640 root:scribe` on Linux, read-only to the
+Windows service) and shouldn't: the write goes through the **elevated `scribe` CLI**, the same way as
+the Windows control calls (UAC), and on Linux and macOS through `pkexec` and the macOS administrator
+prompt (decided with the owner, 2026-12-21).
+
+- **Read:** `GetConfigFile` (read access) gives the file's text with every secret, secret reference
+  and URL password as `<set>`, its path, a SHA-256 fingerprint of its bytes and the note on what can
+  be changed here. `CheckConfig(toml, fingerprint)` runs scribed's own load checks on an edited text
+  and says which sections a reload applies at once and which need a restart, which locked settings
+  it changes and whether the file changed since (stale). Problems carry line and column and never
+  quote a secret (the checks read the redacted text). Text over 1 MiB is refused.
+- **Editor (desktop):** *Edit* on the config card opens a text area with the redacted file; scribed
+  checks it once typing pauses (400 ms). Save is enabled only when that check of this very text
+  passed; Cancel re-reads the file. The terminal UI has no editor (it shows the file and the note).
+- **Save:** the app writes the edit to a `0600` temp file and runs `scribe daemon config save FILE
+  --base FINGERPRINT` elevated. The CLI refuses a changed file (exit 3), checks with scribed (4
+  invalid, 5 locked), puts `<set>` values back from the file by key path (array entries by `name`,
+  else index), writes atomically keeping owner, mode and comments (Unix: temp, `fchown`, rename,
+  directory `fsync`; Windows: `ReplaceFileW`, keeping the ACL), calls `Reset{config}` (audited) and
+  restores the old file if that fails (6), restarts the service when a change needs it and waits up
+  to 30 s for scribed to answer (8). Exit 7: not allowed.
+- **Locked settings** (changed only in the file itself, with scribed stopped): `data_dir`, `[daemon]
+  user`, all of `[api]`, `[storage.state]`, the spool folder, each sink's kind, name, path, URL and TLS
+  files, the log file and output, and every secret and secret reference. They decide where data goes
+  and who may call scribed, so an administrator click in the app must not redirect them.
+- **Module switch:** a switch on each module page (`e` in both UIs). The desktop runs `scribe
+  modules enable|disable -- ID` elevated: it edits `[modules] enabled` (comments kept), checks and
+  writes as above and restarts scribed, since a reload does not start or stop modules (a changed list
+  is reported as `needs_restart: modules.enabled`). The terminal UI says the command instead: an OS
+  prompt can't share the terminal.
+- **Text size and drawer (desktop only):** *Settings > Text size* 90 / 100 / 110 / 125 / 150 %
+  (`html[data-scale]` sets `--scale`; no inline styles under the CSP); the host details widen by
+  dragging their left edge (280–1,000 px in 20 px steps, `dw-<px>` classes) or expand over most of the
+  page. All three are kept in the web view's `localStorage` (`scribe.prefs`).
+
+### 2.8 Doctor (added 2026-12-21)
+
+A page, last in the sidebar (no number key in the desktop; the terminal UI has it in the tabs), that
+says why scribe might not be working and what to do, errors first. Built in `scribe-ui-core`
+(`doctor`) from the connection state, the status, modules, storage and the capture adapters, plus
+facts the app reads on the computer (`LocalFacts`: its version, Npcap on Windows, the OS whose
+commands it quotes), so it works when scribed is unreachable. Items: Npcap missing; scribed not
+running or unreachable (how to start it per OS); the socket refused (not in `scribe`, or not signed
+in again, and how to check); a different API or app version; hibernating; a fallback sensor; no
+adapter captured or none connected; no flows after 2 minutes; state store and sinks; critical
+metrics not covered above; modules off, failed or unhealthy; access refused. The expected screens
+and fixtures use neutral facts (no app version, Linux commands) so they are the same on every OS.
+
 ## 3. `scribe tui`
 
 | Item | Value |
@@ -191,7 +243,7 @@ it lands before step 7 freezes the screens in Playwright.
 | Programs | list, Enter → hosts of the program | same | `ListProcesses`, `ListHosts(process)` |
 | url, encdns, heartbeat | module pages | same | module services, `GetModule` |
 | kperf | sections beside the summary, live view, captures (kperf-spec 12) | same | `WatchModule` (views `summary` for the summary, section names for a section), `StartCapture`, `SetModuleConfig`; the summary's rows as `scribe kperf summary` prints them (kperf step 11, 2026-12-16) |
-| Settings | — | read-only config, mode (radio buttons), hibernate, reset, capture adapters (a box each, or every connected one), export, about | `GetConfig`, `ListInterfaces`, controls, `SetInterfaces` |
+| Settings | — | config with an in-place editor (2.7), text size, mode (radio buttons), hibernate, reset, capture adapters (a box each, or every connected one), export, about | `GetConfig`, `GetConfigFile`, `CheckConfig`, `ListInterfaces`, controls, `SetInterfaces`; saving through the elevated `scribe daemon config save` (2.7) |
 | States | daemon down, version mismatch, hibernating banner, first launch, module failed | same | mock scenarios |
 
 ## 6. Packaging

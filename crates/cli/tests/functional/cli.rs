@@ -94,7 +94,10 @@ fn parses_every_command() {
     assert_eq!(
         parse(&["daemon", "config", "--json"]),
         Command::Daemon {
-            command: DaemonCommand::Config { json: true }
+            command: DaemonCommand::Config {
+                action: None,
+                json: true
+            }
         }
     );
     assert_eq!(
@@ -204,7 +207,13 @@ fn parses_every_command() {
             output: Some(PathBuf::from("out.json"))
         }
     );
-    assert_eq!(parse(&["modules"]), Command::Modules { json: false });
+    assert_eq!(
+        parse(&["modules"]),
+        Command::Modules {
+            action: None,
+            json: false
+        }
+    );
     assert_eq!(parse(&["version"]), Command::Version);
 }
 
@@ -283,6 +292,78 @@ fn describes_commands_as_typed() {
     ] {
         assert_eq!(parse(&args).describe(), args.join(" "));
     }
+}
+
+#[test]
+fn edits_the_config_and_switches_modules() {
+    assert_eq!(
+        parse(&["daemon", "config", "file"]),
+        Command::Daemon {
+            command: DaemonCommand::Config {
+                action: Some(ConfigAction::File),
+                json: false
+            }
+        }
+    );
+    assert_eq!(
+        parse(&["daemon", "config", "check", "edit.toml"]),
+        Command::Daemon {
+            command: DaemonCommand::Config {
+                action: Some(ConfigAction::Check {
+                    file: PathBuf::from("edit.toml"),
+                    base: None
+                }),
+                json: false
+            }
+        }
+    );
+    assert_eq!(
+        parse(&[
+            "daemon",
+            "config",
+            "save",
+            "edit.toml",
+            "--base",
+            "ab12",
+            "--restart"
+        ]),
+        Command::Daemon {
+            command: DaemonCommand::Config {
+                action: Some(ConfigAction::Save {
+                    file: PathBuf::from("edit.toml"),
+                    base: "ab12".into(),
+                    restart: true
+                }),
+                json: false
+            }
+        }
+    );
+    assert!(
+        Cli::try_parse_from(["scribe", "daemon", "config", "save", "edit.toml"]).is_err(),
+        "save needs the fingerprint it was made from"
+    );
+    assert_eq!(
+        parse(&["daemon", "restart"]),
+        Command::Daemon {
+            command: DaemonCommand::Restart
+        }
+    );
+    assert_eq!(
+        parse(&["modules", "enable", "--", "-kperf"]),
+        Command::Modules {
+            action: Some(ModulesAction::Enable {
+                id: "-kperf".into()
+            }),
+            json: false
+        }
+    );
+    assert_eq!(
+        parse(&["modules", "disable", "url"]),
+        Command::Modules {
+            action: Some(ModulesAction::Disable { id: "url".into() }),
+            json: false
+        }
+    );
 }
 
 #[test]

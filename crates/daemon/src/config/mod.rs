@@ -3,6 +3,7 @@
 //! Order of lookup: `--config`, then `SCRIBE_CONFIG`, then the OS default path; with no file,
 //! the built-in defaults, which equal `config/scribe.toml`.
 
+pub mod edit;
 mod load;
 mod model;
 pub mod reload;

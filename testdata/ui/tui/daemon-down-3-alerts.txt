@@ -1,4 +1,4 @@
- 1 Keys  2 Hosts  3 Alerts  4 Programs
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Doctor
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ! can't reach scribed at /var/run/scribe/api.sock: connection refused · retrying in 2s
    id    when  host                      reason        score   process

@@ -15,6 +15,8 @@ pub mod pb {
 pub mod access;
 #[cfg(all(target_os = "macos", any(feature = "server", feature = "client")))]
 pub mod authorization;
+#[cfg(feature = "config-file")]
+pub mod config_file;
 mod convert;
 pub mod elevation;
 pub mod limits;

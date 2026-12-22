@@ -241,6 +241,8 @@ async fn kperf_quality_and_metrics() {
             point(60, "docs.example.com", "p50", 12.0),
         ),
     ];
+    // typical lists kperf as built in but off: this one runs.
+    s.status.modules.retain(|m| m.id != "kperf");
     s.status.modules.push(pb::Module {
         id: "kperf".into(),
         version: 1,

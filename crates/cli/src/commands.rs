@@ -10,8 +10,8 @@ use tokio_stream::StreamExt;
 
 use crate::client::{call_failure, connect, Failure, CALL_TIMEOUT};
 use crate::{
-    output, AlertsAction, AuditCommand, BaselineAction, Command, DaemonCommand, KperfCommand,
-    MetricsCommand, StatusArgs,
+    output, AlertsAction, AuditCommand, BaselineAction, Command, ConfigAction, DaemonCommand,
+    KperfCommand, MetricsCommand, ModulesAction, StatusArgs,
 };
 
 type Outcome = Result<ExitCode, Failure>;
@@ -20,7 +20,7 @@ fn json<T: serde::Serialize>(value: &T) -> Result<String, Failure> {
     serde_json::to_string_pretty(value).map_err(|e| Failure::new(format!("cannot print JSON: {e}")))
 }
 
-fn print(text: &str) {
+pub(crate) fn print(text: &str) {
     let mut out = std::io::stdout().lock();
     let _ = out.write_all(text.as_bytes());
     let _ = out.flush();
@@ -755,7 +755,20 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
                 output::interfaces(&list)
             });
         }
-        Command::Modules { json: as_json } => {
+        Command::Modules {
+            action: Some(action),
+            ..
+        } => {
+            let (id, on) = match action {
+                ModulesAction::Enable { id } => (id, true),
+                ModulesAction::Disable { id } => (id, false),
+            };
+            return crate::config_edit::set_module(socket, id, on).await;
+        }
+        Command::Modules {
+            action: None,
+            json: as_json,
+        } => {
             let list = client
                 .list_modules(pb::ListModulesRequest {})
                 .await
@@ -911,7 +924,25 @@ async fn daemon(command: &DaemonCommand, socket: &Path) -> Outcome {
             print(&output::run_state(&s));
             Ok(ExitCode::SUCCESS)
         }
-        DaemonCommand::Config { json: as_json } => {
+        DaemonCommand::Config {
+            action: Some(action),
+            json,
+        } => match action {
+            ConfigAction::File => crate::config_edit::print_file(socket, *json).await,
+            ConfigAction::Check { file, base } => {
+                crate::config_edit::check(socket, file, base.as_deref()).await
+            }
+            ConfigAction::Save {
+                file,
+                base,
+                restart,
+            } => crate::config_edit::save(socket, file, base, *restart).await,
+        },
+        DaemonCommand::Restart => crate::config_edit::restart(socket).await,
+        DaemonCommand::Config {
+            action: None,
+            json: as_json,
+        } => {
             let c = connect(socket, CALL_TIMEOUT)
                 .await?
                 .get_config(pb::GetConfigRequest {})

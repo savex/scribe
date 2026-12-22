@@ -94,42 +94,77 @@
       "key": "1",
       "label": "Keys",
       "active": false,
+      "off": false,
       "section": "more"
     },
     {
       "key": "2",
       "label": "Overview",
       "active": false,
+      "off": false,
       "section": "main"
     },
     {
       "key": "3",
       "label": "Hosts",
       "active": false,
+      "off": false,
       "section": "main"
     },
     {
       "key": "4",
       "label": "Alerts",
       "active": false,
+      "off": false,
       "section": "main"
     },
     {
       "key": "5",
       "label": "Programs",
       "active": false,
+      "off": false,
       "section": "main"
     },
     {
       "key": "6",
       "label": "Url",
       "active": false,
+      "off": false,
       "section": "modules"
     },
     {
       "key": "7",
+      "label": "EncDNS",
+      "active": false,
+      "off": true,
+      "section": "modules"
+    },
+    {
+      "key": "8",
+      "label": "Beat",
+      "active": false,
+      "off": true,
+      "section": "modules"
+    },
+    {
+      "key": "9",
+      "label": "Kperf",
+      "active": false,
+      "off": true,
+      "section": "modules"
+    },
+    {
+      "key": "0",
       "label": "Settings",
       "active": true,
+      "off": false,
+      "section": "more"
+    },
+    {
+      "key": "",
+      "label": "Doctor",
+      "active": false,
+      "off": false,
       "section": "more"
     }
   ],
@@ -168,7 +203,10 @@
       }
     ],
     "chosen": [],
-    "interfaces_source": "auto"
+    "interfaces_source": "auto",
+    "editable": true,
+    "edit_note": "Changed here: mode, profile, policy, modules and their settings, sensor, alerts (webhook addresses included), hibernation, cache and buffer sizes, spool size, retention and log level. Changed only in the file itself, with scribed stopped: data_dir, [daemon] user, everything in [api], [storage.state], the spool folder, each sink's kind, name, path, URL and TLS settings, the log file and output, and secrets and secret references.",
+    "editor": null
   },
   "banners": [],
   "status_bar": {
@@ -216,7 +254,7 @@
         "active": false
       },
       {
-        "key": "7",
+        "key": "0",
         "label": "Settings",
         "active": true
       },

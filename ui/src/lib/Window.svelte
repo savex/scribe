@@ -7,7 +7,7 @@
   import Page from "./Page.svelte";
   import StatusBar from "./StatusBar.svelte";
   import KeyLine from "./KeyLine.svelte";
-  import type { AppInfo, Screen, Section, Tab } from "./types";
+  import type { Actions, AppInfo, Screen, Section, Tab } from "./types";
 
   interface Props {
     screen: Screen;
@@ -23,8 +23,9 @@
     onexport: () => void;
     onautostart?: (on: boolean) => void;
     onrows: (rows: number) => void;
+    actions: Actions;
   }
-  let { screen, info = null, onkey, onrow, onsort = () => {}, oncontrol = () => {}, oninterfaces = () => {}, onfilter = () => {}, onexport, onautostart = () => {}, onrows }: Props = $props();
+  let { screen, info = null, onkey, onrow, onsort = () => {}, oncontrol = () => {}, oninterfaces = () => {}, onfilter = () => {}, onexport, onautostart = () => {}, onrows, actions }: Props = $props();
 
   const sections: [Section, string | null][] = [
     ["main", null],
@@ -44,19 +45,23 @@
         {@const tabs = inSection(screen.tabs, section)}
         {#if tabs.length > 0}
           {#if title}<div class="sec">{title}</div>{/if}
-          {#each tabs as tab (tab.key)}
+          {#each tabs as tab (tab.label)}
             <button
               type="button"
               tabindex="-1"
               class:on={tab.active}
+              class:off={tab.off}
               aria-current={tab.active ? "page" : undefined}
+              title={tab.off ? `${tab.label} is off: open it to turn it on` : undefined}
               onmousedown={(e) => e.preventDefault()}
-              onclick={() => onkey(tab.key)}
+              onclick={() => actions.openTab(screen.tabs.indexOf(tab))}
             >
               <span class="lbl">{tab.label}</span>
               {#if tab.label === "Alerts" && openAlerts > 0}
                 <span class="count">{openAlerts}</span>
-              {:else}
+              {:else if tab.off}
+                <span class="offtag">off</span>
+              {:else if tab.key}
                 <kbd>{tab.key}</kbd>
               {/if}
             </button>
@@ -69,7 +74,7 @@
       <Summary summary={screen.summary} />
       <Banners banners={screen.banners} />
       {#if screen.loading}<div class="loading" aria-live="polite">{screen.loading}</div>{/if}
-      <Page page={screen.page} {info} {onkey} {onrow} {onsort} {oncontrol} {oninterfaces} {onfilter} {onexport} {onautostart} {onrows} />
+      <Page page={screen.page} {info} {onkey} {onrow} {onsort} {oncontrol} {oninterfaces} {onfilter} {onexport} {onautostart} {onrows} {actions} />
     </main>
   </div>
   <StatusBar bar={screen.status_bar} {onkey} />

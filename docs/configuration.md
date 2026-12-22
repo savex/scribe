@@ -23,6 +23,24 @@ scribed uses the first of these it finds:
 After you edit the file, apply it with `sudo scribe daemon reset --config` (or restart scribed).
 A few options, marked below, need a restart.
 
+## Editing the file
+
+There are two ways:
+
+- **From the desktop app or the `scribe` command.** *Settings > Config > Edit* in the desktop app,
+  or `scribe daemon config file > edit.toml`, change it, then `sudo scribe daemon config save
+  edit.toml --base <fingerprint>` (the fingerprint is the one `scribe daemon config file --json`
+  printed; `scribe daemon config check edit.toml` checks without saving). Secrets show as `<set>`;
+  leave them so to keep them. scribed checks the change first, the file is replaced with comments,
+  owner and permissions kept, and scribed reloads (and restarts when a change needs it). A file that
+  changed since you read it is refused. `sudo scribe modules enable <id>` and `disable <id>` change
+  `[modules] enabled` the same way and restart scribed.
+- **In the file itself, with scribed stopped**, for the settings the first way refuses: `data_dir`,
+  `[daemon] user`, everything in `[api]`, `[storage.state]`, the spool folder, each sink's kind,
+  name, path, URL and TLS files, the log file and output, and secrets and secret references. They
+  decide where your data goes and who may use scribed, so an administrator click in an app can't
+  redirect them. Stop scribed, edit the file, start it again.
+
 ## How values are written
 
 | Kind | Examples | Notes |

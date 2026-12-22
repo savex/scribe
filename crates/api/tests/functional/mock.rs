@@ -56,6 +56,14 @@ impl Scribe for Mock {
         unimplemented()
     }
 
+    async fn get_config_file(&self, _: Request<GetConfigFileRequest>) -> Reply<ConfigFile> {
+        unimplemented()
+    }
+
+    async fn check_config(&self, _: Request<CheckConfigRequest>) -> Reply<ConfigCheck> {
+        unimplemented()
+    }
+
     async fn list_host_hours(&self, _: Request<ListHostHoursRequest>) -> Reply<HostHours> {
         unimplemented()
     }

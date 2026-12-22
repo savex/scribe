@@ -1,11 +1,12 @@
 // Screens frozen as images (ui-spec 7): the main pages light and dark, the smallest window
-// (900 × 600, ui-spec 4), long host names, and the tray popover. Kept per platform in
+// (900 × 600, ui-spec 4), larger text, the expanded host details, long host names, and the tray
+// popover. Kept per platform in
 // tests/visual/screens/<platform>/: the UI tests workflow checks the linux ones;
 // `npx playwright test tests/visual --update-snapshots` writes them after a deliberate change.
 import { expect, test } from "@playwright/test";
 import { open } from "../e2e/app";
 
-const PAGES = ["typical", "hosts", "host-drawer", "alerts", "programs-tree", "kperf", "kperf-net", "hosts-security", "settings", "daemon-down"];
+const PAGES = ["typical", "hosts", "host-drawer", "alerts", "programs-tree", "kperf", "kperf-net", "hosts-security", "settings", "daemon-down", "doctor", "module-off", "settings-edit-bad", "hosts-program"];
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(scheme, () => {
@@ -22,7 +23,7 @@ for (const scheme of ["light", "dark"] as const) {
 
 test.describe("smallest window", () => {
   test.use({ viewport: { width: 900, height: 600 } });
-  for (const name of ["hosts", "kperf-net", "programs-quality"]) {
+  for (const name of ["typical", "hosts", "kperf-net", "programs-quality"]) {
     test(name, async ({ page }) => {
       await open(page, name);
       await expect(page.locator(".win")).toBeVisible();
@@ -30,6 +31,21 @@ test.describe("smallest window", () => {
     });
   }
 });
+
+// The Overview at the smallest window with larger text (Settings > Text size), and the host
+// details expanded; both are kept in the web view's storage.
+for (const [name, prefs] of [
+  ["typical-900x600-125", { scale: 125, drawer: 340, wide: false }],
+  ["host-drawer-wide", { scale: 100, drawer: 340, wide: true }],
+] as const) {
+  test(name, async ({ page }) => {
+    if (name.includes("900x600")) await page.setViewportSize({ width: 900, height: 600 });
+    await page.addInitScript((p) => localStorage.setItem("scribe.prefs", JSON.stringify(p)), prefs);
+    await open(page, name.startsWith("typical") ? "typical" : "host-drawer");
+    await expect(page.locator(".win")).toBeVisible();
+    await expect(page).toHaveScreenshot(`${name}.png`);
+  });
+}
 
 test("tray popover", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 300 });

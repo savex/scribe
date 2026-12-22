@@ -25,8 +25,9 @@ use crate::conn::{self, Backoff, ConnState, OpenError, CALL_TIMEOUT, CONTROL_TIM
 use crate::data::{Event, HostCounts, ALERTS_KEPT, HOST_COUNTS_EVERY};
 use crate::Message;
 
-/// Hosts the Overview lists as the busiest.
-pub const BUSIEST: u64 = 5;
+/// Hosts the Overview lists as the busiest (its card reaches the bottom of the window and
+/// scrolls).
+pub const BUSIEST: u64 = 25;
 
 /// What the UI asks the driver for.
 #[derive(Debug, Clone, PartialEq)]
@@ -41,6 +42,13 @@ pub enum Request {
     /// The [`BUSIEST`] hosts with the most connections (the desktop's Overview).
     Busiest,
     Config,
+    /// scribe.toml as text (`GetConfigFile`, Settings' editor).
+    ConfigFile,
+    /// Check an edited scribe.toml (`CheckConfig`); nothing changes.
+    CheckConfig {
+        toml: String,
+        fingerprint: String,
+    },
     /// The capture adapters (`ListInterfaces`, the desktop's Settings).
     Interfaces,
     /// Read the status now (after a key that changes what it shows).
@@ -356,14 +364,20 @@ impl Driver {
     fn start_action(&self, action: Action, client: &ScribeClient<Channel>) {
         let mut client = client.clone();
         let done = self.done_tx.clone();
-        let elevation = self.options.elevation.filter(|_| action.is_control());
+        let elevation = if action.needs_root() {
+            // scribe.toml is written by the elevated scribe on every OS.
+            Some(Elevation::Uac)
+        } else {
+            self.options.elevation.filter(|_| action.is_control())
+        };
         let socket = self.options.socket.clone();
         #[cfg(target_os = "macos")]
         let auth = self.auth.clone();
         tokio::spawn(async move {
             let outcome = match elevation {
                 None => action::run(&action, &mut client).await,
-                // Windows: the matching scribe.exe command, run elevated (the UAC prompt).
+                // The matching scribe command, run elevated: the UAC prompt on Windows, and for
+                // writing scribe.toml pkexec (Linux) or the administrator prompt (macOS).
                 Some(Elevation::Uac) => crate::uac::run(&action, &socket).await,
                 Some(by) => {
                     // A prompt may take a while: a connection with a longer call limit. The
@@ -450,6 +464,24 @@ impl Driver {
                     // An older scribed has no GetConfig: the Settings page says so.
                     Err(e) if e.code() == tonic::Code::Unimplemented => true,
                     Err(e) => self.say_failed("config", &e),
+                }
+            }
+            Request::ConfigFile => {
+                match timed(timeout, client.get_config_file(pb::GetConfigFileRequest {})).await {
+                    Ok(file) => self.emit(Event::ConfigFile(file)),
+                    // An older scribed has no GetConfigFile: Settings can't edit.
+                    Err(e) if e.code() == tonic::Code::Unimplemented => true,
+                    Err(e) => self.say_failed("config file", &e),
+                }
+            }
+            Request::CheckConfig { toml, fingerprint } => {
+                let r = pb::CheckConfigRequest {
+                    toml: toml.clone(),
+                    fingerprint,
+                };
+                match timed(timeout, client.check_config(r)).await {
+                    Ok(check) => self.emit(Event::ConfigCheck(toml, check)),
+                    Err(e) => self.say_failed("config check", &e),
                 }
             }
             Request::Interfaces => {

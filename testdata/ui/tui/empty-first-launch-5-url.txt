@@ -3,12 +3,12 @@ Flows:  0 total, 0.0 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic held
 Hosts:  0 total, 0 new, 0 plaintext, 0 unresolved, 0 alerts open, 0 acked
 Sensor: pcap ok  Mods: url
 Store:  state sqlite ok
- 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 Doctor
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  nothing recorded yet: scribed is learning which hosts are normal
  url  v1  ● running  ok
  ··································································································
- drops 0
+ drops 0 · on
 
  scribe url list --host H · TLS hides URLs: only plaintext requests appear
 

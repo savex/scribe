@@ -297,13 +297,16 @@ fn a_running_capture_is_shown_and_read_again_on_refresh() {
 }
 
 #[test]
-fn a_scenario_without_kperf_shows_no_watch() {
+fn a_scenario_with_kperf_off_shows_no_watch() {
     let clock = FakeClock::at_unix(SCENARIO_NOW);
     let (mut ui, _) = started("typical", &clock, Access::Allowed);
+    // Listed (it can be turned on from its page), but off: nothing is followed.
     assert!(
-        !ui.pages().contains(&kperf_page()),
-        "typical has no kperf module"
+        ui.pages().contains(&kperf_page()),
+        "typical builds kperf in"
     );
+    let reads = ui.go(kperf_page());
+    assert!(watches(&reads).is_empty(), "{reads:?}");
     let reads = ui.go(Page::Hosts);
     assert!(watches(&reads).is_empty());
 }

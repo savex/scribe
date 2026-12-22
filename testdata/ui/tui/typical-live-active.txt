@@ -3,7 +3,7 @@ Flows:  18,422 total, 0.5 new/s ▆▄▆█▂▄▆█▂, 0.0 payload/s, 0.0 
 Hosts:  5 total, 3 new, 2 plaintext, 1 unresolved, 1 alerts open, 1 acked
 Sensor: linux-ebpf ok  Mods: url
 Store:  state sqlite ok · local-history sqlite ok · central postgres degraded (spooling: 1,204 event
- 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 EncDNS·off  7 Beat·off  8 Kperf·off  9 Doctor
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  host                                  conns/s   sent/s  last▼ security  trend      flags
  an-extremely-long-subdomain-name-th…      0.5    14K/s  0s    tls       ▁█▁█▁█▁█   new

@@ -62,8 +62,19 @@ Closing the window keeps the app in the tray; *Quit scribe* in the tray icon's m
 - **The tray icon** shows scribed's state: recording, hibernating, degraded (a sensor, store or
   module needs attention) or not reachable. Click it for a popover with the mode, today's
   connections, open alerts and the latest one, *Open scribe* and *Pause 1 h*.
-- **Pages** are on the left: Overview, Hosts, Alerts, Programs, the modules and Settings. A click on
-  a host opens a drawer with its programs, a chart and the URL requests the `url` module saw.
+- **Pages** are on the left: Overview, Hosts, Alerts, Programs, the modules, Settings and Doctor. A
+  click on a host opens its details beside the list, with its programs, a chart and the URL requests
+  the `url` module saw; drag their left edge to widen them, or expand them with the button by the
+  close button (both are kept for the next start). On Programs, the icon next to a trend opens a
+  larger chart under the row; Enter on a program lists its hosts, with the program shown by the
+  Hosts title (its ✕ shows every program again, as the ✕ by a search clears it).
+- **Modules** each have a page saying what the module is for, with an on/off switch (`e`). Modules
+  built in but off are dimmed in the list. Turning one on or off asks for an administrator and
+  restarts scribed.
+- **Doctor** says why scribe might not be working and what to do: scribed not running or not
+  reachable, the socket refused (not in the `scribe` group, or not signed in again since), different
+  versions, Npcap missing on Windows, no adapter captured, no traffic, a sink or module in trouble.
+  It works when scribed can't be reached.
 - **Keys** work as in the terminal UI (`?` lists them), and switches apply after a 3-second
   countdown in the status bar (Enter applies now, Esc cancels). The mode is a choice: `m` asks
   which, Alt+L, Alt+C and Alt+A (Option on a Mac) pick learn, caution or alert directly.
@@ -71,13 +82,22 @@ Closing the window keeps the app in the tray; *Quit scribe* in the tray icon's m
   hosts, Open / Acknowledged / All alerts, Active / All programs. Columns keep their width while
   the numbers change; drag a column header's right edge to resize it, double-click there for the
   default width. A page that is still waiting for scribed says *Loading …* at the top.
-- **Settings** shows the config as scribed reads it (secrets hidden), and has the mode (learn,
+- **Settings** shows the config as scribed reads it (secrets as `<set>`), and has the mode (learn,
   caution, alert), *Hibernate for 1 hour*, the resets, *Reload config*, the network adapters to
-  capture on (*Capture*: a box per adapter, or *Every connected adapter*), export, start at login
-  and About.
+  capture on (*Capture*: a box per adapter, or *Every connected adapter*), export, start at login,
+  *Text size* (90–150 %, kept for the next start) and About.
+- **Editing the config:** *Edit* on the config card turns it into a text area. scribed checks the
+  text as you type: problems show with their line, and the line under it says what a save would do
+  (applied at once, or a restart of scribed). *Save…* asks for an administrator, writes the file
+  (comments kept), reloads scribed and restarts it if needed; a `<set>` keeps the secret that is
+  there. Settings that decide where data goes and who may use scribed (the data folder, `[api]`,
+  the state store, the sinks' connections, the log file, secrets) can't be changed here: stop
+  scribed and edit the file itself (see [configuration.md](configuration.md#editing-the-file)). The
+  card lists both.
 - **Start at login** (Settings, off by default) starts the app hidden in the tray when you log in.
 
-Changes (mode, hibernate, the capture adapters, the baseline, acknowledging alerts) ask for an administrator's password,
+Changes (mode, hibernate, the capture adapters, the baseline, acknowledging alerts, saving the
+config, turning a module on or off) ask for an administrator's password,
 as in the terminal UI: polkit on Linux, Authorization Services on macOS, a UAC prompt on Windows.
 Members of `scribe-admin` are not asked.
 

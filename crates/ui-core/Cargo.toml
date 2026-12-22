@@ -9,7 +9,7 @@ license.workspace = true
 
 [dependencies]
 scribe-core.workspace = true
-scribe-api = { workspace = true, features = ["client"] }
+scribe-api = { workspace = true, features = ["client", "config-file"] }
 tokio = { workspace = true, features = ["rt", "time", "sync", "macros"] }
 tokio-stream.workspace = true
 tonic.workspace = true

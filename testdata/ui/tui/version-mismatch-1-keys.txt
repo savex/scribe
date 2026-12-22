@@ -1,7 +1,7 @@
- 1 Keys  2 Hosts  3 Alerts  4 Programs
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Doctor
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ! scribed 9.0.0 speaks API version 99, this program 1: install matching versions
- Pages  1 Keys  2 Hosts  3 Alerts  4 Programs
+ Pages  1 Keys  2 Hosts  3 Alerts  4 Programs  5 Doctor
  Keys
   j k ↑ ↓   move · PgUp PgDn Home End               f Alerts  list open, acknowledged or all alerts…
   Enter     open (host details, hosts of a progra…  Space / U mark the row and move on (hosts, aler…

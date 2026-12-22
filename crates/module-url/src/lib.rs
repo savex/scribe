@@ -152,7 +152,9 @@ pub struct UrlModule {
 
 impl Default for UrlModule {
     fn default() -> Self {
-        let mut manifest = Manifest::new(ID, 1, "URL tracking for plaintext HTTP");
+        let mut manifest = Manifest::new(ID, 1, "Records the method, host and path of plaintext HTTP requests, so you can see what was \
+             fetched without encryption (TLS hides URLs, so only unencrypted requests appear). \
+             Query values are redacted by default.");
         manifest.records.push(RecordKind {
             name: REQUEST,
             schema: 1,

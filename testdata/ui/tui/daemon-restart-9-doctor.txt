@@ -1,0 +1,30 @@
+scribe 0.1.0 - 09:00:00 up 1d 0:00, ● running, mode caution, profile —, refresh 2s
+Flows:  18,342 total, 2.4 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic held
+Hosts:  5 total, 3 new, 2 plaintext, 1 unresolved, 1 alerts open, 1 acked
+Sensor: linux-ebpf ok  Mods: url
+Store:  state sqlite ok · local-history sqlite ok · central postgres degraded (spooling: 1,204 event
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 EncDNS·off  7 Beat·off  8 Kperf·off  9 Doctor
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Doctor  1 to look at
+
+ ! Event sink central is degraded
+   spooling: 1,204 events
+   Events are spooled and written when it comes back; see scribed's log.
+
+ i EncDNS is built in but off
+   Spots programs that look up names over encrypted DNS (DNS over TLS, QUIC or HTTPS) with known
+   resolvers: they bypass the system's resolver, so the names they look up stay hidden.
+   Turn it on from its page (scribed restarts), or run `scribe modules enable encdns` with sudo.
+
+ i Beat is built in but off
+   Writes a numbered heartbeat to the event sinks at a fixed interval, so a central database can
+   tell a computer that is quiet from one that stopped reporting or was tampered with.
+   Turn it on from its page (scribed restarts), or run `scribe modules enable heartbeat` with sudo.
+
+ i Kperf is built in but off
+   Measures how this computer's network is doing: adapter, IP, TCP, UDP and socket counters,
+   connection quality (round-trip times and retransmits) by host and program, and load. Stored as
+   metrics and shown live.
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ! sink_spooling: central: spooling 1,204 events               connected · /var/run/scribe/api.sock
+1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

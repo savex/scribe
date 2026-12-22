@@ -93,6 +93,53 @@ fn set_interfaces(app: State<'_, App>, names: Vec<String>) -> Screen {
     app.desktop.set_interfaces(names)
 }
 
+/// Settings' config editor: open it on the file scribed gave (secrets as `<set>`).
+#[tauri::command]
+fn edit_config(app: State<'_, App>) -> Screen {
+    app.desktop.edit_config()
+}
+
+/// The editor's text, for scribed to check (nothing is written).
+#[tauri::command]
+fn config_text(app: State<'_, App>, text: String) -> Screen {
+    app.desktop.config_text(text)
+}
+
+#[tauri::command]
+fn cancel_config_edit(app: State<'_, App>) -> Screen {
+    app.desktop.cancel_config_edit()
+}
+
+/// Saves the checked edit through the elevated scribe (the OS prompt).
+#[tauri::command]
+fn save_config(app: State<'_, App>) -> Screen {
+    app.desktop.save_config()
+}
+
+/// A module's on/off switch (the OS prompt; scribed restarts).
+#[tauri::command]
+fn set_module(app: State<'_, App>, id: String, on: bool) -> Screen {
+    app.desktop.set_module(&id, on)
+}
+
+/// A click on the `index`th page of the navigation (pages past the tenth have no number key).
+#[tauri::command]
+fn open_tab(app: State<'_, App>, index: usize) -> Screen {
+    app.desktop.open_tab(index)
+}
+
+/// The × next to the host list's search.
+#[tauri::command]
+fn clear_search(app: State<'_, App>) -> Screen {
+    app.desktop.clear_search()
+}
+
+/// The × next to the host list's program filter.
+#[tauri::command]
+fn clear_process(app: State<'_, App>) -> Screen {
+    app.desktop.clear_process()
+}
+
 /// Asks for a file in the save dialog (the app opens it, so the web view never names a path),
 /// then exports to it as the user, as `scribe export` does.
 #[tauri::command]
@@ -301,6 +348,14 @@ fn main() {
             filter,
             control,
             set_interfaces,
+            edit_config,
+            config_text,
+            cancel_config_edit,
+            save_config,
+            set_module,
+            open_tab,
+            clear_search,
+            clear_process,
             export,
             app_info,
             set_autostart,

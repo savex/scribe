@@ -1,6 +1,6 @@
 scribe 0.1.0 - 09:00:00 up 1d 0:00, ● running, mode caution, profile —, refresh 2s
 Flows:  18,342 total, 2.4 new/s  Hosts: 5 total, 3 new, 1 alerts open
- 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 Kperf
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 Kperf  7 Doctor
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  kperf  v1  ● running  ok
  interval 1m · summary logged · connection times by host and program · captures up to 10m

@@ -267,6 +267,10 @@ pub enum Event {
     /// The busiest hosts (most connections first), for the Overview.
     Busiest(pb::HostPage),
     Config(pb::ConfigReply),
+    /// scribe.toml as text (`GetConfigFile`, Settings' editor).
+    ConfigFile(pb::ConfigFile),
+    /// scribed's check of an edited text (`CheckConfig`): the text checked and the answer.
+    ConfigCheck(String, pb::ConfigCheck),
     /// The capture adapters (`ListInterfaces`).
     Interfaces(pb::InterfaceList),
     Modules(pb::ModuleList),
@@ -317,6 +321,10 @@ pub struct Model {
     /// The hosts with the most connections (the desktop's Overview).
     pub busiest: Option<Vec<pb::Host>>,
     pub config: Option<pb::ConfigReply>,
+    /// scribe.toml as text; `None` until read (or an older scribed).
+    pub config_file: Option<pb::ConfigFile>,
+    /// The last check of an edited text: the text and scribed's answer.
+    pub config_check: Option<(String, pb::ConfigCheck)>,
     /// The capture adapters and the choice; `None` until read (or an older scribed).
     pub interfaces: Option<pb::InterfaceList>,
     pub modules: Vec<pb::Module>,
@@ -349,6 +357,8 @@ impl Default for Model {
             overview_hours: None,
             busiest: None,
             config: None,
+            config_file: None,
+            config_check: None,
             interfaces: None,
             modules: Vec::new(),
             captures: None,
@@ -474,6 +484,8 @@ impl Model {
             Event::HostHours(hours) => self.host_hours = Some(hours),
             Event::Busiest(page) => self.busiest = Some(page.items),
             Event::Config(config) => self.config = Some(config),
+            Event::ConfigFile(file) => self.config_file = Some(file),
+            Event::ConfigCheck(text, check) => self.config_check = Some((text, check)),
             Event::Interfaces(list) => self.interfaces = Some(list),
             Event::Modules(list) => self.modules = list.items,
             Event::Captures(list) => self.captures = Some(list),

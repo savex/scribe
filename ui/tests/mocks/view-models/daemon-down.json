@@ -5,36 +5,49 @@
       "key": "1",
       "label": "Keys",
       "active": false,
+      "off": false,
       "section": "more"
     },
     {
       "key": "2",
       "label": "Overview",
       "active": true,
+      "off": false,
       "section": "main"
     },
     {
       "key": "3",
       "label": "Hosts",
       "active": false,
+      "off": false,
       "section": "main"
     },
     {
       "key": "4",
       "label": "Alerts",
       "active": false,
+      "off": false,
       "section": "main"
     },
     {
       "key": "5",
       "label": "Programs",
       "active": false,
+      "off": false,
       "section": "main"
     },
     {
       "key": "6",
       "label": "Settings",
       "active": false,
+      "off": false,
+      "section": "more"
+    },
+    {
+      "key": "7",
+      "label": "Doctor",
+      "active": false,
+      "off": false,
       "section": "more"
     }
   ],

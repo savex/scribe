@@ -55,9 +55,11 @@ pub fn plan(running: &Settings, new: Settings) -> ReloadPlan {
     live("mode", old.mode != cfg.mode);
     live("profile", old.profile != cfg.profile);
     live("policy", old.policy != cfg.policy);
+    // Module settings apply live; the list of enabled modules doesn't (the host starts its
+    // modules once): a changed list needs a restart, and the running list stays until then.
     live(
         "modules",
-        old.modules != cfg.modules || old.privacy != cfg.privacy,
+        old.modules.sections != cfg.modules.sections || old.privacy != cfg.privacy,
     );
     live(
         "daemon",
@@ -76,6 +78,10 @@ pub fn plan(running: &Settings, new: Settings) -> ReloadPlan {
         }
     };
     restart("data_dir", running.data_dir != new.data_dir);
+    restart(
+        "modules.enabled",
+        old.modules.enabled.get_ref() != cfg.modules.enabled.get_ref(),
+    );
     // The sinks get it when they are built; webhooks keep the running name too, so all agree.
     restart("daemon.machine", old.daemon.machine != cfg.daemon.machine);
     restart("api", old.api != cfg.api);
@@ -108,7 +114,7 @@ pub fn plan(running: &Settings, new: Settings) -> ReloadPlan {
     settings.config.profile = cfg.profile.clone();
     settings.profile = new.profile.clone();
     settings.config.policy = cfg.policy.clone();
-    settings.config.modules = cfg.modules.clone();
+    settings.config.modules.sections = cfg.modules.sections.clone();
     settings.config.privacy = cfg.privacy.clone();
     settings.config.daemon = crate::config::model::Daemon {
         machine: old.daemon.machine.clone(),
@@ -119,7 +125,17 @@ pub fn plan(running: &Settings, new: Settings) -> ReloadPlan {
     settings.config.sensor.interfaces = cfg.sensor.interfaces.clone();
     settings.config.log.level = cfg.log.level;
     settings.log.level = new.log.level;
-    settings.modules = new.modules;
+    // The running modules' settings: a module turned on starts, and one turned off stops, at
+    // the restart.
+    let running_ids = old.modules.enabled.get_ref();
+    let mut modules = running.modules.clone();
+    modules.retain(|id, _| running_ids.contains(id));
+    for (id, table) in new.modules {
+        if running_ids.contains(&id) {
+            modules.insert(id, table);
+        }
+    }
+    settings.modules = modules;
     settings.text = new.text;
     settings.warnings = new.warnings;
     ReloadPlan {

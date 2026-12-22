@@ -403,7 +403,9 @@ impl KperfModule {
     }
 
     pub fn with_readers(reader: Reader, socket_reader: SocketReader) -> Self {
-        let mut manifest = Manifest::new(ID, 1, "system network counters and load");
+        let mut manifest = Manifest::new(ID, 1, "Measures how this computer's network is doing: adapter, IP, TCP, UDP and socket counters, \
+             connection quality (round-trip times and retransmits) by host and program, and load. \
+             Stored as metrics and shown live.");
         manifest.metrics.extend(METRICS);
         manifest.metrics.extend(quality::METRICS);
         manifest.metrics.extend(perf::METRICS);

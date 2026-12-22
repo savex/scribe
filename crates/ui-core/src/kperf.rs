@@ -424,6 +424,12 @@ pub struct KperfPage {
     pub captures: Vec<CaptureRow>,
     /// What the page says when the module isn't there, or the keys.
     pub hint: String,
+    /// Built into this scribed (on or off).
+    pub built: bool,
+    /// On: in `[modules] enabled`.
+    pub enabled: bool,
+    /// What the module is for (its manifest).
+    pub description: String,
 }
 
 /// A row of the section list.
@@ -808,10 +814,10 @@ pub fn page(model: &Model, k: &Kperf, now_ms: i64) -> KperfPage {
         }
     };
 
-    let hint = if !enabled {
-        "kperf is not enabled in this scribed: a daemon built with the kperf feature, \
-         with \"kperf\" in [modules] enabled"
-            .to_owned()
+    let hint = if module.is_none() {
+        "kperf is not built into this scribed: a daemon built with the kperf feature".to_owned()
+    } else if !enabled {
+        "kperf is off: e or the switch turns it on (scribed restarts)".to_owned()
     } else if view == SUMMARY_VIEW {
         "j k section · c capture the summary every 1s · scribe kperf summary | live | capture"
             .to_owned()
@@ -847,5 +853,8 @@ pub fn page(model: &Model, k: &Kperf, now_ms: i64) -> KperfPage {
             .map(|c| capture_row(c, now_ms))
             .collect(),
         hint,
+        built: module.is_some(),
+        enabled,
+        description: module.map(|m| m.description.clone()).unwrap_or_default(),
     }
 }

@@ -1,0 +1,321 @@
+{
+  "summary": {
+    "header": {
+      "version": "0.1.0",
+      "clock": "09:00:00",
+      "uptime": "1d 0:00",
+      "run_state": "running",
+      "run_detail": "",
+      "mode": "caution",
+      "profile": "",
+      "refresh": "2s",
+      "frozen": false,
+      "learn_left": null
+    },
+    "flows": {
+      "total": "18,342",
+      "new_per_s": "2.4",
+      "new_trend": "",
+      "new_trend_values": [
+        24
+      ],
+      "payloads_per_s": "0.0",
+      "dns_per_s": "0.0",
+      "dropped": "0",
+      "dropped_critical": false,
+      "dropped_tone": "normal",
+      "quic_held": "0",
+      "quic_tone": "normal"
+    },
+    "hosts": {
+      "total": "5",
+      "new": "3",
+      "plaintext": "2",
+      "unresolved": "1",
+      "alerts_open": "1",
+      "alerts_acked": "1",
+      "alerts_critical": true
+    },
+    "sensor": {
+      "name": "linux-ebpf",
+      "health": "ok",
+      "attribution": null,
+      "critical": false,
+      "tone": "normal"
+    },
+    "store": {
+      "state": {
+        "name": "",
+        "kind": "sqlite",
+        "health": "ok",
+        "detail": "",
+        "critical": false,
+        "tone": "normal",
+        "spooled": null
+      },
+      "sinks": [
+        {
+          "name": "local-history",
+          "kind": "sqlite",
+          "health": "ok",
+          "detail": "",
+          "critical": false,
+          "tone": "normal",
+          "spooled": null
+        },
+        {
+          "name": "central",
+          "kind": "postgres",
+          "health": "degraded",
+          "detail": "spooling: 1,204 events",
+          "critical": true,
+          "tone": "warning",
+          "spooled": "1,204"
+        }
+      ],
+      "modules": [
+        {
+          "id": "url",
+          "state": "running",
+          "critical": false,
+          "tone": "normal"
+        }
+      ]
+    },
+    "critical": [
+      {
+        "kind": "sink_spooling",
+        "detail": "central: spooling 1,204 events"
+      }
+    ]
+  },
+  "tabs": [
+    {
+      "key": "1",
+      "label": "Keys",
+      "active": false,
+      "off": false,
+      "section": "more"
+    },
+    {
+      "key": "2",
+      "label": "Overview",
+      "active": false,
+      "off": false,
+      "section": "main"
+    },
+    {
+      "key": "3",
+      "label": "Hosts",
+      "active": false,
+      "off": false,
+      "section": "main"
+    },
+    {
+      "key": "4",
+      "label": "Alerts",
+      "active": false,
+      "off": false,
+      "section": "main"
+    },
+    {
+      "key": "5",
+      "label": "Programs",
+      "active": false,
+      "off": false,
+      "section": "main"
+    },
+    {
+      "key": "6",
+      "label": "Url",
+      "active": false,
+      "off": false,
+      "section": "modules"
+    },
+    {
+      "key": "7",
+      "label": "EncDNS",
+      "active": false,
+      "off": true,
+      "section": "modules"
+    },
+    {
+      "key": "8",
+      "label": "Beat",
+      "active": false,
+      "off": true,
+      "section": "modules"
+    },
+    {
+      "key": "9",
+      "label": "Kperf",
+      "active": false,
+      "off": true,
+      "section": "modules"
+    },
+    {
+      "key": "0",
+      "label": "Settings",
+      "active": true,
+      "off": false,
+      "section": "more"
+    },
+    {
+      "key": "",
+      "label": "Doctor",
+      "active": false,
+      "off": false,
+      "section": "more"
+    }
+  ],
+  "page": {
+    "page": "settings",
+    "available": true,
+    "path": "/etc/scribe/scribe.toml",
+    "loaded": "10h",
+    "toml": "# Effective scribed configuration (source: /etc/scribe/scribe.toml)\n\nmode = \"caution\"\nprofile = \"default\"\ndata_dir = \"/var/lib/scribe\"\n\n[storage.state]\nkind = \"sqlite\"\n\n[[storage.sinks]]\nname = \"local-history\"\nkind = \"sqlite\"\n\n[[storage.sinks]]\nname = \"central\"\nkind = \"postgres\"\nurl = \"postgres://scribe:<set>@db.example.net/scribe\"\ncredentials = \"<set>\"\n\n[[alerts.webhooks]]\nname = \"ops\"\nurl = \"https://hooks.example.com/scribe\"\nsecret = \"<set>\"\n\n[modules]\nenabled = [\"url\"]\n",
+    "mode": "caution",
+    "run_state": "running",
+    "daemon_version": "0.1.0",
+    "api_version": 1,
+    "control": null,
+    "interfaces": [
+      {
+        "name": "en0",
+        "label": "Ethernet",
+        "addresses": "192.0.2.10, 2001:db8::10",
+        "connected": true,
+        "captured": true
+      },
+      {
+        "name": "en1",
+        "label": "Wi-Fi",
+        "addresses": "198.51.100.7",
+        "connected": true,
+        "captured": true
+      },
+      {
+        "name": "bridge0",
+        "label": "bridge0",
+        "addresses": "",
+        "connected": false,
+        "captured": false
+      }
+    ],
+    "chosen": [],
+    "interfaces_source": "auto",
+    "editable": true,
+    "edit_note": "Changed here: mode, profile, policy, modules and their settings, sensor, alerts (webhook addresses included), hibernation, cache and buffer sizes, spool size, retention and log level. Changed only in the file itself, with scribed stopped: data_dir, [daemon] user, everything in [api], [storage.state], the spool folder, each sink's kind, name, path, URL and TLS settings, the log file and output, and secrets and secret references.",
+    "editor": {
+      "text": "# scribed configuration (/etc/scribe/scribe.toml)\nversion = 1\nmode = \"caution\"            # learn | caution | alert\nprofile = \"default\"\n\n[modules\nenabled = [\"url\"]\n\n[[storage.sinks]]\nname = \"central\"\nkind = \"postgres\"\nurl = \"postgres://scribe:<set>@db.example.net/scribe\"\ncredentials = \"<set>\"\n\n[[alerts.webhooks]]\nname = \"ops\"\nurl = \"https://hooks.example.com/scribe\"\nsecret = \"<set>\"\n",
+      "checked": true,
+      "ok": false,
+      "problems": [
+        {
+          "line": 6,
+          "column": 9,
+          "message": "unclosed table, expected `]`"
+        }
+      ],
+      "locked": [],
+      "stale": false,
+      "summary": "1 problem to fix before saving"
+    }
+  },
+  "banners": [],
+  "status_bar": {
+    "pending": [],
+    "confirm": null,
+    "message": null,
+    "critical": [
+      "sink_spooling: central: spooling 1,204 events"
+    ],
+    "connection": "connected · /var/run/scribe/api.sock",
+    "connected": true,
+    "text": "! sink_spooling: central: spooling 1,204 events",
+    "tone": "critical"
+  },
+  "key_line": {
+    "items": [
+      {
+        "key": "1",
+        "label": "Keys",
+        "active": false
+      },
+      {
+        "key": "2",
+        "label": "Overview",
+        "active": false
+      },
+      {
+        "key": "3",
+        "label": "Hosts",
+        "active": false
+      },
+      {
+        "key": "4",
+        "label": "Alerts",
+        "active": false
+      },
+      {
+        "key": "5",
+        "label": "Programs",
+        "active": false
+      },
+      {
+        "key": "6",
+        "label": "Url",
+        "active": false
+      },
+      {
+        "key": "0",
+        "label": "Settings",
+        "active": true
+      },
+      {
+        "key": "m",
+        "label": "Mode",
+        "active": false
+      },
+      {
+        "key": "i",
+        "label": "Intvl",
+        "active": false
+      },
+      {
+        "key": "h",
+        "label": "Hiber",
+        "active": false
+      },
+      {
+        "key": "d",
+        "label": "PerSec",
+        "active": false
+      },
+      {
+        "key": "x",
+        "label": "Active",
+        "active": false
+      },
+      {
+        "key": "F",
+        "label": "Follow",
+        "active": false
+      }
+    ]
+  },
+  "tray": {
+    "state": "degraded",
+    "label": "degraded",
+    "mode": "caution",
+    "connections": "18,342",
+    "open_alerts": 1,
+    "latest": [
+      "198.51.100.7",
+      "raw_ip"
+    ],
+    "hibernating": false,
+    "detail": null
+  },
+  "loading": null
+}

@@ -31,6 +31,7 @@ pub mod access;
 pub mod action;
 pub mod conn;
 pub mod data;
+pub mod doctor;
 pub mod driver;
 pub mod format;
 pub mod group;

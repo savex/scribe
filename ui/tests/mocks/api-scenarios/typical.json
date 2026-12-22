@@ -52,7 +52,32 @@
         "health": "ok",
         "over_budget": 0,
         "drops": 0,
-        "enabled": true
+        "enabled": true,
+        "description": "Records the method, host and path of plaintext HTTP requests, so you can see what was fetched without encryption (TLS hides URLs, so only unencrypted requests appear). Query values are redacted by default."
+      },
+      {
+        "id": "encdns",
+        "version": 1,
+        "enabled": false,
+        "state": "stopped",
+        "health": "not enabled",
+        "description": "Spots programs that look up names over encrypted DNS (DNS over TLS, QUIC or HTTPS) with known resolvers: they bypass the system's resolver, so the names they look up stay hidden."
+      },
+      {
+        "id": "heartbeat",
+        "version": 1,
+        "enabled": false,
+        "state": "stopped",
+        "health": "not enabled",
+        "description": "Writes a numbered heartbeat to the event sinks at a fixed interval, so a central database can tell a computer that is quiet from one that stopped reporting or was tampered with."
+      },
+      {
+        "id": "kperf",
+        "version": 1,
+        "enabled": false,
+        "state": "stopped",
+        "health": "not enabled",
+        "description": "Measures how this computer's network is doing: adapter, IP, TCP, UDP and socket counters, connection quality (round-trip times and retransmits) by host and program, and load. Stored as metrics and shown live."
       }
     ],
     "counters_since_ms": 1700000000000
@@ -240,6 +265,12 @@
     "path": "/etc/scribe/scribe.toml",
     "loaded_ms": 1700000000000,
     "toml": "# Effective scribed configuration (source: /etc/scribe/scribe.toml)\n\nmode = \"caution\"\nprofile = \"default\"\ndata_dir = \"/var/lib/scribe\"\n\n[storage.state]\nkind = \"sqlite\"\n\n[[storage.sinks]]\nname = \"local-history\"\nkind = \"sqlite\"\n\n[[storage.sinks]]\nname = \"central\"\nkind = \"postgres\"\nurl = \"postgres://scribe:<set>@db.example.net/scribe\"\ncredentials = \"<set>\"\n\n[[alerts.webhooks]]\nname = \"ops\"\nurl = \"https://hooks.example.com/scribe\"\nsecret = \"<set>\"\n\n[modules]\nenabled = [\"url\"]\n"
+  },
+  "config_file": {
+    "path": "/etc/scribe/scribe.toml",
+    "fingerprint": "5f1c0e3a9b7d2c4e6f8a1b3d5c7e9f0a2b4c6d8e0f1a3b5c7d9e1f2a4b6c8d0e",
+    "note": "Changed here: mode, profile, policy, modules and their settings, sensor, alerts (webhook addresses included), hibernation, cache and buffer sizes, spool size, retention and log level. Changed only in the file itself, with scribed stopped: data_dir, [daemon] user, everything in [api], [storage.state], the spool folder, each sink's kind, name, path, URL and TLS settings, the log file and output, and secrets and secret references.",
+    "toml": "# scribed configuration (/etc/scribe/scribe.toml)\nversion = 1\nmode = \"caution\"            # learn | caution | alert\nprofile = \"default\"\n\n[modules]\nenabled = [\"url\"]\n\n[[storage.sinks]]\nname = \"central\"\nkind = \"postgres\"\nurl = \"postgres://scribe:<set>@db.example.net/scribe\"\ncredentials = \"<set>\"\n\n[[alerts.webhooks]]\nname = \"ops\"\nurl = \"https://hooks.example.com/scribe\"\nsecret = \"<set>\"\n"
   },
   "host_hours": [
     {

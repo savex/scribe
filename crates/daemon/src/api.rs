@@ -28,7 +28,7 @@ use tonic::{Request, Response, Status as RpcStatus};
 use tracing::{info, warn};
 
 use crate::app::Command;
-use crate::config::Settings;
+use crate::config::{self, Settings};
 use crate::modules::{CaptureError, CaptureInfo, LiveError, RunState};
 use crate::pipeline::{DaemonState, Status};
 
@@ -62,7 +62,8 @@ pub struct Snapshot {
     pub module_drops: BTreeMap<String, u64>,
     /// Modules built into this `scribed`, enabled or not.
     /// Id and version of each.
-    pub modules_built: Vec<(&'static str, u32)>,
+    /// Id, version and description of each module built in.
+    pub modules_built: Vec<(&'static str, u32, &'static str)>,
     /// The last sequence number sealed into the audit chain.
     pub sealed_seq: u64,
 }
@@ -388,8 +389,9 @@ pub fn modules(snap: &Snapshot) -> Vec<pb::Module> {
     snap.modules_built
         .iter()
         .map(
-            |(id, version)| match snap.status.modules.iter().find(|m| m.id == *id) {
+            |(id, version, description)| match snap.status.modules.iter().find(|m| m.id == *id) {
                 Some(m) => pb::Module {
+                    description: (*description).to_owned(),
                     id: m.id.to_owned(),
                     version: m.version,
                     enabled: true,
@@ -419,6 +421,7 @@ pub fn modules(snap: &Snapshot) -> Vec<pb::Module> {
                 },
                 None => pb::Module {
                     id: (*id).to_owned(),
+                    description: (*description).to_owned(),
                     version: *version,
                     enabled: false,
                     state: "stopped".into(),
@@ -805,6 +808,8 @@ const FIND_PAGE: usize = 1000;
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(10);
 /// Hosts one `EditBaseline` call may name.
 const MAX_EDIT: usize = 1000;
+/// The longest config text `CheckConfig` reads (the shipped file is about 20 KiB).
+const MAX_CONFIG_TEXT: usize = 1024 * 1024;
 /// The longest host name (RFC 1035).
 const MAX_HOST: usize = 253;
 
@@ -934,6 +939,65 @@ impl Scribe for Api {
             toml: view.toml,
             path: view.path,
             loaded_ms: epoch_ms(view.loaded),
+        }))
+    }
+
+    async fn get_config_file(
+        &self,
+        request: Request<pb::GetConfigFileRequest>,
+    ) -> Reply<pb::ConfigFile> {
+        self.policy.check(&request, Access::Read)?;
+        let running = self
+            .ask(LOOP_TIMEOUT, |reply| Command::Settings { reply })
+            .await?;
+        let view = tokio::task::spawn_blocking(move || config::edit::file_view(&running))
+            .await
+            .map_err(|e| RpcStatus::internal(e.to_string()))?
+            .map_err(RpcStatus::unavailable)?;
+        Ok(Response::new(pb::ConfigFile {
+            toml: view.text,
+            path: view.path,
+            fingerprint: view.fingerprint,
+            note: scribe_api::config_file::EDIT_NOTE.to_owned(),
+        }))
+    }
+
+    async fn check_config(
+        &self,
+        request: Request<pb::CheckConfigRequest>,
+    ) -> Reply<pb::ConfigCheck> {
+        self.policy.check(&request, Access::Read)?;
+        let r = request.into_inner();
+        if r.toml.len() > MAX_CONFIG_TEXT {
+            return Err(RpcStatus::invalid_argument(format!(
+                "the config text is over {} KiB",
+                MAX_CONFIG_TEXT / 1024
+            )));
+        }
+        let running = self
+            .ask(LOOP_TIMEOUT, |reply| Command::Settings { reply })
+            .await?;
+        let check = tokio::task::spawn_blocking(move || {
+            config::edit::check(&running, &r.toml, &r.fingerprint)
+        })
+        .await
+        .map_err(|e| RpcStatus::internal(e.to_string()))?
+        .map_err(RpcStatus::failed_precondition)?;
+        Ok(Response::new(pb::ConfigCheck {
+            ok: check.ok(),
+            problems: check
+                .problems
+                .into_iter()
+                .map(|p| pb::ConfigProblem {
+                    line: p.line,
+                    column: p.column,
+                    message: p.message,
+                })
+                .collect(),
+            applied: check.applied,
+            needs_restart: check.needs_restart,
+            locked: check.locked,
+            stale: check.stale,
         }))
     }
 

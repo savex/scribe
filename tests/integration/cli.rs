@@ -350,3 +350,78 @@ async fn a_module_that_is_not_enabled_is_named() {
     );
     daemon.stop().await;
 }
+
+/// ui-spec 2.7: `scribe daemon config file / check / save` against a running scribed that reads
+/// its own file in a temp dir (the test user owns it, so no elevation is needed).
+#[tokio::test(flavor = "multi_thread")]
+async fn config_edits_are_checked_written_in_place_and_reloaded() {
+    let daemon = Daemon::start_with("caution", &my_admin_group(), vec![]).await;
+    let s = daemon.socket.clone();
+    let path = daemon.dir.path().join("scribe.toml");
+    let file: serde_json::Value = serde_json::from_str(&ok(
+        &scribe(&s, &["daemon", "config", "file", "--json"]).await,
+        0,
+    ))
+    .unwrap();
+    assert_eq!(file["path"], path.display().to_string());
+    let base = file["fingerprint"].as_str().unwrap().to_owned();
+    let shown = file["toml"].as_str().unwrap().to_owned();
+    assert!(file["note"]
+        .as_str()
+        .unwrap()
+        .contains("with scribed stopped"));
+    let edit = daemon.dir.path().join("edit.toml");
+    let write = |text: &str| std::fs::write(&edit, format!("# kept comment\n{text}")).unwrap();
+    let e = edit.to_str().unwrap();
+
+    // A change scribed applies at once.
+    write(&shown.replace("mode = 'caution'", "mode = 'learn'"));
+    let checked = ok(
+        &scribe(&s, &["daemon", "config", "check", e, "--base", &base]).await,
+        0,
+    );
+    assert!(checked.contains("mode"), "{checked}");
+    ok(
+        &scribe(&s, &["daemon", "config", "save", e, "--base", &base]).await,
+        0,
+    );
+    let on_disk = std::fs::read_to_string(&path).unwrap();
+    assert!(
+        on_disk.starts_with("# kept comment\n") && on_disk.contains("mode = 'learn'"),
+        "{on_disk}"
+    );
+    let status = ok(&scribe(&s, &["status"]).await, 0);
+    assert!(status.contains("mode       learn"), "reloaded: {status}");
+
+    // The old fingerprint no longer matches: refused, nothing written.
+    write(&shown);
+    let stale = scribe(&s, &["daemon", "config", "save", e, "--base", &base]).await;
+    assert_eq!(stale.status.code(), Some(3), "{}", text(&stale.stderr));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), on_disk);
+
+    let file: serde_json::Value = serde_json::from_str(&ok(
+        &scribe(&s, &["daemon", "config", "file", "--json"]).await,
+        0,
+    ))
+    .unwrap();
+    let base = file["fingerprint"].as_str().unwrap().to_owned();
+    let shown = file["toml"].as_str().unwrap().to_owned();
+    // scribed's own checks: exit 4. A setting only the file may change: exit 5.
+    write(&shown.replace("mode = 'learn'", "mode = 'panic'"));
+    let invalid = scribe(&s, &["daemon", "config", "save", e, "--base", &base]).await;
+    assert_eq!(invalid.status.code(), Some(4), "{}", text(&invalid.stderr));
+    let moved = shown.replace(
+        &format!("data_dir = '{}'", daemon.dir.path().display()),
+        "data_dir = '/srv/elsewhere'",
+    );
+    assert_ne!(moved, shown);
+    write(&moved);
+    let locked = scribe(&s, &["daemon", "config", "save", e, "--base", &base]).await;
+    assert_eq!(locked.status.code(), Some(5), "{}", text(&locked.stderr));
+    assert!(text(&locked.stderr).contains("data_dir"));
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        on_disk,
+        "nothing written"
+    );
+}

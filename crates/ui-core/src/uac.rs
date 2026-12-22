@@ -1,12 +1,17 @@
-//! Control calls through UAC (ui-spec 2.4, Windows): a user outside the admin group runs the
-//! matching `scribe.exe` command elevated (`ShellExecuteExW` with `runas`: the UAC prompt) and
-//! the interface shows its result. scribed sees an Administrator's call on its pipe and audits it
-//! with `elevated=uac`. Only the exit code comes back (an elevated process can't hand its output
-//! to an unelevated one), so the message says what was run and whether it worked; the next status
-//! poll shows the change.
+//! Control calls through the OS prompt. On Windows (ui-spec 2.4) a user outside the admin group
+//! runs the matching `scribe.exe` command elevated (`ShellExecuteExW` with `runas`: the UAC
+//! prompt) and the interface shows its result. scribed sees an Administrator's call on its pipe
+//! and audits it with `elevated=uac`. Only the exit code comes back (an elevated process can't
+//! hand its output to an unelevated one), so the message says what was run and whether it worked;
+//! the next status poll shows the change.
+//!
+//! Writing scribe.toml (ui-spec 2.7: Settings' editor, a module's on/off switch) goes this way on
+//! every OS, since scribed can't write its own config: `pkexec scribe …` on Linux (the polkit
+//! agent's prompt), `do shell script … with administrator privileges` on macOS, UAC on Windows.
 //!
 //! The command line is built here from the action, never from text the interface was given, and
-//! the program is the `scribe.exe` next to this one.
+//! the program is the `scribe` next to this one (or the packages' place for it). An edited config
+//! goes in a file of this user's, which the elevated scribe reads and checks with scribed.
 
 use std::path::{Path, PathBuf};
 
@@ -85,6 +90,17 @@ pub fn cli_args(action: &Action, socket: &Path) -> Result<Vec<String>, Message> 
             }
             args
         }
+        Action::SetModule { id, on } => vec![
+            "modules".into(),
+            if *on { "enable" } else { "disable" }.into(),
+            "--".into(),
+            id.clone(),
+        ],
+        Action::SaveConfig { .. } => {
+            return Err(Message::warn(
+                "save config: the edit goes in a file first (uac::run does that)",
+            ))
+        }
         Action::Export { .. }
         | Action::StartCapture { .. }
         | Action::StopCapture
@@ -100,6 +116,29 @@ pub fn cli_args(action: &Action, socket: &Path) -> Result<Vec<String>, Message> 
     all.append(&mut args);
     Ok(all)
 }
+
+/// The CLI arguments that save an edited config written to `file`.
+pub fn save_args(file: &Path, fingerprint: &str, socket: &Path) -> Vec<String> {
+    vec![
+        "--socket".into(),
+        socket.display().to_string(),
+        "daemon".into(),
+        "config".into(),
+        "save".into(),
+        file.display().to_string(),
+        "--base".into(),
+        fingerprint.to_owned(),
+    ]
+}
+
+/// What the OS prompt is called here, for messages.
+pub const PROMPT: &str = if cfg!(windows) {
+    "UAC"
+} else if cfg!(target_os = "macos") {
+    "administrator"
+} else {
+    "polkit"
+};
 
 /// One Windows command line from `args` (`CommandLineToArgvW` rules: quotes around an argument
 /// with spaces, tabs or quotes; backslashes doubled before a quote).
@@ -136,8 +175,25 @@ fn quote(arg: &str) -> String {
 /// The status-bar message and effect of a finished elevated run.
 pub fn outcome(action: &Action, run: Run) -> Outcome {
     let name = action.name();
+    let writes = action.needs_root();
+    // Control calls go through the elevated scribe on Windows only; writing scribe.toml through
+    // each OS's own prompt.
+    let prompt = if writes { PROMPT } else { "UAC" };
     let (message, ok) = match run {
-        Run::Exited(0) => (Message::ok(format!("{name}: done (UAC, audited)")), true),
+        Run::Exited(0) if writes => (
+            Message::ok(format!(
+                "{name}: done ({prompt}, audited); scribed has the new config"
+            )),
+            true,
+        ),
+        Run::Exited(0) => (
+            Message::ok(format!("{name}: done ({prompt}, audited)")),
+            true,
+        ),
+        Run::Exited(code) if writes => (
+            Message::error(format!("{name}: {}", save_failure(code))),
+            false,
+        ),
         Run::Exited(code) => (
             Message::error(format!(
                 "{name}: scribe exited with {code}; run it in an elevated terminal to see why"
@@ -145,7 +201,7 @@ pub fn outcome(action: &Action, run: Run) -> Outcome {
             false,
         ),
         Run::NotStarted(CANCELLED) => (
-            Message::warn(format!("{name}: cancelled in the UAC prompt")),
+            Message::warn(format!("{name}: cancelled in the {prompt} prompt")),
             false,
         ),
         Run::NotStarted(code) => (
@@ -165,47 +221,106 @@ pub fn outcome(action: &Action, run: Run) -> Outcome {
             Action::BaselineRemove { hosts } => {
                 effect.listed = hosts.iter().map(|h| (h.clone(), false)).collect()
             }
+            Action::SaveConfig { .. } | Action::SetModule { .. } => effect.config_saved = true,
             _ => {}
         }
     }
     Outcome { message, effect }
 }
 
-/// The `scribe.exe` next to this program.
-pub fn cli_path() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    Some(exe.parent()?.join(CLI))
+/// What an exit code of `scribe daemon config save` / `modules enable|disable` means.
+fn save_failure(code: u32) -> String {
+    match code {
+        3 => "scribe.toml changed since the edit was opened — cancel and edit again".into(),
+        4 => "scribed's checks found a problem; nothing was written".into(),
+        5 => "it changes a setting only the file itself may change (with scribed stopped)".into(),
+        6 => "scribed refused the new config on reload; the previous file is back".into(),
+        7 => "writing scribe.toml was refused: the prompt didn't give administrator rights".into(),
+        8 => "saved, but scribed didn't answer after the restart: see its log".into(),
+        126 | 127 => "not authorized in the polkit prompt".into(),
+        code => {
+            format!("scribe exited with {code}; run the command in an elevated terminal to see why")
+        }
+    }
 }
 
-/// Runs `action` through an elevated `scribe.exe` and waits for it.
+/// The `scribe` next to this program, else where the packages put it.
+pub fn cli_path() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let beside = exe.parent()?.join(CLI);
+    if beside.is_file() || cfg!(windows) {
+        return Some(beside);
+    }
+    ["/usr/bin/scribe", "/usr/local/bin/scribe"]
+        .iter()
+        .map(PathBuf::from)
+        .find(|p| p.is_file())
+}
+
+/// Writes an edited config to a new file of this user's (`0600`) for the elevated scribe.
+fn write_edit(text: &str) -> std::io::Result<PathBuf> {
+    use std::io::Write;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let path =
+        std::env::temp_dir().join(format!("scribe-config-{}-{nanos}.toml", std::process::id()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut f = options.open(&path)?;
+    f.write_all(text.as_bytes())?;
+    f.sync_all()?;
+    Ok(path)
+}
+
+/// Runs `action` through the elevated `scribe` and waits for it.
 pub async fn run(action: &Action, socket: &Path) -> Outcome {
-    let args = match cli_args(action, socket) {
-        Ok(args) => args,
-        Err(message) => {
-            return Outcome {
-                message,
-                effect: Effect::default(),
+    let failed = |message| Outcome {
+        message,
+        effect: Effect::default(),
+    };
+    let mut edit = None;
+    let args = match action {
+        Action::SaveConfig { text, fingerprint } => match write_edit(text) {
+            Ok(path) => {
+                let args = save_args(&path, fingerprint, socket);
+                edit = Some(path);
+                args
             }
-        }
+            Err(e) => {
+                return failed(Message::error(format!(
+                    "save config: cannot write the edit to a temporary file: {e}"
+                )))
+            }
+        },
+        _ => match cli_args(action, socket) {
+            Ok(args) => args,
+            Err(message) => return failed(message),
+        },
     };
     let Some(exe) = cli_path().filter(|p| p.is_file()) else {
-        return Outcome {
-            message: Message::error(format!(
-                "{}: {CLI} is not next to this program; use an elevated terminal",
-                action.name()
-            )),
-            effect: Effect::default(),
-        };
+        if let Some(path) = &edit {
+            let _ = std::fs::remove_file(path);
+        }
+        return failed(Message::error(format!(
+            "{}: {CLI} is not next to this program; use an elevated terminal",
+            action.name()
+        )));
     };
-    let line = command_line(&args);
-    let run = tokio::task::spawn_blocking(move || elevated(&exe, &line))
+    let run = tokio::task::spawn_blocking(move || elevated(&exe, &args))
         .await
         .unwrap_or(Run::NotStarted(-1));
+    if let Some(path) = &edit {
+        let _ = std::fs::remove_file(path);
+    }
     outcome(action, run)
 }
 
 #[cfg(windows)]
-fn elevated(exe: &Path, line: &str) -> Run {
+fn elevated(exe: &Path, args: &[String]) -> Run {
+    let line = command_line(args);
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::{CloseHandle, GetLastError};
     use windows_sys::Win32::System::Threading::{
@@ -219,7 +334,7 @@ fn elevated(exe: &Path, line: &str) -> Run {
     let wide = |s: &std::ffi::OsStr| s.encode_wide().chain(Some(0)).collect::<Vec<u16>>();
     let verb = wide("runas".as_ref());
     let file = wide(exe.as_os_str());
-    let params = wide(line.as_ref());
+    let params = wide(line.as_str().as_ref());
     // SAFETY: the strings outlive the call, the struct is zeroed and sized as the API asks.
     unsafe {
         let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
@@ -247,8 +362,53 @@ fn elevated(exe: &Path, line: &str) -> Run {
     }
 }
 
-#[cfg(not(windows))]
-fn elevated(_exe: &Path, _line: &str) -> Run {
-    // UAC is Windows only: access never says to elevate this way elsewhere.
-    Run::NotStarted(-1)
+/// Linux: `pkexec` (126: dismissed or not authorized, 127: authentication failed).
+#[cfg(all(unix, not(target_os = "macos")))]
+fn elevated(exe: &Path, args: &[String]) -> Run {
+    match std::process::Command::new("pkexec")
+        .arg(exe)
+        .args(args)
+        .status()
+    {
+        Ok(status) => match status.code() {
+            Some(126) => Run::NotStarted(CANCELLED),
+            Some(code) => Run::Exited(code as u32),
+            None => Run::NotStarted(-1),
+        },
+        Err(e) => Run::NotStarted(e.raw_os_error().unwrap_or(-1)),
+    }
+}
+
+/// macOS: `do shell script` with administrator privileges; the command line goes in as an
+/// argument, quoted for the shell, never pasted into the script.
+#[cfg(target_os = "macos")]
+fn elevated(exe: &Path, args: &[String]) -> Run {
+    let quote = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
+    let mut line = quote(&exe.display().to_string());
+    for a in args {
+        line.push(' ');
+        line.push_str(&quote(a));
+    }
+    let script = [
+        "on run argv",
+        "try",
+        "do shell script (item 1 of argv) with administrator privileges",
+        "return \"0\"",
+        "on error number n",
+        "return n as text",
+        "end try",
+        "end run",
+    ];
+    let mut cmd = std::process::Command::new("/usr/bin/osascript");
+    for l in script {
+        cmd.arg("-e").arg(l);
+    }
+    match cmd.arg(line).output() {
+        Ok(out) => match String::from_utf8_lossy(&out.stdout).trim().parse::<i64>() {
+            Ok(-128) => Run::NotStarted(CANCELLED),
+            Ok(code) if code >= 0 => Run::Exited(code as u32),
+            _ => Run::NotStarted(-1),
+        },
+        Err(e) => Run::NotStarted(e.raw_os_error().unwrap_or(-1)),
+    }
 }

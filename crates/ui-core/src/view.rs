@@ -622,6 +622,8 @@ pub struct Tab {
     pub key: String,
     pub label: String,
     pub active: bool,
+    /// A module that is off: listed dimmed, its page can turn it on.
+    pub off: bool,
     /// Where the desktop's navigation lists it (the TUI's tab row ignores it).
     pub section: Section,
 }
@@ -632,9 +634,9 @@ pub struct Tab {
 pub enum Section {
     /// Hosts, Alerts, Programs.
     Main,
-    /// One page per enabled module.
+    /// One page per module built in.
     Modules,
-    /// Keys and Settings.
+    /// Keys, Settings and Doctor.
     More,
 }
 
@@ -658,6 +660,7 @@ pub struct KeyItem {
 pub enum PageView {
     Keys(KeysPage),
     Overview(OverviewPage),
+    Doctor(crate::doctor::DoctorPage),
     Hosts(HostsPage),
     HostDetail(HostDetail),
     Alerts(AlertsPage),
@@ -1512,6 +1515,8 @@ pub struct ModulePage {
     pub details: Vec<(String, String)>,
     pub conditions: Vec<Condition>,
     pub hint: String,
+    /// What the module is for (its manifest).
+    pub description: String,
 }
 
 pub fn module_page(model: &Model, id: &str, now_ms: i64) -> ModulePage {
@@ -1529,6 +1534,7 @@ pub fn module_page(model: &Model, id: &str, now_ms: i64) -> ModulePage {
             details: vec![],
             conditions: vec![],
             hint: format!("module {id} is not built into this scribed"),
+            description: String::new(),
         };
     };
     let mut details = Vec::new();
@@ -1555,7 +1561,9 @@ pub fn module_page(model: &Model, id: &str, now_ms: i64) -> ModulePage {
                 since: age_ms(now_ms, c.since_ms),
             })
             .collect(),
+        description: m.description.clone(),
         hint: match m.id.as_str() {
+            _ if !m.enabled => "off: e or the switch turns it on (scribed restarts)",
             "url" => "scribe url list --host H · TLS hides URLs: only plaintext requests appear",
             "encdns" => "scribe encdns list [--resolver R] [--since 7d]",
             "heartbeat" => "none are sent while hibernating",
@@ -1609,6 +1617,112 @@ pub struct SettingsPage {
     /// Where the choice comes from: `config`, `scribed` (Settings, `scribe interfaces set`) or
     /// `auto`; empty when unknown.
     pub interfaces_source: String,
+    /// scribe.toml can be edited here: scribed gave its file (not built-in defaults, not older).
+    pub editable: bool,
+    /// What may be changed here and what only in the file with scribed stopped.
+    pub edit_note: String,
+    /// The editor while it is open.
+    pub editor: Option<ConfigEditor>,
+}
+
+/// Settings' config editor (ui-spec 2.7).
+#[derive(Debug, Clone, Serialize)]
+pub struct ConfigEditor {
+    /// The text so far (secrets as `<set>`).
+    pub text: String,
+    /// scribed's check of this text came back.
+    pub checked: bool,
+    /// Checked, and it may be saved.
+    pub ok: bool,
+    pub problems: Vec<ConfigProblem>,
+    /// Settings changed that only the file itself may change.
+    pub locked: Vec<String>,
+    /// The file changed since the edit was opened.
+    pub stale: bool,
+    /// What a save would do, in a line: what applies on reload and what restarts scribed.
+    pub summary: String,
+}
+
+/// A problem in the edited text; `line` from 1, 0 when it has no position.
+#[derive(Debug, Clone, Serialize)]
+pub struct ConfigProblem {
+    pub line: u32,
+    pub column: u32,
+    pub message: String,
+}
+
+impl ConfigEditor {
+    /// `unchanged`: the text is still the file's, so there is nothing to check or save.
+    pub fn build(text: &str, unchanged: bool, check: Option<&pb::ConfigCheck>) -> Self {
+        let Some(c) = check.filter(|_| !unchanged) else {
+            return Self {
+                text: text.to_owned(),
+                checked: false,
+                ok: false,
+                problems: vec![],
+                locked: vec![],
+                stale: false,
+                summary: if unchanged {
+                    "no changes yet"
+                } else {
+                    "checking…"
+                }
+                .into(),
+            };
+        };
+        let summary = if c.stale {
+            "scribe.toml changed since this edit was opened: cancel and edit again".to_owned()
+        } else if !c.problems.is_empty() {
+            format!(
+                "{} to fix before saving",
+                plural(c.problems.len(), "problem")
+            )
+        } else if !c.locked.is_empty() {
+            format!(
+                "only the file itself may change {} (with scribed stopped)",
+                c.locked.join(", ")
+            )
+        } else if c.applied.is_empty() && c.needs_restart.is_empty() {
+            "no change".to_owned()
+        } else {
+            let mut parts = Vec::new();
+            if !c.applied.is_empty() {
+                parts.push(format!("applies at once: {}", c.applied.join(", ")));
+            }
+            if !c.needs_restart.is_empty() {
+                parts.push(format!(
+                    "restarts scribed for: {}",
+                    c.needs_restart.join(", ")
+                ));
+            }
+            format!("ok — {}", parts.join("; "))
+        };
+        Self {
+            text: text.to_owned(),
+            checked: true,
+            ok: c.ok,
+            problems: c
+                .problems
+                .iter()
+                .map(|p| ConfigProblem {
+                    line: p.line,
+                    column: p.column,
+                    message: p.message.clone(),
+                })
+                .collect(),
+            locked: c.locked.clone(),
+            stale: c.stale,
+            summary,
+        }
+    }
+}
+
+fn plural(n: usize, what: &str) -> String {
+    if n == 1 {
+        format!("1 {what}")
+    } else {
+        format!("{n} {what}s")
+    }
 }
 
 /// A capture adapter on the Settings page.
@@ -1661,6 +1775,17 @@ pub fn settings_page(model: &Model, access: &Access, now_ms: i64) -> SettingsPag
             .as_ref()
             .map(|l| l.source.clone())
             .unwrap_or_default(),
+        editable: model
+            .config_file
+            .as_ref()
+            .is_some_and(|f| !f.path.is_empty())
+            && model.conn.is_connected(),
+        edit_note: model
+            .config_file
+            .as_ref()
+            .map(|f| f.note.clone())
+            .unwrap_or_default(),
+        editor: None,
     }
 }
 

@@ -80,9 +80,12 @@ export interface Summary {
 }
 
 export interface Tab {
+  /** `1` … `9`, `0`; empty for pages past the tenth. */
   key: string;
   label: string;
   active: boolean;
+  /** A module that is off: listed dimmed, its page can turn it on. */
+  off: boolean;
   section: Section;
 }
 
@@ -315,6 +318,8 @@ export interface ModulePage {
   details: [string, string][];
   conditions: Condition[];
   hint: string;
+  /** What the module is for (its manifest). */
+  description: string;
 }
 
 /** kperf's page (phase 16 step 6): the summary and sections beside their live view. */
@@ -336,6 +341,11 @@ export interface KperfPage {
   conditions: Condition[];
   captures: CaptureRow[];
   hint: string;
+  /** Built into this scribed (on or off). */
+  built: boolean;
+  /** On: in `[modules] enabled`. */
+  enabled: boolean;
+  description: string;
 }
 
 export interface KperfSection {
@@ -402,6 +412,45 @@ export interface SettingsPage {
   chosen: string[];
   /** config, scribed, auto, or empty when unknown. */
   interfaces_source: string;
+  /** scribe.toml can be edited here (scribed gave its file). */
+  editable: boolean;
+  /** What may be changed here and what only in the file with scribed stopped. */
+  edit_note: string;
+  /** The editor while it is open. */
+  editor: ConfigEditor | null;
+}
+
+/** Settings' config editor (ui-spec 2.7). */
+export interface ConfigEditor {
+  /** The text so far, secrets as `<set>`. */
+  text: string;
+  checked: boolean;
+  ok: boolean;
+  problems: ConfigProblem[];
+  locked: string[];
+  stale: boolean;
+  summary: string;
+}
+
+export interface ConfigProblem {
+  /** From 1; 0 when it has no position. */
+  line: number;
+  column: number;
+  message: string;
+}
+
+/** The Doctor page (ui-spec 2.8): what might be wrong and what to do. */
+export interface DoctorPage {
+  page: "doctor";
+  items: DoctorItem[];
+  problems: number;
+}
+
+export interface DoctorItem {
+  tone: "error" | "warn" | "info" | "ok";
+  title: string;
+  detail: string;
+  fix: string;
 }
 
 /** A capture adapter on the Settings page. */
@@ -416,6 +465,7 @@ export interface AdapterRow {
 export type PageView =
   | { page: "keys"; pages: [string, string][]; keys: [string, string][]; switches: SwitchRow[] }
   | OverviewPage
+  | DoctorPage
   | HostsPage
   | ({ page: "host_detail" } & HostDetail)
   | {
@@ -478,4 +528,16 @@ export interface Screen {
 export interface AppInfo {
   version: string;
   autostart: boolean | null;
+}
+
+/** What the pages can ask of the app besides keys and rows. */
+export interface Actions {
+  editConfig(): void;
+  configText(text: string): void;
+  cancelConfig(): void;
+  saveConfig(): void;
+  setModule(id: string, on: boolean): void;
+  clearSearch(): void;
+  clearProcess(): void;
+  openTab(index: number): void;
 }

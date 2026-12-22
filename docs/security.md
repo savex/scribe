@@ -9,7 +9,7 @@ wrong. This page explains who can do what, and how scribe protects itself and it
 |---|---|
 | root, Administrators | everything |
 | `scribe-admin` group | change the mode, edit known hosts, acknowledge alerts, reset, pause and wake scribed |
-| `scribe` group | read status, hosts, alerts and history; the changes above after an administrator's password (polkit on Linux, Authorization Services on macOS, from `scribe tui`) |
+| `scribe` group | read status, hosts, alerts, history and the config (secrets as `<set>`), and have scribed check a config edit; the changes above after an administrator's password (polkit on Linux, Authorization Services on macOS, from `scribe tui`) |
 | anyone else | nothing: they can't open scribed's socket or pipe |
 
 There are no passwords or tokens of scribe's own: the system tells scribed who is calling, and when a
@@ -50,6 +50,14 @@ are written in Rust, which rules out most memory bugs, and are tested with rando
 
 ## Files and secrets
 
+- scribed never writes its own config file. Editing it from the desktop app, or turning a module on
+  or off, runs the `scribe` command as an administrator (the system asks: UAC, the macOS
+  administrator prompt, pkexec): it checks the edit with scribed, refuses a file that changed
+  meanwhile, keeps the file's owner, permissions and comments, and keeps every secret the edit shows
+  as `<set>`. It refuses changes to the settings that decide where data goes and who may use
+  scribed (`data_dir`, `[daemon] user`, `[api]`, the state store, the spool folder, each sink's
+  connection, the log file, and secrets): those are changed only in the file itself, with scribed
+  stopped. The reload it asks for is audited like any other.
 - scribed refuses to start if its config or data folder can be changed by other users, and creates
   its files closed to everyone but itself and its group (umask `0027`: files `0640`, folders `0750`).
 - scribed and `scribe` refuse an API socket folder that other users can write to.

@@ -708,19 +708,8 @@ pub(crate) fn kperf_retention_warnings(config: &Config) -> Vec<String> {
         .collect()
 }
 
-/// Keys whose values are secrets or secret references (webhook `secret`, Postgres `credentials`
-/// and `client_key`), and names modules may use for theirs.
-pub const SECRET_KEYS: [&str; 6] = [
-    "secret",
-    "credentials",
-    "client_key",
-    "password",
-    "token",
-    "api_key",
-];
-
-/// What a redacted value shows.
-pub const REDACTED: &str = "<set>";
+use scribe_api::config_file::redact_url;
+pub use scribe_api::config_file::{REDACTED, SECRET_KEYS};
 
 /// Replaces secrets in `value`: non-empty values of [`SECRET_KEYS`], and the password of any
 /// `scheme://user:password@host` URL.
@@ -745,14 +734,4 @@ pub fn redact(value: &mut toml::Value) {
         }
         _ => {}
     }
-}
-
-/// `scheme://user:<set>@rest` for a URL carrying a password; `None` for anything else.
-fn redact_url(s: &str) -> Option<String> {
-    let (scheme, rest) = s.split_once("://")?;
-    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let (authority, tail) = rest.split_at(authority_end);
-    let (userinfo, host) = authority.rsplit_once('@')?;
-    let (user, password) = userinfo.split_once(':')?;
-    (!password.is_empty()).then(|| format!("{scheme}://{user}:{REDACTED}@{host}{tail}"))
 }

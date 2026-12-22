@@ -2,6 +2,13 @@
 #
 # Every value below is the built-in default: an empty file, or no file at all,
 # behaves exactly like this one. Uncomment / change only what you need.
+#
+# Editing: the desktop app (Settings > Config > Edit) and `scribe daemon config save`
+# change this file in place, keeping comments, and reload scribed. They refuse the
+# settings that decide where data goes and who may use scribed: data_dir,
+# [daemon] user, [api], [storage.state], the spool folder, each sink's kind, name,
+# path, URL and TLS files, the log file and output, and secrets. Change those here
+# with scribed stopped.
 # Config loading is implemented in phase 0; until then this file documents the format.
 #
 # Where scribed looks for this file (first match wins):

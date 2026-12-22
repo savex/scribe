@@ -3,16 +3,16 @@ Flows:  18,342 total, 2.4 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic hel
 Hosts:  5 total, 3 new, 2 plaintext, 1 unresolved, 1 alerts open, 1 acked
 Sensor: linux-ebpf ok  Mods: url
 Store:  state sqlite ok · local-history sqlite ok · central postgres degraded (spooling: 1,204 event
- 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 EncDNS·off  7 Beat·off  8 Kperf·off  9 Doctor
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  url  v1  ● running  ok
  ··································································································
- drops 0
+ drops 0 · on
+ Records the method, host and path of plaintext HTTP requests, so you can see what was fetched
+ without encryption (TLS hides URLs, so only unencrypted requests appear). Query values are
+ redacted by default.
 
  scribe url list --host H · TLS hides URLs: only plaintext requests appear
-
-
-
 
 
 

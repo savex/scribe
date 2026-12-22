@@ -1,9 +1,11 @@
 <script lang="ts">
-  // Settings (ui-spec 5): the config scribed runs with (read only, secrets as <set>), the
+  // Settings (ui-spec 5): the config scribed runs with (secrets as <set>), editable in place
+  // (ui-spec 2.7: scribed checks every change as it is typed, the elevated scribe saves it), the
   // controls (each one an administrator's call: the OS asks, scribed audits it), the mode as a
   // choice (the same countdown as Alt+L / Alt+C / Alt+A), the capture adapters, export, start at
-  // login and About. Resets ask for a second click first.
-  import type { AppInfo, SettingsPage } from "./types";
+  // login, the text size and About. Resets ask for a second click first.
+  import { SCALES, prefs, setScale } from "./prefs.svelte";
+  import type { Actions, AppInfo, SettingsPage } from "./types";
 
   interface Props {
     page: SettingsPage;
@@ -13,8 +15,29 @@
     oninterfaces?: (names: string[]) => void;
     onexport: () => void;
     onautostart: (on: boolean) => void;
+    actions: Actions;
   }
-  let { page, info, onkey, oncontrol, oninterfaces = () => {}, onexport, onautostart }: Props = $props();
+  let { page, info, onkey, oncontrol, oninterfaces = () => {}, onexport, onautostart, actions }: Props = $props();
+
+  // The editor's text: taken from the view model when the editor opens, then this textarea's
+  // own; scribed checks it once typing pauses.
+  let draft = $state("");
+  let wasEditing = false;
+  $effect(() => {
+    const editing = page.editor !== null;
+    if (editing && !wasEditing) draft = page.editor?.text ?? "";
+    wasEditing = editing;
+  });
+  let pause: ReturnType<typeof setTimeout> | undefined;
+  function typed(text: string) {
+    draft = text;
+    clearTimeout(pause);
+    pause = setTimeout(() => actions.configText(text), 400);
+  }
+  const where = (p: { line: number; column: number }) => (p.line > 0 ? `line ${p.line}, column ${p.column}: ` : "");
+  const summaryTone = $derived(
+    page.editor === null || !page.editor.checked ? "summary-wait" : page.editor.ok ? "summary-ok" : "summary-bad",
+  );
 
   let confirming = $state<string | null>(null);
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -136,14 +159,47 @@
           />
           Start at login, in the tray
         </label>
+        <div class="row">
+          <span id="size-label">Text size</span>
+          <span class="sizes" role="radiogroup" aria-labelledby="size-label">
+            {#each SCALES as size (size)}
+              <button type="button" role="radio" tabindex="-1" aria-checked={prefs.scale === size}
+                onmousedown={keep} onclick={() => setScale(size)}>{size}%</button>
+            {/each}
+          </span>
+        </div>
         <div class="row"><span>About</span><span>scribe desktop {info?.version ?? ""}</span></div>
       </div>
     </div>
     <div class="card config">
-      <h3>Config</h3>
-      {#if page.available}
+      <div class="head">
+        <h3>Config</h3>
+        {#if page.editor === null && page.editable}
+          <button type="button" tabindex="-1" onmousedown={keep} onclick={() => actions.editConfig()}>Edit</button>
+        {/if}
+      </div>
+      {#if page.editor}
+        <p class="c-mut mono">{page.path} · secrets show as &lt;set&gt; and keep their values</p>
+        <textarea class="toml" wrap="off" class:bad={page.editor.checked && !page.editor.ok} spellcheck="false" aria-label="scribe.toml"
+          value={draft} oninput={(e) => typed(e.currentTarget.value)}></textarea>
+        {#if page.editor.problems.length > 0}
+          <ul class="problems" aria-label="Problems">
+            {#each page.editor.problems as p, i (i)}
+              <li>{where(p)}{p.message}</li>
+            {/each}
+          </ul>
+        {/if}
+        <p class="note {summaryTone}" aria-live="polite">{page.editor.summary}</p>
+        <div class="buttons">
+          <button type="button" tabindex="-1" onmousedown={keep} disabled={!page.editor.ok || draft !== page.editor.text}
+            onclick={() => actions.saveConfig()}>Save…</button>
+          <button type="button" tabindex="-1" onmousedown={keep} onclick={() => actions.cancelConfig()}>Cancel</button>
+        </div>
+        <p class="note">Saving asks the OS for an administrator; scribed then reloads, or restarts when a change needs it. {page.edit_note}</p>
+      {:else if page.available}
         <p class="c-mut mono">{page.path} · loaded {page.loaded}</p>
         <pre class="toml">{page.toml}</pre>
+        {#if page.editable}<p class="note">{page.edit_note}</p>{/if}
       {:else}
         <p class="c-mut">This scribed doesn't report its config (older than the desktop app).</p>
       {/if}

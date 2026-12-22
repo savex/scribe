@@ -16,6 +16,18 @@ export const filter = (id: string) => invoke<Screen>("filter", { id });
 export const control = (name: string) => invoke<Screen>("control", { name });
 /** The Settings choice of capture adapters by name; empty: every connected one. */
 export const setInterfaces = (names: string[]) => invoke<Screen>("set_interfaces", { names });
+/** Settings' config editor: open, the text typed (scribed checks it), cancel, save (OS prompt). */
+export const editConfig = () => invoke<Screen>("edit_config");
+export const configText = (text: string) => invoke<Screen>("config_text", { text });
+export const cancelConfigEdit = () => invoke<Screen>("cancel_config_edit");
+export const saveConfig = () => invoke<Screen>("save_config");
+/** A module's on/off switch (the OS prompt; scribed restarts). */
+export const setModule = (id: string, on: boolean) => invoke<Screen>("set_module", { id, on });
+/** A click on the index-th page of the navigation (pages past the tenth have no number key). */
+export const openTab = (index: number) => invoke<Screen>("open_tab", { index });
+/** The × next to the host list's search and program filter. */
+export const clearSearch = () => invoke<Screen>("clear_search");
+export const clearProcess = () => invoke<Screen>("clear_process");
 export const appInfo = () => invoke<AppInfo>("app_info");
 export const setAutostart = (on: boolean) => invoke<AppInfo>("set_autostart", { on });
 /** The tray popover's Open scribe. */

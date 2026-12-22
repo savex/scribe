@@ -13,6 +13,7 @@ use scribe_core::{HumanDuration, Mode, VERSION};
 
 mod client;
 mod commands;
+mod config_edit;
 pub mod notify;
 pub mod output;
 #[cfg(feature = "tui")]
@@ -126,8 +127,11 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Modules built into scribed: id, version, enabled, state, health, drops
+    /// Modules built into scribed: id, version, enabled, state, health, drops; `enable` / `disable`
+    /// turn one on or off in scribe.toml and restart scribed (as root or Administrator)
     Modules {
+        #[command(subcommand)]
+        action: Option<ModulesAction>,
         /// Print JSON
         #[arg(long)]
         json: bool,
@@ -387,12 +391,54 @@ pub enum DaemonCommand {
     /// Resume processing
     #[command(alias = "wake")]
     Wakeup,
-    /// The configuration scribed runs with, secrets shown as <set>
+    /// The configuration scribed runs with, secrets shown as <set>; `file`, `check` and `save` work
+    /// on scribe.toml itself
     Config {
-        /// Print JSON (the TOML, where it was read from and when)
-        #[arg(long)]
+        #[command(subcommand)]
+        action: Option<ConfigAction>,
+        /// Print JSON (the TOML, where it was read from and when; with `file`, also its
+        /// fingerprint and what may be changed)
+        #[arg(long, global = true)]
         json: bool,
     },
+    /// Restart scribed through the service manager (as root or Administrator)
+    Restart,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum ConfigAction {
+    /// scribe.toml as it is on disk, secrets and secret references shown as <set>
+    File,
+    /// Check an edited scribe.toml with scribed's own checks; nothing is changed
+    Check {
+        /// The edited file (<set> keeps the saved secret)
+        file: PathBuf,
+        /// Fingerprint of the text it was made from (default: the file now)
+        #[arg(long, value_name = "SHA256")]
+        base: Option<String>,
+    },
+    /// Write an edited scribe.toml in place and reload scribed, or restart it when a change
+    /// needs that (as root or Administrator). Exit 3: the file changed since; 4: a problem;
+    /// 5: a setting only the file itself may change; 6: scribed refused it, the previous file is
+    /// back; 7: not allowed to write; 8: scribed didn't come back after the restart
+    Save {
+        /// The edited file (<set> keeps the saved secret)
+        file: PathBuf,
+        /// Fingerprint of the text it was made from, as `GetConfigFile` gave it
+        #[arg(long, value_name = "SHA256")]
+        base: String,
+        /// Restart scribed even if a reload would do
+        #[arg(long)]
+        restart: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum ModulesAction {
+    /// Add a module to [modules] enabled and restart scribed
+    Enable { id: String },
+    /// Take a module out of [modules] enabled and restart scribed
+    Disable { id: String },
 }
 
 fn parse_mode(s: &str) -> Result<Mode, String> {
@@ -473,7 +519,15 @@ impl Command {
                 ..
             } => format!("baseline rm {}", hosts.join(" ")),
             Command::Export { .. } => "export".into(),
-            Command::Modules { .. } => "modules".into(),
+            Command::Modules { action: None, .. } => "modules".into(),
+            Command::Modules {
+                action: Some(ModulesAction::Enable { id }),
+                ..
+            } => format!("modules enable {id}"),
+            Command::Modules {
+                action: Some(ModulesAction::Disable { id }),
+                ..
+            } => format!("modules disable {id}"),
             Command::Interfaces { action: None, .. } => "interfaces".into(),
             Command::Interfaces {
                 action: Some(InterfacesAction::Set { auto: true, .. }),
@@ -512,7 +566,20 @@ impl Command {
                     DaemonCommand::Reset { .. } => "reset",
                     DaemonCommand::Hibernate { .. } => "hibernate",
                     DaemonCommand::Wakeup => "wakeup",
-                    DaemonCommand::Config { .. } => "config",
+                    DaemonCommand::Restart => "restart",
+                    DaemonCommand::Config { action: None, .. } => "config",
+                    DaemonCommand::Config {
+                        action: Some(ConfigAction::File),
+                        ..
+                    } => "config file",
+                    DaemonCommand::Config {
+                        action: Some(ConfigAction::Check { .. }),
+                        ..
+                    } => "config check",
+                    DaemonCommand::Config {
+                        action: Some(ConfigAction::Save { .. }),
+                        ..
+                    } => "config save",
                 }
             ),
             Command::Audit {

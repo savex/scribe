@@ -50,7 +50,13 @@ pub struct HeartbeatModule {
 
 impl Default for HeartbeatModule {
     fn default() -> Self {
-        let mut manifest = Manifest::new(ID, 1, "numbered heartbeats for a central sink");
+        let mut manifest = Manifest::new(
+            ID,
+            1,
+            "Writes a numbered heartbeat to the event sinks at a fixed interval, so a central \
+             database can tell a computer that is quiet from one that stopped reporting or was \
+             tampered with.",
+        );
         manifest.records.push(RecordKind {
             name: BEAT,
             schema: 1,

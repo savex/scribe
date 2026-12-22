@@ -30,7 +30,7 @@ scribe-ui-desktop fixture` and checked by the same test; never edit them by hand
 ## Mock API scenarios
 
 Each JSON file sets the mock's responses. The API sections (`status`, `hosts`, `alerts`, `baseline`,
-`processes` (a `ProcessPage`; without it the mock adds up the hosts each program reached), `config` (a
+`processes` (a `ProcessPage`; without it the mock adds up the hosts each program reached), `config_file` (a `ConfigFile`: the redacted file the Settings editor opens; `CheckConfig` checks edits against it without scribed), `config` (a
 `ConfigReply`), an alert `template`, a `status_override`, `live` (`LiveFrame` lists by `<module>` or
 `<module>/<view>`, what `WatchModule` streams), `metrics` (`MetricPoint` lists by metric, what `QueryMetrics`
 returns), `captures` (a `CaptureList`) and `capture_series`) are the messages of `proto/scribe/v1/api.proto` as JSON: same field

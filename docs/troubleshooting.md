@@ -12,6 +12,9 @@ scribe daemon health
 
 Each warning they show is explained in [Status and health](status-and-health.md).
 
+In the desktop app and `scribe tui`, the **Doctor** page (last in the list) gathers what may be
+wrong and what to do, also when scribed can't be reached.
+
 ## Where the logs are
 
 | System | Log |

@@ -3,7 +3,7 @@
 //! or real traffic. Feature `mock-api`.
 //!
 //! A scenario holds the messages the read calls return (`status`, `hosts`, `alerts`,
-//! `baseline`, `processes`, `config`, `metrics`, `captures`), may `extends` another file and
+//! `baseline`, `processes`, `config`, `config_file`, `metrics`, `captures`), may `extends` another file and
 //! `generate` many hosts. `live` holds the frames `WatchModule` streams, by `<module>` or
 //! `<module>/<view>` (one view asked: its frames, else the module's), all sent at once before
 //! the stream ends (a UI follows the view again at its next refresh); `step` moves their values.
@@ -39,6 +39,10 @@ pub struct Scenario {
     pub processes: Option<Vec<pb::Process>>,
     /// `GetConfig`'s reply.
     pub config: pb::ConfigReply,
+    /// `GetConfigFile`'s reply (`config_file` in the file). `CheckConfig` checks an edit against
+    /// it: TOML syntax, locked settings, the fingerprint; changed sections apply, a changed
+    /// module list needs a restart.
+    pub config_file: pb::ConfigFile,
     /// `ListHostHours`' buckets per host (`host_hours` in the file: a list of `HostHours`).
     pub host_hours: Vec<pb::HostHours>,
     /// The scenario expects connections to be refused (`daemon-down`).
@@ -233,6 +237,7 @@ impl Scenario {
             baseline: section(&doc, "baseline")?,
             processes,
             config: section(&doc, "config")?,
+            config_file: section(&doc, "config_file")?,
             host_hours: section(&doc, "host_hours")?,
             refuses_connections: doc.get("connect").is_some(),
             metrics: keyed::<pb::MetricPoint>(&doc, "metrics")?,
@@ -395,6 +400,17 @@ impl Scribe for MockApi {
 
     async fn get_config(&self, _: Request<pb::GetConfigRequest>) -> Reply<pb::ConfigReply> {
         Ok(Response::new(self.with(|s| s.config.clone())))
+    }
+
+    async fn get_config_file(&self, _: Request<pb::GetConfigFileRequest>) -> Reply<pb::ConfigFile> {
+        Ok(Response::new(self.with(|s| s.config_file.clone())))
+    }
+
+    async fn check_config(&self, r: Request<pb::CheckConfigRequest>) -> Reply<pb::ConfigCheck> {
+        let r = r.into_inner();
+        let file = self.with(|s| s.config_file.clone());
+        let check = scribe_api::config_file::offline_check(&file, &r.toml, &r.fingerprint);
+        Ok(Response::new(check))
     }
 
     async fn list_host_hours(&self, r: Request<pb::ListHostHoursRequest>) -> Reply<pb::HostHours> {

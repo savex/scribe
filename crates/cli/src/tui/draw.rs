@@ -7,6 +7,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
+use scribe_ui_core::doctor::{DoctorPage, Tone as DoctorTone};
 use scribe_ui_core::format::{self, Severity};
 use scribe_ui_core::kperf::KperfPage;
 use scribe_ui_core::settings::ColumnSet;
@@ -209,11 +210,31 @@ pub fn draw(frame: &mut Frame, screen: &Screen, look: Look) -> Areas {
     if y < area.y + h - bottom {
         let mut spans = Vec::new();
         let mut x = area.x;
+        // The host list's program filter and search show on its tab (Esc clears them).
+        let host_filter = match &screen.page {
+            PageView::Hosts(p) => match (&p.process, &p.search) {
+                (Some(path), _) => Some(format!("program {} (Esc)", format::program_name(path))),
+                (None, Some(text)) => Some(format!("“{text}” (Esc)")),
+                _ => None,
+            },
+            _ => None,
+        };
         for tab in &screen.tabs {
-            let text = format!(" {} {} ", tab.key, tab.label);
+            let label = match (&host_filter, tab.active) {
+                (Some(filter), true) => format!("{}: {filter}", tab.label),
+                _ if tab.off => format!("{}·off", tab.label),
+                _ => tab.label.clone(),
+            };
+            let text = if tab.key.is_empty() {
+                format!(" {label} ")
+            } else {
+                format!(" {} {label} ", tab.key)
+            };
             let width = text.chars().count() as u16;
             let style = if tab.active {
                 look.selected().add_modifier(Modifier::BOLD)
+            } else if tab.off {
+                look.dim()
             } else {
                 Style::default()
             };
@@ -553,6 +574,7 @@ fn draw_page(frame: &mut Frame, page: &PageView, body: Rect, look: Look, areas: 
         PageView::Kperf(p) => kperf_page(p, look, width, height, body.y, areas),
         PageView::Settings(p) => settings_page(p, look),
         PageView::Overview(p) => overview_page(p, look),
+        PageView::Doctor(p) => doctor_page(p, look, width),
     };
     frame.render_widget(Paragraph::new(lines), body);
 }
@@ -1423,6 +1445,9 @@ fn kperf_page(
     ])];
     if !p.found {
         lines.push(Line::default());
+        for line in wrap(&p.description, width.saturating_sub(2)) {
+            lines.push(Line::from(look.span(format!(" {line}"), Style::default())));
+        }
         lines.push(Line::from(look.span(
             format!(" {}", format::truncate(&p.hint, width.saturating_sub(2))),
             look.dim(),
@@ -1645,12 +1670,15 @@ fn module_page(p: &ModulePage, look: Look, width: usize) -> Vec<Line<'static>> {
     if !p.over_budget.is_empty() && p.over_budget != "0" {
         facts.push(format!("over budget {}", p.over_budget));
     }
-    if !p.enabled {
-        facts.push("not enabled".into());
-    }
+    facts.push(if p.enabled { "on" } else { "off" }.into());
     lines.push(Line::from(
         look.span(format!(" {}", facts.join(" · ")), Style::default()),
     ));
+    if !p.description.is_empty() {
+        for line in wrap(&p.description, width.saturating_sub(2)) {
+            lines.push(Line::from(look.span(format!(" {line}"), look.dim())));
+        }
+    }
     if !p.details.is_empty() {
         lines.push(Line::default());
         let key_w = p
@@ -1711,6 +1739,60 @@ fn overview_page(p: &OverviewPage, look: Look) -> Vec<Line<'static>> {
     );
     if let Some(text) = &p.first_launch {
         lines.push(Line::from(look.span(format!(" {text}"), look.dim())));
+    }
+    lines
+}
+
+/// `text` in lines of at most `width` characters, broken at spaces.
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let width = width.max(20);
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    for word in text.split_whitespace() {
+        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > width {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    lines
+}
+
+/// Doctor: each finding with what to do, errors first.
+fn doctor_page(p: &DoctorPage, look: Look, width: usize) -> Vec<Line<'static>> {
+    let mut lines = vec![Line::from(vec![
+        look.span(" Doctor", look.bold()),
+        if p.problems > 0 {
+            look.span(format!("  {} to look at", p.problems), look.error())
+        } else {
+            look.span("  all good", look.ok())
+        },
+    ])];
+    for item in &p.items {
+        lines.push(Line::default());
+        let (tag, style) = match item.tone {
+            DoctorTone::Error => ("✗", look.error().add_modifier(Modifier::BOLD)),
+            DoctorTone::Warn => ("!", look.warn()),
+            DoctorTone::Info => ("i", look.accent()),
+            DoctorTone::Ok => ("✓", look.ok()),
+        };
+        lines.push(Line::from(vec![
+            look.span(format!(" {tag} "), style),
+            look.span(item.title.clone(), look.bold()),
+        ]));
+        for line in wrap(&item.detail, width.saturating_sub(4)) {
+            lines.push(Line::from(look.span(format!("   {line}"), look.dim())));
+        }
+        for line in wrap(&item.fix, width.saturating_sub(4)) {
+            lines.push(Line::from(
+                look.span(format!("   {line}"), Style::default()),
+            ));
+        }
     }
     lines
 }

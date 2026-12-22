@@ -28,7 +28,10 @@ get fewer columns and rows rather than a broken layout.
 
 - **Summary** (top five lines): scribed's state and mode, flows per second, hosts (new, plaintext,
   unresolved, alerts), the sensor and modules, the storage backends.
-- **Tabs**: the pages; press their number or click them.
+- **Tabs**: the pages; press their number or click them. Every module built in has a page; the ones
+  that are off are marked `·off`. On Hosts, the tab also shows the active search or the program the
+  list is filtered by (Esc clears it). The last tab, **Doctor**, says why scribe might not be
+  working and what to do, also when scribed can't be reached.
 - **Page**: the list for that page. Enter opens a host's details (programs, a chart of its
   connections, the URL requests the `url` module saw) or a program's hosts.
 - **Status bar**: what just happened (a switch counting down, an error, a warning from scribed) and
@@ -52,6 +55,7 @@ Page 1 (`?` or F1) lists every key, and the switches with their values.
 | `<` `>`, `r` | sort by the column before / after, reverse the order |
 | `F` | keep the cursor on the selected row while the order changes |
 | `→` / `←` | open / close a program's hosts in place (Programs) |
+| `e` | on a module's page: the command that turns it on or off (`sudo scribe modules enable\|disable <id>`; it restarts scribed) |
 | `q` | quit |
 
 **Switches** change a setting after a 3-second countdown in the status bar: press the key again for
@@ -85,6 +89,9 @@ checked by scribed itself:
   Services on macOS (needs a desktop session, so not over SSH);
 - on Windows, a UAC prompt runs the matching `scribe` command elevated (an action with no `scribe`
   command says to use an elevated terminal).
+
+The terminal UI shows the config (secrets as `<set>`) but doesn't edit it; use the desktop app or
+`scribe daemon config save` (see [Editing the file](configuration.md#editing-the-file)).
 
 Every change is written to scribed's audit log with who made it and how it was allowed. See
 [Who may call what](api.md#who-may-call-what).

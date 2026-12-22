@@ -3,7 +3,7 @@ Flows:  18,342 total, 2.4 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0
 Hosts:  5 total, 3 new, 2 plaintext, 1 unresolved, 1 alerts open, 1 acke
 Sensor: linux-ebpf ok  Mods: url
 Store:  state sqlite ok · local-history sqlite ok · central postgres deg
- 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 EncDNS·off  7 Beat·off
 ────────────────────────────────────────────────────────────────────────
  host                                   conns     sent  last▼ security
  api.example.com                        1,532     7.0M  0s    tls

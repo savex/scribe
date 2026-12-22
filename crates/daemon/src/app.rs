@@ -366,6 +366,11 @@ pub enum Command {
         reply: tokio::sync::oneshot::Sender<Box<Snapshot>>,
     },
     /// The running config for `GetConfig`: redacted TOML, where it came from, when it was loaded.
+    /// A copy of the running settings (`GetConfigFile`, `CheckConfig` do their file work off
+    /// the loop).
+    Settings {
+        reply: tokio::sync::oneshot::Sender<Box<config::Settings>>,
+    },
     Config {
         reply: tokio::sync::oneshot::Sender<ConfigView>,
     },
@@ -931,9 +936,13 @@ pub async fn serve_full(
             None
         }
     };
-    let modules_built: Vec<(&'static str, u32)> = modules::builtin()
+    let modules_built: Vec<(&'static str, u32, &'static str)> = modules::builtin()
         .iter()
-        .map(|m| (m.id, (m.make)().manifest().version))
+        .map(|m| {
+            let module = (m.make)();
+            let manifest = module.manifest();
+            (m.id, manifest.version, manifest.description)
+        })
         .collect();
     let mut config_loaded = clock.now();
     let mut rates = Rates::default();
@@ -1008,6 +1017,10 @@ pub async fn serve_full(
                             sealed_seq: writer.chain.seq(),
                         };
                         let _ = reply.send(Box::new(snapshot));
+                        continue;
+                    }
+                    Command::Settings { reply } => {
+                        let _ = reply.send(Box::new(running.clone()));
                         continue;
                     }
                     Command::Config { reply } => {

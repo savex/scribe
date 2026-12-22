@@ -36,6 +36,15 @@ service Scribe {
   // app's Settings page, `scribe daemon config`). A read call.
   rpc GetConfig(GetConfigRequest) returns (ConfigReply);
 
+  // scribe.toml as it is on disk, every secret and secret reference shown as `<set>` (the editor
+  // in the desktop app's Settings, `scribe daemon config file`). A read call; text and path are
+  // empty when scribed runs with built-in defaults.
+  rpc GetConfigFile(GetConfigFileRequest) returns (ConfigFile);
+  // Checks an edited scribe.toml with scribed's own config checks and changes nothing: problems,
+  // what a reload would apply, what needs a restart, and settings a client may not change. A read
+  // call; scribed can't write its config, the elevated `scribe daemon config save` does.
+  rpc CheckConfig(CheckConfigRequest) returns (ConfigCheck);
+
   rpc ListModules(ListModulesRequest) returns (ModuleList);
   rpc GetModule(GetModuleRequest) returns (Module);
 
@@ -382,6 +391,46 @@ message ConfigReply {
   int64 loaded_ms = 3;
 }
 
+message GetConfigFileRequest {}
+
+message ConfigFile {
+  // The file's text, secrets, secret references and URL passwords as `<set>`.
+  string toml = 1;
+  string path = 2;
+  // SHA-256 of the file's bytes (hex): `CheckConfig` and the save refuse an edit of an older text.
+  string fingerprint = 3;
+  // What may be changed from a client and what only in the file with scribed stopped.
+  string note = 4;
+}
+
+message CheckConfigRequest {
+  // The edited text; `<set>` keeps the file's value.
+  string toml = 1;
+  // ConfigFile.fingerprint of the text it was made from.
+  string fingerprint = 2;
+}
+
+message ConfigCheck {
+  // No problems, no locked settings changed, and the file hasn't changed since.
+  bool ok = 1;
+  repeated ConfigProblem problems = 2;
+  // Config keys a reload would apply, and those that need a restart (as `scribe daemon reset
+  // --config` reports them).
+  repeated string applied = 3;
+  repeated string needs_restart = 4;
+  // Settings changed that only the file itself may change (key paths, e.g. `api.socket`).
+  repeated string locked = 5;
+  // The file changed since the edit was opened: open it again.
+  bool stale = 6;
+}
+
+message ConfigProblem {
+  // From 1; 0 when the problem has no position.
+  uint32 line = 1;
+  uint32 column = 2;
+  string message = 3;
+}
+
 // ----------------------------------------------------------------------------------------- modules
 
 message ListModulesRequest {}
@@ -408,6 +457,8 @@ message Module {
   string details_json = 8;
   // Conditions the module measured on the computer (kperf health checks), raised now.
   repeated ModuleCondition conditions = 9;
+  // What the module is for, from its manifest.
+  string description = 10;
 }
 
 message ModuleCondition {

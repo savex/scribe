@@ -1,9 +1,10 @@
 <script lang="ts">
   // A module's page (url, encdns, heartbeat): its state, health and the details it reports, as
   // the TUI shows them; the module's own lists come with phase 16 step 6.
-  import type { ModulePage } from "./types";
+  import ModuleSwitch from "./ModuleSwitch.svelte";
+  import type { Actions, ModulePage } from "./types";
 
-  let { page }: { page: ModulePage } = $props();
+  let { page, actions }: { page: ModulePage; actions: Actions } = $props();
 </script>
 
 <section class="page" aria-label="Module {page.id}">
@@ -15,6 +16,8 @@
   {#if !page.found}
     <p class="empty">{page.hint}</p>
   {:else}
+    {#if page.description}<p class="about">{page.description}</p>{/if}
+    <ModuleSwitch id={page.id} enabled={page.enabled} {actions} />
     <div class="card">
       <div class="row"><span>Health</span><span class:c-err={page.failed}>{page.health}</span></div>
       <div class="row"><span>Over its time budget</span><span>{page.over_budget}</span></div>

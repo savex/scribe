@@ -27,7 +27,7 @@ tui = ["dep:ratatui", "dep:crossterm", "dep:scribe-ui-core", "dep:toml"]
 
 [dependencies]
 scribe-core.workspace = true
-scribe-api = { workspace = true, features = ["client"] }
+scribe-api = { workspace = true, features = ["client", "config-file"] }
 clap.workspace = true
 tokio = { workspace = true, features = ["rt", "time", "signal", "macros"] }
 tokio-stream.workspace = true
@@ -42,6 +42,10 @@ scribe-ui-core = { workspace = true, optional = true }
 ratatui = { workspace = true, optional = true }
 crossterm = { workspace = true, optional = true }
 toml = { workspace = true, optional = true }
+
+[target.'cfg(windows)'.dependencies]
+# `ReplaceFileW`: a saved scribe.toml keeps the file's permissions (`scribe daemon config save`).
+windows-sys = { workspace = true, features = ["Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 scribe-test-support = { workspace = true, features = ["mock-api"] }

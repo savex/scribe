@@ -11,6 +11,28 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Desktop app: edit `scribe.toml` in place from *Settings > Config* (Edit). scribed checks the text
+  as you type (syntax, scribed's own checks, which settings apply at once and which restart it) and
+  shows problems at their line; Save asks the OS for an administrator (UAC, the macOS admin prompt,
+  pkexec) and the elevated `scribe daemon config save` writes the file (comments, owner and
+  permissions kept; refused if the file changed meanwhile), reloads scribed, and restarts it when a
+  change needs it. Secrets stay `<set>` and keep their values. The settings that decide where data
+  goes and who may call scribed are changed only in the file itself with scribed stopped; the page
+  says which. API: `GetConfigFile`, `CheckConfig` (read calls, additive in API version 1).
+- Modules can be turned on and off from their page (a switch; the desktop asks for an
+  administrator and restarts scribed) or with `scribe modules enable|disable <id>`. Every module
+  built in is listed, the ones that are off dimmed, and each page says what the module is for
+  (`Module.description`, from its manifest; the descriptions are now full sentences).
+- Doctor page (desktop sidebar and terminal UI): why scribe might not be working and what to do,
+  also when scribed can't be reached: not running, socket refused (not in the `scribe` group, or not
+  signed in again), a different version, Npcap missing (Windows), no adapter captured or connected,
+  no traffic, sinks and state store, modules off, failed or unhealthy, active warnings.
+- `scribe daemon config [file | check FILE | save FILE]` and `scribe daemon restart`.
+- Desktop app: text size in *Settings* (90–150 %, kept across restarts); the host details beside
+  the list widen by dragging their left edge or expand over most of the page (kept across
+  restarts); a program's trend opens under its row from the icon next to it; the active search and
+  a program filter (Hosts opened from Programs) show by the Hosts title, each with a close icon.
+  The terminal UI shows the program filter or search on the Hosts tab.
 - Capture on several network adapters: `[sensor] interfaces` (a list; empty = every adapter that
   is up, connected and has a real address, Linux `any`), one capture per adapter. `scribe
   interfaces` lists them (captured, connected, addresses), `scribe interfaces set <name>…` /
@@ -88,6 +110,14 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- Desktop Overview: the figures and the latest three alerts on the left and the daemon card on the
+  right of one row of the same height; connections per hour and the busiest hosts (now up to 25)
+  across the page, the busiest down to the bottom of the window.
+- UI mockups (`workfiles/ui_mockup/`) and their shots in `docs/images/`: the new Overview rows, Doctor,
+  module descriptions and switches (an off module dimmed), the text size and the in-place config
+  editor, the search chip with its close icon; the terminal mockup's `·off` tab and Doctor page.
+- The key line lists only the pages in use (modules that are off and Doctor stay in the tabs);
+  pages past the tenth have no number key and are opened by a click.
 - Packet capture with automatic choice no longer takes the first adapter that is up: on Windows,
   Npcap lists disconnected Bluetooth and Wi-Fi Direct adapters first, so scribed recorded nothing;
   adapters reported disconnected or with only a self-assigned address are passed over, and every
@@ -140,6 +170,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 
 ### Fixed
+- A reload with a changed `[modules] enabled` list said the modules were applied but neither
+  started nor stopped any: it now says scribed must restart (`modules.enabled`) and keeps the
+  running list until it does.
 - Desktop app: at the smallest window (900 × 600) the Hosts table ran past the right edge and cut off
   the Flags column's second badge; the host name column now takes the width the other columns leave
   and shrinks with an ellipsis.

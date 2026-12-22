@@ -218,7 +218,9 @@ impl Default for EncdnsModule {
         let mut manifest = Manifest::new(
             ID,
             1,
-            "Encrypted DNS detector: DNS over TLS, QUIC and HTTPS resolvers",
+            "Spots programs that look up names over encrypted DNS (DNS over TLS, QUIC or HTTPS) \
+             with known resolvers: they bypass the system's resolver, so the names they look up \
+             stay hidden.",
         );
         manifest.records.push(RecordKind {
             name: USE,

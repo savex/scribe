@@ -361,7 +361,7 @@ fn conditions_show_in_status_health_and_the_module() {
         flows_per_s: 0.0,
         events_per_s: 0.0,
         module_drops: BTreeMap::new(),
-        modules_built: vec![("ticks", 1)],
+        modules_built: vec![("ticks", 1, "counts ticks")],
         sealed_seq: 0,
     };
     let view = StorageView {

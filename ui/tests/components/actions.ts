@@ -1,0 +1,17 @@
+// Mocked page actions (Settings' editor, module switches, the filter chips, the navigation),
+// for the component tests.
+import { vi } from "vitest";
+import type { Actions } from "../../src/lib/types";
+
+export function mockActions() {
+  return {
+    editConfig: vi.fn(),
+    configText: vi.fn(),
+    cancelConfig: vi.fn(),
+    saveConfig: vi.fn(),
+    setModule: vi.fn(),
+    clearSearch: vi.fn(),
+    clearProcess: vi.fn(),
+    openTab: vi.fn(),
+  } satisfies Actions;
+}

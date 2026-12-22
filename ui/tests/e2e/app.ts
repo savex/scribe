@@ -38,6 +38,8 @@ export async function open(page: Page, start: string, steps: Step[] = [], path =
       const pending = [...steps];
       const arg = (args: Record<string, unknown> | undefined) => {
         if (!args) return "";
+        // `set_module:encdns true`; the config editor's text is left out (`config_text:`).
+        if (args.id !== undefined) return `${String(args.id)} ${String(args.on)}`;
         const v = args.name ?? args.index ?? args.value ?? args.rows ?? args.on;
         return v === undefined ? "" : String(v);
       };

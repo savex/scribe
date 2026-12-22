@@ -94,42 +94,77 @@
       "key": "1",
       "label": "Keys",
       "active": false,
+      "off": false,
       "section": "more"
     },
     {
       "key": "2",
       "label": "Overview",
       "active": false,
+      "off": false,
       "section": "main"
     },
     {
       "key": "3",
       "label": "Hosts",
       "active": true,
+      "off": false,
       "section": "main"
     },
     {
       "key": "4",
       "label": "Alerts",
       "active": false,
+      "off": false,
       "section": "main"
     },
     {
       "key": "5",
       "label": "Programs",
       "active": false,
+      "off": false,
       "section": "main"
     },
     {
       "key": "6",
       "label": "Url",
       "active": false,
+      "off": false,
       "section": "modules"
     },
     {
       "key": "7",
+      "label": "EncDNS",
+      "active": false,
+      "off": true,
+      "section": "modules"
+    },
+    {
+      "key": "8",
+      "label": "Beat",
+      "active": false,
+      "off": true,
+      "section": "modules"
+    },
+    {
+      "key": "9",
+      "label": "Kperf",
+      "active": false,
+      "off": true,
+      "section": "modules"
+    },
+    {
+      "key": "0",
       "label": "Settings",
       "active": false,
+      "off": false,
+      "section": "more"
+    },
+    {
+      "key": "",
+      "label": "Doctor",
+      "active": false,
+      "off": false,
       "section": "more"
     }
   ],
@@ -417,7 +452,7 @@
         "active": false
       },
       {
-        "key": "7",
+        "key": "0",
         "label": "Settings",
         "active": false
       },

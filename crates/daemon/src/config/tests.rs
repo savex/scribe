@@ -1035,6 +1035,120 @@ mod functional {
     }
 
     #[test]
+    fn a_changed_module_list_needs_a_restart_and_keeps_the_running_one() {
+        use crate::config::reload::plan;
+        let running = resolve_text("[modules]\nenabled = [\"url\"]\n");
+        let new = resolve_text("[modules]\nenabled = [\"url\", \"kperf\"]\n");
+        let p = plan(&running, new);
+        assert_eq!(p.needs_restart, ["modules.enabled"]);
+        assert!(!p.applied.contains(&"modules"), "{:?}", p.applied);
+        assert_eq!(p.settings.config.modules.enabled.get_ref(), &["url"]);
+        // A module's own settings still apply at once.
+        let settings =
+            resolve_text("[modules]\nenabled = [\"url\"]\n[modules.url]\nquery = \"strip\"\n");
+        let p = plan(&running, settings);
+        assert_eq!(p.applied, ["modules"]);
+        assert!(p.needs_restart.is_empty());
+    }
+
+    // ─── Editing from a client (ui-spec 2.7) ────────────────────────────────────
+
+    fn defaults_settings() -> Settings {
+        let mut s = resolve_text("");
+        s.source = Source::BuiltIn;
+        s
+    }
+
+    /// A file in a temp dir and scribed's settings loaded from it.
+    fn edited_file(text: &str) -> (impl Sized, PathBuf, Settings) {
+        let dir = scribe_test_support::tempdir().unwrap();
+        let path = dir.path().join("scribe.toml");
+        let text = text.replace("DATA", &dir.path().display().to_string().replace('\\', "/"));
+        std::fs::write(&path, text).unwrap();
+        let running =
+            crate::config::load_settings(Some(&path), None).unwrap_or_else(|e| panic!("{e}"));
+        (dir, path, running)
+    }
+
+    const EDITED: &str = "# mine\nmode = \"caution\" # the mode\ndata_dir = \"DATA\"\n\n[[alerts.webhooks]]\nname = \"ops\"\nurl = \"https://hooks.example.com/scribe\"\nsecret = \"keychain:scribe/ops\"\n";
+
+    #[test]
+    fn the_file_view_is_redacted_with_comments_and_a_fingerprint() {
+        let (_dir, path, running) = edited_file(EDITED);
+        let view = crate::config::edit::file_view(&running).unwrap();
+        assert!(view.text.contains("# the mode"));
+        assert!(!view.text.contains("keychain:scribe/ops"), "{}", view.text);
+        assert!(view.text.contains("secret = \"<set>\""));
+        assert_eq!(view.path, path.display().to_string());
+        assert_eq!(
+            view.fingerprint,
+            scribe_api::config_file::fingerprint(&std::fs::read(&path).unwrap())
+        );
+        let mut defaults = resolve_text("");
+        defaults.source = Source::BuiltIn;
+        let none = crate::config::edit::file_view(&defaults).unwrap();
+        assert!(none.path.is_empty(), "built-in defaults: nothing to edit");
+    }
+
+    #[test]
+    fn check_says_what_a_save_would_do_and_never_quotes_a_secret() {
+        use crate::config::edit::{check, file_view};
+        let (_dir, _path, running) = edited_file(EDITED);
+        let view = file_view(&running).unwrap();
+        let fp = &view.fingerprint;
+        let mode = check(&running, &view.text.replace("\"caution\"", "\"alert\""), fp).unwrap();
+        assert!(mode.ok(), "{mode:?}");
+        assert_eq!(mode.applied, ["mode"]);
+        let modules = check(
+            &running,
+            &format!("{}\n[modules]\nenabled = [\"url\"]\n", view.text),
+            fp,
+        )
+        .unwrap();
+        assert!(modules.ok(), "{modules:?}");
+        assert_eq!(modules.needs_restart, ["modules.enabled"]);
+        let bad = check(&running, &view.text.replace("\"caution\"", "\"panic\""), fp).unwrap();
+        assert!(!bad.ok() && bad.problems[0].line == 2, "{bad:?}");
+        let locked = check(
+            &running,
+            &view.text.replace(
+                "https://hooks.example.com/scribe\"\nsecret = \"<set>\"",
+                "https://hooks.example.com/scribe\"\nsecret = \"keychain:scribe/other\"",
+            ),
+            fp,
+        )
+        .unwrap();
+        assert_eq!(locked.locked, ["alerts.webhooks.[ops].secret"]);
+        assert!(!locked.ok());
+        let stale = check(&running, &view.text, "0000").unwrap();
+        assert!(stale.stale && !stale.ok());
+        for c in [&mode, &modules, &bad, &locked, &stale] {
+            assert!(c.problems.iter().all(|p| !p.message.contains("keychain:")));
+        }
+        assert!(
+            check(&defaults_settings(), "", "").is_err(),
+            "no file to check against"
+        );
+        // A malformed secret typed in is reported without its value.
+        let typed = check(
+            &running,
+            &view
+                .text
+                .replace("secret = \"<set>\"", "secret = \"hunter2-typed\""),
+            fp,
+        )
+        .unwrap();
+        assert!(!typed.ok());
+        assert!(
+            typed
+                .problems
+                .iter()
+                .all(|p| !p.message.contains("hunter2-typed")),
+            "{typed:?}"
+        );
+    }
+
+    #[test]
     fn alerts_section_defaults_and_checks() {
         let s = resolve_text("");
         assert!(s.config.alerts.log);

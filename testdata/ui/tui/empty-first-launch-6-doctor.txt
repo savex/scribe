@@ -1,0 +1,30 @@
+scribe 0.1.0 - 09:00:00 up 1d 0:00, ● running, mode learn (6d left), profile —, refresh 2s
+Flows:  0 total, 0.0 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic held
+Hosts:  0 total, 0 new, 0 plaintext, 0 unresolved, 0 alerts open, 0 acked
+Sensor: pcap ok  Mods: url
+Store:  state sqlite ok
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 Doctor
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ nothing recorded yet: scribed is learning which hosts are normal
+ Doctor  1 to look at
+
+ ! No connections recorded since scribed started
+   up 1d 0:00 with no flows.
+   Check Settings → Capture and that this computer has network traffic.
+
+ ✓ scribed 0.1.0 is running
+   up 1d 0:00, mode learn, config
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ready                                                         connected · /var/run/scribe/api.sock
+1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

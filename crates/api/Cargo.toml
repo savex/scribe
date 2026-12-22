@@ -13,6 +13,8 @@ default = []
 server = ["tonic/server", "tonic/router", "tokio/net", "tokio-stream/net"]
 # The client side: generated client and the socket connector.
 client = ["tonic/channel", "tokio/net", "dep:hyper-util", "dep:tower"]
+# scribe.toml as text: redacted, secrets put back, locked settings (daemon and CLI, ui-spec 2.7).
+config-file = ["dep:toml_edit", "dep:ring"]
 
 [dependencies]
 scribe-core.workspace = true
@@ -25,6 +27,8 @@ hyper-util = { workspace = true, features = ["tokio"], optional = true }
 tower = { workspace = true, features = ["util"], optional = true }
 thiserror.workspace = true
 serde.workspace = true
+toml_edit = { workspace = true, optional = true }
+ring = { workspace = true, optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
@@ -43,7 +47,7 @@ tonic-prost-build.workspace = true
 protox.workspace = true
 
 [dev-dependencies]
-scribe-api = { path = ".", features = ["server", "client"] }
+scribe-api = { path = ".", features = ["server", "client", "config-file"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "time"] }
 scribe-test-support.workspace = true
 tempfile.workspace = true

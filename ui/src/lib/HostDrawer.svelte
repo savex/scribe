@@ -2,19 +2,33 @@
   // A host's details beside the list (ui-spec 5 *Hosts*: list, side drawer): counters, chart,
   // programs, its alerts. The buttons send the keys they stand for (b, B, w, Esc).
   import Chart from "./Chart.svelte";
+  import { dragDrawer, prefs, setDrawer, setWide } from "./prefs.svelte";
   import type { HostDetail } from "./types";
 
-  let { d, onkey }: { d: HostDetail; onkey: (k: string) => void } = $props();
+  // `docked`: beside the host list (the desktop), where it can be widened by its left edge or
+  // expanded over most of the page; both are kept across restarts.
+  let { d, onkey, docked = false }: { d: HostDetail; onkey: (k: string) => void; docked?: boolean } = $props();
   const press = (e: MouseEvent, k: string) => {
     e.preventDefault();
     onkey(k);
   };
 </script>
 
-<aside class="drawer" aria-label="Host {d.name}">
+<aside class="drawer {docked && !prefs.wide ? `dw-${prefs.drawer}` : ''}" class:wide={docked && prefs.wide} aria-label="Host {d.name}">
+  {#if docked}
+    <span class="dgrip" role="separator" aria-orientation="vertical" aria-label="Drag to resize the details"
+      onpointerdown={dragDrawer} ondblclick={() => setDrawer(340)}></span>
+  {/if}
   <div class="dhead">
     <h3 title={d.name}>{d.name}</h3>
-    <button type="button" tabindex="-1" aria-label="Close" onmousedown={(e) => e.preventDefault()} onclick={(e) => press(e, "Escape")}>✕</button>
+    <span class="dbuttons">
+      {#if docked}
+        <button type="button" tabindex="-1" aria-pressed={prefs.wide}
+          aria-label={prefs.wide ? "Narrow the details" : "Expand the details"} title={prefs.wide ? "Narrow" : "Expand"}
+          onmousedown={(e) => e.preventDefault()} onclick={() => setWide(!prefs.wide)}>{prefs.wide ? "⇥" : "⇤"}</button>
+      {/if}
+      <button type="button" tabindex="-1" aria-label="Close" onmousedown={(e) => e.preventDefault()} onclick={(e) => press(e, "Escape")}>✕</button>
+    </span>
   </div>
   <p>
     {#if !d.found}<span class="pill p-mut">not in the loaded list</span>{:else if d.on_list}<span class="pill p-ok">on baseline</span>{:else}<span class="pill p-warn">new</span>{/if}

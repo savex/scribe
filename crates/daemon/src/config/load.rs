@@ -138,6 +138,15 @@ pub fn load(source: &Source, ctx: &Context) -> Result<(Config, String), ConfigEr
     Ok((config, text))
 }
 
+/// Reads config text into its shape (syntax, keys, types) without the checks that read values,
+/// such as secret references: for an edit whose secrets still show as `<set>`.
+pub fn parse_shape(text: &str, source: &Source) -> Result<Config, ConfigError> {
+    toml::from_str(text).map_err(|e| {
+        let span = e.span().unwrap_or(0..0);
+        ConfigError::at(source, text, span, e.message().trim())
+    })
+}
+
 /// Parses and checks config text.
 pub fn parse(text: &str, source: &Source, ctx: &Context) -> Result<Config, ConfigError> {
     let config: Config = toml::from_str(text).map_err(|e| {

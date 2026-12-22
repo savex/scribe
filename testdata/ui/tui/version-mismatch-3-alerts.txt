@@ -1,4 +1,4 @@
- 1 Keys  2 Hosts  3 Alerts  4 Programs
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Doctor
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ! scribed 9.0.0 speaks API version 99, this program 1: install matching versions
    id    when  host                      reason        score   process

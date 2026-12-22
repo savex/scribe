@@ -42,6 +42,7 @@ pub fn daemon(scenario: &Scenario) -> Daemon {
         alerts: scenario.alerts.clone(),
         processes: scenario.processes.clone().unwrap_or_default(),
         config: scenario.config.clone(),
+        config_file: scenario.config_file.clone(),
         interfaces: scenario.interfaces.clone(),
         host_hours: scenario.host_hours.clone(),
         live: scenario.live.clone(),
@@ -119,6 +120,7 @@ fn every_scenario_gives_every_page() {
                     | (PageView::Module(_), Page::Module(_))
                     | (PageView::Kperf(_), Page::Module(_))
                     | (PageView::Settings(_), Page::Settings)
+                    | (PageView::Doctor(_), Page::Doctor)
             );
             assert!(tag, "{name}: {page:?} shows another page");
             assert_eq!(screen.tabs.iter().filter(|t| t.active).count(), 1);
@@ -175,8 +177,21 @@ fn typical_summary_pages_and_status_bar() {
             .iter()
             .map(|t| t.label.as_str())
             .collect::<Vec<_>>(),
-        ["Keys", "Overview", "Hosts", "Alerts", "Programs", "Url", "Settings"]
+        [
+            "Keys", "Overview", "Hosts", "Alerts", "Programs", "Url", "EncDNS", "Beat", "Kperf",
+            "Settings", "Doctor"
+        ]
     );
+    // Modules built in but off are listed dimmed; pages past the tenth have no number key.
+    let off: Vec<&str> = screen
+        .tabs
+        .iter()
+        .filter(|t| t.off)
+        .map(|t| t.label.as_str())
+        .collect();
+    assert_eq!(off, ["EncDNS", "Beat", "Kperf"]);
+    assert_eq!(screen.tabs[9].key, "0");
+    assert_eq!(screen.tabs[10].key, "");
 
     let PageView::Hosts(hosts) = &screen.page else {
         panic!("starts on Hosts")

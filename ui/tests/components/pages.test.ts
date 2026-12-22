@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import Window from "../../src/lib/Window.svelte";
+import { mockActions } from "./actions";
 import Tray from "../../src/lib/Tray.svelte";
 import type { AppInfo, Screen } from "../../src/lib/types";
 import typical from "../mocks/view-models/typical.json";
@@ -18,6 +19,7 @@ const as = (v: unknown) => v as Screen;
 
 function draw(s: Screen, info: AppInfo | null = null) {
   const handlers = {
+    actions: mockActions(),
     onkey: vi.fn(),
     onrow: vi.fn(),
     oncontrol: vi.fn(),

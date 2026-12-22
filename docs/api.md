@@ -67,13 +67,15 @@ is `permission denied` with the metadata `scribe-elevation` saying why: `denied`
 | `GetBaseline(profile)` | Known hosts, each `learned` or `manual` | `scribe baseline` |
 | `Export` | Stream of all hosts and baseline entries | `scribe export` |
 | `VerifyAudit` | Checks the audit chain; lists gaps and changed records | `scribe audit verify` |
-| `ListModules`, `GetModule(id)` | Module state, health, drops, the module's own status as JSON (`details_json`, e.g. kperf's) and the conditions it raised (`conditions`: kperf's health checks, also in `Health` and `GetStatus`) | `scribe modules`, `scribe kperf status` |
+| `ListModules`, `GetModule(id)` | Module state, health, drops, what it is for (`description`), the module's own status as JSON (`details_json`, e.g. kperf's) and the conditions it raised (`conditions`: kperf's health checks, also in `Health` and `GetStatus`) | `scribe modules`, `scribe kperf status` |
 | `WatchModule(module, views, every_ms)` | Stream of live frames (`ts_ms`, `samples`, `notes`) every step (250–10,000 ms, default 1,000) from a module's live view (`Module::live`); nothing is stored. The first frame answers the call: `NOT_FOUND` for no such module, `UNIMPLEMENTED` for one without a live view, `INVALID_ARGUMENT` for a view it refuses (kperf: a section that is `off`), `FAILED_PRECONDITION` when it isn't running | `scribe kperf live` |
 | `ListCaptures(module, since_ms)` | A module's captures: the running one, then those that ended, newest first (from each capture's stored summary `<module>.capture`; default: last 30 days) | `scribe kperf captures` |
 | `QueryMetrics(name, labels, since_ms, until_ms, limit)` | Samples of one metric matching every label given, the newest `limit` (at most 20,000) oldest first, with the `total` that match (default: last hour) | `scribe metrics show`, `scribe hosts --quality` |
 | `ListMetricSeries(prefix, since_ms)` | Stored series, one per name and label set, with sample count and time span (default: last day, at most 5,000) | `scribe metrics list` |
 | `ListInterfaces` | The capture adapters (`name`, `description`, `addresses`, `connected`, `captured`), the adapters chosen (`chosen`, empty = every connected one) and where that choice comes from (`source`: `config`, `scribed` or `auto`); empty for a sensor without adapters | `scribe interfaces` |
 | `GetConfig` | The running config as TOML, secret values, references and URL passwords shown as `<set>`; its file and load time | `scribe daemon config` |
+| `GetConfigFile` | The config file's own text (comments kept), secrets as `<set>`; its path, a SHA-256 `fingerprint` of its bytes and a `note` on which settings an editor may change (empty path: scribed runs with defaults) | `scribe daemon config file` |
+| `CheckConfig(toml, fingerprint)` | Checks an edited text (at most 1 MiB) as scribed would load it, nothing written: `problems` (line, column, message; never quoting a secret), the sections a reload `applied` at once and those that `needs_restart`, the `locked` settings it changes (changed only in the file, with scribed stopped) and whether the file changed since that fingerprint (`stale`); `ok` when it may be saved | `scribe daemon config check` |
 | `Url.List(host, limit, since_ms)` | Stored plaintext HTTP requests (URL module only) | `scribe url list` |
 | `Encdns.List(resolver, since_ms)` | Encrypted DNS use per resolver, protocol and program, from the newest 10,000 connections (encdns module only) | `scribe encdns list` |
 
@@ -92,6 +94,11 @@ The standard `grpc.health.v1.Health` service is served too, with the same answer
 | `SetInterfaces(names)` | Captures on these adapters (empty: every connected one) and keeps the choice across restarts until `[sensor] interfaces` changes; `INVALID_ARGUMENT` names an unknown adapter, `FAILED_PRECONDITION` when the sensor has none | `scribe interfaces set` |
 | `StartCapture(module, views, every_ms, for_ms, dry_run)` | Starts a timed capture: the module's live view stored every step (250–60,000 ms) for `for_ms` (up to the module's `capture_max`), labelled `capture = <id>`; `dry_run` only checks it and returns the estimate (`series`, `expected_rows`). One at a time: `ALREADY_EXISTS` names the running one | `scribe kperf capture` |
 | `StopCapture` | Ends the running capture early (`NOT_FOUND` when none runs) | `scribe kperf capture --stop` |
+
+Saving a config edit and turning modules on or off are not API calls: scribed can't write its own
+file. The `scribe` command does it as an administrator (`scribe daemon config save`, `scribe
+modules enable|disable`): it checks with `CheckConfig`, replaces the file, then reloads with
+`Reset(config)` (audited) and restarts scribed when needed.
 
 ## Example
 

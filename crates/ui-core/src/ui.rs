@@ -44,9 +44,11 @@ pub enum Page {
     Hosts,
     Alerts,
     Programs,
-    /// A module's page, by module id.
+    /// A module's page, by module id (every module built in; an off one can be turned on there).
     Module(String),
     Settings,
+    /// Why scribe might not be working, and what to do (ui-spec 2.8).
+    Doctor,
 }
 
 /// A key as both interfaces deliver it.
@@ -146,7 +148,10 @@ fn page_data(page: &Page, request: &Request) -> bool {
         Page::Hosts => matches!(request, Request::Hosts(_)),
         Page::Programs => matches!(request, Request::Processes(_)),
         Page::Overview => matches!(request, Request::Busiest | Request::HostHours(_)),
-        Page::Settings => matches!(request, Request::Config | Request::Interfaces),
+        Page::Settings => matches!(
+            request,
+            Request::Config | Request::ConfigFile | Request::Interfaces
+        ),
         Page::Module(_) => matches!(request, Request::Captures(_) | Request::Watch(Some(_))),
         _ => false,
     }
@@ -158,7 +163,10 @@ fn answers(page: &Page, event: &Event) -> bool {
         Page::Hosts => matches!(event, Event::Hosts(..)),
         Page::Programs => matches!(event, Event::Processes(_)),
         Page::Overview => matches!(event, Event::Busiest(_) | Event::HostHours(_)),
-        Page::Settings => matches!(event, Event::Config(_) | Event::Interfaces(_)),
+        Page::Settings => matches!(
+            event,
+            Event::Config(_) | Event::ConfigFile(_) | Event::Interfaces(_)
+        ),
         Page::Module(_) => matches!(
             event,
             Event::Captures(_) | Event::Frame(_) | Event::WatchEnded(_)
@@ -191,7 +199,7 @@ fn mode_for(c: char) -> Option<&'static str> {
 }
 
 /// Tab labels of module pages.
-fn module_label(id: &str) -> String {
+pub(crate) fn module_label(id: &str) -> String {
     match id {
         "url" => "Url".into(),
         "encdns" => "EncDNS".into(),
@@ -278,7 +286,18 @@ pub struct Ui {
     /// The status-bar message on the last screen drawn (its text and end), so a new message or
     /// one that ended redraws at once instead of waiting for the data interval.
     drawn_message: Option<(String, SystemTime)>,
+    /// What the app read on this computer (the Doctor page).
+    local: crate::doctor::LocalFacts,
+    /// Settings' config editor while it is open (ui-spec 2.7).
+    config_edit: Option<ConfigEdit>,
     quit: bool,
+}
+
+/// scribe.toml being edited: the text so far and the file it was made from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ConfigEdit {
+    text: String,
+    fingerprint: String,
 }
 
 impl Ui {
@@ -345,8 +364,16 @@ impl Ui {
             captures_read: None,
             gate: RedrawGate::default(),
             drawn_message: None,
+            local: crate::doctor::LocalFacts::default(),
+            config_edit: None,
             quit: false,
         }
+    }
+
+    /// What the shell read on this computer, for the Doctor page.
+    pub fn set_local(&mut self, local: crate::doctor::LocalFacts) {
+        self.local = local;
+        self.model.mark_dirty();
     }
 
     pub fn settings(&self) -> &ViewSettings {
@@ -388,21 +415,30 @@ impl Ui {
             pages.push(Page::Overview);
         }
         pages.extend([Page::Hosts, Page::Alerts, Page::Programs]);
-        let mut modules: Vec<&pb::Module> =
-            self.model.modules.iter().filter(|m| m.enabled).collect();
-        modules.sort_by_key(|m| match m.id.as_str() {
-            "url" => 0,
-            "encdns" => 1,
-            "heartbeat" => 2,
-            "kperf" => 3,
-            _ => 4,
+        // Every module built in: one that is off is listed too (dimmed), so it can be found
+        // and turned on from its page.
+        let mut modules: Vec<&pb::Module> = self.model.modules.iter().collect();
+        modules.sort_by_key(|m| {
+            let order = match m.id.as_str() {
+                "url" => 0,
+                "encdns" => 1,
+                "heartbeat" => 2,
+                "kperf" => 3,
+                _ => 4,
+            };
+            (!m.enabled, order)
         });
         pages.extend(modules.into_iter().map(|m| Page::Module(m.id.clone())));
         if self.flavor == Flavor::Desktop {
             pages.push(Page::Settings);
         }
-        pages.truncate(10);
+        pages.push(Page::Doctor);
         pages
+    }
+
+    /// Whether `page` is a module that is off.
+    fn page_off(&self, page: &Page) -> bool {
+        matches!(page, Page::Module(id) if self.model.module(id).is_some_and(|m| !m.enabled))
     }
 
     fn page_label(page: &Page) -> String {
@@ -414,14 +450,16 @@ impl Ui {
             Page::Programs => "Programs".into(),
             Page::Module(id) => module_label(id),
             Page::Settings => "Settings".into(),
+            Page::Doctor => "Doctor".into(),
         }
     }
 
+    /// `1` … `9`, `0`; pages past the tenth have no number key (the desktop lists them).
     fn tab_key(i: usize) -> String {
-        if i == 9 {
-            "0".into()
-        } else {
-            (i + 1).to_string()
+        match i {
+            0..=8 => (i + 1).to_string(),
+            9 => "0".into(),
+            _ => String::new(),
         }
     }
 
@@ -568,7 +606,10 @@ impl Ui {
                 requests
             }
             (Page::Settings, _) if refresh || self.model.interfaces.is_none() => {
-                vec![Request::Config, Request::Interfaces]
+                vec![Request::Config, Request::ConfigFile, Request::Interfaces]
+            }
+            (Page::Doctor, _) if refresh || self.model.interfaces.is_none() => {
+                vec![Request::Interfaces]
             }
             (Page::Overview, _) => {
                 let now = self.now();
@@ -619,6 +660,12 @@ impl Ui {
                 }
                 // A capture started or stopped: its list is read with the next status.
                 self.captures_read = None;
+                if outcome.effect.config_saved {
+                    // scribe.toml was written: close the editor, read the file and config again.
+                    self.config_edit = None;
+                    self.model.config_check = None;
+                    requests.extend([Request::Config, Request::ConfigFile]);
+                }
             }
             Event::Conn(state) if state.is_connected() => {
                 // (Re)connected: everything on screen is read again.
@@ -932,6 +979,10 @@ impl Ui {
             Page::Hosts => self.hosts_key(key),
             Page::Alerts => self.alerts_key(key),
             Page::Programs => self.programs_key(key),
+            Page::Module(id) if key == Key::Char('e') => {
+                let on = self.model.module(&id).is_some_and(|m| m.enabled);
+                self.set_module(&id, !on)
+            }
             Page::Module(id) if id == kperf::MODULE => self.kperf_key(key),
             _ => vec![],
         }
@@ -2122,6 +2173,134 @@ impl Ui {
         )))
     }
 
+    // ------------------------------------------------------------------- config and modules
+
+    /// Opens Settings' config editor on the file as scribed gave it (secrets as `<set>`).
+    pub fn edit_config(&mut self) -> Vec<Request> {
+        match &self.model.config_file {
+            Some(f) if !f.path.is_empty() => {
+                self.config_edit = Some(ConfigEdit {
+                    text: f.toml.clone(),
+                    fingerprint: f.fingerprint.clone(),
+                });
+                self.model.config_check = None;
+                self.model.mark_dirty();
+                vec![]
+            }
+            Some(_) => {
+                self.say(Message::warn(
+                    "config: scribed runs with built-in defaults, there is no scribe.toml to edit",
+                ));
+                vec![]
+            }
+            None => {
+                self.say(Message::warn(
+                    "config: this scribed doesn't give its config file (older than the app)",
+                ));
+                vec![]
+            }
+        }
+    }
+
+    /// The editor's text changed: scribed checks it (the interface waits for typing to pause).
+    pub fn config_text(&mut self, text: String) -> Vec<Request> {
+        let Some(edit) = &mut self.config_edit else {
+            return vec![];
+        };
+        edit.text = text.clone();
+        self.model.mark_dirty();
+        vec![Request::CheckConfig {
+            toml: text,
+            fingerprint: edit.fingerprint.clone(),
+        }]
+    }
+
+    /// Closes the editor without saving.
+    pub fn cancel_config_edit(&mut self) -> Vec<Request> {
+        self.config_edit = None;
+        self.model.config_check = None;
+        self.model.mark_dirty();
+        vec![Request::ConfigFile]
+    }
+
+    /// Saves the edit through the elevated scribe (the OS prompt), once scribed's check of this
+    /// very text passed.
+    pub fn save_config(&mut self) -> Vec<Request> {
+        let Some(edit) = self.config_edit.clone() else {
+            return vec![];
+        };
+        match &self.model.config_check {
+            Some((text, check)) if *text == edit.text && check.ok => self.act(Action::SaveConfig {
+                text: edit.text,
+                fingerprint: edit.fingerprint,
+            }),
+            Some((text, _)) if *text == edit.text => {
+                self.say(Message::warn("save config: fix what the check found first"));
+                vec![]
+            }
+            _ => {
+                self.say(Message::info("save config: checking the edit first…"));
+                self.config_text(edit.text)
+            }
+        }
+    }
+
+    /// The editor as Settings shows it.
+    pub fn config_editor(&self) -> Option<view::ConfigEditor> {
+        let edit = self.config_edit.as_ref()?;
+        let check = self
+            .model
+            .config_check
+            .as_ref()
+            .filter(|(text, _)| *text == edit.text)
+            .map(|(_, c)| c);
+        let unchanged = self
+            .model
+            .config_file
+            .as_ref()
+            .is_some_and(|f| f.toml == edit.text);
+        Some(view::ConfigEditor::build(&edit.text, unchanged, check))
+    }
+
+    /// Turns a module on or off (`[modules] enabled`) through the elevated scribe, which
+    /// restarts scribed. The terminal UI says the command instead: an OS prompt can't share the
+    /// terminal with it.
+    pub fn set_module(&mut self, id: &str, on: bool) -> Vec<Request> {
+        if self.flavor == Flavor::Terminal {
+            let verb = if on { "enable" } else { "disable" };
+            let admin = crate::doctor::as_admin(self.local.os);
+            self.say(Message::info(format!(
+                "turn {id} {}: run `scribe modules {verb} {id}` {admin} (it restarts scribed)",
+                if on { "on" } else { "off" }
+            )));
+            return vec![];
+        }
+        self.act(Action::SetModule {
+            id: id.to_owned(),
+            on,
+        })
+    }
+
+    /// Opens the `index`th page of the tab row (the desktop's navigation: pages past the tenth
+    /// have no number key).
+    pub fn open_tab(&mut self, index: usize) -> Vec<Request> {
+        match self.pages().get(index).cloned() {
+            Some(page) => self.go(page),
+            None => vec![],
+        }
+    }
+
+    /// Clears the host list's search (the × next to it).
+    pub fn clear_search(&mut self) -> Vec<Request> {
+        self.editing = None;
+        self.set_host_query(|q| q.name_contains.clear())
+    }
+
+    /// Clears the host list's program filter (the × next to it).
+    pub fn clear_process(&mut self) -> Vec<Request> {
+        self.set_host_query(|q| q.process.clear())
+    }
+
     /// Export to `path` (written by this program as the user).
     pub fn export(&mut self, path: PathBuf) -> Vec<Request> {
         self.act(Action::Export { path })
@@ -2226,10 +2405,11 @@ impl Ui {
                 key: Self::tab_key(i),
                 label: Self::page_label(p),
                 active: *p == self.page,
+                off: self.page_off(p),
                 section: match p {
                     Page::Overview | Page::Hosts | Page::Alerts | Page::Programs => Section::Main,
                     Page::Module(_) => Section::Modules,
-                    Page::Keys | Page::Settings => Section::More,
+                    Page::Keys | Page::Settings | Page::Doctor => Section::More,
                 },
             })
             .collect();
@@ -2242,8 +2422,11 @@ impl Ui {
                 .or(self.confirm.as_ref().map(|c| c.question.as_str())),
             self.messages.current(now),
         );
+        // The key line names the pages in use: modules that are off, Doctor and pages without a
+        // number key stay in the tabs only, so the switches and Quit keep their room.
         let mut key_items: Vec<KeyItem> = tabs
             .iter()
+            .filter(|t| !t.off && !t.key.is_empty() && t.label != "Doctor")
             .map(|t| KeyItem {
                 key: t.key.clone(),
                 label: t.label.clone(),
@@ -2496,7 +2679,12 @@ impl Ui {
             }
             Page::Module(id) => PageView::Module(view::module_page(&self.model, id, data_ms)),
             Page::Settings => {
-                PageView::Settings(view::settings_page(&self.model, &self.access, now_ms))
+                let mut page = view::settings_page(&self.model, &self.access, now_ms);
+                page.editor = self.config_editor();
+                PageView::Settings(page)
+            }
+            Page::Doctor => {
+                PageView::Doctor(crate::doctor::page(&self.model, &self.access, &self.local))
             }
         }
     }

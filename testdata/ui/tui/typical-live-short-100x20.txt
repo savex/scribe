@@ -1,6 +1,6 @@
 scribe 0.1.0 - 09:00:08 up 1d 0:00, ● running, mode caution, profile —, refresh 2s
 Flows:  18,382 total, 0.5 new/s  Hosts: 5 total, 3 new, 1 alerts open
- 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 EncDNS·off  7 Beat·off  8 Kperf·off  9 Doctor
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  host                                    conns     sent  last▼ security  trend      flags
  an-extremely-long-subdomain-name-th…        3      21K  0s    tls       ▁█▁█       new

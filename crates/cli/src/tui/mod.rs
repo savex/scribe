@@ -115,6 +115,7 @@ pub async fn run(socket: &Path, args: &TuiArgs) -> Result<ExitCode, Failure> {
     // Authorization Services right (macOS), for each control call (ui-spec 2.4).
     options.elevation = access.elevation();
     let mut ui = Ui::new(Flavor::Terminal, clock.clone(), settings, access);
+    ui.set_local(scribe_ui_core::doctor::LocalFacts::probe());
     let (handle, mut events) = driver::spawn(options);
     send(&handle, ui.start());
 

@@ -1,7 +1,7 @@
- 1 Keys  2 Hosts  3 Alerts  4 Programs
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Doctor
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ! can't reach scribed at /var/run/scribe/api.sock: connection refused · retrying in 2s
- Pages  1 Keys  2 Hosts  3 Alerts  4 Programs
+ Pages  1 Keys  2 Hosts  3 Alerts  4 Programs  5 Doctor
  Keys
   j k ↑ ↓   move · PgUp PgDn Home End               f Alerts  list open, acknowledged or all alerts…
   Enter     open (host details, hosts of a progra…  Space / U mark the row and move on (hosts, aler…

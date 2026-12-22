@@ -1,0 +1,30 @@
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Doctor
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ! can't reach scribed at /var/run/scribe/api.sock: connection refused · retrying in 2s
+ Doctor  1 to look at
+
+ ✗ scribed isn't running or can't be reached
+   /var/run/scribe/api.sock: connection refused
+   Start it: `sudo systemctl start scribed`. If it stops again: `journalctl -u scribed`.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ready                                                            can't reach scribed · retry in 2s
+1Keys   2Hosts  3Alerts 4Procs  mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

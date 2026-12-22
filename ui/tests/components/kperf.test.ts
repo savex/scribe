@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import Window from "../../src/lib/Window.svelte";
+import { mockActions } from "./actions";
 import type { Screen } from "../../src/lib/types";
 import kperf from "../mocks/view-models/kperf.json";
 import kperfNet from "../mocks/view-models/kperf-net.json";
@@ -14,6 +15,7 @@ const as = (v: unknown) => v as Screen;
 
 function draw(s: Screen) {
   const handlers = {
+    actions: mockActions(),
     onkey: vi.fn(),
     onrow: vi.fn(),
     onsort: vi.fn(),

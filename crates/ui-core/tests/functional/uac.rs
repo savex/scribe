@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use scribe_ui_core::action::Action;
-use scribe_ui_core::uac::{cli_args, command_line, outcome, Run, CANCELLED};
+use scribe_ui_core::uac::{cli_args, command_line, outcome, save_args, Run, CANCELLED, PROMPT};
 use scribe_ui_core::Level;
 
 #[test]
@@ -111,4 +111,57 @@ fn the_exit_decides_the_message_and_what_changes_here() {
         Run::Exited(0),
     );
     assert_eq!(add.effect.listed, [("a.example.com".to_owned(), true)]);
+}
+
+#[test]
+fn writing_the_config_is_its_own_command_and_each_exit_says_why() {
+    let socket = Path::new("/var/run/scribe/api.sock");
+    let args = |a: Action| cli_args(&a, socket).unwrap()[2..].join(" ");
+    assert_eq!(
+        args(Action::SetModule {
+            id: "kperf".into(),
+            on: true
+        }),
+        "modules enable -- kperf"
+    );
+    assert_eq!(
+        args(Action::SetModule {
+            id: "-x".into(),
+            on: false
+        }),
+        "modules disable -- -x",
+        "`--`: a module id is never an option"
+    );
+    let save = Action::SaveConfig {
+        text: "mode = \"learn\"\n".into(),
+        fingerprint: "ab".into(),
+    };
+    assert!(
+        cli_args(&save, socket).is_err(),
+        "the edit goes in a file: save_args"
+    );
+    assert_eq!(
+        save_args(Path::new("/tmp/edit.toml"), "ab", socket)[2..].join(" "),
+        "daemon config save /tmp/edit.toml --base ab"
+    );
+    let done = outcome(&save, Run::Exited(0));
+    assert!(done.effect.config_saved);
+    assert!(done.message.text.contains(PROMPT));
+    for (code, says) in [
+        (3, "changed since the edit was opened"),
+        (4, "nothing was written"),
+        (5, "only the file itself may change"),
+        (6, "the previous file is back"),
+        (7, "didn't give administrator rights"),
+        (8, "didn't answer after the restart"),
+        (126, "not authorized"),
+    ] {
+        let failed = outcome(&save, Run::Exited(code));
+        assert!(!failed.effect.config_saved);
+        assert!(
+            failed.message.text.contains(says),
+            "{code}: {}",
+            failed.message.text
+        );
+    }
 }

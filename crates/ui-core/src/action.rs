@@ -59,6 +59,19 @@ pub enum Action {
     SetInterfaces {
         names: Vec<String>,
     },
+    /// scribe.toml edited in Settings (ui-spec 2.7): `text` with secrets as `<set>`, made from
+    /// the file whose fingerprint is `fingerprint`. Saved by the elevated `scribe daemon config
+    /// save`, which reloads or restarts scribed.
+    SaveConfig {
+        text: String,
+        fingerprint: String,
+    },
+    /// A module turned on or off (`[modules] enabled`), by the elevated `scribe modules
+    /// enable|disable`, which restarts scribed.
+    SetModule {
+        id: String,
+        on: bool,
+    },
     /// A module setting (kperf section modes): there is no API call for it yet.
     SetModuleConfig {
         module: String,
@@ -71,6 +84,12 @@ impl Action {
     /// Whether scribed treats it as a control call (admin group, audited).
     pub fn is_control(&self) -> bool {
         !matches!(self, Action::Export { .. })
+    }
+
+    /// Whether it writes scribe.toml: always done by the elevated `scribe` (the OS prompt), never
+    /// over the socket, since scribed can't write its own config.
+    pub fn needs_root(&self) -> bool {
+        matches!(self, Action::SaveConfig { .. } | Action::SetModule { .. })
     }
 
     /// Its name in messages.
@@ -87,6 +106,9 @@ impl Action {
             Action::StartCapture { .. } => "capture",
             Action::StopCapture => "stop capture",
             Action::SetModuleConfig { .. } => "module setting",
+            Action::SaveConfig { .. } => "save config",
+            Action::SetModule { on: true, .. } => "turn module on",
+            Action::SetModule { on: false, .. } => "turn module off",
             Action::SetInterfaces { .. } => "capture adapters",
         }
     }
@@ -104,6 +126,8 @@ pub struct Effect {
     pub status: Option<pb::Status>,
     /// The adapters as scribed has them after `SetInterfaces`.
     pub interfaces: Option<pb::InterfaceList>,
+    /// scribe.toml was written: close the editor and read the file again.
+    pub config_saved: bool,
 }
 
 /// An action's message and effect.
@@ -128,7 +152,8 @@ pub fn check(action: &Action, model: &Model, access: &Access) -> Result<(), Mess
     if !model.conn.is_connected() {
         return Err(Message::warn(format!("{name}: not connected to scribed")));
     }
-    if action.is_control() {
+    // Writing scribe.toml goes through the OS prompt, not scribed's admin group.
+    if action.is_control() && !action.needs_root() {
         if let Some(why) = access.refusal() {
             return Err(Message::warn(format!("{name}: not allowed — {why}")));
         }
@@ -220,6 +245,28 @@ pub fn check(action: &Action, model: &Model, access: &Access) -> Result<(), Mess
         Action::SetModuleConfig { module, key, .. } => Err(Message::warn(format!(
             "{module} {key}: this scribed has no call to change module settings yet (SetModuleConfig)"
         ))),
+        Action::SetModule { id, on } => match model.modules.iter().find(|m| m.id == *id) {
+            None => Err(Message::warn(format!(
+                "module {id} is not built into this scribed"
+            ))),
+            Some(m) if m.enabled == *on => Err(Message::info(format!(
+                "module {id} is already {}",
+                if *on { "on" } else { "off" }
+            ))),
+            Some(_) => Ok(()),
+        },
+        Action::SaveConfig { fingerprint, .. } => match &model.config_file {
+            None => Err(Message::warn(
+                "save config: this scribed doesn't give its config file (older than the app)",
+            )),
+            Some(f) if f.path.is_empty() => Err(Message::warn(
+                "save config: scribed runs with built-in defaults, there is no scribe.toml",
+            )),
+            Some(f) if f.fingerprint != *fingerprint => Err(Message::warn(
+                "save config: scribe.toml changed since the edit was opened — cancel and edit again",
+            )),
+            Some(_) => Ok(()),
+        },
         _ => Ok(()),
     }
 }
@@ -580,6 +627,10 @@ async fn run_inner(
         Action::SetModuleConfig { module, key, .. } => Outcome::just(Message::warn(format!(
             "{module} {key}: this scribed has no call to change module settings yet"
         ))),
+        // Written by the elevated scribe (`crate::uac::run`), never over the socket.
+        Action::SaveConfig { .. } | Action::SetModule { .. } => Outcome::just(Message::warn(
+            format!("{}: needs the elevated scribe", action.name()),
+        )),
     })
 }
 

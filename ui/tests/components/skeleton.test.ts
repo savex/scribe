@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import Window from "../../src/lib/Window.svelte";
+import { mockActions } from "./actions";
 import { scribeKey } from "../../src/lib/keys";
 import type { Screen } from "../../src/lib/types";
 import hosts from "../mocks/view-models/hosts.json";
@@ -14,8 +15,9 @@ const fixture = hosts as unknown as Screen;
 function draw(s: Screen = fixture) {
   const onkey = vi.fn();
   const onrow = vi.fn();
-  render(Window, { screen: s, onkey, onrow, onexport: vi.fn(), onrows: vi.fn() });
-  return { onkey, onrow };
+  const actions = mockActions();
+  render(Window, { screen: s, onkey, onrow, onexport: vi.fn(), onrows: vi.fn(), actions });
+  return { onkey, onrow, actions };
 }
 
 describe("desktop skeleton", () => {
@@ -39,12 +41,15 @@ describe("desktop skeleton", () => {
     expect(keys.textContent).not.toContain("Quit");
   });
 
-  it("sends the key a click stands for, and row clicks by index", async () => {
-    const { onkey, onrow } = draw();
+  it("sends the key a click stands for, opens pages by their place, and row clicks by index", async () => {
+    const { onkey, onrow, actions } = draw();
     await fireEvent.click(within(screen.getByLabelText("Keys")).getByText("Mode"));
     expect(onkey).toHaveBeenCalledWith("m");
+    // Pages by their place in the tab row: past the tenth they have no number key.
     await fireEvent.click(within(screen.getByRole("navigation")).getByText("Alerts"));
-    expect(onkey).toHaveBeenCalledWith("4");
+    expect(actions.openTab).toHaveBeenCalledWith(fixture.tabs.findIndex((t) => t.label === "Alerts"));
+    await fireEvent.click(within(screen.getByRole("navigation")).getByText("Doctor"));
+    expect(actions.openTab).toHaveBeenCalledWith(fixture.tabs.length - 1);
     await fireEvent.click(screen.getByText("api.example.com"));
     expect(onrow).toHaveBeenCalledWith(0);
   });

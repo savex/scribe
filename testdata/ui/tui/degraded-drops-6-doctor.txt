@@ -1,0 +1,30 @@
+scribe 0.1.0 - 09:00:00 up 1d 0:00, ● running, mode caution, profile —, refresh 2s
+Flows:  18,342 total, 2.4 new/s, 0.0 payload/s, 0.0 dns/s, 1,532 dropped, 0 quic held
+Hosts:  5 total, 3 new, 2 plaintext, 1 unresolved, 1 alerts open, 1 acked
+Sensor: pcap fallback  Mods: url
+Store:  state sqlite ok · local-history sqlite ok · central postgres degraded (spooling: 1,204 event
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 Doctor
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ Doctor  3 to look at
+
+ ! The sensor runs in fallback (pcap)
+   It records connections with less detail than the native sensor.
+   See scribed's log for why the native sensor didn't start.
+
+ ! Event sink central is degraded
+   spooling: 1,204 events
+   Events are spooled and written when it comes back; see scribed's log.
+
+ ! Flows are being dropped
+   1,532 events dropped (state store buffer full)
+
+ ✓ scribed 0.1.0 is running
+   up 1d 0:00, mode caution, config
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ! drops: 1,532 events dropped (state store buffer full) · si… connected · /var/run/scribe/api.sock
+1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

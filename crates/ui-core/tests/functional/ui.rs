@@ -276,6 +276,20 @@ fn actions_that_would_change_nothing_are_refused_with_the_reason() {
     })
     .unwrap_err()
     .text
+    .contains("kperf is not enabled"));
+    assert!(check(Action::SetModule {
+        id: "url".into(),
+        on: true
+    })
+    .unwrap_err()
+    .text
+    .contains("url is already on"));
+    assert!(check(Action::SetModule {
+        id: "nope".into(),
+        on: true
+    })
+    .unwrap_err()
+    .text
     .contains("not built into this scribed"));
     assert!(check(Action::SetModuleConfig {
         module: "kperf".into(),
@@ -450,7 +464,16 @@ fn pages_by_number_keys_and_quit() {
         "the desktop's Keys page has no quit"
     );
     ui.key(Key::Char('9'));
-    assert_eq!(ui.page(), &Page::Keys, "no ninth page");
+    assert_eq!(
+        ui.page(),
+        &Page::Module("kperf".into()),
+        "kperf, off, is listed"
+    );
+    ui.key(Key::Char('0'));
+    assert_eq!(ui.page(), &Page::Settings);
+    ui.open_tab(10);
+    assert_eq!(ui.page(), &Page::Doctor, "past the tenth: no key, a click");
+    ui.key(Key::F1);
     ui.key(Key::Char('q'));
     assert!(!ui.quit_requested(), "the desktop app doesn't quit on q");
     let clock = FakeClock::at_unix(SCENARIO_NOW);
