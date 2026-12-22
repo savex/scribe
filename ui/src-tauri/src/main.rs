@@ -20,7 +20,7 @@ use scribe_ui_desktop::scribe_ui_core::access;
 use scribe_ui_desktop::scribe_ui_core::driver::Options;
 use scribe_ui_desktop::scribe_ui_core::view::Screen;
 use scribe_ui_desktop::{
-    desktop_access, navigation_allowed, prefs, Desktop, Push, ADMIN_GROUP, VERSION,
+    desktop_access, navigation_allowed, prefs, Desktop, Push, Shown, ADMIN_GROUP, VERSION,
 };
 use serde::Serialize;
 use tauri::image::Image;
@@ -196,11 +196,28 @@ fn show_main(handle: AppHandle) {
     show_main_window(&handle);
 }
 
+/// The window `label` is about to show: from now on it gets the pushed screens, first the current
+/// one (it got none while hidden).
+fn shown<R: Runtime>(handle: &AppHandle<R>, label: &str) {
+    if handle.state::<Shown>().show(label) {
+        if let Some(app) = handle.try_state::<App>() {
+            let _ = handle.emit_to(label, "screen", app.desktop.screen());
+        }
+    }
+}
+
+/// The window `label` hides: nothing is drawn in it until it shows again.
+fn hidden<R: Runtime>(handle: &AppHandle<R>, label: &str) {
+    handle.state::<Shown>().hide(label);
+}
+
 fn show_main_window<R: Runtime>(handle: &AppHandle<R>) {
     if let Some(popover) = handle.get_webview_window(POPOVER) {
+        hidden(handle, POPOVER);
         let _ = popover.hide();
     }
     if let Some(main) = handle.get_webview_window(MAIN) {
+        shown(handle, MAIN);
         let _ = main.unminimize();
         let _ = main.show();
         let _ = main.set_focus();
@@ -262,9 +279,11 @@ fn toggle_popover<R: Runtime>(handle: &AppHandle<R>, icon: Rect) {
         return;
     };
     if popover.is_visible().unwrap_or(false) {
+        hidden(handle, POPOVER);
         let _ = popover.hide();
         return;
     }
+    shown(handle, POPOVER);
     let at = icon.position.to_physical::<f64>(1.0);
     let size = icon.size.to_physical::<f64>(1.0);
     let monitor = handle
@@ -320,13 +339,13 @@ fn navigation_guard<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
 /// Opens what a `scribe://` link names, then shows the window on it.
 fn open_link<R: Runtime>(handle: &AppHandle<R>, url: &str) {
     let screen = handle.state::<App>().desktop.open_link(url);
-    let _ = handle.emit("screen", screen);
+    let _ = handle.emit_to(MAIN, "screen", screen);
     show_main_window(handle);
 }
 
 fn main() {
     let socket = socket();
-    let hidden = std::env::args().any(|a| a == "--tray");
+    let hidden_start = std::env::args().any(|a| a == "--tray");
     let app = tauri::Builder::default()
         // First, so a second start hands its arguments (a scribe:// link) to the running app.
         .plugin(tauri_plugin_single_instance::init(|handle, _args, _cwd| {
@@ -339,6 +358,7 @@ fn main() {
         ))
         .plugin(tauri_plugin_dialog::init())
         .plugin(navigation_guard())
+        .manage(Shown::new(if hidden_start { &[] } else { &[MAIN] }))
         .invoke_handler(tauri::generate_handler![
             screen,
             key,
@@ -435,6 +455,7 @@ fn main() {
             let hide = popover.clone();
             popover.on_window_event(move |event| {
                 if let WindowEvent::Focused(false) = event {
+                    hidden(hide.app_handle(), POPOVER);
                     let _ = hide.hide();
                 }
             });
@@ -443,17 +464,24 @@ fn main() {
             if let Some(main) = app.get_webview_window(MAIN) {
                 let window = main.clone();
                 main.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
-                        api.prevent_close();
-                        let _ = window.hide();
+                    match event {
+                        WindowEvent::CloseRequested { api, .. } => {
+                            api.prevent_close();
+                            hidden(window.app_handle(), MAIN);
+                            let _ = window.hide();
+                        }
+                        // Whatever showed it (the system can too), a window in use is drawn.
+                        WindowEvent::Focused(true) => shown(window.app_handle(), MAIN),
+                        _ => {}
                     }
                 });
-                if hidden {
+                if hidden_start {
                     let _ = main.hide();
                 }
             }
 
-            // Screens go to the window and the popover; the tray icon follows the state.
+            // Screens go to the windows that are showing: drawing hidden ones cost 4 % of a core.
+            // The tray icon always follows the state.
             let handle = app.handle().clone();
             let shown_state = Arc::new(Mutex::new(String::new()));
             let push: Push = Arc::new(move |s: Screen| {
@@ -466,7 +494,9 @@ fn main() {
                     shown.clone_from(&s.tray.state);
                 }
                 drop(shown);
-                let _ = handle.emit("screen", s);
+                for label in handle.state::<Shown>().labels() {
+                    let _ = handle.emit_to(label, "screen", &s);
+                }
             });
             let access = desktop_access(access::detect(ADMIN_GROUP));
             let desktop = tauri::async_runtime::block_on(async move {

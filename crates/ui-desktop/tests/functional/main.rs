@@ -8,6 +8,7 @@ mod fixture;
 mod keys;
 mod links;
 mod prefs;
+mod shown;
 
 use std::path::PathBuf;
 

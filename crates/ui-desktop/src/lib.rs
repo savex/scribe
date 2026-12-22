@@ -71,6 +71,36 @@ pub fn key_from_dom(name: &str) -> Option<Key> {
     Some(key)
 }
 
+/// The windows that are showing, by label. Pushed screens go only to these: a hidden web view
+/// draws what it gets all the same, which costs more than the rest of the app.
+#[derive(Debug, Default)]
+pub struct Shown(Mutex<Vec<String>>);
+
+impl Shown {
+    pub fn new(labels: &[&str]) -> Self {
+        Self(Mutex::new(labels.iter().map(|l| (*l).to_owned()).collect()))
+    }
+
+    /// `label` shows; true when it didn't before, so it needs the current screen.
+    pub fn show(&self, label: &str) -> bool {
+        let mut shown = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let new = !shown.iter().any(|l| l == label);
+        if new {
+            shown.push(label.to_owned());
+        }
+        new
+    }
+
+    pub fn hide(&self, label: &str) {
+        let mut shown = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        shown.retain(|l| l != label);
+    }
+
+    pub fn labels(&self) -> Vec<String> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
 /// What a `scribe://` link opens (ui-spec 4 *Notifications*: a notification click opens the
 /// alert).
 #[derive(Debug, Clone, PartialEq, Eq)]

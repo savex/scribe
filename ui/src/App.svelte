@@ -37,7 +37,7 @@
 
   onMount(() => {
     applyScale();
-    const unlisten = ipc.onScreen(draw);
+    const unlisten = ipc.onScreen("main", draw);
     send(ipc.screen());
     const onKey = (e: KeyboardEvent) => {
       // Typing in the config editor stays there.

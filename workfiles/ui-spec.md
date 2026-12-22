@@ -215,7 +215,7 @@ and fixtures use neutral facts (no app version, Linux commands) so they are the 
 | Colour | 16-colour palette that reads on dark and light terminals; `NO_COLOR` honoured; `--ascii` for terminals without block characters |
 | Mouse | Optional (click tabs, rows and key-line blocks); off with `--no-mouse` |
 | Terminal state | Raw mode and the alternate screen are restored on exit, on panic (hook) and on SIGTERM / Ctrl-C |
-| Cost | Target under 1 % of one core at 2 s refresh with 10,000 hosts; memory under 30 MB |
+| Cost | Target under 1 % of one core at 2 s refresh with 10,000 hosts; memory under 30 MB. **Met** (macOS arm64, 2026-12-22, `scribe-mock-api --live many-hosts`): 0.2 % on Hosts, 0.3 % by domain, 11–14 MiB resident |
 
 ## 4. Desktop and tray app
 
@@ -230,7 +230,7 @@ and fixtures use neutral facts (no app version, Linux commands) so they are the 
 | Notifications | Stay with `scribe notify` (decision 5). The app does not notify; it registers `scribe://alert/<id>` so a notification click opens the alert |
 | Start | Optional start at login (off by default), into the tray |
 | Web engine | WebKitGTK 4.1 (Linux, a package dependency), WKWebView (macOS), WebView2 (Windows 10 / 11, preinstalled; the installer checks and points to Microsoft's installer if missing, never downloads it itself) |
-| Cost | Target idle under 1 % CPU and under 200 MB memory (web view included) |
+| Cost | Target idle under 1 % CPU and under 200 MB memory (web view included). **Met** in the tray (macOS arm64, 2026-12-22, the same mock, all its processes): 0.08 % of a core, about 120 MB; before, about 4.4 %, as hidden windows drew every refresh: screens now go only to the windows that show (`Shown` in `crates/ui-desktop`), and one that opens gets the current screen first. With the window open 3.2 %, about 165 MB |
 
 ## 5. Pages
 
@@ -325,7 +325,7 @@ Differences from the mockup, because the API doesn't carry the data yet: no per-
 column, no queue / cache meters, CPU or memory in the summary, and the module pages show the
 module's state, health and details (`details_json`) rather than its own lists (url requests,
 encdns resolvers, beats: module calls in `scribe-ui-core`, with step 6). `Mods:` moved to the
-sensor line, which has room. The cost target (under 1 % of a core, 30 MB) is not measured yet.
+sensor line, which has room. The cost target (under 1 % of a core, 30 MB) is met (2026-12-22, section 3).
 
 **Step 3 (done 2026-12-17).** Elevation for control calls (2.4). `scribe-api`: `elevation`
 (names, `Elevation`, `Refusal`), `access::Authoriser` and `AccessPolicy::authorise` (root and

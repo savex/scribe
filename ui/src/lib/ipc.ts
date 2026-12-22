@@ -35,6 +35,7 @@ export const showMain = () => invoke<void>("show_main");
 /** Asks for a file in the save dialog (opened by the app, not the web view) and exports to it. */
 export const exportData = () => invoke<Screen>("export");
 
-/** Screens pushed by the app: data at the refresh interval, messages, countdowns, new alerts. */
-export const onScreen = (draw: (s: Screen) => void): Promise<UnlistenFn> =>
-  listen<Screen>("screen", (e) => draw(e.payload));
+/** Screens pushed by the app: data at the refresh interval, messages, countdowns, new alerts.
+ * Only to a window that is showing, by its label; one that opens gets the current screen first. */
+export const onScreen = (window: "main" | "tray", draw: (s: Screen) => void): Promise<UnlistenFn> =>
+  listen<Screen>("screen", (e) => draw(e.payload), { target: window });

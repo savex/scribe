@@ -9,7 +9,7 @@
   const draw = (s: Screen) => (current = s);
 
   onMount(() => {
-    const unlisten = ipc.onScreen(draw);
+    const unlisten = ipc.onScreen("tray", draw);
     ipc.screen().then(draw).catch((e) => console.error(e));
     return () => {
       unlisten.then((f) => f());

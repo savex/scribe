@@ -174,6 +174,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 
 ### Fixed
+- Desktop app: hidden in the tray it uses under 0.1 % of a core instead of about 4 %: its windows are
+  drawn only while they show, and get the current screen when they open.
 - Desktop app: the left and right arrow keys work: they open and close a program's hosts and a
   domain's group. The window dropped them before they reached the app.
 - QUIC connections already open when capture starts (scribed starting or waking) are no longer called
