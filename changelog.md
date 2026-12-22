@@ -172,6 +172,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 
 ### Fixed
+- Desktop app: the left and right arrow keys work: they open and close a program's hosts and a
+  domain's group. The window dropped them before they reached the app.
 - QUIC connections already open when capture starts (scribed starting or waking) are no longer called
   plaintext, which raised false `plaintext` alerts in caution and alert mode; their security is
   `unknown`. DNS and other readable UDP is still plaintext.

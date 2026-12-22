@@ -141,3 +141,18 @@ test("the column sets draw the cells scribe-ui-core gives", async ({ page }) => 
   const curl = page.getByRole("region", { name: "Programs" }).locator("tbody tr", { hasText: "curl" });
   await expect(curl.locator("td")).toHaveText(["", "▸curl", "1", "21 ms", "19 ms", "1", "0s"]);
 });
+
+test("the arrow keys open and close a program's hosts", async ({ page }) => {
+  await open(page, "programs", [
+    { call: "key:ArrowRight", then: "programs-tree" },
+    { call: "key:ArrowLeft", then: "programs" },
+  ]);
+  const table = page.getByRole("region", { name: "Programs" });
+  await expect(table).toBeVisible();
+  await expect(table).not.toContainText("▾");
+  await page.keyboard.press("ArrowRight");
+  await expect(table).toContainText("▾");
+  await page.keyboard.press("ArrowLeft");
+  await expect(table).not.toContainText("▾");
+  expect(await calls(page)).toEqual(["key:ArrowRight", "key:ArrowLeft"]);
+});

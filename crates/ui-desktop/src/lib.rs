@@ -34,7 +34,7 @@ pub const MAX_ROWS: u64 = 200;
 pub type Push = Arc<dyn Fn(Screen) + Send + Sync>;
 
 /// A key as the web view names it (`KeyboardEvent.key`): one character, or one of `Enter`,
-/// `Escape`, `ArrowUp`, `ArrowDown`, `PageUp`, `PageDown`, `Home`, `End`, `Backspace`, `F1`.
+/// `Escape`, `ArrowUp`, `ArrowDown`, `ArrowRight`, `ArrowLeft`, `PageUp`, `PageDown`, `Home`, `End`, `Backspace`, `F1`.
 /// Also `Alt+<letter>` (keys.ts names Alt keys by their place). Anything else is not a scribe key.
 pub fn key_from_dom(name: &str) -> Option<Key> {
     let key = match name {

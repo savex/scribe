@@ -6,6 +6,8 @@ const NAMED = new Set([
   "Escape",
   "ArrowUp",
   "ArrowDown",
+  "ArrowRight",
+  "ArrowLeft",
   "PageUp",
   "PageDown",
   "Home",
