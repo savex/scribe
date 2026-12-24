@@ -93,8 +93,7 @@ export async function calls(page: Page): Promise<Call[]> {
 }
 
 /** Pushes fixture `name` as the app would (the `screen` event). */
-export async function push(page: Page, name: string): Promise<void> {
-  const screen = fixture(name);
+export async function push(page: Page, name: string, screen: unknown = fixture(name)): Promise<void> {
   await page.evaluate(
     ([n, s]) => (window as unknown as { __mock: { push(n: string, s: unknown): void } }).__mock.push(n as string, s),
     [name, screen] as const,

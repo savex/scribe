@@ -206,9 +206,15 @@ fn selecting_a_section_replaces_the_live_view_and_keeps_trends() {
     let reads = down(&mut ui, &scenario, 6);
     let views = watched_views(&reads);
     assert_eq!(views[0], Some(vec!["cpu".to_string()]));
-    assert_eq!(views[1], Some(vec!["sched".to_string()]));
+    assert_eq!(
+        views[1],
+        Some(vec!["sched".to_string(), "interval".to_string()])
+    );
     assert_eq!(views[2], None, "syscalls is off: the view is closed");
-    assert_eq!(views.last().unwrap(), &Some(vec!["net".to_string()]));
+    assert_eq!(
+        views.last().unwrap(),
+        &Some(vec!["net".to_string(), "interval".to_string()])
+    );
 
     let p = page(&ui);
     assert_eq!(p.selected, 6);
@@ -222,8 +228,11 @@ fn selecting_a_section_replaces_the_live_view_and_keeps_trends() {
             "errors",
             "connect",
             "dns",
+            "srtt",
+            "retrans",
             "segments",
-            "if_errors"
+            "if_errors",
+            "drops"
         ]
     );
     let eth0 = item(&p, "traffic", "eth0");
@@ -273,7 +282,14 @@ fn a_value_past_its_limit_says_so() {
 
 #[test]
 fn an_older_kperf_shows_the_counters_it_has() {
-    let (mut ui, _, _) = on_kperf();
+    let clock = FakeClock::at_unix(SCENARIO_NOW);
+    let (mut ui, scenario) = started("kperf", &clock, Access::Allowed);
+    // Its details don't say which metrics it has.
+    details(&mut ui, &scenario, |d| {
+        d.remove("metrics");
+    });
+    ui.go(kperf_page());
+    assert!(page(&ui).panel.empty.is_some(), "nothing to list yet");
     frame(
         &mut ui,
         &[(
@@ -294,6 +310,108 @@ fn an_older_kperf_shows_the_counters_it_has() {
     for added in ["CPU pressure", "Disk busy", "Network in", "Timeouts"] {
         assert!(!labels.contains(&added), "{added} in {labels:?}");
     }
+}
+
+/// The status again, with kperf's details changed.
+fn details(
+    ui: &mut Ui,
+    scenario: &Scenario,
+    change: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>),
+) {
+    let mut status = scenario.status.clone();
+    let m = status.modules.iter_mut().find(|m| m.id == "kperf").unwrap();
+    let mut d: serde_json::Value = serde_json::from_str(&m.details_json).unwrap();
+    change(d.as_object_mut().unwrap());
+    m.details_json = d.to_string();
+    let now = FakeClock::at_unix(SCENARIO_NOW).now();
+    ui.event(Event::Status(Box::new(status), now));
+}
+
+fn labels(p: &KperfPage) -> Vec<String> {
+    let items = p.panel.groups.iter().flat_map(|g| &g.items);
+    items.map(|i| i.label.clone()).collect()
+}
+
+#[test]
+fn every_value_is_listed_before_the_first_frame_and_the_ring_counts_them() {
+    let clock = FakeClock::at_unix(SCENARIO_NOW);
+    let (mut ui, scenario) = started("kperf", &clock, Access::Allowed);
+    details(&mut ui, &scenario, |d| {
+        d.insert("interval_done".into(), false.into());
+    });
+    ui.go(kperf_page());
+    let p = page(&ui);
+    assert!(p.panel.empty.is_none(), "{:?}", p.panel.empty);
+    let before = labels(&p);
+    for label in ["CPU used", "Memory pressure", "DNS p90", "Timeouts"] {
+        assert!(before.iter().any(|l| l == label), "{label}: {before:?}");
+    }
+    let items = || p.panel.groups.iter().flat_map(|g| &g.items);
+    assert!(items().all(|i| i.missing && i.value == "—"));
+    assert!(items().all(|i| !i.about.is_empty()), "each says what it is");
+    assert_eq!(p.panel.loading.as_ref().unwrap().percent, 0);
+
+    let cpu = [("section", "cpu"), ("counter", "cpu_pct")];
+    for _ in 0..2 {
+        frame(&mut ui, &[("kperf.summary", &cpu, 22.4)]);
+    }
+    let p = page(&ui);
+    assert_eq!(labels(&p), before, "the same rows in the same order");
+    assert_eq!(item(&p, "full", "CPU used").value, "22.4%");
+    let loading = p
+        .panel
+        .loading
+        .expect("the per-interval values are awaited");
+    assert!(loading.percent > 0, "{loading:?}");
+    assert!(loading.text.contains("every 1m"), "{}", loading.text);
+
+    // Once an interval passed there is nothing left to wait for.
+    details(&mut ui, &scenario, |_| {});
+    let p = page(&ui);
+    assert!(p.panel.loading.is_none());
+    assert_eq!(labels(&p), before);
+}
+
+#[test]
+fn a_sections_rows_stay_when_a_frame_lacks_them_and_when_it_is_opened_again() {
+    let (mut ui, scenario, _) = on_kperf();
+    for _ in 0..6 {
+        ui.key(Key::Down);
+    }
+    let p = page(&ui);
+    let ids: Vec<&str> = p.panel.groups.iter().map(|g| g.id.as_str()).collect();
+    for id in ["traffic", "errors", "connect", "dns", "segments"] {
+        assert!(ids.contains(&id), "{id} before any frame: {ids:?}");
+    }
+    assert!(group(&p, "connect").items[0].missing, "a place for hosts");
+    assert!(p.panel.loading.is_some());
+
+    let host = |stat| [("host", "api.example.com"), ("stat", stat)];
+    let rtt = "kperf.connect_rtt_ms";
+    let eth0 = [("iface", "eth0")];
+    let full = [
+        ("kperf.if_bytes_in", &eth0[..], 1_000.0),
+        (rtt, &host("p50")[..], 18.0),
+        (rtt, &host("p90")[..], 42.0),
+    ];
+    frame(&mut ui, &full);
+    frame(&mut ui, &full);
+    assert_eq!(
+        item(&page(&ui), "connect", "api.example.com").cells[0],
+        "18 ms"
+    );
+    frame(&mut ui, &[("kperf.tcp_retrans_ratio", &[], 1.0)]);
+    let p = page(&ui);
+    assert!(item(&p, "connect", "api.example.com").missing);
+    assert!(item(&p, "traffic", "eth0").missing);
+
+    // Another section and back: the rows are there before a new frame.
+    ui.key(Key::Down);
+    ui.key(Key::Up);
+    let p = page(&ui);
+    item(&p, "connect", "api.example.com");
+    item(&p, "traffic", "eth0");
+    down(&mut ui, &scenario, 1);
 }
 
 #[test]

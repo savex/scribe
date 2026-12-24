@@ -255,9 +255,11 @@
           "note": "share, 0–100%",
           "kind": "meters",
           "columns": [],
+          "columns_about": [],
           "items": [
             {
               "label": "CPU used",
+              "about": "Share of all CPUs' time that was busy.",
               "value": "22.4%",
               "cells": [],
               "missing": false,
@@ -276,6 +278,7 @@
             },
             {
               "label": "CPU pressure",
+              "about": "Share of the last 10 seconds in which some task had to wait for a CPU.",
               "value": "3.10%",
               "cells": [],
               "missing": false,
@@ -294,6 +297,7 @@
             },
             {
               "label": "Memory pressure",
+              "about": "Share of the last 10 seconds in which some task had to wait for memory.",
               "value": "0.500%",
               "cells": [],
               "missing": false,
@@ -312,6 +316,7 @@
             },
             {
               "label": "Disk busy",
+              "about": "Share of the time the busiest disk had work.",
               "value": "9%",
               "cells": [],
               "missing": false,
@@ -336,9 +341,11 @@
           "note": "one scale, 1–1,000 ms",
           "kind": "times",
           "columns": [],
+          "columns_about": [],
           "items": [
             {
               "label": "Run queue p99",
+              "about": "99 of 100 waits of a ready task for a CPU were shorter than this, in the last interval.",
               "value": "1.20 ms",
               "cells": [],
               "missing": false,
@@ -357,6 +364,7 @@
             },
             {
               "label": "Disk I/O p99",
+              "about": "99 of 100 disk operations took less than this; where only averages are known, the slowest disk's average.",
               "value": "4.80 ms",
               "cells": [],
               "missing": false,
@@ -375,6 +383,7 @@
             },
             {
               "label": "Connect p50",
+              "about": "Half of the new TCP connections were answered faster than this, in the last interval.",
               "value": "18 ms",
               "cells": [],
               "missing": false,
@@ -393,6 +402,7 @@
             },
             {
               "label": "DNS p90",
+              "about": "90 of 100 DNS answers came faster than this, from the slowest resolver, in the last interval.",
               "value": "21 ms",
               "cells": [],
               "missing": false,
@@ -417,9 +427,11 @@
           "note": "each on its own scale",
           "kind": "rates",
           "columns": [],
+          "columns_about": [],
           "items": [
             {
               "label": "Switches",
+              "about": "Times per second a CPU went from one task to another.",
               "value": "8,400/s",
               "cells": [],
               "missing": false,
@@ -438,6 +450,7 @@
             },
             {
               "label": "Disk IOPS",
+              "about": "Reads and writes the disk finished per second.",
               "value": "180/s",
               "cells": [],
               "missing": false,
@@ -456,6 +469,7 @@
             },
             {
               "label": "Network in",
+              "about": "Bytes received per second.",
               "value": "892K/s",
               "cells": [],
               "missing": false,
@@ -474,6 +488,7 @@
             },
             {
               "label": "Network out",
+              "about": "Bytes sent per second.",
               "value": "134K/s",
               "cells": [],
               "missing": false,
@@ -492,6 +507,7 @@
             },
             {
               "label": "Disk traffic",
+              "about": "Megabytes read from and written to the disk per second.",
               "value": "6.20 MB/s",
               "cells": [],
               "missing": false,
@@ -510,6 +526,7 @@
             },
             {
               "label": "Execs",
+              "about": "Programs started per second.",
               "value": "3.20/s",
               "cells": [],
               "missing": false,
@@ -528,6 +545,7 @@
             },
             {
               "label": "Major faults",
+              "about": "Memory accesses per second that had to read a page from disk.",
               "value": "0.600/s",
               "cells": [],
               "missing": false,
@@ -552,9 +570,11 @@
           "note": "bar: share of the limit",
           "kind": "errors",
           "columns": [],
+          "columns_about": [],
           "items": [
             {
               "label": "Retransmits",
+              "about": "Share of the TCP segments sent that were sent again: a sign of a lossy or crowded network.",
               "value": "0.400%",
               "cells": [],
               "missing": false,
@@ -573,6 +593,7 @@
             },
             {
               "label": "Interface errors",
+              "about": "Errors and dropped packets per second on the worst network interface.",
               "value": "0/s",
               "cells": [],
               "missing": false,
@@ -591,6 +612,7 @@
             },
             {
               "label": "Failed connects",
+              "about": "TCP connections per second that could not be opened (refused or never answered).",
               "value": "0.200/s",
               "cells": [],
               "missing": false,
@@ -609,6 +631,7 @@
             },
             {
               "label": "Timeouts",
+              "about": "Times per second TCP gave up waiting for an acknowledgement and sent again.",
               "value": "0.400/s",
               "cells": [],
               "missing": false,
@@ -633,9 +656,11 @@
           "note": "",
           "kind": "facts",
           "columns": [],
+          "columns_about": [],
           "items": [
             {
               "label": "IPC",
+              "about": "Instructions a CPU finished per clock cycle: low values mean it mostly waits, often for memory.",
               "value": "1.42",
               "cells": [],
               "missing": false,
@@ -654,6 +679,7 @@
             },
             {
               "label": "Cache misses",
+              "about": "Share of the lookups in the CPU's cache that had to go to memory.",
               "value": "3.10%",
               "cells": [],
               "missing": false,
@@ -672,6 +698,7 @@
             },
             {
               "label": "Memory available",
+              "about": "Memory that programs can still get without swapping.",
               "value": "5,120 MB",
               "cells": [],
               "missing": false,
@@ -693,7 +720,8 @@
       ],
       "notes": [],
       "empty": null,
-      "at": "09:00:00"
+      "at": "09:00:00",
+      "loading": null
     },
     "conditions": [],
     "captures": [

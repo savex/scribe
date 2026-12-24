@@ -999,7 +999,7 @@ fn hosts_footer(p: &HostsPage, look: Look, width: usize) -> Line<'static> {
                 parts.push(format!("{} {what}", format::number(total)));
             }
             if let Some(process) = &p.process {
-                parts.push(format!("of {process} (Esc: all)"));
+                parts.push(format!("of {process} (Backspace: Programs · Esc: all)"));
             }
             if let Some(search) = &p.search {
                 parts.push(format!("matching \"{search}\" (Esc: all)"));
@@ -1703,6 +1703,10 @@ fn kperf_panel(p: &KperfPage, look: Look, width: usize, room: usize) -> Vec<Line
     ];
     if !panel.at.is_empty() {
         title.push(look.span(format!("  {}", panel.at), look.dim()));
+    }
+    if let Some(l) = &panel.loading {
+        let ring = ["○", "◔", "◑", "◕"][(l.percent as usize / 25).min(3)];
+        title.push(look.span(format!("  {ring} {}", l.text), look.accent()));
     }
     let mut out = vec![Line::from(title)];
     let fit = room.saturating_sub(out.len() + panel.notes.len().min(2));

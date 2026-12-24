@@ -408,14 +408,14 @@
     "confirm": null,
     "message": {
       "level": "info",
-      "text": "hosts of /usr/bin/curl (Esc: all hosts)"
+      "text": "hosts of /usr/bin/curl (Backspace: back to Programs, Esc: all hosts)"
     },
     "critical": [
       "sink_spooling: central: spooling 1,204 events"
     ],
     "connection": "connected · /var/run/scribe/api.sock",
     "connected": true,
-    "text": "hosts of /usr/bin/curl (Esc: all hosts)",
+    "text": "hosts of /usr/bin/curl (Backspace: back to Programs, Esc: all hosts)",
     "tone": "info"
   },
   "key_line": {

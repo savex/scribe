@@ -61,6 +61,14 @@ h2 { font-size: calc(18px * var(--scale)); font-weight: 500; margin: 0 0 10px; d
 .p-mut { background: var(--card); color: var(--sec); border: 1px solid var(--border); }
 .search { font: calc(13px * var(--scale)) var(--mono); color: var(--accent); }
 .list { flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden; }
+/* Lists that draw every row scroll under their header; a row scrolled to clears it. */
+.list.scrolls { overflow-y: auto; }
+.list.scrolls thead th { position: sticky; top: 0; z-index: 1; background: var(--win); border-bottom-color: transparent; box-shadow: inset 0 -1px var(--border); }
+.list.scrolls tr { scroll-margin-top: var(--row); }
+button.back { padding: 0 8px; border-radius: 10px; font-size: calc(13px * var(--scale)); color: var(--accent); }
+/* The explanation of a label (Tooltip.svelte). */
+.tip { position: fixed; top: 0; left: 0; z-index: 20; max-width: 320px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); font-size: calc(12px * var(--scale)); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2); pointer-events: none; }
+.tip b { display: block; font-weight: 600; overflow-wrap: anywhere; }
 table { width: 100%; border-collapse: collapse; font-size: calc(13px * var(--scale)); }
 th { font-weight: 400; color: var(--muted); text-align: left; padding: 0 8px; height: var(--row); border-bottom: 1px solid var(--border); }
 td { padding: 0 8px; height: var(--row); border-bottom: 1px solid var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 340px; }

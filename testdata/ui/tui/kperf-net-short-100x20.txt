@@ -13,7 +13,7 @@ Flows:  18,342 total, 2.4 new/s  Hosts: 5 total, 3 new, 1 alerts open
    Disk         live  │ Errors and drops (eth0)               0/s ························
  ▸ Network      log   │ Failed connects                   0.200/s
    Memory       live  │ Retransmit timeouts               0.400/s
-   Tracepoints  off   │ +10 more lines
+   Tracepoints  off   │ +19 more lines
  Esc summary · c capture net every 1s · o mode · scribe kperf live net
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ! sink_spooling: central: spooling 1,204 events               connected · /var/run/scribe/api.sock

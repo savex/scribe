@@ -1,0 +1,799 @@
+{
+  "summary": {
+    "header": {
+      "version": "0.1.0",
+      "clock": "09:00:00",
+      "uptime": "1d 0:00",
+      "run_state": "running",
+      "run_detail": "",
+      "mode": "caution",
+      "profile": "",
+      "refresh": "2s",
+      "frozen": false,
+      "learn_left": null
+    },
+    "flows": {
+      "total": "18,342",
+      "new_per_s": "2.4",
+      "new_trend": "",
+      "new_trend_values": [
+        24
+      ],
+      "payloads_per_s": "0.0",
+      "dns_per_s": "0.0",
+      "dropped": "0",
+      "dropped_critical": false,
+      "dropped_tone": "normal",
+      "quic_held": "0",
+      "quic_tone": "normal"
+    },
+    "hosts": {
+      "total": "5",
+      "new": "3",
+      "plaintext": "2",
+      "unresolved": "1",
+      "alerts_open": "1",
+      "alerts_acked": "1",
+      "alerts_critical": true
+    },
+    "sensor": {
+      "name": "linux-ebpf",
+      "health": "ok",
+      "attribution": null,
+      "critical": false,
+      "tone": "normal"
+    },
+    "store": {
+      "state": {
+        "name": "",
+        "kind": "sqlite",
+        "health": "ok",
+        "detail": "",
+        "critical": false,
+        "tone": "normal",
+        "spooled": null
+      },
+      "sinks": [
+        {
+          "name": "local-history",
+          "kind": "sqlite",
+          "health": "ok",
+          "detail": "",
+          "critical": false,
+          "tone": "normal",
+          "spooled": null
+        },
+        {
+          "name": "central",
+          "kind": "postgres",
+          "health": "degraded",
+          "detail": "spooling: 1,204 events",
+          "critical": true,
+          "tone": "warning",
+          "spooled": "1,204"
+        }
+      ],
+      "modules": [
+        {
+          "id": "url",
+          "state": "running",
+          "critical": false,
+          "tone": "normal"
+        },
+        {
+          "id": "kperf",
+          "state": "running",
+          "critical": false,
+          "tone": "normal"
+        }
+      ]
+    },
+    "critical": [
+      {
+        "kind": "sink_spooling",
+        "detail": "central: spooling 1,204 events"
+      }
+    ]
+  },
+  "tabs": [
+    {
+      "key": "1",
+      "label": "Keys",
+      "active": false,
+      "off": false,
+      "section": "more"
+    },
+    {
+      "key": "2",
+      "label": "Overview",
+      "active": false,
+      "off": false,
+      "section": "main"
+    },
+    {
+      "key": "3",
+      "label": "Hosts",
+      "active": false,
+      "off": false,
+      "section": "main"
+    },
+    {
+      "key": "4",
+      "label": "Alerts",
+      "active": false,
+      "off": false,
+      "section": "main"
+    },
+    {
+      "key": "5",
+      "label": "Programs",
+      "active": false,
+      "off": false,
+      "section": "main"
+    },
+    {
+      "key": "6",
+      "label": "Url",
+      "active": false,
+      "off": false,
+      "section": "modules"
+    },
+    {
+      "key": "7",
+      "label": "Kperf",
+      "active": true,
+      "off": false,
+      "section": "modules"
+    },
+    {
+      "key": "8",
+      "label": "Settings",
+      "active": false,
+      "off": false,
+      "section": "more"
+    },
+    {
+      "key": "9",
+      "label": "Doctor",
+      "active": false,
+      "off": false,
+      "section": "more"
+    }
+  ],
+  "page": {
+    "page": "kperf",
+    "found": true,
+    "version": 1,
+    "state": "running",
+    "health": "ok",
+    "failed": false,
+    "facts": "interval 1m · summary logged · connection times by host and program · captures up to 10m",
+    "capture": null,
+    "sections": [
+      {
+        "index": 0,
+        "id": "summary",
+        "label": "Summary",
+        "mode": "",
+        "tag": "",
+        "selected": false
+      },
+      {
+        "index": 1,
+        "id": "cpu",
+        "label": "CPU",
+        "mode": "demand",
+        "tag": "live",
+        "selected": false
+      },
+      {
+        "index": 2,
+        "id": "sched",
+        "label": "Scheduler",
+        "mode": "demand",
+        "tag": "live",
+        "selected": false
+      },
+      {
+        "index": 3,
+        "id": "syscalls",
+        "label": "System calls",
+        "mode": "off",
+        "tag": "off",
+        "selected": false
+      },
+      {
+        "index": 4,
+        "id": "fs",
+        "label": "File systems",
+        "mode": "off",
+        "tag": "off",
+        "selected": false
+      },
+      {
+        "index": 5,
+        "id": "disk",
+        "label": "Disk",
+        "mode": "demand",
+        "tag": "live",
+        "selected": false
+      },
+      {
+        "index": 6,
+        "id": "net",
+        "label": "Network",
+        "mode": "log",
+        "tag": "log",
+        "selected": true
+      },
+      {
+        "index": 7,
+        "id": "mem",
+        "label": "Memory",
+        "mode": "demand",
+        "tag": "live",
+        "selected": false
+      },
+      {
+        "index": 8,
+        "id": "tracepoints",
+        "label": "Tracepoints",
+        "mode": "off",
+        "tag": "off",
+        "selected": false
+      }
+    ],
+    "selected": 6,
+    "panel": {
+      "summary": false,
+      "title": "Network",
+      "how": "logged every 1m · live while open",
+      "groups": [
+        {
+          "id": "traffic",
+          "title": "Traffic per interface",
+          "note": "",
+          "kind": "table",
+          "columns": [
+            "interface",
+            "in",
+            "out"
+          ],
+          "columns_about": [
+            "A network interface of this computer.",
+            "Bytes received per second.",
+            "Bytes sent per second."
+          ],
+          "items": [
+            {
+              "label": "waiting…",
+              "about": "Bytes received per second.",
+              "value": "",
+              "cells": [
+                "—",
+                "—"
+              ],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            }
+          ]
+        },
+        {
+          "id": "errors",
+          "title": "Errors",
+          "note": "bar: share of the limit",
+          "kind": "errors",
+          "columns": [],
+          "columns_about": [],
+          "items": [
+            {
+              "label": "Retransmits",
+              "about": "Share of the TCP segments sent that were sent again: a sign of a lossy or crowded network.",
+              "value": "—",
+              "cells": [],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            },
+            {
+              "label": "Errors and drops",
+              "about": "Packets per second a network interface could not send or receive because of errors.",
+              "value": "—",
+              "cells": [],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            },
+            {
+              "label": "Failed connects",
+              "about": "TCP connections per second that could not be opened (refused or never answered).",
+              "value": "—",
+              "cells": [],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            },
+            {
+              "label": "Retransmit timeouts",
+              "about": "Times per second TCP gave up waiting for an acknowledgement and sent again.",
+              "value": "—",
+              "cells": [],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            },
+            {
+              "label": "Resets sent",
+              "about": "TCP resets this computer sent per second: connections it cut or refused.",
+              "value": "—",
+              "cells": [],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            },
+            {
+              "label": "UDP receive buffer full",
+              "about": "UDP packets lost per second because a program read them too slowly.",
+              "value": "—",
+              "cells": [],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            },
+            {
+              "label": "Packets dropped",
+              "about": "Packets the kernel threw away per second.",
+              "value": "—",
+              "cells": [],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            }
+          ]
+        },
+        {
+          "id": "connect",
+          "title": "Connection times by host",
+          "note": "1–1,000 ms",
+          "kind": "spans",
+          "columns": [
+            "host",
+            "p50",
+            "p90",
+            "max",
+            "count"
+          ],
+          "columns_about": [
+            "A host this computer connected to.",
+            "Half were faster than this (an average where only that is known).",
+            "90 of 100 were faster than this.",
+            "The slowest one.",
+            "How many were measured."
+          ],
+          "items": [
+            {
+              "label": "waiting…",
+              "about": "Time from a connection's first packet to the answer, per host, in the last interval.",
+              "value": "",
+              "cells": [
+                "—",
+                "—",
+                "—",
+                "—"
+              ],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            }
+          ]
+        },
+        {
+          "id": "dns",
+          "title": "DNS by resolver",
+          "note": "1–1,000 ms",
+          "kind": "spans",
+          "columns": [
+            "resolver",
+            "p50",
+            "p90",
+            "max",
+            "count"
+          ],
+          "columns_about": [
+            "A DNS server this computer asked.",
+            "Half were faster than this (an average where only that is known).",
+            "90 of 100 were faster than this.",
+            "The slowest one.",
+            "How many were measured."
+          ],
+          "items": [
+            {
+              "label": "waiting…",
+              "about": "Time from a DNS question to its answer, per resolver, in the last interval.",
+              "value": "",
+              "cells": [
+                "—",
+                "—",
+                "—",
+                "—"
+              ],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            }
+          ]
+        },
+        {
+          "id": "srtt",
+          "title": "Round trips by host",
+          "note": "1–1,000 ms",
+          "kind": "spans",
+          "columns": [
+            "host",
+            "p50",
+            "p90",
+            "max",
+            "count"
+          ],
+          "columns_about": [
+            "A host this computer connected to.",
+            "Half were faster than this (an average where only that is known).",
+            "90 of 100 were faster than this.",
+            "The slowest one.",
+            "How many were measured."
+          ],
+          "items": [
+            {
+              "label": "waiting…",
+              "about": "Round-trip time of open TCP connections as the kernel measures it, per host.",
+              "value": "",
+              "cells": [
+                "—",
+                "—",
+                "—",
+                "—"
+              ],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            }
+          ]
+        },
+        {
+          "id": "retrans",
+          "title": "Retransmits by host",
+          "note": "in the last interval",
+          "kind": "rates",
+          "columns": [],
+          "columns_about": [],
+          "items": [
+            {
+              "label": "waiting…",
+              "about": "TCP segments sent again to this host in the last interval.",
+              "value": "—",
+              "cells": [],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            }
+          ]
+        },
+        {
+          "id": "segments",
+          "title": "Segments",
+          "note": "",
+          "kind": "rates",
+          "columns": [],
+          "columns_about": [],
+          "items": [
+            {
+              "label": "TCP segments out",
+              "about": "TCP segments this computer sent per second.",
+              "value": "—",
+              "cells": [],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            },
+            {
+              "label": "Retransmitted segments",
+              "about": "TCP segments sent again per second, because no acknowledgement came.",
+              "value": "—",
+              "cells": [],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            }
+          ]
+        },
+        {
+          "id": "if_errors",
+          "title": "Errors per interface",
+          "note": "",
+          "kind": "table",
+          "columns": [
+            "interface",
+            "errors in",
+            "errors out",
+            "drops in",
+            "drops out"
+          ],
+          "columns_about": [
+            "A network interface of this computer.",
+            "Packets per second a network interface could not send or receive because of errors.",
+            "Packets per second a network interface could not send or receive because of errors.",
+            "Packets per second a network interface dropped.",
+            "Packets per second a network interface dropped."
+          ],
+          "items": [
+            {
+              "label": "waiting…",
+              "about": "Packets per second a network interface could not send or receive because of errors.",
+              "value": "",
+              "cells": [
+                "—",
+                "—",
+                "—",
+                "—"
+              ],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            }
+          ]
+        },
+        {
+          "id": "drops",
+          "title": "Packets dropped, by reason",
+          "note": "",
+          "kind": "rates",
+          "columns": [],
+          "columns_about": [],
+          "items": [
+            {
+              "label": "waiting…",
+              "about": "Packets the kernel threw away per second.",
+              "value": "—",
+              "cells": [],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            }
+          ]
+        }
+      ],
+      "notes": [],
+      "empty": null,
+      "at": "",
+      "loading": {
+        "percent": 0,
+        "text": "waiting for the first values"
+      }
+    },
+    "conditions": [],
+    "captures": [
+      {
+        "id": "20231115-083000",
+        "state": "done",
+        "running": false,
+        "sections": "net",
+        "step": "1s",
+        "window": "1m",
+        "started": "30m",
+        "rows": "540"
+      },
+      {
+        "id": "20231114-221500",
+        "state": "stopped (stopped by alice (uid 1000, pid 4242))",
+        "running": false,
+        "sections": "summary",
+        "step": "1s",
+        "window": "5m",
+        "started": "10h",
+        "rows": "1,350"
+      }
+    ],
+    "hint": "Esc summary · c capture net every 1s · o mode · scribe kperf live net",
+    "built": true,
+    "enabled": true,
+    "description": ""
+  },
+  "banners": [],
+  "status_bar": {
+    "pending": [],
+    "confirm": null,
+    "message": null,
+    "critical": [
+      "sink_spooling: central: spooling 1,204 events"
+    ],
+    "connection": "connected · /var/run/scribe/api.sock",
+    "connected": true,
+    "text": "! sink_spooling: central: spooling 1,204 events",
+    "tone": "critical"
+  },
+  "key_line": {
+    "items": [
+      {
+        "key": "1",
+        "label": "Keys",
+        "active": false
+      },
+      {
+        "key": "2",
+        "label": "Overview",
+        "active": false
+      },
+      {
+        "key": "3",
+        "label": "Hosts",
+        "active": false
+      },
+      {
+        "key": "4",
+        "label": "Alerts",
+        "active": false
+      },
+      {
+        "key": "5",
+        "label": "Programs",
+        "active": false
+      },
+      {
+        "key": "6",
+        "label": "Url",
+        "active": false
+      },
+      {
+        "key": "7",
+        "label": "Kperf",
+        "active": true
+      },
+      {
+        "key": "8",
+        "label": "Settings",
+        "active": false
+      },
+      {
+        "key": "m",
+        "label": "Mode",
+        "active": false
+      },
+      {
+        "key": "i",
+        "label": "Intvl",
+        "active": false
+      },
+      {
+        "key": "h",
+        "label": "Hiber",
+        "active": false
+      },
+      {
+        "key": "d",
+        "label": "PerSec",
+        "active": false
+      },
+      {
+        "key": "x",
+        "label": "Active",
+        "active": false
+      },
+      {
+        "key": "F",
+        "label": "Follow",
+        "active": false
+      }
+    ]
+  },
+  "tray": {
+    "state": "degraded",
+    "label": "degraded",
+    "mode": "caution",
+    "connections": "18,342",
+    "open_alerts": 1,
+    "latest": [
+      "198.51.100.7",
+      "raw_ip"
+    ],
+    "hibernating": false,
+    "detail": null
+  },
+  "loading": null
+}

@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use crate::data::Model;
 use crate::format;
-use crate::kperf_groups::{self as groups, Limits};
+use crate::kperf_groups::{self as groups, Available, Known, Limits};
 pub use crate::kperf_groups::{GroupKind, KperfGroup, KperfItem};
 use crate::view::{Condition, UNKNOWN};
 
@@ -26,6 +26,15 @@ pub const SUMMARY_VIEW: &str = "summary";
 pub const SRTT: &str = "kperf.srtt_ms";
 pub const CONNECT_RTT: &str = "kperf.connect_rtt_ms";
 pub const RETRANS: &str = "kperf.retrans";
+/// The view that adds what kperf makes once an interval (per-host times, run-queue latency) to a
+/// section's live view, from a kperf whose details have `metrics`.
+const INTERVAL_VIEW: &str = "interval";
+/// The sections that have such values.
+const INTERVAL_SECTIONS: [&str; 2] = ["net", "sched"];
+/// The note of a view's first frame: the page's progress says it.
+const FIRST_FRAME_NOTE: &str = "first frame:";
+/// Rows a group keeps at most (hosts and programs come and go without end).
+const ROWS_KEPT: usize = 200;
 /// Values a section row's trend keeps (one per frame).
 pub const TREND: usize = 16;
 /// The quality columns read kperf's times again at most this often (kperf stores them once an
@@ -200,14 +209,65 @@ pub struct Kperf {
     pub watching: Option<pb::WatchModuleRequest>,
     /// The latest summary frame, kept while a section is open.
     summary: Option<pb::LiveFrame>,
-    /// The latest frame of the open section, by section.
-    section: Option<(String, pb::LiveFrame)>,
+    /// The most tracepoints a summary frame held (their rows stay).
+    tops: usize,
+    /// Every section opened so far: its latest frame and the rows it has shown.
+    sections: BTreeMap<String, Kept>,
+    /// Frames since the live view followed now was opened: rates need two.
+    frames: u32,
     /// Why the live view failed or couldn't open.
     pub error: Option<String>,
     /// The summary's values per counter, oldest first.
     summary_history: BTreeMap<String, VecDeque<f64>>,
-    /// The open section's values per series, oldest first (its trend lines).
+    /// The open section's values per series, oldest first (its trend lines), and which it is.
     history: BTreeMap<String, VecDeque<f64>>,
+    history_of: String,
+}
+
+/// What a section showed last, kept while others are open.
+#[derive(Debug, Clone, Default)]
+struct Kept {
+    frame: pb::LiveFrame,
+    /// Row names by group, in the order they came: a row once shown stays.
+    rows: Vec<(String, Vec<String>)>,
+}
+
+impl Kept {
+    fn add_rows(&mut self, view: &str) {
+        let samples: Vec<&pb::LiveSample> = self.frame.samples.iter().collect();
+        let shown = groups::section(
+            view,
+            &samples,
+            &Limits::default(),
+            &BTreeMap::new(),
+            &Known::default(),
+        );
+        for g in shown {
+            let at = match self.rows.iter().position(|(id, _)| *id == g.id) {
+                Some(i) => i,
+                None => {
+                    self.rows.push((g.id, vec![]));
+                    self.rows.len() - 1
+                }
+            };
+            let rows = &mut self.rows[at].1;
+            for i in g.items {
+                if rows.len() < ROWS_KEPT && !rows.contains(&i.label) {
+                    rows.push(i.label);
+                }
+            }
+        }
+    }
+}
+
+/// The first frame of a view has no rates: what `last` had fills in until the second.
+fn fill(frame: &mut pb::LiveFrame, last: &pb::LiveFrame) {
+    let have: BTreeSet<String> = frame.samples.iter().map(series_key).collect();
+    let old = last
+        .samples
+        .iter()
+        .filter(|s| !have.contains(&series_key(s)));
+    frame.samples.extend(old.cloned());
 }
 
 impl Kperf {
@@ -226,17 +286,28 @@ impl Kperf {
     pub fn request(
         &self,
         every: Duration,
-        modes: &BTreeMap<String, String>,
+        module: Option<&pb::Module>,
     ) -> Option<pb::WatchModuleRequest> {
+        let modes = modes(module);
         let view = self.view();
         if view != SUMMARY_VIEW && modes.get(view).is_some_and(|m| m == "off") {
             return None;
         }
+        let mut views = vec![view.to_owned()];
+        if INTERVAL_SECTIONS.contains(&view) && details(module)["metrics"].is_object() {
+            views.push(INTERVAL_VIEW.into());
+        }
         Some(pb::WatchModuleRequest {
             module: MODULE.into(),
-            views: vec![view.into()],
+            views,
             every_ms: every.as_millis().clamp(250, 10_000) as u32,
         })
+    }
+
+    /// Follows `want` from now on.
+    pub fn watch(&mut self, want: Option<pb::WatchModuleRequest>) {
+        self.watching = want;
+        self.frames = 0;
     }
 
     /// Selects row `row` (clamped); true when it changed.
@@ -260,21 +331,35 @@ impl Kperf {
             return;
         };
         self.error = None;
+        self.frames = self.frames.saturating_add(1);
+        let first = self.frames == 1;
+        let mut frame = frame;
         if view == SUMMARY_VIEW {
             keep(&mut self.summary_history, &frame);
+            let tops = |s: &&pb::LiveSample| s.labels.get("counter").is_some_and(|c| c == "top");
+            self.tops = self.tops.max(frame.samples.iter().filter(tops).count());
+            if let Some(last) = self.summary.as_ref().filter(|_| first) {
+                fill(&mut frame, last);
+            }
             self.summary = Some(frame);
             return;
         }
-        if self.section.as_ref().is_none_or(|(v, _)| *v != view) {
+        if self.history_of != view {
             self.history.clear();
+            self.history_of = view.clone();
         }
         keep(&mut self.history, &frame);
-        self.section = Some((view, frame));
+        let kept = self.sections.entry(view.clone()).or_default();
+        if first {
+            fill(&mut frame, &kept.frame);
+        }
+        kept.frame = frame;
+        kept.add_rows(&view);
     }
 
     /// The live view ended (`why` when it failed): followed again at the next refresh.
     pub fn ended(&mut self, why: Option<String>) {
-        self.watching = None;
+        self.watch(None);
         if why.is_some() {
             self.error = why;
         }
@@ -409,6 +494,16 @@ pub struct KperfPanel {
     pub empty: Option<String>,
     /// When the frame shown was made (UTC clock), empty before one came.
     pub at: String,
+    /// How far the values are in, while some are still to come.
+    pub loading: Option<KperfLoading>,
+}
+
+/// The progress shown until a panel's values are in.
+#[derive(Debug, Clone, Serialize)]
+pub struct KperfLoading {
+    pub percent: u32,
+    /// `12 of 18 values`, and what the rest wait for.
+    pub text: String,
 }
 
 /// A capture of the list.
@@ -511,6 +606,54 @@ pub fn page(model: &Model, k: &Kperf, now_ms: i64) -> KperfPage {
                 .collect()
         })
         .unwrap_or_default();
+    let running_module = model.module_running(MODULE);
+    let available: Option<Available> = details["metrics"]
+        .as_object()
+        .filter(|_| running_module)
+        .map(|m| {
+            m.iter()
+                .flat_map(|(section, names)| {
+                    names
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|n| Some((section.clone(), n.as_str()?.to_owned())))
+                })
+                .collect()
+        });
+    // Once an interval passed, a row without a value has none to wait for.
+    let interval_done = details["interval_done"].as_bool().unwrap_or(true);
+    let loading = |groups: &[KperfGroup], off: bool| -> Option<KperfLoading> {
+        if off || !running_module || k.error.is_some() {
+            return None;
+        }
+        let items = || groups.iter().flat_map(|g| &g.items);
+        let total = items().count();
+        let have = items().filter(|i| !i.missing).count();
+        if k.frames >= 2 && (interval_done || have == total) {
+            return None;
+        }
+        let share = if k.frames == 0 || total == 0 {
+            0
+        } else {
+            (have * 100 / total).min(95) as u32
+        };
+        let text = if k.frames == 0 {
+            "waiting for the first values".to_owned()
+        } else {
+            let rest = match interval {
+                Some(s) if k.frames >= 2 => {
+                    format!(" · the rest come every {}", step_text(s * 1000))
+                }
+                _ => String::new(),
+            };
+            format!("{have} of {total} values{rest}")
+        };
+        Some(KperfLoading {
+            percent: share,
+            text,
+        })
+    };
     let mut facts = Vec::new();
     if let Some(s) = interval {
         facts.push(format!("interval {}", step_text(s * 1000)));
@@ -558,43 +701,45 @@ pub fn page(model: &Model, k: &Kperf, now_ms: i64) -> KperfPage {
     }
 
     let view = k.view();
-    let running_module = model.module_running(MODULE);
     let not_running = module
         .filter(|_| !running_module)
         .map(|m| format!("kperf is {}: nothing to show live", m.state));
     let panel = if view == SUMMARY_VIEW {
+        let off: BTreeSet<String> = modes
+            .iter()
+            .filter(|(_, m)| *m == "off")
+            .map(|(s, _)| s.clone())
+            .collect();
+        let groups = groups::summary(
+            k.summary.as_ref(),
+            &off,
+            &limits,
+            &k.summary_history,
+            available.as_ref(),
+            k.tops,
+        );
         KperfPanel {
+            loading: loading(&groups, false),
             summary: true,
             title: "Summary".into(),
             how: "live, by what the values tell".into(),
-            groups: k
-                .summary
-                .as_ref()
-                .map(|f| {
-                    let off: BTreeSet<String> = modes
-                        .iter()
-                        .filter(|(_, m)| *m == "off")
-                        .map(|(s, _)| s.clone())
-                        .collect();
-                    groups::summary(f, &off, &limits, &k.summary_history)
-                })
-                .unwrap_or_default(),
+            empty: not_running.or_else(|| k.error.clone()).or_else(|| {
+                groups
+                    .is_empty()
+                    .then(|| "waiting for the first frame…".to_owned())
+            }),
+            groups,
             notes: k
                 .summary
                 .as_ref()
                 .map(|f| {
                     f.notes
                         .iter()
-                        .filter(|n| !n.starts_with(OFF_NOTE))
+                        .filter(|n| !n.starts_with(OFF_NOTE) && !n.starts_with(FIRST_FRAME_NOTE))
                         .cloned()
                         .collect()
                 })
                 .unwrap_or_default(),
-            empty: not_running.or_else(|| k.error.clone()).or_else(|| {
-                k.summary
-                    .is_none()
-                    .then(|| "waiting for the first frame…".to_owned())
-            }),
             at: k
                 .summary
                 .as_ref()
@@ -607,18 +752,31 @@ pub fn page(model: &Model, k: &Kperf, now_ms: i64) -> KperfPage {
             .iter()
             .find(|(id, _)| *id == view)
             .map_or(view, |(_, l)| l);
-        let frame = k
-            .section
-            .as_ref()
-            .filter(|(v, _)| v == view)
-            .map(|(_, f)| f);
+        let kept = k.sections.get(view).filter(|_| mode != "off");
+        let frame = kept.map(|k| &k.frame);
         let mut samples: Vec<&pb::LiveSample> = frame
             .map(|f| f.samples.iter().collect())
             .unwrap_or_default();
         samples.sort_by(|a, b| {
             (&a.name, labels_text(&a.labels)).cmp(&(&b.name, labels_text(&b.labels)))
         });
-        let groups = groups::section(view, &samples, &limits, &k.history);
+        let mut known = Known {
+            available: available.as_ref().filter(|_| mode != "off"),
+            rows: kept.map_or(&[], |k| k.rows.as_slice()),
+            loading: true,
+        };
+        let empty_history = BTreeMap::new();
+        let history = if k.history_of == view {
+            &k.history
+        } else {
+            &empty_history
+        };
+        let mut groups = groups::section(view, &samples, &limits, history, &known);
+        let loading = loading(&groups, mode == "off");
+        if loading.is_none() {
+            known.loading = false;
+            groups = groups::section(view, &samples, &limits, history, &known);
+        }
         let how = match mode {
             "log" => match interval {
                 Some(s) => format!("logged every {} · live while open", step_text(s * 1000)),
@@ -634,12 +792,12 @@ pub fn page(model: &Model, k: &Kperf, now_ms: i64) -> KperfPage {
             ))
         } else {
             not_running.or_else(|| k.error.clone()).or_else(|| {
-                if frame.is_none() {
-                    Some("waiting for the first frame…".to_owned())
-                } else if groups.is_empty() {
-                    Some("no values in this frame (rates start with the second)".to_owned())
-                } else {
+                if !groups.is_empty() {
                     None
+                } else if frame.is_none() {
+                    Some("waiting for the first frame…".to_owned())
+                } else {
+                    Some("no values in this frame (rates start with the second)".to_owned())
                 }
             })
         };
@@ -648,7 +806,16 @@ pub fn page(model: &Model, k: &Kperf, now_ms: i64) -> KperfPage {
             title: (*label).to_owned(),
             how,
             groups,
-            notes: frame.map(|f| f.notes.clone()).unwrap_or_default(),
+            loading,
+            notes: frame
+                .map(|f| {
+                    f.notes
+                        .iter()
+                        .filter(|n| !n.starts_with(FIRST_FRAME_NOTE))
+                        .cloned()
+                        .collect()
+                })
+                .unwrap_or_default(),
             empty,
             at: frame
                 .map(|f| format::clock_utc(f.ts_ms))

@@ -11,7 +11,10 @@
   import Chart from "./Chart.svelte";
   import ListChart from "./ListChart.svelte";
   import Strip from "./Strip.svelte";
+  import { COLUMNS } from "./about";
+  import { tip } from "./tip";
   import { MARK, reset, resize, width } from "./columns.svelte";
+  import { programName } from "./path";
   import { prefs } from "./prefs.svelte";
   import type { Actions, AppInfo, Column, FilterButton, PageView, ProgramRow } from "./types";
 
@@ -53,11 +56,39 @@
     page.page === "hosts" && page.detail !== null && id === "name" ? Math.min(150, width(table, id)) : width(table, id);
   const ariaSort = (c: Column) => (c.sorted === "asc" ? "ascending" : c.sorted === "desc" ? "descending" : undefined);
 
-  // Host rows that fit: the list's height over one row's (CSS --row: 30 px at 100 % text).
+  // Host rows that fit: the list's height under its header over one row's, as drawn (the webviews
+  // differ by a pixel per row); before there are any, CSS --row: 30 px at 100 % text.
   let listHeight = $state(0);
+  let list = $state<HTMLElement>();
+  const drawn = $derived(page.page === "hosts" ? page.rows.length : 0);
   $effect(() => {
     const row = (30 * prefs.scale) / 100;
-    if (page.page === "hosts" && listHeight > 0) onrows(Math.max(1, Math.floor(listHeight / row) - 1));
+    if (page.page !== "hosts" || listHeight <= 0) return;
+    const body = drawn > 0 ? (list?.querySelector("tbody")?.getBoundingClientRect().height ?? 0) : 0;
+    const head = list?.querySelector("thead")?.getBoundingClientRect().height || row;
+    onrows(Math.max(1, Math.floor((listHeight - head + 0.5) / (body > 0 ? body / drawn : row))));
+  });
+
+  // The selected row stays in sight: the list scrolls to it when the selection moves (keys, a
+  // program opened again), never when a refresh redraws the page, so scrolling by hand holds.
+  const selected = $derived.by(() => {
+    if (page.page === "hosts") return page.selected;
+    if (page.page === "alerts") return page.rows.findIndex((r) => r.selected);
+    if (page.page !== "programs") return -1;
+    for (const r of page.rows) {
+      if (r.selected) return r.index;
+      const host = r.tree.find((h) => h.selected);
+      if (host) return host.index;
+    }
+    return -1;
+  });
+  // Where Programs was scrolled to, for the way back from a program's hosts.
+  let programsTop = 0;
+  $effect(() => {
+    if (list && page.page === "programs") list.scrollTop = programsTop;
+  });
+  $effect(() => {
+    if (selected >= 0) list?.querySelector("tr.sel")?.scrollIntoView?.({ block: "nearest" });
   });
   // Programs whose trend is opened under their row (the ⤢ next to the trend line).
   let trends = $state<string[]>([]);
@@ -75,7 +106,6 @@
       total: values.reduce((a, b) => a + b, 0).toLocaleString("en"),
     };
   };
-  const program = (path: string) => path.split(/[\\/]/).pop() || path;
   const titles: Record<string, string> = {
     keys: "Keys",
     overview: "Overview",
@@ -110,8 +140,8 @@
           {#if c.sort !== null}
             {@const value = c.sort}
             <button type="button" tabindex="-1" class="th" class:sorted={c.sorted !== null}
-              onmousedown={(e) => e.preventDefault()} onclick={() => onsort(value)}>{cap(c.label)}</button>
-          {:else}{cap(c.label)}{/if}
+              onmousedown={(e) => e.preventDefault()} onclick={() => onsort(value)} {...tip(COLUMNS[c.id])}>{cap(c.label)}</button>
+          {:else}<span {...tip(COLUMNS[c.id])}>{cap(c.label)}</span>{/if}
           {#if i < columns.length - 1}
             <span class="grip" data-column={c.id} aria-hidden="true" onpointerdown={(e) => resize(e, table, c.id)}
               ondblclick={() => reset(table, c.id)}></span>
@@ -164,7 +194,9 @@
       {#if page.marked > 0}<span class="pill p-acc">{page.marked} marked</span>{/if}
       {#if page.following}<span class="pill p-acc">following {page.following}</span>{/if}
       {#if page.process}
-        <span class="chip" title={page.process}><span>program: {program(page.process)}</span><button type="button" tabindex="-1"
+        <button type="button" tabindex="-1" class="back" aria-label="Back to Programs" title="Back to Programs (Backspace)"
+          onmousedown={(e) => e.preventDefault()} onclick={() => onkey("Backspace")}>←</button>
+        <span class="chip" title={page.process}><span>program: {programName(page.process)}</span><button type="button" tabindex="-1"
           aria-label="Show every program's hosts" onmousedown={(e) => e.preventDefault()} onclick={() => actions.clearProcess()}>✕</button></span>
       {/if}
       {#if page.editing !== null}<span class="search">/ {page.editing}▏</span>{:else if page.search}
@@ -174,7 +206,7 @@
     </h2>
     {@render filters(page.filters, "Hosts")}
     {#if page.day && page.rows.length > 0}<ListChart chart={page.chart} />{/if}
-    <div class="list" bind:clientHeight={listHeight}>
+    <div class="list" bind:this={list} bind:clientHeight={listHeight}>
       {#if page.empty}
         <p class="empty">{page.empty}</p>
       {:else if page.total === null}
@@ -221,6 +253,7 @@
     {#if page.empty}
       <p class="empty">{page.empty}</p>
     {:else}
+      <div class="list scrolls" bind:this={list}>
       <table class="fixed">
         {@render head(ALERT_COLUMNS, "alerts")}
         <tbody>
@@ -235,6 +268,7 @@
           {/each}
         </tbody>
       </table>
+      </div>
     {/if}
     <p class="foot">{page.footer}</p>
   {:else if page.page === "programs"}
@@ -246,6 +280,7 @@
     {:else if page.empty}
       <p class="empty">{page.empty}</p>
     {:else}
+      <div class="list scrolls" bind:this={list} onscroll={(e) => (programsTop = e.currentTarget.scrollTop)}>
       <table class="fixed">
         {@render head(page.columns, "programs")}
         <tbody>
@@ -299,6 +334,7 @@
           {/each}
         </tbody>
       </table>
+      </div>
     {/if}
     <p class="foot">{page.footer}</p>
   {:else if page.page === "keys"}

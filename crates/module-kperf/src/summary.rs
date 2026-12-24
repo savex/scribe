@@ -9,7 +9,7 @@
 
 use crate::perf::{CACHE_MISS_RATIO, CTX_SWITCHES, IPC};
 use crate::probes::RUNQ;
-use crate::quality::{CONNECT_RTT, DNS, OTHER};
+use crate::quality::{CONNECT_RTT, DNS, OTHER, RETRANS, SRTT};
 use crate::snapshot::Sample;
 use crate::{events, Mode};
 
@@ -43,8 +43,9 @@ pub const LIVE_COUNTERS: [(&str, &[&str]); 3] = [
         ],
     ),
 ];
-/// Metrics only made once an interval, which a live summary takes from the last interval.
-pub const PER_INTERVAL: [&str; 3] = [RUNQ, CONNECT_RTT, DNS];
+/// Metrics only made once an interval, which a live summary takes from the last interval, and so
+/// does a section's live view asked for with [`crate::available::INTERVAL_VIEW`].
+pub const PER_INTERVAL: [&str; 5] = [RUNQ, CONNECT_RTT, DNS, SRTT, RETRANS];
 /// Tracepoints shown.
 pub const TOP_TRACEPOINTS: usize = 3;
 

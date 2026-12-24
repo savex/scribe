@@ -25,7 +25,7 @@ const SCENARIO_NOW: u64 = 1_700_038_800;
 
 /// Each fixture: its file, its scenario, and what is done after connecting.
 #[allow(clippy::type_complexity)]
-const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 32] = [
+const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 33] = [
     // The screen the app starts on.
     ("typical", "typical", |_, _, _| {}),
     ("hosts", "typical", |ui, d, _| go(ui, d, Page::Hosts)),
@@ -146,6 +146,13 @@ const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 32] = [
         for _ in 0..6 {
             let reads = ui.key(Key::Down);
             d.serve(ui, reads, clock.now());
+        }
+    }),
+    // Network just opened: every row is there, the values still to come.
+    ("kperf-loading", "kperf", |ui, d, _| {
+        go(ui, d, Page::Module("kperf".into()));
+        for _ in 0..6 {
+            ui.key(Key::Down);
         }
     }),
     // The column sets (`v`, 2.6 item 10): security on Hosts, quality on Programs with

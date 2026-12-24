@@ -272,6 +272,9 @@ pub struct Ui {
     /// The host and program the cursor follows (`F`, 2.6 item 3).
     follow_host: Option<String>,
     follow_program: Option<String>,
+    /// The program whose hosts were shown when Backspace went back to Programs: the cursor
+    /// stays on it when the list is read again, until the next key or click.
+    returned_to: Option<String>,
     /// The active-only read came back full: more active hosts than [`ACTIVE_LIMIT`].
     active_cut: bool,
     /// The host list's order or filter changed and its first page hasn't come back yet: the
@@ -363,6 +366,7 @@ impl Ui {
             marked_alerts: BTreeSet::new(),
             follow_host: None,
             follow_program: None,
+            returned_to: None,
             active_cut: false,
             list_waiting: false,
             list_arrived: false,
@@ -673,13 +677,15 @@ impl Ui {
     fn kperf_reads(&mut self, refresh: bool) -> Vec<Request> {
         let mut requests = Vec::new();
         let want = if self.model.module_running(kperf::MODULE) {
-            let modes = kperf::modes(self.model.module(kperf::MODULE));
-            self.kperf.request(self.settings.refresh_interval(), &modes)
+            self.kperf.request(
+                self.settings.refresh_interval(),
+                self.model.module(kperf::MODULE),
+            )
         } else {
             None
         };
         if want != self.kperf.watching {
-            self.kperf.watching = want.clone();
+            self.kperf.watch(want.clone());
             requests.push(Request::Watch(want));
         }
         let now = self.now();
@@ -920,6 +926,7 @@ impl Ui {
                 }
                 self.model.apply(event);
                 self.follow_program_row();
+                self.returned_row();
                 self.clamp_tree_cursor();
                 self.flush_model_messages();
                 requests.extend(self.day_reads());
@@ -1022,6 +1029,7 @@ impl Ui {
     /// A key press.
     pub fn key(&mut self, key: Key) -> Vec<Request> {
         self.model.mark_dirty();
+        self.returned_to = None;
         if let Some(text) = self.editing.as_mut() {
             match key {
                 Key::Char(c) => text.push(c),
@@ -1156,6 +1164,7 @@ impl Ui {
     /// selects it; a click on the selected row opens it, as Enter does.
     pub fn click_row(&mut self, index: u64) -> Vec<Request> {
         self.model.mark_dirty();
+        self.returned_to = None;
         match self.page {
             Page::Overview => {
                 let name = self
@@ -1264,6 +1273,9 @@ impl Ui {
             }
         }
         match key {
+            Key::Backspace if !self.model.hosts.query().process.is_empty() => {
+                self.back_to_programs()
+            }
             Key::Esc if self.detail.is_some() => {
                 self.detail = None;
                 self.model.host_hours = None;
@@ -1772,7 +1784,9 @@ impl Ui {
                 Some(path) => {
                     self.page = Page::Hosts;
                     self.detail = None;
-                    self.say(Message::info(format!("hosts of {path} (Esc: all hosts)")));
+                    self.say(Message::info(format!(
+                        "hosts of {path} (Backspace: back to Programs, Esc: all hosts)"
+                    )));
                     self.set_host_query(|q| q.process = path)
                 }
                 None => vec![],
@@ -1796,6 +1810,28 @@ impl Ui {
                 }
                 vec![]
             }
+        }
+    }
+
+    /// From a program's hosts back to Programs, as it was left: the same row selected, the same
+    /// programs open. The program filter goes with it.
+    fn back_to_programs(&mut self) -> Vec<Request> {
+        let path = self.model.hosts.query().process.clone();
+        let mut requests = self.go(Page::Programs);
+        // The host list isn't shown: it is read again when it is opened.
+        requests.extend(self.set_host_query(|q| q.process.clear()));
+        self.list_waiting = false;
+        self.returned_to = Some(path);
+        self.returned_row();
+        requests
+    }
+
+    fn returned_row(&mut self) {
+        let Some(path) = &self.returned_to else {
+            return;
+        };
+        if let Some(i) = self.program_list().iter().position(|p| p.path == *path) {
+            (self.program_selected, self.tree_selected) = (i, None);
         }
     }
 

@@ -83,6 +83,11 @@ Closing the window keeps the app in the tray; *Quit scribe* in the tray icon's m
 - **Keys** work as in the terminal UI (`?` lists them), and switches apply after a 3-second
   countdown in the status bar (Enter applies now, Esc cancels). The mode is a choice: `m` asks
   which, Alt+L, Alt+C and Alt+A (Option on a Mac) pick learn, caution or alert directly.
+- **From Programs to Hosts and back**: Enter on a program (or a click on the selected one) shows its
+  hosts. The arrow next to the program filter, or Backspace, goes back to Programs as you left it.
+- **A program's path**: in the host details, click a program's name for its whole path and a *Copy*
+  button. A host's only program is open already.
+- **What a value means**: rest the pointer on its label for three seconds.
 - **Lists** (Hosts, Alerts, Programs) have filter buttons above them: Active / New / Flagged / All
   hosts, Open / Acknowledged / All alerts, Active / All programs. Columns keep their width while
   the numbers change; drag a column header's right edge to resize it, double-click there for the

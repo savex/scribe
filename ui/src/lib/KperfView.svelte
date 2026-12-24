@@ -42,7 +42,15 @@
         {/each}
       </ul>
       <div class="panel card" aria-label={page.panel.title}>
-        <h3>{page.panel.title}{#if page.panel.at}<span class="c-mut at">{page.panel.at}</span>{/if}</h3>
+        <h3>{page.panel.title}<span class="c-mut at">{page.panel.at}{#if page.panel.loading}
+          {@const l = page.panel.loading}
+          <!-- The ring fills with the values that are in; it turns so a slow one is seen to wait. -->
+          <svg class="ring" viewBox="0 0 20 20" role="progressbar" aria-label="Loading values" aria-valuemin="0" aria-valuemax="100"
+            aria-valuenow={l.percent} aria-valuetext={l.text}>
+            <title>{l.text}</title>
+            <circle class="track" cx="10" cy="10" r="8" />
+            <circle class="part" cx="10" cy="10" r="8" pathLength="100" stroke-dasharray="{Math.max(12, l.percent)} 100" />
+          </svg>{/if}</span></h3>
         <p class="c-mut how">{page.panel.how}</p>
         <div class="groups" class:summary={page.panel.summary}>
           {#each page.panel.groups as g (g.id)}<KperfGroupCard group={g} />{/each}
@@ -73,10 +81,16 @@
   .sections { list-style: none; margin: 0; }
   .sections .sel { background: var(--accent-bg); }
   .panel h3 { display: flex; justify-content: space-between; margin: 0 0 2px; }
-  .at { font-weight: 400; font-size: calc(12px * var(--scale)); }
+  .at { display: inline-flex; align-items: center; gap: 8px; min-height: calc(16px * var(--scale)); font-weight: 400; font-size: calc(12px * var(--scale)); }
   .how, .facts { font-size: calc(12px * var(--scale)); margin: 0 0 8px; }
   .groups { display: grid; gap: 10px; }
   /* The questions side by side where there is room for two. */
   .groups.summary { grid-template-columns: repeat(auto-fit, minmax(calc(300px * var(--scale)), 1fr)); }
+  .ring { width: calc(15px * var(--scale)); height: calc(15px * var(--scale)); animation: turn 1.6s linear infinite; }
+  .ring circle { fill: none; stroke-width: 3; }
+  .ring .track { stroke: var(--border); }
+  .ring .part { stroke: var(--accent); }
+  @keyframes turn { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .ring { animation: none; } }
   .note { font-size: calc(12px * var(--scale)); margin: 6px 0 0; }
 </style>

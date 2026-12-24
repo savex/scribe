@@ -16,12 +16,12 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres degraded 
    Disk         live  │ Errors and drops (eth0)               0/s ························
  ▸ Network      log   │ Failed connects                   0.200/s
    Memory       live  │ Retransmit timeouts               0.400/s
-   Tracepoints  off   │ Connection times by host       p50       p90       max     count  1–1,000 ms
+   Tracepoints  off   │ Resets sent                             —
+                      │ UDP receive buffer full                 —
+                      │ Packets dropped                         —
+                      │ Connection times by host       p50       p90       max     count  1–1,000 ms
                       │ api.example.com              18 ms     42 ms    130 ms        42  ····██──··
-                      │ docs.example.com              9 ms     14 ms     20 ms         3  ···█─·····
-                      │ DNS by resolver                p50       p90       max     count  1–1,000 ms
-                      │ 192.0.2.53                    6 ms     21 ms     48 ms        35  ··███─···│
-                      │ +5 more lines
+                      │ +14 more lines
  captures
    20231115-083000  done  net every 1s for 1m  540 rows  30m ago
  Esc summary · c capture net every 1s · o mode · scribe kperf live net

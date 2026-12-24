@@ -630,8 +630,10 @@ impl Scribe for MockApi {
     ) -> Reply<Self::WatchModuleStream> {
         let r = r.into_inner();
         let module = r.module;
-        // One view (a section, `summary`): its own frames when the scenario has them.
-        let view = (r.views.len() == 1).then(|| format!("{module}/{}", r.views[0]));
+        // One view (a section, `summary`; `interval` only adds to a section's): its own frames
+        // when the scenario has them.
+        let sections = r.views.iter().filter(|v| *v != "interval").count();
+        let view = (sections == 1).then(|| format!("{module}/{}", r.views[0]));
         let (known, frames, any) = self.with(|s| {
             let of = |key: &str| -> Vec<Result<pb::LiveFrame, RpcStatus>> {
                 s.live

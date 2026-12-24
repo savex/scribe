@@ -312,3 +312,63 @@ fn summary_takes_only_log_or_off() {
         .to_string();
     assert!(err.contains("expected `log` or `off`"), "{err}");
 }
+
+#[test]
+fn a_section_view_adds_the_last_intervals_values_only_when_asked() {
+    use scribe_module_kperf::available::INTERVAL_VIEW;
+    use scribe_module_kperf::quality::CONNECT_RTT;
+    let (mut m, clock, _) = module("");
+    assert_eq!(m.details().unwrap()["interval_done"], false);
+    let mut seen = scribe_test_support::flow("192.0.2.10:443")
+        .tls()
+        .host("api.example.com")
+        .observe();
+    seen.handshake = Some(Duration::from_millis(18));
+    m.flow_hook()
+        .unwrap()
+        .on_flow(&scribe_module_api::FlowContext::of(&seen));
+    clock.advance(Duration::from_secs(60));
+    m.tick(clock.now());
+    assert_eq!(m.details().unwrap()["interval_done"], true);
+    let has = |m: &mut KperfModule, views: &[&str]| {
+        let views: Vec<String> = views.iter().map(|v| (*v).to_owned()).collect();
+        let frame = m.frame(1, &views, clock.now()).unwrap();
+        frame.samples.iter().any(|s| s.name == CONNECT_RTT)
+    };
+    assert!(has(&mut m, &["net", INTERVAL_VIEW]));
+    assert!(!has(&mut m, &["net"]), "scribe kperf live and captures");
+    assert!(!has(&mut m, &["cpu", INTERVAL_VIEW]), "another section's");
+    assert!(
+        m.series(&["net".to_owned(), INTERVAL_VIEW.to_owned()])
+            .is_err(),
+        "a capture can't ask for it"
+    );
+}
+
+#[test]
+fn the_details_name_the_metrics_this_system_gives() {
+    let metrics = |m: KperfModule| m.details().unwrap()["metrics"].clone();
+    let has = |v: &serde_json::Value, section: &str, name: &str| {
+        v[section].as_array().unwrap().iter().any(|m| m == name)
+    };
+    let mac = metrics(module("").0.as_macos());
+    assert!(has(&mac, "net", "tcp_retrans_ratio") && has(&mac, "net", "connect_rtt_ms"));
+    for (section, name) in [
+        ("net", "tcp_resets_out"),
+        ("net", "srtt_ms"),
+        ("sched", "cpu_pressure"),
+        ("mem", "mem_pressure"),
+        ("cpu", "ipc"),
+    ] {
+        assert!(!has(&mac, section, name), "macOS has no {name}");
+    }
+    let linux = metrics(module("[modules.kperf]\nperf = true\n").0.as_linux());
+    for (section, name) in [
+        ("sched", "cpu_pressure"),
+        ("cpu", "ipc"),
+        ("disk", "disk_util"),
+        ("syscalls", "syscalls"),
+    ] {
+        assert!(has(&linux, section, name), "Linux has {name}");
+    }
+}

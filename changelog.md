@@ -11,6 +11,19 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Desktop app, host details: programs are listed by name; a click opens the whole path under the
+  name, wrapped, with a Copy button. A host's only program is open from the start.
+- Hosts opened from a program: a small back arrow next to the program filter (or Backspace, in the
+  terminal UI too) goes back to Programs as it was left, with the same row selected, the same
+  programs open and the same scroll position.
+- kperf page: every value this system can give is listed from the start, as `—` until it is in, and
+  a row once shown never disappears, also when a section is left and opened again. A ring at the
+  panel's top right shows how many values are in. The Network and Scheduler sections also show the
+  last interval's per-host times and run-queue latency, which their live views didn't carry.
+  `GetModule`'s kperf details have the metrics per section (`metrics`) and whether an interval has
+  passed (`interval_done`); `WatchModule` takes the extra view `interval`.
+- Desktop app: resting the pointer on a value's label for three seconds explains what the value is
+  (kperf, the lists' columns, the Overview, the host details).
 - Hosts and Programs (desktop app and terminal UI): each row shows its last 24 hours, a cell an hour,
   in shades that mean the same count on every row, and a chart above the list shows every connection
   per hour with the selected row's part. With rates on (`d`) the column shows the live trend of the
@@ -191,6 +204,11 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 
 ### Fixed
+- Desktop app: moving the selection with the keys keeps the selected row in sight in Programs and
+  Alerts, which now scroll under a fixed header with the title and chart in place, and in Hosts,
+  where the last row could be cut off.
+- Doctor no longer reports different versions of scribed and the app on builds made between
+  releases.
 - Desktop app: hidden in the tray it uses under 0.1 % of a core instead of about 4 %: its windows are
   drawn only while they show, and get the current screen when they open.
 - Desktop app: the left and right arrow keys work: they open and close a program's hosts and a

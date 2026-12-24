@@ -1,7 +1,7 @@
 // The flows of ui/tests/README.md in the built front end: each key or click goes to the app as
 // the command it stands for, and the screen scribe-ui-core made for it is drawn.
 import { expect, test } from "@playwright/test";
-import { calls, open, push } from "./app";
+import { calls, fixture, open, push } from "./app";
 
 test("the app starts on the Overview and the navigation opens pages by their place", async ({ page }) => {
   await open(page, "typical", [{ call: "open_tab:2", then: "hosts" }]);
@@ -162,4 +162,137 @@ test("the arrow keys open and close a program's hosts", async ({ page }) => {
   await page.keyboard.press("ArrowLeft");
   await expect(table).not.toContainText("▾");
   expect(await calls(page)).toEqual(["key:ArrowRight", "key:ArrowLeft"]);
+});
+
+test("Programs from Hosts: the arrow by the program filter goes back", async ({ page }) => {
+  await open(page, "hosts-program", [{ call: "key:Backspace", then: "programs" }]);
+  await page.getByRole("button", { name: "Back to Programs" }).click();
+  await expect(page.getByRole("region", { name: "Programs" })).toBeVisible();
+  expect(await calls(page)).toEqual(["key:Backspace"]);
+  await push(page, "hosts");
+  await expect(page.getByRole("button", { name: "Back to Programs" })).toHaveCount(0);
+});
+
+/** Programs with 60 rows, row `selected` selected. */
+function manyPrograms(selected: number): unknown {
+  const s = structuredClone(fixture("programs")) as { page: { rows: Record<string, unknown>[] } };
+  const row = s.page.rows[0];
+  s.page.rows = Array.from({ length: 60 }, (_, i) => ({ ...row, path: `/usr/bin/p${i}`, name: `p${i}`, index: i, selected: i === selected }));
+  return s;
+}
+
+test("Programs: the table follows the selected row under its header, and a refresh leaves it alone", async ({ page }) => {
+  await open(page, "programs");
+  const table = page.getByRole("region", { name: "Programs" });
+  const list = table.locator(".list");
+  const inSight = async (name: string) => {
+    const row = (await table.locator("tr.sel", { hasText: name }).boundingBox())!;
+    const box = (await list.boundingBox())!;
+    const head = (await table.locator("thead th").nth(1).boundingBox())!;
+    expect(head.y).toBeGreaterThanOrEqual(box.y - 1);
+    expect(row.y).toBeGreaterThanOrEqual(head.y + head.height - 1.5);
+    expect(row.y + row.height).toBeLessThanOrEqual(box.y + box.height + 1.5);
+  };
+  await push(page, "many", manyPrograms(0));
+  for (const i of [45, 59, 30, 0]) {
+    await push(page, "many", manyPrograms(i));
+    await inSight(`p${i}`);
+  }
+  // The title, chart and footer stay where they are.
+  await expect(table.getByRole("heading", { level: 2 })).toBeInViewport();
+  await expect(table.locator(".foot")).toBeInViewport();
+  // Scrolled by hand: a refresh with the same selection doesn't scroll back, and the place is
+  // kept while a program's hosts are shown.
+  await list.evaluate((e) => (e.scrollTop = 600));
+  await push(page, "many", manyPrograms(0));
+  expect(await list.evaluate((e) => e.scrollTop)).toBe(600);
+  await push(page, "many", manyPrograms(25));
+  const top = await list.evaluate((e) => e.scrollTop);
+  await push(page, "hosts-program");
+  await push(page, "many", manyPrograms(25));
+  expect(await list.evaluate((e) => e.scrollTop)).toBe(top);
+});
+
+test("Hosts: only whole rows are asked for, so the last one is never cut", async ({ page }) => {
+  await open(page, "hosts");
+  const list = page.getByRole("region", { name: "Hosts" }).locator(".list");
+  await expect(list.locator("tbody tr").first()).toBeVisible();
+  const asked = await page.evaluate(() => (window as unknown as { __mock: { calls: string[] } }).__mock.calls.filter((c) => c.startsWith("set_rows:")));
+  const rows = Number(asked.at(-1)!.split(":")[1]);
+  const fits = await list.evaluate((e) => {
+    const h = (s: string) => e.querySelector(s)!.getBoundingClientRect().height;
+    return (e.clientHeight - h("thead")) / (h("tbody") / e.querySelectorAll("tbody tr").length);
+  });
+  expect(rows).toBe(Math.floor(fits + 0.02));
+});
+
+test("kperf: rows and a ring before the values, a label explained after three seconds", async ({ page }) => {
+  // With the app's own policy: styles from its file only.
+  await page.route("**/", async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, headers: { ...r.headers(), "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self'" } });
+  });
+  await page.clock.install();
+  await open(page, "kperf-loading");
+  const kperf = page.getByRole("region", { name: "Module kperf" });
+  await expect(kperf.getByRole("progressbar", { name: "Loading values" })).toBeVisible();
+  await expect(kperf.getByRole("region", { name: "Connection times by host" })).toContainText("—");
+  await push(page, "kperf");
+  await expect(kperf.getByRole("progressbar")).toHaveCount(0);
+  const label = kperf.getByText("CPU pressure", { exact: true });
+  await label.hover();
+  await page.clock.runFor(2900);
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await page.clock.runFor(200);
+  const tip = page.getByRole("tooltip");
+  await expect(tip).toContainText("wait for a CPU");
+  const [l, t] = [(await label.boundingBox())!, (await tip.boundingBox())!];
+  expect(Math.abs(t.x - l.x)).toBeLessThan(2);
+  expect(Math.min(Math.abs(t.y - l.y - l.height), Math.abs(l.y - t.y - t.height))).toBeLessThan(8);
+  // A refresh keeps it, a key takes it away.
+  await push(page, "kperf");
+  await expect(tip).toBeVisible();
+  await page.keyboard.press("j");
+  await expect(tip).toHaveCount(0);
+});
+
+/** The host details with these programs. */
+function hostWith(programs: string[], name = "api.example.com"): unknown {
+  const s = structuredClone(fixture("host-drawer")) as { page: { detail: { programs: string[]; name: string } } };
+  Object.assign(s.page.detail, { programs, name });
+  return s;
+}
+const LONG =
+  "/Applications/Example Browser.app/Contents/Frameworks/Example Browser Framework.framework/Versions/143.0.7499.41/Helpers/Example Browser Helper.app/Contents/MacOS/Example Browser Helper";
+
+test("host details: program names open to the whole path, an only one is open", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await open(page, "host-drawer");
+  await push(page, "two", hostWith([LONG, "/usr/bin/curl"]));
+  const programs = page.getByRole("complementary").getByRole("list", { name: "Programs" });
+  const helper = programs.getByRole("button", { name: "Example Browser Helper", exact: false }).first();
+  await expect(helper).toHaveAttribute("aria-expanded", "false");
+  await expect(programs.locator(".path")).toHaveCount(0);
+  await helper.click();
+  await expect(programs.locator(".path")).toHaveText(LONG);
+  // All of it can be read: wrapped, nothing cut.
+  const lines = await programs.locator(".path").evaluate((e) => {
+    const text = document.createRange();
+    text.selectNodeContents(e);
+    const rects = [...text.getClientRects()];
+    return { over: Math.max(...rects.map((r) => r.right)) - e.getBoundingClientRect().right, high: e.clientHeight };
+  });
+  expect(lines.over).toBeLessThanOrEqual(0.5);
+  expect(lines.high).toBeGreaterThan(40);
+  await programs.getByRole("button", { name: /^Copy the path/ }).click();
+  await expect(programs.getByText("Copied")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(LONG);
+  // A refresh keeps it open; another host starts with its own default.
+  await push(page, "two", hostWith([LONG, "/usr/bin/curl"]));
+  await expect(programs.locator(".path")).toHaveCount(1);
+  await push(page, "one", hostWith(["/usr/bin/curl"], "docs.example.com"));
+  await expect(programs.locator(".path")).toHaveText("/usr/bin/curl");
+  await programs.getByRole("button", { name: "curl", exact: false }).first().click();
+  await expect(programs.locator(".path")).toHaveCount(0);
+  expect(await calls(page)).toEqual([]);
 });

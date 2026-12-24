@@ -552,7 +552,13 @@ fixtures `programs-tree` and `hosts-domains`, a `scribe-ui-desktop` test against
   with no source on this system, sections that are off left out; a section by what its series
   measure (tables per interface, disk or cgroup; spans p50–p90 or p99 with a line to the longest
   per host, resolver or disk; histograms as shares), a series no group knows under *Other*. Limits
-  come from the module's details (`limits`), none from an older kperf. One `WatchModule` at a time
+  come from the module's details (`limits`), none from an older kperf. Every row this system can
+  have is there from the start with `—` (the details' `metrics`; an older kperf: what its frames
+  hold), groups named by what is seen (interfaces, hosts) hold a *waiting…* / *none seen yet* row,
+  and a row once shown stays (kept per section, also when it is opened again). A ring beside the
+  clock is the share of values that are in (`KperfPanel.loading`); it goes when all are, or after
+  two frames once an interval has passed. Sections are watched with the extra view `interval`
+  (*net*, *sched*). Each item and column has an `about` text for its tooltip. One `WatchModule` at a time
   (views `summary` or the section, every = the refresh switch, 250 ms – 10 s); moving the
   selection replaces it, an off section follows nothing and says so, leaving the page stops it
   (`Request::Watch(None)`), a failed view says why and is followed again at the next refresh.
@@ -561,6 +567,17 @@ fixtures `programs-tree` and `hosts-domains`, a `scribe-ui-desktop` test against
   running one in the header with its time left). `c` counts down and starts a capture of the
   selected section (or the summary) every 1 s for the switch's window (`StartCapture`, needs
   `scribe-admin`); refused for an off section.
+- **Moving about (2026-12-24)**: Hosts with a program filter has a back arrow by it (key
+  Backspace, both UIs): Programs as it was left (`Ui::back_to_programs`). Programs and Alerts scroll
+  in `.list.scrolls` under a sticky header, and the selected row is scrolled to when the selection
+  changes, not on a refresh. Hosts counts its rows by their drawn height.
+- **Program paths (desktop, host details)**: a row per program with its name; a click opens the
+  whole path under it, wrapped at separators, selectable, with *Copy* (`ProgramPaths.svelte`,
+  options B and C of the drawn ones). An only program is open by default; choices last while the
+  host is shown.
+- **Tooltips (desktop)**: `data-tip` (`tip.ts`) shows after `TIP_DELAY_MS` (3 s, a constant, not a
+  setting); kperf's texts come with the view model, the others from `about.ts`. Placed through the
+  style object, which the CSP allows.
 - **Column sets** (`v`, switch `columns`: traffic / security / quality, setting `columns`): Hosts
   and Programs (and a program's open hosts) show other columns; the rows carry them as `cells`.
   *Security*: TLS / plain, ECH, score, flags, last seen (hosts); hosts, new, alerts, score, last

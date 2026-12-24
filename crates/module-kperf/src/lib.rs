@@ -37,6 +37,7 @@
 //! Nothing is kept across restarts: after a start or a wake-up the first reading is only the
 //! baseline for the next interval.
 
+pub mod available;
 pub mod events;
 pub mod health;
 pub mod linux;
@@ -493,6 +494,30 @@ impl KperfModule {
                         Mode::Demand => LINUX_ONLY.contains(&name),
                     }
             })
+    }
+
+    /// The metrics each section's live view can give here ([`available`]).
+    fn metrics(
+        &self,
+        logged: &perf::Counted,
+        live: &perf::Counted,
+    ) -> BTreeMap<&'static str, Vec<&'static str>> {
+        let hardware = self.perf_hardware == PerfHardware::Auto;
+        available::metrics(available::System {
+            linux: self.linux,
+            macos: self.macos || cfg!(target_os = "macos") && !self.linux,
+            windows: cfg!(windows) && !self.linux && !self.macos,
+            hosts: self.hosts,
+            perf: self.perf,
+            hardware: hardware
+                && [logged, live]
+                    .iter()
+                    .all(|c| perf::pmu_state(c, true) != "no PMU"),
+            cgroups: !self.perf_cgroups.is_empty(),
+            runq: self.sections.sched == Mode::Log,
+            sched_probe: self.live_bpf("sched"),
+            disk_probe: self.live_bpf("disk"),
+        })
     }
 
     /// Whether a live view of `section` opens its step 10 probe.
@@ -1049,6 +1074,10 @@ impl Module for KperfModule {
                 self.perf && self.sections.cpu == Mode::Log && self.perf_hardware == PerfHardware::Auto,
             ),
         });
+        out["metrics"] = serde_json::json!(self.metrics(&perf_state.perf, &live.perf));
+        // Whether an interval has passed: before, a live view has none of what is made once an
+        // interval.
+        out["interval_done"] = self.last_tick.is_some().into();
         for probe in events::PROBES {
             let state = perf_state
                 .bpf
@@ -1347,6 +1376,13 @@ impl Live for KperfModule {
         views: &[String],
         now: SystemTime,
     ) -> Result<LiveFrame, String> {
+        let with_interval = views.len() > 1 && views.iter().any(|v| v == available::INTERVAL_VIEW);
+        let sections: Vec<String> = views
+            .iter()
+            .filter(|v| !with_interval || *v != available::INTERVAL_VIEW)
+            .cloned()
+            .collect();
+        let views = sections.as_slice();
         let summary_view = views.len() == 1 && views[0] == summary::VIEW;
         let (on, off) = summary::split(&self.sections.all());
         let shown = if summary_view {
@@ -1354,8 +1390,18 @@ impl Live for KperfModule {
         } else {
             live::chosen(views, &self.sections.all())?
         };
-        let last_interval = if summary_view {
-            self.last_interval.clone()
+        let last_interval = if summary_view || with_interval {
+            self.last_interval
+                .iter()
+                .filter(|s| {
+                    shown.has(if s.name == probes::RUNQ {
+                        "sched"
+                    } else {
+                        "net"
+                    })
+                })
+                .cloned()
+                .collect()
         } else {
             Vec::new()
         };
@@ -1505,8 +1551,8 @@ impl Live for KperfModule {
         v.perf = cur_perf.map(|c| (now, c));
         v.drops = cur_drops.map(|c| (now, c));
         v.bpf = cur_bpf.into_iter().map(|(p, m)| (p, (now, m))).collect();
+        out.extend(last_interval);
         if summary_view {
-            out.extend(last_interval);
             let more = summary::live(&out, &on);
             out = summary::summary(&out, &on);
             out.extend(more);

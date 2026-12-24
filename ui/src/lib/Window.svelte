@@ -7,6 +7,7 @@
   import Page from "./Page.svelte";
   import StatusBar from "./StatusBar.svelte";
   import KeyLine from "./KeyLine.svelte";
+  import Tooltip from "./Tooltip.svelte";
   import type { Actions, AppInfo, Screen, Section, Tab } from "./types";
 
   interface Props {
@@ -79,4 +80,5 @@
   </div>
   <StatusBar bar={screen.status_bar} {onkey} />
   <KeyLine items={screen.key_line.items} {onkey} />
+  <Tooltip />
 </div>

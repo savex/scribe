@@ -259,9 +259,15 @@
             "in",
             "out"
           ],
+          "columns_about": [
+            "A network interface of this computer.",
+            "Bytes received per second.",
+            "Bytes sent per second."
+          ],
           "items": [
             {
               "label": "eth0",
+              "about": "A network interface of this computer.",
               "value": "",
               "cells": [
                 "892K/s",
@@ -289,9 +295,11 @@
           "note": "bar: share of the limit",
           "kind": "errors",
           "columns": [],
+          "columns_about": [],
           "items": [
             {
               "label": "Retransmits",
+              "about": "Share of the TCP segments sent that were sent again: a sign of a lossy or crowded network.",
               "value": "0.400%",
               "cells": [],
               "missing": false,
@@ -310,6 +318,7 @@
             },
             {
               "label": "Errors and drops (eth0)",
+              "about": "Packets per second a network interface could not send or receive because of errors.",
               "value": "0/s",
               "cells": [],
               "missing": false,
@@ -324,6 +333,7 @@
             },
             {
               "label": "Failed connects",
+              "about": "TCP connections per second that could not be opened (refused or never answered).",
               "value": "0.200/s",
               "cells": [],
               "missing": false,
@@ -342,6 +352,7 @@
             },
             {
               "label": "Retransmit timeouts",
+              "about": "Times per second TCP gave up waiting for an acknowledgement and sent again.",
               "value": "0.400/s",
               "cells": [],
               "missing": false,
@@ -357,6 +368,51 @@
                 1000,
                 1000
               ]
+            },
+            {
+              "label": "Resets sent",
+              "about": "TCP resets this computer sent per second: connections it cut or refused.",
+              "value": "—",
+              "cells": [],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            },
+            {
+              "label": "UDP receive buffer full",
+              "about": "UDP packets lost per second because a program read them too slowly.",
+              "value": "—",
+              "cells": [],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            },
+            {
+              "label": "Packets dropped",
+              "about": "Packets the kernel threw away per second.",
+              "value": "—",
+              "cells": [],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
             }
           ]
         },
@@ -372,9 +428,17 @@
             "max",
             "count"
           ],
+          "columns_about": [
+            "A host this computer connected to.",
+            "Half were faster than this (an average where only that is known).",
+            "90 of 100 were faster than this.",
+            "The slowest one.",
+            "How many were measured."
+          ],
           "items": [
             {
               "label": "api.example.com",
+              "about": "Time from a connection's first packet to the answer, per host, in the last interval.",
               "value": "",
               "cells": [
                 "18 ms",
@@ -394,6 +458,7 @@
             },
             {
               "label": "docs.example.com",
+              "about": "Time from a connection's first packet to the answer, per host, in the last interval.",
               "value": "",
               "cells": [
                 "9 ms",
@@ -425,9 +490,17 @@
             "max",
             "count"
           ],
+          "columns_about": [
+            "A DNS server this computer asked.",
+            "Half were faster than this (an average where only that is known).",
+            "90 of 100 were faster than this.",
+            "The slowest one.",
+            "How many were measured."
+          ],
           "items": [
             {
               "label": "192.0.2.53",
+              "about": "Time from a DNS question to its answer, per resolver, in the last interval.",
               "value": "",
               "cells": [
                 "6 ms",
@@ -448,14 +521,83 @@
           ]
         },
         {
+          "id": "srtt",
+          "title": "Round trips by host",
+          "note": "1–1,000 ms",
+          "kind": "spans",
+          "columns": [
+            "host",
+            "p50",
+            "p90",
+            "max",
+            "count"
+          ],
+          "columns_about": [
+            "A host this computer connected to.",
+            "Half were faster than this (an average where only that is known).",
+            "90 of 100 were faster than this.",
+            "The slowest one.",
+            "How many were measured."
+          ],
+          "items": [
+            {
+              "label": "none seen yet",
+              "about": "Round-trip time of open TCP connections as the kernel measures it, per host.",
+              "value": "",
+              "cells": [
+                "—",
+                "—",
+                "—",
+                "—"
+              ],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            }
+          ]
+        },
+        {
+          "id": "retrans",
+          "title": "Retransmits by host",
+          "note": "in the last interval",
+          "kind": "rates",
+          "columns": [],
+          "columns_about": [],
+          "items": [
+            {
+              "label": "none seen yet",
+              "about": "TCP segments sent again to this host in the last interval.",
+              "value": "—",
+              "cells": [],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            }
+          ]
+        },
+        {
           "id": "segments",
           "title": "Segments",
           "note": "",
           "kind": "rates",
           "columns": [],
+          "columns_about": [],
           "items": [
             {
               "label": "TCP segments out",
+              "about": "TCP segments this computer sent per second.",
               "value": "2,090/s",
               "cells": [],
               "missing": false,
@@ -474,6 +616,7 @@
             },
             {
               "label": "Retransmitted segments",
+              "about": "TCP segments sent again per second, because no acknowledgement came.",
               "value": "8.36/s",
               "cells": [],
               "missing": false,
@@ -504,9 +647,17 @@
             "drops in",
             "drops out"
           ],
+          "columns_about": [
+            "A network interface of this computer.",
+            "Packets per second a network interface could not send or receive because of errors.",
+            "Packets per second a network interface could not send or receive because of errors.",
+            "Packets per second a network interface dropped.",
+            "Packets per second a network interface dropped."
+          ],
           "items": [
             {
               "label": "eth0",
+              "about": "A network interface of this computer.",
               "value": "",
               "cells": [
                 "0/s",
@@ -529,11 +680,37 @@
               ]
             }
           ]
+        },
+        {
+          "id": "drops",
+          "title": "Packets dropped, by reason",
+          "note": "",
+          "kind": "rates",
+          "columns": [],
+          "columns_about": [],
+          "items": [
+            {
+              "label": "none seen yet",
+              "about": "Packets the kernel threw away per second.",
+              "value": "—",
+              "cells": [],
+              "missing": true,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            }
+          ]
         }
       ],
       "notes": [],
       "empty": null,
-      "at": "09:00:00"
+      "at": "09:00:00",
+      "loading": null
     },
     "conditions": [],
     "captures": [

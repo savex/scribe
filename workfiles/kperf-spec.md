@@ -515,6 +515,12 @@ They are not logged and `scribe kperf summary` doesn't print them. `details` has
 in effect by counter (`limits`: `net.retrans_pct`, `net.if_errors`, `net.dns_p90_ms`,
 `sched.pressure_pct`, `sched.runq_p99_ms`; a check that is off has none).
 
+`details` also lists the metrics each section can give on this system with this configuration
+(`metrics`, `available.rs`; hardware-dependent ones such as stalled cycles are left out) and whether
+an interval has passed (`interval_done`), so a page can list its rows before the first frame. The
+view `interval` beside a section adds the last interval's per-host times and run-queue latency
+(`summary::PER_INTERVAL`) to its frames; captures refuse it, since the interval stores them already.
+
 A section that is `off` shows as `off`; one with no source on this system as `—`. With
 `summary = "log"` the summary counters (~24 series) are logged at `interval`: about 35,000 rows
 a day at `60s` (~2 MB on SQLite), and the health checks of section 8 can use them. Opening a summary

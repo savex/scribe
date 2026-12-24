@@ -3,6 +3,8 @@
   // card (one row, the same height), then connections per hour across the page, then the busiest
   // hosts across the page down to the bottom. A busiest host opens in the host drawer.
   import Chart from "./Chart.svelte";
+  import { OVERVIEW } from "./about";
+  import { tip } from "./tip";
   import type { OverviewPage } from "./types";
 
   let { page, onrow, onkey }: { page: OverviewPage; onrow: (i: number) => void; onkey: (k: string) => void } = $props();
@@ -25,7 +27,7 @@
     <div class="ovleft">
       <div class="kpis">
         {#each page.kpis as k (k.label)}
-          <div class="kpi"><div class="l">{k.label}</div><div class="v {tone(k.tone)}">{k.value}</div></div>
+          <div class="kpi"><div class="l"><span {...tip(OVERVIEW[k.label], k.label)}>{k.label}</span></div><div class="v {tone(k.tone)}">{k.value}</div></div>
         {/each}
       </div>
       <div class="card latest">
@@ -43,7 +45,7 @@
     <div class="card daemon">
       <h3>Daemon</h3>
       {#each page.daemon as r (r.label)}
-        <div class="row"><span>{r.label}</span><span class={tone(r.tone)}>{r.value}</span></div>
+        <div class="row"><span {...tip(OVERVIEW[r.label] ?? "Where scribed keeps its records, and whether it can be written.", r.label)}>{r.label}</span><span class={tone(r.tone)}>{r.value}</span></div>
       {/each}
     </div>
   </div>

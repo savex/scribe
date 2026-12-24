@@ -183,7 +183,8 @@ impl Daemon {
                 .collect()
         };
         let mut frames = match w.views.as_slice() {
-            [view] => of(&format!("{}/{view}", w.module)),
+            // `interval` adds to a section's values: the recorded frames have them.
+            [view] | [view, _] => of(&format!("{}/{view}", w.module)),
             _ => vec![],
         };
         if frames.is_empty() {

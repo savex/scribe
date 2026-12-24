@@ -4,9 +4,9 @@
 // tests/visual/screens/<platform>/: the UI tests workflow checks the linux ones;
 // `npx playwright test tests/visual --update-snapshots` writes them after a deliberate change.
 import { expect, test } from "@playwright/test";
-import { open } from "../e2e/app";
+import { fixture, open, push } from "../e2e/app";
 
-const PAGES = ["typical", "hosts", "host-drawer", "alerts", "programs-tree", "kperf", "kperf-net", "hosts-security", "settings", "daemon-down", "doctor", "module-off", "settings-edit-bad", "hosts-program"];
+const PAGES = ["typical", "hosts", "host-drawer", "alerts", "programs-tree", "kperf", "kperf-net", "kperf-loading", "hosts-security", "settings", "daemon-down", "doctor", "module-off", "settings-edit-bad", "hosts-program"];
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(scheme, () => {
@@ -46,6 +46,19 @@ for (const [name, prefs] of [
     await expect(page).toHaveScreenshot(`${name}.png`);
   });
 }
+
+test("host details: a long program path, open", async ({ page }) => {
+  await open(page, "host-drawer");
+  const screen = fixture("host-drawer") as { page: { detail: { programs: string[] } } };
+  screen.page.detail.programs = [
+    "/usr/bin/curl",
+    "/Applications/Example Browser.app/Contents/Frameworks/Example Browser Framework.framework/Versions/143.0.7499.41/Helpers/Example Browser Helper.app/Contents/MacOS/Example Browser Helper",
+  ];
+  await push(page, "long", screen);
+  await page.getByRole("button", { name: "Example Browser Helper" }).click();
+  await page.mouse.move(0, 0);
+  await expect(page).toHaveScreenshot("host-drawer-path.png");
+});
 
 test("tray popover", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 300 });

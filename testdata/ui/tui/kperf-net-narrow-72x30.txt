@@ -16,12 +16,12 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres deg
    Disk         live  │ Errors and drops (eth0)            0/s ·········
  ▸ Network      log   │ Failed connects                0.200/s
    Memory       live  │ Retransmit timeouts            0.400/s
-   Tracepoints  off   │ Connection …       p50       p90       max
+   Tracepoints  off   │ Resets sent                          —
+                      │ UDP receive buffer full              —
+                      │ Packets dropped                      —
+                      │ Connection …       p50       p90       max
                       │ api.example…     18 ms     42 ms    130 ms
-                      │ docs.exampl…      9 ms     14 ms     20 ms
-                      │ DNS by reso…       p50       p90       max
-                      │ 192.0.2.53        6 ms     21 ms     48 ms
-                      │ +5 more lines
+                      │ +14 more lines
  captures
    20231115-083000  done  net every 1s for 1m  540 rows  30m ago
  Esc summary · c capture net every 1s · o mode · scribe kperf live net

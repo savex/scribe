@@ -386,6 +386,8 @@ export interface KperfPanel {
   notes: string[];
   empty: string | null;
   at: string;
+  /** How far the values are in, while some are still to come. */
+  loading: { percent: number; text: string } | null;
 }
 
 /** Values that belong together, on one kind of scale. */
@@ -396,11 +398,15 @@ export interface KperfGroup {
   kind: "meters" | "times" | "rates" | "errors" | "facts" | "table" | "spans";
   /** A table's or spans' header, the row's name first; empty for the others. */
   columns: string[];
+  /** What each column's values are, for its tooltip. */
+  columns_about: string[];
   items: KperfItem[];
 }
 
 export interface KperfItem {
   label: string;
+  /** What the value is, for its label's tooltip. */
+  about: string;
   value: string;
   cells: string[];
   missing: boolean;

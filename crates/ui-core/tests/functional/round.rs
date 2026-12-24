@@ -218,3 +218,51 @@ fn pages_past_the_tenth_open_by_place_and_filters_clear() {
     };
     assert_eq!(hosts.process, None, "{program} cleared");
 }
+
+#[test]
+fn backspace_goes_from_a_programs_hosts_back_to_programs_as_it_was() {
+    let clock = FakeClock::at_unix(SCENARIO_NOW);
+    let (mut ui, scenario) = started("typical", &clock, Access::Allowed);
+    let programs = |ui: &Ui| match ui.screen().page {
+        PageView::Programs(p) => p,
+        other => panic!("not Programs: {other:?}"),
+    };
+    let reads = ui.go(Page::Programs);
+    serve(&mut ui, &scenario, reads);
+    // The first program's hosts open, the last program selected.
+    let reads = ui.key(Key::Right);
+    serve(&mut ui, &scenario, reads);
+    let reads = ui.key(Key::End);
+    serve(&mut ui, &scenario, reads);
+    let before = programs(&ui);
+    let selected = |p: &scribe_ui_core::view::ProgramsPage| {
+        let row = p.rows.iter().find(|r| r.selected);
+        row.expect("a program is selected").path.clone()
+    };
+    let path = selected(&before);
+    assert!(before.rows[0].open && path != before.rows[0].path);
+
+    let reads = ui.key(Key::Enter);
+    serve(&mut ui, &scenario, reads);
+    let PageView::Hosts(hosts) = ui.screen().page else {
+        panic!("Enter shows the program's hosts")
+    };
+    assert_eq!(hosts.process.as_deref(), Some(path.as_str()));
+
+    let reads = ui.key(Key::Backspace);
+    // Before the list is read again, and after.
+    assert_eq!(selected(&programs(&ui)), path);
+    serve(&mut ui, &scenario, reads);
+    let after = programs(&ui);
+    assert_eq!(selected(&after), path);
+    assert!(after.rows[0].open, "its hosts are still open");
+
+    // The filter went with it; without one Backspace does nothing on Hosts.
+    let reads = ui.go(Page::Hosts);
+    serve(&mut ui, &scenario, reads);
+    ui.key(Key::Backspace);
+    let PageView::Hosts(hosts) = ui.screen().page else {
+        panic!("still Hosts")
+    };
+    assert_eq!(hosts.process, None);
+}

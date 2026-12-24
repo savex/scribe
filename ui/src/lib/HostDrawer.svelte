@@ -2,7 +2,10 @@
   // A host's details beside the list (ui-spec 5 *Hosts*: list, side drawer): counters, chart,
   // programs, its alerts. The buttons send the keys they stand for (b, B, w, Esc).
   import Chart from "./Chart.svelte";
+  import ProgramPaths from "./ProgramPaths.svelte";
   import { dragDrawer, prefs, setDrawer, setWide } from "./prefs.svelte";
+  import { HOST } from "./about";
+  import { tip } from "./tip";
   import type { HostDetail } from "./types";
 
   // `docked`: beside the host list (the desktop), where it can be widened by its left edge or
@@ -36,11 +39,11 @@
     <span class="pill {d.security.includes('plain') ? 'p-err' : 'p-mut'}">{d.security}</span>
   </p>
   <dl class="facts">
-    <dt>Connections</dt><dd>{d.conns}</dd>
-    <dt>Requests</dt><dd>{d.requests}</dd>
-    <dt>Sent</dt><dd>{d.sent}</dd>
-    <dt>First seen</dt><dd>{d.first_seen}</dd>
-    <dt>Last seen</dt><dd>{d.last_seen}</dd>
+    <dt><span {...tip(HOST["Connections"], "Connections")}>Connections</span></dt><dd>{d.conns}</dd>
+    <dt><span {...tip(HOST["Requests"], "Requests")}>Requests</span></dt><dd>{d.requests}</dd>
+    <dt><span {...tip(HOST["Sent"], "Sent")}>Sent</span></dt><dd>{d.sent}</dd>
+    <dt><span {...tip(HOST["First seen"], "First seen")}>First seen</span></dt><dd>{d.first_seen}</dd>
+    <dt><span {...tip(HOST["Last seen"], "Last seen")}>Last seen</span></dt><dd>{d.last_seen}</dd>
   </dl>
   <div class="card">
     <h3>Connections per hour</h3>
@@ -52,7 +55,7 @@
   </div>
   {#if d.programs.length > 0}
     <h4>Programs</h4>
-    <ul class="mono plain">{#each d.programs as p (p)}<li title={p}>{p}</li>{/each}</ul>
+    {#key d.name}<ProgramPaths programs={d.programs} />{/key}
   {/if}
   {#if d.alerts.length > 0}
     <h4>Alerts</h4>

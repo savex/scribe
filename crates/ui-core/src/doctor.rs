@@ -11,8 +11,8 @@ use crate::conn::{ConnState, REFUSED_HINT};
 use crate::data::Model;
 use crate::format;
 
-/// This app's version (the workspace's, as scribed's).
-pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// This app's version, made as scribed's is (with the commits since the tag on local builds).
+pub const APP_VERSION: &str = scribe_core::VERSION;
 
 /// The OS whose commands the Doctor quotes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

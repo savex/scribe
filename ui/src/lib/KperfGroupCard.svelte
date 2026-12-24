@@ -3,6 +3,7 @@
   // rates with their own trend, errors against their limit, or a table by interface, disk, host
   // or resolver. Positions come as thousandths of the scale and are drawn as SVG attributes,
   // never inline styles, so the strict CSP holds.
+  import { tip as explain } from "./tip";
   import type { KperfGroup, KperfItem } from "./types";
 
   let { group }: { group: KperfGroup } = $props();
@@ -51,13 +52,13 @@
   {#if group.columns.length > 0}
     <table>
       <thead><tr>
-        {#each group.columns as c, i (i)}<th class:num={i > 0}>{c}</th>{/each}
+        {#each group.columns as c, i (i)}<th class:num={i > 0}><span {...explain(group.columns_about[i], c)}>{c}</span></th>{/each}
         <th class="wide">{group.kind === "spans" ? "p50 to " + group.columns[2] + ", line to max" : "trend"}</th>
       </tr></thead>
       <tbody>
         {#each group.items as item (item.label)}
           <tr>
-            <td title={item.label}>{item.label}</td>
+            <td class:c-mut={item.missing} {...explain(item.about, item.label)}>{item.label}</td>
             {#each item.cells as c, i (i)}<td class="num" class:c-err={item.over && i === 1}>{c}{item.over && i === 1 ? " !" : ""}</td>{/each}
             <td class="wide">{#if group.kind === "spans"}{@render scale(item)}{:else}{@render trend(item)}{/if}</td>
           </tr>
@@ -67,7 +68,7 @@
   {:else}
     <dl>
       {#each group.items as item, i (i)}
-        <dt title={item.label}>{item.label}</dt>
+        <dt {...explain(item.about, item.label)}>{item.label}</dt>
         <dd class="bar">{#if item.at !== null}{@render scale(item)}{:else}{@render trend(item)}{/if}</dd>
         <dd class="num" class:c-mut={item.missing} class:c-err={item.over}>{item.value}{item.over ? " !" : ""}</dd>
         <dd class="lim c-mut">{item.limit}</dd>
