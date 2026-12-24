@@ -32,6 +32,8 @@ pub struct Daemon {
     /// answered from. A named host's chart is made up (one connection more each hour back), as
     /// the TUI's expected screens were drawn with.
     pub host_hours: Vec<pb::HostHours>,
+    /// Hourly counters per program, by path.
+    pub process_hours: Vec<pb::HostHours>,
     /// Live frames by `<module>` or `<module>/<view>` (as the mock scenarios hold them): a
     /// `Watch` is answered with every frame of its view (else of its module), in order, and
     /// stays open.
@@ -105,6 +107,10 @@ impl Daemon {
                 })),
                 Request::HostHours(r) if r.host.is_empty() => {
                     ui.event(Event::HostHours(self.all_hours(r.since_ms)))
+                }
+                Request::RowHours(r) => {
+                    let answer = self.row_hours(&r);
+                    ui.event(Event::RowHours(r, Some(answer)))
                 }
                 Request::Busiest => {
                     ui.event(Event::Busiest(self.hosts_page(&pb::ListHostsRequest {
@@ -184,6 +190,29 @@ impl Daemon {
             frames = of(&w.module);
         }
         frames
+    }
+
+    /// `ListRowHours`' answer: the names asked for that have hours from `since_ms`'s on.
+    pub fn row_hours(&self, r: &pb::ListRowHoursRequest) -> pb::RowHours {
+        let from = r
+            .since_ms
+            .map_or(i64::MIN, |ms| ms - ms.rem_euclid(3_600_000));
+        let of = if r.kind == crate::data::PROGRAMS {
+            &self.process_hours
+        } else {
+            &self.host_hours
+        };
+        let mut items: Vec<pb::HostHours> = of
+            .iter()
+            .filter(|h| r.names.contains(&h.host))
+            .cloned()
+            .collect();
+        for h in &mut items {
+            h.items.retain(|b| b.hour_ms >= from);
+        }
+        items.retain(|h| !h.items.is_empty());
+        items.sort_by(|a, b| a.host.cmp(&b.host));
+        pb::RowHours { items }
     }
 
     /// Every host's hours added up per hour from the hour holding `since_ms` on.

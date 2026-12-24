@@ -111,16 +111,45 @@ pub fn sparkline(values: &[u64]) -> String {
 
 /// [`sparkline`] with other characters, e.g. [`ASCII_BARS`].
 pub fn sparkline_with(values: &[u64], bars: &[char; 8]) -> String {
-    let max = values.iter().copied().max().unwrap_or(0);
+    sparkline_to(values, values.iter().copied().max().unwrap_or(0), bars)
+}
+
+/// [`sparkline_with`] against a given largest value, so several lines share one scale.
+pub fn sparkline_to(values: &[u64], max: u64, bars: &[char; 8]) -> String {
     values
         .iter()
         .map(|&v| {
             if v == 0 || max == 0 {
                 bars[0]
             } else {
-                let step = (v as f64 / max as f64 * 7.0).round() as usize;
-                bars[step.clamp(1, 7)]
+                bars[((v as f64 / max as f64 * 7.0).round() as usize).clamp(1, 7)]
             }
+        })
+        .collect()
+}
+
+/// Connections an hour from which each shade of a 24-hour strip starts; below the first is none.
+/// Fixed steps, so a shade means the same on every row, page and refresh.
+pub const SHADE_STEPS: [u64; 6] = [1, 3, 10, 30, 100, 300];
+
+/// The shade of an hour with `conns` connections: 0 for none, up to 6.
+pub fn shade(conns: u64) -> u8 {
+    SHADE_STEPS.iter().filter(|&&s| conns >= s).count() as u8
+}
+
+/// What [`shades`]' characters stand for.
+pub const SHADE_LEGEND: &str = "an hour: · 0  ░ 1+  ▒ 10+  ▓ 100+  █ 300+";
+
+/// A strip as text, one character per hour: `·` none, `░` 1+, `▒` 10+, `▓` 100+, `█` 300+.
+pub fn shades(levels: &[u8]) -> String {
+    levels
+        .iter()
+        .map(|l| match l {
+            0 => '·',
+            1 | 2 => '░',
+            3 | 4 => '▒',
+            5 => '▓',
+            _ => '█',
         })
         .collect()
 }

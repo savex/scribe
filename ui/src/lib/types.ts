@@ -144,6 +144,9 @@ export interface HostRow {
   sent_rate: string;
   trend: string;
   trend_values: number[];
+  /** Connections in each of the last 24 hours and their shades (0–6); empty: show the trend. */
+  day_values: number[];
+  day: number[];
   active: boolean;
   marked: boolean;
   last: string;
@@ -188,6 +191,9 @@ export interface ProgramRow {
   sent_rate: string;
   trend: string;
   trend_values: number[];
+  /** Connections in each of the last 24 hours and their shades (0–6); empty: show the trend. */
+  day_values: number[];
+  day: number[];
   active: boolean;
   new_hosts: string;
   has_new: boolean;
@@ -267,8 +273,21 @@ export interface FilterButton {
   keys: string;
 }
 
+/** The chart above the host and program lists: all connections per hour, the selected row's part. */
+export interface ListChart {
+  values: number[];
+  total: string;
+  /** The selected row; empty until its hours are read. */
+  name: string;
+  row_values: number[];
+  row_total: string;
+}
+
 export interface HostsPage {
   page: "hosts";
+  /** The trend column holds 24-hour strips, not the last refreshes' trend. */
+  day: boolean;
+  chart: ListChart | null;
   filters: FilterButton[];
   columns: Column[];
   per_second: boolean;
@@ -357,29 +376,43 @@ export interface KperfSection {
   /** `log`, `live`, `off` (empty for the summary row). */
   tag: string;
   selected: boolean;
-  counters: KperfCounter[];
-}
-
-export interface KperfCounter {
-  label: string;
-  value: string;
-  missing: boolean;
 }
 
 export interface KperfPanel {
   summary: boolean;
   title: string;
   how: string;
-  rows: KperfRow[];
+  groups: KperfGroup[];
   notes: string[];
   empty: string | null;
   at: string;
 }
 
-export interface KperfRow {
-  metric: string;
-  labels: string;
+/** Values that belong together, on one kind of scale. */
+export interface KperfGroup {
+  id: string;
+  title: string;
+  note: string;
+  kind: "meters" | "times" | "rates" | "errors" | "facts" | "table" | "spans";
+  /** A table's or spans' header, the row's name first; empty for the others. */
+  columns: string[];
+  items: KperfItem[];
+}
+
+export interface KperfItem {
+  label: string;
   value: string;
+  cells: string[];
+  missing: boolean;
+  /** Thousandths of the scale: a bar's end or a point; a span's end of the bar. */
+  at: number | null;
+  /** Where a span's bar starts, and where its line to the longest time ends. */
+  from: number | null;
+  end: number | null;
+  limit_at: number | null;
+  /** `limit 40%`; empty without one. */
+  limit: string;
+  over: boolean;
   trend: string;
   trend_values: number[];
 }
@@ -482,6 +515,9 @@ export type PageView =
     }
   | {
       page: "programs";
+      /** The trend column holds 24-hour strips, not the last refreshes' trend. */
+      day: boolean;
+      chart: ListChart | null;
       filters: FilterButton[];
       columns: Column[];
       column_set: ColumnSet;

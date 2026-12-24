@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use scribe_core::{Clock, MetricSample};
 use scribe_module_api::{ConfigDoc, Live, Module, Source};
-use scribe_module_kperf::summary::{summary, SUMMARY};
+use scribe_module_kperf::summary::{live, summary, SUMMARY};
 use scribe_module_kperf::{CpuTimes, KperfModule, Sample, Snapshot};
 use scribe_test_support::{module_context, FakeClock, RecordingEmitter};
 
@@ -184,6 +184,45 @@ fn the_probe_p99_wins_and_connect_times_are_the_count_weighted_middle() {
     );
 }
 
+#[test]
+fn a_live_summary_adds_how_full_busy_and_failing() {
+    let iface = |name, iface, dir, v| s(name, &[("iface", iface), ("dir", dir)], v);
+    let samples = [
+        s("kperf.cpu_pressure", &[], 12.0),
+        s("kperf.disk_util", &[("disk", "sda")], 9.0),
+        s("kperf.disk_util", &[("disk", "sdb")], 70.0),
+        s("kperf.if_bytes_in", &[("iface", "eth0")], 100.0),
+        s("kperf.if_bytes_in", &[("iface", "eth1")], 50.0),
+        iface("kperf.if_errors", "eth0", "in", 1.0),
+        iface("kperf.if_drops", "eth0", "out", 2.0),
+        iface("kperf.if_errors", "eth1", "in", 2.5),
+        s("kperf.tcp_timeouts", &[], 0.4),
+    ];
+    let out = live(&samples, &["sched", "disk", "net"]);
+    assert_eq!(counter(&out, "sched", "pressure_pct"), Some(12.0));
+    assert_eq!(counter(&out, "disk", "busy_pct"), Some(70.0), "the busiest");
+    assert_eq!(counter(&out, "net", "bytes_in"), Some(150.0));
+    assert_eq!(counter(&out, "net", "if_errors"), Some(3.0), "eth0's, both");
+    assert_eq!(counter(&out, "net", "timeouts"), Some(0.4));
+    assert_eq!(counter(&out, "net", "connect_fails"), None, "no source");
+    assert_eq!(
+        live(&samples, &["disk"]).len(),
+        1,
+        "sections asked for only"
+    );
+}
+
+#[test]
+fn details_carry_the_limits_in_effect() {
+    let (m, _, _) = module("[modules.kperf.health]\ncpu_pressure = 0\ndns_p90_ms = 250\n");
+    let limits = &m.details().unwrap()["limits"];
+    assert_eq!(limits["net.dns_p90_ms"], 250.0);
+    assert_eq!(limits["net.retrans_pct"], 5.0);
+    assert!(limits.get("sched.pressure_pct").is_none(), "off: {limits}");
+    let (m, _, _) = module("[modules.kperf.health]\nenabled = false\n");
+    assert_eq!(m.details().unwrap()["limits"], serde_json::json!({}));
+}
+
 /// A reader whose CPU is a quarter busy from one reading to the next.
 fn module(config: &str) -> (KperfModule, FakeClock, Arc<RecordingEmitter>) {
     let ticks = Arc::new(AtomicU64::new(0));
@@ -233,8 +272,8 @@ fn the_summary_view_shows_every_section_that_is_not_off_and_names_the_off_ones()
         "cpu on demand"
     );
     assert!(frame.samples.iter().all(|x| x.name == SUMMARY));
-    // 5 sections that aren't off, 3 counters each.
-    assert_eq!(m.series(&views), Ok(15));
+    // 5 sections that aren't off, 3 counters each, and the live ones of sched, disk and net.
+    assert_eq!(m.series(&views), Ok(15 + 7));
 }
 
 #[test]

@@ -70,7 +70,9 @@ What changes with an insert-only account:
   at start). Delete old rows on the server instead; `roles.sql` shows a pg_cron job for it.
 - `scribe` commands read history from the local sink.
 - A new scribed version that changes the tables needs the owner account once: upgrade one computer
-  with the owner's password, or start scribed once with it, then switch back.
+  with the owner's password, or start scribed once with it, then switch back. If computers keep
+  their state here too, run `roles.sql` again after it, so `scribe_state` may use new tables
+  (schema 7 adds `process_hours`).
 
 ## 3. Store the password on each computer
 

@@ -68,6 +68,11 @@ Closing the window keeps the app in the tray; *Quit scribe* in the tray icon's m
   close button (both are kept for the next start). On Programs, the icon next to a trend opens a
   larger chart under the row; Enter on a program lists its hosts, with the program shown by the
   Hosts title (its ✕ shows every program again, as the ✕ by a search clears it).
+- **The last 24 hours**: on Hosts and Programs each row has a strip with a cell per hour; a shade
+  stands for the same number of connections on every row (the legend is above the list). The chart
+  above it shows all connections per hour, with the selected row's part in blue. With *PerSec* (`d`)
+  the column shows the last refreshes instead. Programs' hours are counted from the version that
+  brought them.
 - **Modules** each have a page saying what the module is for, with an on/off switch (`e`). Modules
   built in but off are dimmed in the list. Turning one on or off asks for an administrator and
   restarts scribed.

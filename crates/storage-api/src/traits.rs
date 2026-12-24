@@ -6,8 +6,8 @@ use std::time::{Duration, SystemTime};
 
 use crate::{
     AlertState, Baseline, BaselineEntry, EventQuery, Health, Host, HostDelta, HostHour, HostId,
-    HostQuery, MetricQuery, MetricSeries, ModuleState, Page, ProcessHost, Result, SinkCaps,
-    StorageError, StoreCaps, StoredEvent,
+    HostQuery, HoursOf, MetricQuery, MetricSeries, ModuleState, Page, ProcessHost, Result,
+    SinkCaps, StorageError, StoreCaps, StoredEvent,
 };
 use scribe_core::MetricSample;
 
@@ -57,7 +57,20 @@ pub trait StateStore: Send + Sync {
         let _ = (host, since);
         not_implemented("host_hours")
     }
-    /// Delete buckets of hours that started before `before`; returns how many were removed.
+    /// The hourly buckets of several hosts or programs in one read, from the hour holding `since`
+    /// on, ordered by name, then hour; `HostHour::host` holds the name asked for. Names without
+    /// buckets are left out. Every `upsert_host` that names a process counts for it too.
+    fn rows_hours<'a>(
+        &'a self,
+        of: HoursOf,
+        names: &'a [String],
+        since: SystemTime,
+    ) -> BoxFuture<'a, Result<Vec<HostHour>>> {
+        let _ = (of, names, since);
+        not_implemented("rows_hours")
+    }
+    /// Delete host and program buckets of hours that started before `before`; returns how many
+    /// were removed.
     fn prune_host_hours(&self, before: SystemTime) -> BoxFuture<'_, Result<u64>> {
         let _ = before;
         not_implemented("prune_host_hours")

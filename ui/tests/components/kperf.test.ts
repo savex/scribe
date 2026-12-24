@@ -31,7 +31,7 @@ function draw(s: Screen) {
 const cellTexts = (row: Element) => [...row.querySelectorAll("td")].map((td) => td.textContent?.replace(/[▸▾]/g, "").trim());
 
 describe("kperf page", () => {
-  it("lists the summary and the sections with their modes, the counters beside them", () => {
+  it("lists the summary and the sections with their modes, the values by question beside them", () => {
     draw(as(kperf));
     const page = screen.getByRole("region", { name: "Module kperf" });
     const list = within(page).getByRole("list", { name: "Sections" });
@@ -42,8 +42,16 @@ describe("kperf page", () => {
     expect(rows[0].getAttribute("aria-current")).toBe("true");
     expect(rows[3].textContent).toContain("off");
     expect(rows[6].textContent).toContain("log");
-    const counters = page.querySelector("table.counters") as HTMLElement;
-    expect(counters.textContent).toContain("22.4");
+    // The values by question; a section that is off has none.
+    const groups = page.querySelectorAll(".group h4");
+    expect([...groups].map((g) => g.firstChild?.textContent)).toEqual(["How full?", "How slow?", "How busy?", "Anything failing?", "Also"]);
+    const full = within(page).getByRole("region", { name: "How full?" });
+    expect(full.textContent).toContain("22.4%");
+    const pressure = within(full).getByRole("img", { name: "CPU pressure · 3.10% · limit 40%" });
+    expect(pressure.querySelector(".limit")?.getAttribute("x")).toBe("400");
+    const busy = within(page).getByRole("region", { name: "How busy?" });
+    expect(busy.textContent).not.toContain("System calls");
+    expect(within(busy).getByRole("img", { name: "Last 3 readings of Switches" })).toBeTruthy();
     expect(within(page).getByRole("table", { name: "Captures" }).textContent).toContain("20231115-083000");
   });
 
@@ -54,13 +62,18 @@ describe("kperf page", () => {
     expect(h.onrow).toHaveBeenCalledWith(6);
   });
 
-  it("shows a section's series with their trend lines and notes", () => {
+  it("splits a section into traffic, errors and times by host and resolver", () => {
     draw(as(kperfNet));
     const page = screen.getByRole("region", { name: "Module kperf" });
-    const series = page.querySelector("table.series") as HTMLElement;
-    const rtt = [...series.querySelectorAll("tbody tr")].find((r) => r.textContent?.includes("host=api.example.com,stat=p50"));
-    expect(rtt && cellTexts(rtt).slice(0, 3)).toEqual(["connect_rtt_ms", "host=api.example.com,stat=p50", "18"]);
-    expect(rtt?.querySelector("td.trend")?.textContent).not.toBe("");
+    const row = (group: string, name: string) =>
+      [...within(page).getByRole("region", { name: group }).querySelectorAll("tbody tr")].find((r) => r.textContent?.includes(name))!;
+    expect(cellTexts(row("Traffic per interface", "eth0")).slice(0, 3)).toEqual(["eth0", "892K/s", "134K/s"]);
+    const api = row("Connection times by host", "api.example.com");
+    expect(cellTexts(api).slice(0, 5)).toEqual(["api.example.com", "18 ms", "42 ms", "130 ms", "42"]);
+    // The bar from p50 to p90 and the line on to the longest.
+    expect(Number(api.querySelector(".far")?.getAttribute("x2"))).toBeGreaterThan(Number(api.querySelector(".fill")?.getAttribute("x")));
+    expect(row("DNS by resolver", "192.0.2.53").querySelector(".limit")).toBeTruthy();
+    expect(within(page).getByRole("region", { name: "Errors" }).textContent).toContain("limit 5%");
     expect(within(page).getByRole("list", { name: "Sections" }).querySelector("[aria-current]")?.textContent).toContain("Network");
   });
 });

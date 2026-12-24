@@ -68,6 +68,10 @@ impl Scribe for Mock {
         unimplemented()
     }
 
+    async fn list_row_hours(&self, _: Request<ListRowHoursRequest>) -> Reply<RowHours> {
+        unimplemented()
+    }
+
     async fn list_alerts(&self, _: Request<ListAlertsRequest>) -> Reply<AlertPage> {
         unimplemented()
     }

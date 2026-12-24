@@ -6,7 +6,7 @@
 //! selected, else the selected section, stepping at the refresh interval. A section that is
 //! `off` is not opened. Section modes come from the module's details (`details_json.sections`).
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Duration;
 
 use scribe_api::pb;
@@ -14,6 +14,8 @@ use serde::Serialize;
 
 use crate::data::Model;
 use crate::format;
+use crate::kperf_groups::{self as groups, Limits};
+pub use crate::kperf_groups::{GroupKind, KperfGroup, KperfItem};
 use crate::view::{Condition, UNKNOWN};
 
 /// The module's id.
@@ -48,74 +50,6 @@ pub const SECTIONS: [(&str, &str); 8] = [
     ("net", "Network"),
     ("mem", "Memory"),
     ("tracepoints", "Tracepoints"),
-];
-
-/// A summary counter: its `counter` label, its name on the page and its unit.
-type Counter = (&'static str, &'static str, &'static str);
-
-/// Each section's summary counters (kperf-spec 12.4; the module's `summary::COUNTERS`, named as
-/// `scribe kperf summary` names them).
-pub const COUNTERS: [(&str, [Counter; 3]); 8] = [
-    (
-        "cpu",
-        [
-            ("cpu_pct", "CPU", "%"),
-            ("ipc", "IPC", ""),
-            ("cache_miss_pct", "cache misses", "%"),
-        ],
-    ),
-    (
-        "sched",
-        [
-            ("runq_p99_ms", "run queue p99", " ms"),
-            ("ctx_switches", "switches", "/s"),
-            ("execs", "execs", "/s"),
-        ],
-    ),
-    (
-        "syscalls",
-        [
-            ("syscalls", "calls", "/s"),
-            ("top_syscall", "top", "/s"),
-            ("error_pct", "errors", "%"),
-        ],
-    ),
-    (
-        "fs",
-        [
-            ("opens", "opens", "/s"),
-            ("open_errors", "failed opens", "/s"),
-            ("dirty_mb", "dirty", " MB"),
-        ],
-    ),
-    (
-        "disk",
-        [
-            ("iops", "IOPS", ""),
-            ("mb", "throughput", " MB/s"),
-            ("io_p99_ms", "I/O p99", " ms"),
-        ],
-    ),
-    (
-        "net",
-        [
-            ("retrans_pct", "retransmits", "%"),
-            ("connect_p50_ms", "connect p50", " ms"),
-            ("dns_p90_ms", "DNS p90", " ms"),
-        ],
-    ),
-    (
-        "mem",
-        [
-            ("available_mb", "available", " MB"),
-            ("major_faults", "major faults", "/s"),
-            ("pressure_pct", "pressure", "%"),
-        ],
-    ),
-    (
-        "tracepoints",
-        [("top", "", "/s"), ("top", "", "/s"), ("top", "", "/s")],
-    ),
 ];
 
 // ------------------------------------------------------------------------------------ quality
@@ -270,6 +204,8 @@ pub struct Kperf {
     section: Option<(String, pb::LiveFrame)>,
     /// Why the live view failed or couldn't open.
     pub error: Option<String>,
+    /// The summary's values per counter, oldest first.
+    summary_history: BTreeMap<String, VecDeque<f64>>,
     /// The open section's values per series, oldest first (its trend lines).
     history: BTreeMap<String, VecDeque<f64>>,
 }
@@ -325,19 +261,14 @@ impl Kperf {
         };
         self.error = None;
         if view == SUMMARY_VIEW {
+            keep(&mut self.summary_history, &frame);
             self.summary = Some(frame);
             return;
         }
         if self.section.as_ref().is_none_or(|(v, _)| *v != view) {
             self.history.clear();
         }
-        for s in &frame.samples {
-            let h = self.history.entry(series_key(s)).or_default();
-            h.push_back(s.value);
-            while h.len() > TREND {
-                h.pop_front();
-            }
-        }
+        keep(&mut self.history, &frame);
         self.section = Some((view, frame));
     }
 
@@ -350,13 +281,29 @@ impl Kperf {
     }
 }
 
+/// Adds a frame's values to `history`, [`TREND`] of them per series; series the frame doesn't
+/// have are forgotten.
+fn keep(history: &mut BTreeMap<String, VecDeque<f64>>, frame: &pb::LiveFrame) {
+    let mut now = BTreeMap::new();
+    for s in &frame.samples {
+        let key = series_key(s);
+        let mut h = history.remove(&key).unwrap_or_default();
+        h.push_back(s.value);
+        while h.len() > TREND {
+            h.pop_front();
+        }
+        now.insert(key, h);
+    }
+    *history = now;
+}
+
 /// A series' key: its name and labels.
-fn series_key(s: &pb::LiveSample) -> String {
+pub(crate) fn series_key(s: &pb::LiveSample) -> String {
     format!("{} {}", s.name, labels_text(&s.labels))
 }
 
 /// Labels as `k=v,k=v` (sorted); empty for none.
-fn labels_text(labels: &std::collections::HashMap<String, String>) -> String {
+pub(crate) fn labels_text(labels: &std::collections::HashMap<String, String>) -> String {
     let sorted: BTreeMap<&String, &String> = labels.iter().collect();
     sorted
         .iter()
@@ -444,16 +391,6 @@ pub struct KperfSection {
     /// What the mode means on the list: `log`, `live`, `off`.
     pub tag: String,
     pub selected: bool,
-    /// The section's summary counters (from the summary view); empty when off.
-    pub counters: Vec<KperfCounter>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct KperfCounter {
-    pub label: String,
-    /// `22.4%`, `read 5,200/s`; `—` when it has no value (no source here, nothing yet).
-    pub value: String,
-    pub missing: bool,
 }
 
 /// The panel beside the list: the summary, or a section's live view.
@@ -463,27 +400,15 @@ pub struct KperfPanel {
     pub title: String,
     /// What the mode means: `logged every 60s · live while open`, …
     pub how: String,
-    /// A section's series: one row each, sorted by metric and labels.
-    pub rows: Vec<KperfRow>,
+    /// The values in groups, each on a scale of its own kind: the summary's by the question
+    /// they answer, a section's by what they measure.
+    pub groups: Vec<KperfGroup>,
     /// The frame's notes (what is missing and why).
     pub notes: Vec<String>,
     /// What an empty panel says: off, waiting, an error.
     pub empty: Option<String>,
     /// When the frame shown was made (UTC clock), empty before one came.
     pub at: String,
-}
-
-/// One series of a section's live view.
-#[derive(Debug, Clone, Serialize)]
-pub struct KperfRow {
-    /// The metric without `kperf.`.
-    pub metric: String,
-    /// `iface=eth0`, `host=api.example.com,stat=p50`; empty for none.
-    pub labels: String,
-    pub value: String,
-    /// The last [`TREND`] frames as a sparkline, and their values scaled to 0–1000.
-    pub trend: String,
-    pub trend_values: Vec<u64>,
 }
 
 /// A capture of the list.
@@ -561,85 +486,6 @@ fn capture_text(c: &pb::Capture, now_ms: i64) -> String {
     text
 }
 
-/// A summary frame's counters for `section`, by counter: (name label, value), largest first.
-fn summary_values<'a>(
-    frame: &'a pb::LiveFrame,
-    section: &str,
-    counter: &str,
-) -> Vec<(Option<&'a str>, f64)> {
-    let mut found: Vec<(Option<&str>, f64)> = frame
-        .samples
-        .iter()
-        .filter(|s| {
-            s.labels.get("section").map(String::as_str) == Some(section)
-                && s.labels.get("counter").map(String::as_str) == Some(counter)
-                && s.value.is_finite()
-        })
-        .map(|s| (s.labels.get("name").map(String::as_str), s.value))
-        .collect();
-    found.sort_by(|a, b| b.1.total_cmp(&a.1));
-    found
-}
-
-/// A section's summary counters from the summary frame (`scribe kperf summary`'s cells).
-fn counters(section: &str, frame: Option<&pb::LiveFrame>) -> Vec<KperfCounter> {
-    let Some((_, list)) = COUNTERS.iter().find(|(s, _)| *s == section) else {
-        return vec![];
-    };
-    let missing = |label: &str| KperfCounter {
-        label: label.to_owned(),
-        value: UNKNOWN.into(),
-        missing: true,
-    };
-    let Some(frame) = frame else {
-        return list.iter().map(|(_, label, _)| missing(label)).collect();
-    };
-    if section == "tracepoints" {
-        let top = summary_values(frame, section, "top");
-        if top.is_empty() {
-            return vec![missing("")];
-        }
-        return top
-            .iter()
-            .take(3)
-            .map(|(name, v)| KperfCounter {
-                label: name.unwrap_or("?").to_owned(),
-                value: format!("{}/s", format::value(*v)),
-                missing: false,
-            })
-            .collect();
-    }
-    list.iter()
-        .map(
-            |(counter, label, unit)| match summary_values(frame, section, counter).first() {
-                Some((Some(name), v)) => KperfCounter {
-                    label: (*label).to_owned(),
-                    value: format!("{name} {}{unit}", format::value(*v)),
-                    missing: false,
-                },
-                Some((None, v)) => KperfCounter {
-                    label: (*label).to_owned(),
-                    value: format!("{}{unit}", format::value(*v)),
-                    missing: false,
-                },
-                None => missing(label),
-            },
-        )
-        .collect()
-}
-
-/// A trend's values scaled to 0–1000 of their largest.
-fn scaled(values: &VecDeque<f64>) -> Vec<u64> {
-    let max = values.iter().copied().fold(0.0_f64, f64::max);
-    if max <= 0.0 {
-        return values.iter().map(|_| 0).collect();
-    }
-    values
-        .iter()
-        .map(|v| ((v.max(0.0) / max) * 1000.0).round() as u64)
-        .collect()
-}
-
 /// The kperf page from the model and the page's state, at `now_ms`.
 pub fn page(model: &Model, k: &Kperf, now_ms: i64) -> KperfPage {
     let module = model.module(MODULE);
@@ -657,6 +503,14 @@ pub fn page(model: &Model, k: &Kperf, now_ms: i64) -> KperfPage {
         }
     }
     let interval = details["interval_s"].as_u64();
+    let limits: Limits = details["limits"]
+        .as_object()
+        .map(|m| {
+            m.iter()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_f64()?)))
+                .collect()
+        })
+        .unwrap_or_default();
     let mut facts = Vec::new();
     if let Some(s) = interval {
         facts.push(format!("interval {}", step_text(s * 1000)));
@@ -690,7 +544,6 @@ pub fn page(model: &Model, k: &Kperf, now_ms: i64) -> KperfPage {
         mode: String::new(),
         tag: String::new(),
         selected: k.selected == 0,
-        counters: vec![],
     }];
     for (i, (id, label)) in SECTIONS.iter().enumerate() {
         let mode = modes.get(*id).cloned().unwrap_or_else(|| UNKNOWN.into());
@@ -700,11 +553,6 @@ pub fn page(model: &Model, k: &Kperf, now_ms: i64) -> KperfPage {
             label: (*label).into(),
             tag: mode_tag(&mode).into(),
             selected: k.selected == i + 1,
-            counters: if mode == "off" {
-                vec![]
-            } else {
-                counters(id, k.summary.as_ref())
-            },
             mode,
         });
     }
@@ -718,8 +566,19 @@ pub fn page(model: &Model, k: &Kperf, now_ms: i64) -> KperfPage {
         KperfPanel {
             summary: true,
             title: "Summary".into(),
-            how: "up to three counters per section, live".into(),
-            rows: vec![],
+            how: "live, by what the values tell".into(),
+            groups: k
+                .summary
+                .as_ref()
+                .map(|f| {
+                    let off: BTreeSet<String> = modes
+                        .iter()
+                        .filter(|(_, m)| *m == "off")
+                        .map(|(s, _)| s.clone())
+                        .collect();
+                    groups::summary(f, &off, &limits, &k.summary_history)
+                })
+                .unwrap_or_default(),
             notes: k
                 .summary
                 .as_ref()
@@ -759,24 +618,7 @@ pub fn page(model: &Model, k: &Kperf, now_ms: i64) -> KperfPage {
         samples.sort_by(|a, b| {
             (&a.name, labels_text(&a.labels)).cmp(&(&b.name, labels_text(&b.labels)))
         });
-        let rows = samples
-            .iter()
-            .map(|s| {
-                let values = k.history.get(&series_key(s)).cloned().unwrap_or_default();
-                let trend_values = scaled(&values);
-                KperfRow {
-                    metric: s.name.strip_prefix("kperf.").unwrap_or(&s.name).to_owned(),
-                    labels: labels_text(&s.labels),
-                    value: format::value(s.value),
-                    trend: if trend_values.len() > 1 {
-                        format::sparkline(&trend_values)
-                    } else {
-                        String::new()
-                    },
-                    trend_values,
-                }
-            })
-            .collect::<Vec<_>>();
+        let groups = groups::section(view, &samples, &limits, &k.history);
         let how = match mode {
             "log" => match interval {
                 Some(s) => format!("logged every {} · live while open", step_text(s * 1000)),
@@ -794,7 +636,7 @@ pub fn page(model: &Model, k: &Kperf, now_ms: i64) -> KperfPage {
             not_running.or_else(|| k.error.clone()).or_else(|| {
                 if frame.is_none() {
                     Some("waiting for the first frame…".to_owned())
-                } else if rows.is_empty() {
+                } else if groups.is_empty() {
                     Some("no values in this frame (rates start with the second)".to_owned())
                 } else {
                     None
@@ -805,7 +647,7 @@ pub fn page(model: &Model, k: &Kperf, now_ms: i64) -> KperfPage {
             summary: false,
             title: (*label).to_owned(),
             how,
-            rows,
+            groups,
             notes: frame.map(|f| f.notes.clone()).unwrap_or_default(),
             empty,
             at: frame

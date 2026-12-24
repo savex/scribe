@@ -45,6 +45,8 @@ pub struct Scenario {
     pub config_file: pb::ConfigFile,
     /// `ListHostHours`' buckets per host (`host_hours` in the file: a list of `HostHours`).
     pub host_hours: Vec<pb::HostHours>,
+    /// `ListRowHours`' buckets per program (`process_hours` in the file, as `host_hours`).
+    pub process_hours: Vec<pb::HostHours>,
     /// The scenario expects connections to be refused (`daemon-down`).
     pub refuses_connections: bool,
     /// Stored metric samples as (name, point), oldest first; `metrics` in the file (an object of
@@ -239,6 +241,7 @@ impl Scenario {
             config: section(&doc, "config")?,
             config_file: section(&doc, "config_file")?,
             host_hours: section(&doc, "host_hours")?,
+            process_hours: section(&doc, "process_hours")?,
             refuses_connections: doc.get("connect").is_some(),
             metrics: keyed::<pb::MetricPoint>(&doc, "metrics")?,
             live: keyed::<pb::LiveFrame>(&doc, "live")?,
@@ -253,6 +256,30 @@ impl Scenario {
     pub fn named(repo: &Path, name: &str) -> Result<Self, String> {
         Self::load(&repo.join(format!("ui/tests/mocks/api-scenarios/{name}.json")))
     }
+}
+
+/// The answer to `r` from `of`, as scribed gives it: names with buckets from the hour holding
+/// `since_ms` on, ordered by name.
+pub fn row_hours(of: &[pb::HostHours], r: &pb::ListRowHoursRequest) -> pb::RowHours {
+    let from = r
+        .since_ms
+        .map_or(i64::MIN, |ms| ms - ms.rem_euclid(3_600_000));
+    let mut items: Vec<pb::HostHours> = of
+        .iter()
+        .filter(|h| r.names.contains(&h.host))
+        .map(|h| pb::HostHours {
+            host: h.host.clone(),
+            items: h
+                .items
+                .iter()
+                .filter(|b| b.hour_ms >= from)
+                .copied()
+                .collect(),
+        })
+        .filter(|h| !h.items.is_empty())
+        .collect();
+    items.sort_by(|a, b| a.host.cmp(&b.host));
+    pb::RowHours { items }
 }
 
 /// The scenario's state behind the service; control calls change it.
@@ -444,6 +471,18 @@ impl Scribe for MockApi {
             host: r.host,
             items,
         }))
+    }
+
+    async fn list_row_hours(&self, r: Request<pb::ListRowHoursRequest>) -> Reply<pb::RowHours> {
+        let r = r.into_inner();
+        Ok(Response::new(self.with(|s| {
+            let of = if r.kind == "programs" {
+                &s.process_hours
+            } else {
+                &s.host_hours
+            };
+            row_hours(of, &r)
+        })))
     }
 
     async fn list_alerts(&self, r: Request<pb::ListAlertsRequest>) -> Reply<pb::AlertPage> {

@@ -1028,6 +1028,59 @@ async fn alert_dedupe_and_acknowledgements_survive_a_restart() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn hours_of_several_hosts_and_programs() {
+    // The flows are from 2023: keep their hourly buckets.
+    let daemon = Daemon::start_with("learn", "[storage.hours]\nkeep = ''", two_flows()).await;
+    let client = daemon.client().await;
+    let ask = |kind: &str, names: &[&str]| {
+        let (mut c, r) = (
+            client.clone(),
+            pb::ListRowHoursRequest {
+                kind: kind.into(),
+                names: names.iter().map(|n| (*n).to_owned()).collect(),
+                since_ms: Some(0),
+            },
+        );
+        async move { c.list_row_hours(r).await.map(|r| r.into_inner().items) }
+    };
+    let conns = |items: &[pb::HostHours]| -> Vec<(String, u64)> {
+        items
+            .iter()
+            .map(|h| (h.host.clone(), h.items.iter().map(|b| b.conn_count).sum()))
+            .collect()
+    };
+    let hosts = eventually(
+        || {
+            let asked = ask("", &["api.example.com", "198.51.100.7", "none.example.net"]);
+            async move { asked.await.unwrap() }
+        },
+        |items| items.len() == 2,
+    )
+    .await;
+    assert_eq!(
+        conns(&hosts),
+        [("198.51.100.7".into(), 1), ("api.example.com".into(), 1)],
+        "by name; a host without traffic is left out"
+    );
+    let programs = ask("programs", &["/usr/bin/curl", "/opt/agent/bin/agent"])
+        .await
+        .unwrap();
+    assert_eq!(
+        conns(&programs),
+        [
+            ("/opt/agent/bin/agent".into(), 1),
+            ("/usr/bin/curl".into(), 1)
+        ]
+    );
+    let bad = ask("ports", &[]).await.unwrap_err();
+    assert_eq!(bad.code(), tonic::Code::InvalidArgument);
+    let many = vec!["a.example.com"; 2_001];
+    let bad = ask("hosts", &many).await.unwrap_err();
+    assert_eq!(bad.code(), tonic::Code::InvalidArgument, "{bad}");
+    daemon.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn old_hourly_buckets_are_pruned() {
     // The flows are from 2023, far beyond the default 90 days.
     let daemon = Daemon::start("caution", two_flows()).await;

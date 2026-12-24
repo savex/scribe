@@ -287,6 +287,7 @@ fn screen(scenario: &str, then: fn(&mut Ui, &Daemon, &FakeClock)) -> String {
         config_file: scenario.config_file.clone(),
         interfaces: scenario.interfaces.clone(),
         host_hours: scenario.host_hours.clone(),
+        process_hours: scenario.process_hours.clone(),
         live: scenario.live.clone(),
         metrics: scenario.metrics.clone(),
         captures: scenario.captures.clone(),

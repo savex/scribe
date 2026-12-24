@@ -176,8 +176,7 @@
         "label": "Summary",
         "mode": "",
         "tag": "",
-        "selected": false,
-        "counters": []
+        "selected": false
       },
       {
         "index": 1,
@@ -185,24 +184,7 @@
         "label": "CPU",
         "mode": "demand",
         "tag": "live",
-        "selected": false,
-        "counters": [
-          {
-            "label": "CPU",
-            "value": "22.4%",
-            "missing": false
-          },
-          {
-            "label": "IPC",
-            "value": "1.42",
-            "missing": false
-          },
-          {
-            "label": "cache misses",
-            "value": "3.10%",
-            "missing": false
-          }
-        ]
+        "selected": false
       },
       {
         "index": 2,
@@ -210,24 +192,7 @@
         "label": "Scheduler",
         "mode": "demand",
         "tag": "live",
-        "selected": false,
-        "counters": [
-          {
-            "label": "run queue p99",
-            "value": "1.20 ms",
-            "missing": false
-          },
-          {
-            "label": "switches",
-            "value": "8,400/s",
-            "missing": false
-          },
-          {
-            "label": "execs",
-            "value": "3.20/s",
-            "missing": false
-          }
-        ]
+        "selected": false
       },
       {
         "index": 3,
@@ -235,8 +200,7 @@
         "label": "System calls",
         "mode": "off",
         "tag": "off",
-        "selected": false,
-        "counters": []
+        "selected": false
       },
       {
         "index": 4,
@@ -244,8 +208,7 @@
         "label": "File systems",
         "mode": "off",
         "tag": "off",
-        "selected": false,
-        "counters": []
+        "selected": false
       },
       {
         "index": 5,
@@ -253,24 +216,7 @@
         "label": "Disk",
         "mode": "demand",
         "tag": "live",
-        "selected": false,
-        "counters": [
-          {
-            "label": "IOPS",
-            "value": "180",
-            "missing": false
-          },
-          {
-            "label": "throughput",
-            "value": "6.20 MB/s",
-            "missing": false
-          },
-          {
-            "label": "I/O p99",
-            "value": "4.80 ms",
-            "missing": false
-          }
-        ]
+        "selected": false
       },
       {
         "index": 6,
@@ -278,24 +224,7 @@
         "label": "Network",
         "mode": "log",
         "tag": "log",
-        "selected": true,
-        "counters": [
-          {
-            "label": "retransmits",
-            "value": "0.400%",
-            "missing": false
-          },
-          {
-            "label": "connect p50",
-            "value": "18 ms",
-            "missing": false
-          },
-          {
-            "label": "DNS p90",
-            "value": "21 ms",
-            "missing": false
-          }
-        ]
+        "selected": true
       },
       {
         "index": 7,
@@ -303,24 +232,7 @@
         "label": "Memory",
         "mode": "demand",
         "tag": "live",
-        "selected": false,
-        "counters": [
-          {
-            "label": "available",
-            "value": "5,120 MB",
-            "missing": false
-          },
-          {
-            "label": "major faults",
-            "value": "0.600/s",
-            "missing": false
-          },
-          {
-            "label": "pressure",
-            "value": "0.500%",
-            "missing": false
-          }
-        ]
+        "selected": false
       },
       {
         "index": 8,
@@ -328,8 +240,7 @@
         "label": "Tracepoints",
         "mode": "off",
         "tag": "off",
-        "selected": false,
-        "counters": []
+        "selected": false
       }
     ],
     "selected": 6,
@@ -337,104 +248,286 @@
       "summary": false,
       "title": "Network",
       "how": "logged every 1m · live while open",
-      "rows": [
+      "groups": [
         {
-          "metric": "connect_rtt_ms",
-          "labels": "host=api.example.com,stat=count",
-          "value": "42",
-          "trend": "███",
-          "trend_values": [
-            1000,
-            1000,
-            1000
+          "id": "traffic",
+          "title": "Traffic per interface",
+          "note": "",
+          "kind": "table",
+          "columns": [
+            "interface",
+            "in",
+            "out"
+          ],
+          "items": [
+            {
+              "label": "eth0",
+              "value": "",
+              "cells": [
+                "892K/s",
+                "134K/s"
+              ],
+              "missing": false,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "▇██",
+              "trend_values": [
+                909,
+                955,
+                1000
+              ]
+            }
           ]
         },
         {
-          "metric": "connect_rtt_ms",
-          "labels": "host=api.example.com,stat=p50",
-          "value": "18",
-          "trend": "███",
-          "trend_values": [
-            1000,
-            1000,
-            1000
+          "id": "errors",
+          "title": "Errors",
+          "note": "bar: share of the limit",
+          "kind": "errors",
+          "columns": [],
+          "items": [
+            {
+              "label": "Retransmits",
+              "value": "0.400%",
+              "cells": [],
+              "missing": false,
+              "at": 80,
+              "from": null,
+              "end": null,
+              "limit_at": 1000,
+              "limit": "limit 5%",
+              "over": false,
+              "trend": "███",
+              "trend_values": [
+                1000,
+                1000,
+                1000
+              ]
+            },
+            {
+              "label": "Errors and drops (eth0)",
+              "value": "0/s",
+              "cells": [],
+              "missing": false,
+              "at": 0,
+              "from": null,
+              "end": null,
+              "limit_at": 1000,
+              "limit": "limit 10/s",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            },
+            {
+              "label": "Failed connects",
+              "value": "0.200/s",
+              "cells": [],
+              "missing": false,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "███",
+              "trend_values": [
+                1000,
+                1000,
+                1000
+              ]
+            },
+            {
+              "label": "Retransmit timeouts",
+              "value": "0.400/s",
+              "cells": [],
+              "missing": false,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "███",
+              "trend_values": [
+                1000,
+                1000,
+                1000
+              ]
+            }
           ]
         },
         {
-          "metric": "dns_ms",
-          "labels": "resolver=192.0.2.53,stat=p90",
-          "value": "21",
-          "trend": "███",
-          "trend_values": [
-            1000,
-            1000,
-            1000
+          "id": "connect",
+          "title": "Connection times by host",
+          "note": "1–1,000 ms",
+          "kind": "spans",
+          "columns": [
+            "host",
+            "p50",
+            "p90",
+            "max",
+            "count"
+          ],
+          "items": [
+            {
+              "label": "api.example.com",
+              "value": "",
+              "cells": [
+                "18 ms",
+                "42 ms",
+                "130 ms",
+                "42"
+              ],
+              "missing": false,
+              "at": 541,
+              "from": 418,
+              "end": 705,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            },
+            {
+              "label": "docs.example.com",
+              "value": "",
+              "cells": [
+                "9 ms",
+                "14 ms",
+                "20 ms",
+                "3"
+              ],
+              "missing": false,
+              "at": 382,
+              "from": 318,
+              "end": 434,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            }
           ]
         },
         {
-          "metric": "if_bytes_in",
-          "labels": "iface=eth0",
-          "value": "913,000",
-          "trend": "▇██",
-          "trend_values": [
-            909,
-            955,
-            1000
+          "id": "dns",
+          "title": "DNS by resolver",
+          "note": "1–1,000 ms",
+          "kind": "spans",
+          "columns": [
+            "resolver",
+            "p50",
+            "p90",
+            "max",
+            "count"
+          ],
+          "items": [
+            {
+              "label": "192.0.2.53",
+              "value": "",
+              "cells": [
+                "6 ms",
+                "21 ms",
+                "48 ms",
+                "35"
+              ],
+              "missing": false,
+              "at": 441,
+              "from": 259,
+              "end": 560,
+              "limit_at": 900,
+              "limit": "limit 500 ms",
+              "over": false,
+              "trend": "",
+              "trend_values": []
+            }
           ]
         },
         {
-          "metric": "if_bytes_out",
-          "labels": "iface=eth0",
-          "value": "137,500",
-          "trend": "▇██",
-          "trend_values": [
-            909,
-            955,
-            1000
+          "id": "segments",
+          "title": "Segments",
+          "note": "",
+          "kind": "rates",
+          "columns": [],
+          "items": [
+            {
+              "label": "TCP segments out",
+              "value": "2,090/s",
+              "cells": [],
+              "missing": false,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "▇██",
+              "trend_values": [
+                909,
+                955,
+                1000
+              ]
+            },
+            {
+              "label": "Retransmitted segments",
+              "value": "8.36/s",
+              "cells": [],
+              "missing": false,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "▇██",
+              "trend_values": [
+                909,
+                955,
+                1000
+              ]
+            }
           ]
         },
         {
-          "metric": "tcp_connect_fails",
-          "labels": "",
-          "value": "0.200",
-          "trend": "███",
-          "trend_values": [
-            1000,
-            1000,
-            1000
-          ]
-        },
-        {
-          "metric": "tcp_out_segs",
-          "labels": "",
-          "value": "2,090",
-          "trend": "▇██",
-          "trend_values": [
-            909,
-            955,
-            1000
-          ]
-        },
-        {
-          "metric": "tcp_retrans_ratio",
-          "labels": "",
-          "value": "0.004",
-          "trend": "███",
-          "trend_values": [
-            1000,
-            1000,
-            1000
-          ]
-        },
-        {
-          "metric": "tcp_retrans_segs",
-          "labels": "",
-          "value": "8.36",
-          "trend": "▇██",
-          "trend_values": [
-            909,
-            955,
-            1000
+          "id": "if_errors",
+          "title": "Errors per interface",
+          "note": "",
+          "kind": "table",
+          "columns": [
+            "interface",
+            "errors in",
+            "errors out",
+            "drops in",
+            "drops out"
+          ],
+          "items": [
+            {
+              "label": "eth0",
+              "value": "",
+              "cells": [
+                "0/s",
+                "0/s",
+                "0/s",
+                "0/s"
+              ],
+              "missing": false,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "▁▁▁",
+              "trend_values": [
+                0,
+                0,
+                0
+              ]
+            }
           ]
         }
       ],

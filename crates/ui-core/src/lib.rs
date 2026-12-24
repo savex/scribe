@@ -36,6 +36,7 @@ pub mod driver;
 pub mod format;
 pub mod group;
 pub mod kperf;
+mod kperf_groups;
 pub mod live;
 pub mod replay;
 pub mod settings;

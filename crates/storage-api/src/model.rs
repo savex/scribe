@@ -9,7 +9,7 @@ use scribe_core::{FlowEvent, MetricSample, ModuleRecord, Security};
 /// 2: module records, metric samples and module state (specs 10.3).
 /// 5: the recording computer in `machine` (backend option `machine`; specs 10.3.3).
 /// 6: the Postgres state store keeps each computer's state apart (`machine` in every state table).
-pub const SCHEMA_VERSION: u32 = 6;
+pub const SCHEMA_VERSION: u32 = 7;
 
 pub type HostId = i64;
 
@@ -66,6 +66,15 @@ pub struct HostHour {
     pub conn_count: u64,
     pub req_count: u64,
     pub bytes_out: u64,
+}
+
+/// Whose hourly buckets [`crate::StateStore::rows_hours`] reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HoursOf {
+    /// Host names.
+    Hosts,
+    /// Programs, by path (schema v7).
+    Processes,
 }
 
 /// The start of the hour `t` falls in.

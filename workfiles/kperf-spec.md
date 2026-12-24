@@ -507,6 +507,14 @@ counters from each section, and the section list next to it to open one:
 | `mem` | available MB, major faults/s, memory pressure |
 | `tracepoints` | the three busiest allowlisted tracepoints |
 
+The interfaces' page groups these by question instead of by section (2026-12-24, ui-spec 5 step 6),
+with more counters that only the live view and its captures carry (`summary::LIVE_COUNTERS`):
+`sched` `pressure_pct` (CPU pressure), `disk` `busy_pct` (the busiest disk), `net` `bytes_in`,
+`bytes_out`, `if_errors` (the worst interface's errors and drops), `connect_fails` and `timeouts`.
+They are not logged and `scribe kperf summary` doesn't print them. `details` has the health limits
+in effect by counter (`limits`: `net.retrans_pct`, `net.if_errors`, `net.dns_p90_ms`,
+`sched.pressure_pct`, `sched.runq_p99_ms`; a check that is off has none).
+
 A section that is `off` shows as `off`; one with no source on this system as `—`. With
 `summary = "log"` the summary counters (~24 series) are logged at `interval`: about 35,000 rows
 a day at `60s` (~2 MB on SQLite), and the health checks of section 8 can use them. Opening a summary

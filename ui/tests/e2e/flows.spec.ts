@@ -125,12 +125,19 @@ test("a click on a row selects it, a click on a sortable header sorts", async ({
 test("kperf: a click selects a section and the pushed screen shows its live view", async ({ page }) => {
   await open(page, "kperf");
   const kperf = page.getByRole("region", { name: "Module kperf" });
-  await expect(kperf.locator("table.counters")).toContainText("22.4%");
+  await expect(kperf.getByRole("region", { name: "How full?" })).toContainText("22.4%");
   await kperf.getByRole("list", { name: "Sections" }).getByText("Network").click();
   expect(await calls(page)).toEqual(["click_row:6"]);
   await push(page, "kperf-net");
-  await expect(kperf.locator("table.series tbody tr").first()).toContainText("connect_rtt_ms");
+  await expect(kperf.getByRole("region", { name: "Connection times by host" })).toContainText("api.example.com");
   await expect(kperf.getByRole("list", { name: "Sections" }).locator("[aria-current]")).toContainText("Network");
+});
+
+test("hosts: the chart above the list has the selected row's part", async ({ page }) => {
+  await open(page, "hosts");
+  const hosts = page.getByRole("region", { name: "Hosts" });
+  await expect(hosts.locator(".listchart .what")).toHaveText(/api\.example\.com\s*1,532 of 1,550 connections in 24 h/);
+  await expect(hosts.locator("tbody tr").first().locator("svg.strip rect")).toHaveCount(24);
 });
 
 test("the column sets draw the cells scribe-ui-core gives", async ({ page }) => {

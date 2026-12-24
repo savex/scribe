@@ -3,6 +3,7 @@
 //! states (reconnect, version mismatch) against `MockApiServer` on a temp socket.
 
 mod conn;
+mod day;
 mod desktop;
 mod elevation;
 mod filters;

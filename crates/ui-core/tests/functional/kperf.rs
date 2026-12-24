@@ -12,7 +12,7 @@ use scribe_ui_core::access::Access;
 use scribe_ui_core::action::Action;
 use scribe_ui_core::data::Event;
 use scribe_ui_core::driver::Request;
-use scribe_ui_core::kperf::KperfPage;
+use scribe_ui_core::kperf::{KperfGroup, KperfItem, KperfPage};
 use scribe_ui_core::settings::ColumnSet;
 use scribe_ui_core::ui::{Key, Page, Ui};
 use scribe_ui_core::view::{HostsPage, PageView, ProgramsPage};
@@ -51,6 +51,44 @@ fn programs(ui: &Ui) -> ProgramsPage {
         PageView::Programs(p) => p,
         other => panic!("not the program list: {other:?}"),
     }
+}
+
+fn group<'a>(p: &'a KperfPage, id: &str) -> &'a KperfGroup {
+    p.panel
+        .groups
+        .iter()
+        .find(|g| g.id == id)
+        .unwrap_or_else(|| panic!("a group {id}: {:?}", p.panel.groups))
+}
+
+fn item<'a>(p: &'a KperfPage, id: &str, label: &str) -> &'a KperfItem {
+    let g = group(p, id);
+    g.items
+        .iter()
+        .find(|i| i.label == label)
+        .unwrap_or_else(|| panic!("{label} in {id}: {g:?}"))
+}
+
+/// A sample's metric, labels and value.
+type Sample<'a> = (&'a str, &'a [(&'a str, &'a str)], f64);
+
+/// A frame of the view being followed with these samples.
+fn frame(ui: &mut Ui, samples: &[Sample]) {
+    ui.event(Event::Frame(Box::new(pb::LiveFrame {
+        ts_ms: (SCENARIO_NOW * 1000) as i64,
+        samples: samples
+            .iter()
+            .map(|(name, labels, value)| pb::LiveSample {
+                name: (*name).into(),
+                labels: labels
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                    .collect(),
+                value: *value,
+            })
+            .collect(),
+        ..Default::default()
+    })));
 }
 
 fn watches(requests: &[Request]) -> Vec<Option<pb::WatchModuleRequest>> {
@@ -121,14 +159,38 @@ fn the_page_follows_the_summary_and_lists_captures() {
     assert!(p.panel.summary);
     let cpu = &p.sections[1];
     assert_eq!((cpu.id.as_str(), cpu.tag.as_str()), ("cpu", "live"));
-    let values: Vec<&str> = cpu.counters.iter().map(|c| c.value.as_str()).collect();
-    assert!(values.iter().any(|v| v.contains("22.4")), "{values:?}");
+    // The values by the question they answer, sections that are off left out.
+    let ids: Vec<&str> = p.panel.groups.iter().map(|g| g.id.as_str()).collect();
+    assert_eq!(ids, ["full", "slow", "busy", "failing", "facts"]);
+    let cpu = item(&p, "full", "CPU used");
+    assert_eq!((cpu.value.as_str(), cpu.at), ("22.4%", Some(224)));
+    let pressure = item(&p, "full", "CPU pressure");
+    assert_eq!(
+        pressure.limit_at,
+        Some(400),
+        "40 % in [modules.kperf.health]"
+    );
+    assert!(!pressure.over);
+    // One logarithmic scale for the times: 1 ms at the start, 1,000 ms at the end.
+    let connect = item(&p, "slow", "Connect p50").at.unwrap();
+    let dns = item(&p, "slow", "DNS p90").at.unwrap();
+    assert!(connect < dns && dns < 500, "18 ms, 21 ms: {connect} {dns}");
+    assert_eq!(item(&p, "slow", "DNS p90").limit, "limit 500 ms");
+    assert_eq!(item(&p, "busy", "Switches").trend_values.len(), 3);
+    assert_eq!(item(&p, "busy", "Network in").value, "892K/s");
+    // An error's bar is the share of its limit: 0.4 % of 5 %.
+    assert_eq!(item(&p, "failing", "Retransmits").at, Some(80));
+    assert!(!p
+        .panel
+        .groups
+        .iter()
+        .flat_map(|g| &g.items)
+        .any(|i| i.label == "System calls"));
     let syscalls = &p.sections[3];
     assert_eq!(
         (syscalls.mode.as_str(), syscalls.tag.as_str()),
         ("off", "off")
     );
-    assert!(syscalls.counters.is_empty());
     assert_eq!(p.sections[6].tag, "log", "net is logged");
     assert!(p.facts.contains("interval 1m"), "{}", p.facts);
     assert_eq!(p.captures.len(), 2);
@@ -152,18 +214,126 @@ fn selecting_a_section_replaces_the_live_view_and_keeps_trends() {
     assert_eq!(p.selected, 6);
     assert!(!p.panel.summary);
     assert!(p.panel.title.contains("Network"), "{}", p.panel.title);
-    let rtt = p
-        .panel
-        .rows
-        .iter()
-        .find(|r| r.metric == "connect_rtt_ms" && r.labels.contains("stat=p50"))
-        .expect("connect_rtt_ms p50 row");
-    assert_eq!(rtt.value, "18");
+    let ids: Vec<&str> = p.panel.groups.iter().map(|g| g.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        [
+            "traffic",
+            "errors",
+            "connect",
+            "dns",
+            "segments",
+            "if_errors"
+        ]
+    );
+    let eth0 = item(&p, "traffic", "eth0");
+    assert_eq!(eth0.cells, ["892K/s", "134K/s"]);
     // The replayed daemon sends all three frames of the net view: three points per trend.
-    assert!(rtt.trend.chars().count() >= 2, "{:?}", rtt.trend);
+    assert_eq!(eth0.trend_values.len(), 3);
+    let connect = group(&p, "connect");
+    assert_eq!(connect.columns, ["host", "p50", "p90", "max", "count"]);
+    let hosts: Vec<&str> = connect.items.iter().map(|i| i.label.as_str()).collect();
+    assert_eq!(
+        hosts,
+        ["api.example.com", "docs.example.com"],
+        "slowest first"
+    );
+    let api = &connect.items[0];
+    assert_eq!(api.cells, ["18 ms", "42 ms", "130 ms", "42"]);
+    assert!(api.from < api.at && api.at < api.end, "{api:?}");
+    assert_eq!(item(&p, "dns", "192.0.2.53").limit, "limit 500 ms");
     assert!(!p.panel.at.is_empty());
-    // The summary counters stay beside the list while a section is open.
-    assert!(!p.sections[1].counters.is_empty());
+}
+
+#[test]
+fn a_value_past_its_limit_says_so() {
+    let (mut ui, scenario, _) = on_kperf();
+    let summary = |section, counter| [("section", section), ("counter", counter)];
+    frame(
+        &mut ui,
+        &[
+            ("kperf.summary", &summary("sched", "pressure_pct"), 63.0),
+            ("kperf.summary", &summary("sched", "runq_p99_ms"), 0.2),
+            ("kperf.summary", &summary("net", "retrans_pct"), 9.0),
+        ],
+    );
+    let p = page(&ui);
+    assert!(item(&p, "full", "CPU pressure").over);
+    assert!(!item(&p, "slow", "Run queue p99").over);
+    assert_eq!(item(&p, "slow", "Run queue p99").at, Some(0), "under 1 ms");
+    let retrans = item(&p, "failing", "Retransmits");
+    assert!(retrans.over);
+    assert_eq!(retrans.at, Some(1000), "the bar stops at the limit");
+    assert!(
+        item(&p, "full", "CPU used").missing,
+        "no value in the frame"
+    );
+    down(&mut ui, &scenario, 1);
+}
+
+#[test]
+fn an_older_kperf_shows_the_counters_it_has() {
+    let (mut ui, _, _) = on_kperf();
+    frame(
+        &mut ui,
+        &[(
+            "kperf.summary",
+            &[("section", "cpu"), ("counter", "cpu_pct")],
+            22.4,
+        )],
+    );
+    let p = page(&ui);
+    let labels: Vec<&str> = p
+        .panel
+        .groups
+        .iter()
+        .flat_map(|g| &g.items)
+        .map(|i| i.label.as_str())
+        .collect();
+    assert!(labels.contains(&"CPU used") && labels.contains(&"Retransmits"));
+    for added in ["CPU pressure", "Disk busy", "Network in", "Timeouts"] {
+        assert!(!labels.contains(&added), "{added} in {labels:?}");
+    }
+}
+
+#[test]
+fn every_section_groups_its_series_and_loses_none() {
+    let (mut ui, scenario, _) = on_kperf();
+    // Disk: a row per disk with both ways, the times per operation, how they spread.
+    down(&mut ui, &scenario, 5);
+    let ms = "kperf.io_latency_ms";
+    frame(
+        &mut ui,
+        &[
+            ("kperf.disk_iops", &[("disk", "sda"), ("dir", "read")], 40.0),
+            (
+                "kperf.disk_iops",
+                &[("disk", "sda"), ("dir", "write")],
+                90.0,
+            ),
+            ("kperf.disk_mb", &[("disk", "sda"), ("dir", "read")], 1.5),
+            ("kperf.disk_util", &[("disk", "sda")], 9.0),
+            (ms, &[("stat", "p50")], 0.4),
+            (ms, &[("stat", "p99")], 4.8),
+            (ms, &[("disk", "sda"), ("stat", "avg")], 0.9),
+            ("kperf.io_latency_us", &[("le", "256")], 30.0),
+            ("kperf.io_latency_us", &[("le", "512")], 40.0),
+            ("kperf.something_new", &[("disk", "sda")], 7.0),
+        ],
+    );
+    let p = page(&ui);
+    let sda = item(&p, "disks", "sda");
+    assert_eq!(sda.cells, ["40/s", "90/s", "1.50 MB/s", "—", "9%"]);
+    let labels: Vec<&str> = group(&p, "latency")
+        .items
+        .iter()
+        .map(|i| i.label.as_str())
+        .collect();
+    assert_eq!(labels, ["all", "sda"]);
+    assert_eq!(item(&p, "spread", "up to 256 µs").value, "75%");
+    assert_eq!(item(&p, "spread", "up to 512 µs").value, "25%");
+    // A series this program doesn't know is still shown.
+    assert_eq!(item(&p, "other", "something_new disk=sda").value, "7");
 }
 
 #[test]

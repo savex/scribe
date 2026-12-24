@@ -566,7 +566,7 @@ async fn the_kperf_page_follows_the_mocks_live_view_and_lists_its_captures() {
         .pushed
         .wait(after, Some(&s.clock), |screen| {
             matches!(&screen.page, PageView::Kperf(k)
-                if !k.sections[1].counters.is_empty() && !k.captures.is_empty())
+                if !k.panel.groups.is_empty() && !k.captures.is_empty())
         })
         .await;
     let page = kperf(&screen);
@@ -581,8 +581,8 @@ async fn the_kperf_page_follows_the_mocks_live_view_and_lists_its_captures() {
     let screen = s
         .pushed
         .wait(after, Some(&s.clock), |screen| {
-            matches!(&screen.page, PageView::Kperf(k) if k.panel.rows.iter().any(|r| {
-                r.metric == "connect_rtt_ms" && r.trend_values.len() > 1
+            matches!(&screen.page, PageView::Kperf(k) if k.panel.groups.iter().any(|g| {
+                g.id == "traffic" && g.items.iter().any(|i| i.trend_values.len() > 1)
             }))
         })
         .await;

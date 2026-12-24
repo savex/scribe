@@ -176,8 +176,7 @@
         "label": "Summary",
         "mode": "",
         "tag": "",
-        "selected": true,
-        "counters": []
+        "selected": true
       },
       {
         "index": 1,
@@ -185,24 +184,7 @@
         "label": "CPU",
         "mode": "demand",
         "tag": "live",
-        "selected": false,
-        "counters": [
-          {
-            "label": "CPU",
-            "value": "22.4%",
-            "missing": false
-          },
-          {
-            "label": "IPC",
-            "value": "1.42",
-            "missing": false
-          },
-          {
-            "label": "cache misses",
-            "value": "3.10%",
-            "missing": false
-          }
-        ]
+        "selected": false
       },
       {
         "index": 2,
@@ -210,24 +192,7 @@
         "label": "Scheduler",
         "mode": "demand",
         "tag": "live",
-        "selected": false,
-        "counters": [
-          {
-            "label": "run queue p99",
-            "value": "1.20 ms",
-            "missing": false
-          },
-          {
-            "label": "switches",
-            "value": "8,400/s",
-            "missing": false
-          },
-          {
-            "label": "execs",
-            "value": "3.20/s",
-            "missing": false
-          }
-        ]
+        "selected": false
       },
       {
         "index": 3,
@@ -235,8 +200,7 @@
         "label": "System calls",
         "mode": "off",
         "tag": "off",
-        "selected": false,
-        "counters": []
+        "selected": false
       },
       {
         "index": 4,
@@ -244,8 +208,7 @@
         "label": "File systems",
         "mode": "off",
         "tag": "off",
-        "selected": false,
-        "counters": []
+        "selected": false
       },
       {
         "index": 5,
@@ -253,24 +216,7 @@
         "label": "Disk",
         "mode": "demand",
         "tag": "live",
-        "selected": false,
-        "counters": [
-          {
-            "label": "IOPS",
-            "value": "180",
-            "missing": false
-          },
-          {
-            "label": "throughput",
-            "value": "6.20 MB/s",
-            "missing": false
-          },
-          {
-            "label": "I/O p99",
-            "value": "4.80 ms",
-            "missing": false
-          }
-        ]
+        "selected": false
       },
       {
         "index": 6,
@@ -278,24 +224,7 @@
         "label": "Network",
         "mode": "log",
         "tag": "log",
-        "selected": false,
-        "counters": [
-          {
-            "label": "retransmits",
-            "value": "0.400%",
-            "missing": false
-          },
-          {
-            "label": "connect p50",
-            "value": "18 ms",
-            "missing": false
-          },
-          {
-            "label": "DNS p90",
-            "value": "21 ms",
-            "missing": false
-          }
-        ]
+        "selected": false
       },
       {
         "index": 7,
@@ -303,24 +232,7 @@
         "label": "Memory",
         "mode": "demand",
         "tag": "live",
-        "selected": false,
-        "counters": [
-          {
-            "label": "available",
-            "value": "5,120 MB",
-            "missing": false
-          },
-          {
-            "label": "major faults",
-            "value": "0.600/s",
-            "missing": false
-          },
-          {
-            "label": "pressure",
-            "value": "0.500%",
-            "missing": false
-          }
-        ]
+        "selected": false
       },
       {
         "index": 8,
@@ -328,16 +240,457 @@
         "label": "Tracepoints",
         "mode": "off",
         "tag": "off",
-        "selected": false,
-        "counters": []
+        "selected": false
       }
     ],
     "selected": 0,
     "panel": {
       "summary": true,
       "title": "Summary",
-      "how": "up to three counters per section, live",
-      "rows": [],
+      "how": "live, by what the values tell",
+      "groups": [
+        {
+          "id": "full",
+          "title": "How full?",
+          "note": "share, 0–100%",
+          "kind": "meters",
+          "columns": [],
+          "items": [
+            {
+              "label": "CPU used",
+              "value": "22.4%",
+              "cells": [],
+              "missing": false,
+              "at": 224,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "███",
+              "trend_values": [
+                1000,
+                1000,
+                1000
+              ]
+            },
+            {
+              "label": "CPU pressure",
+              "value": "3.10%",
+              "cells": [],
+              "missing": false,
+              "at": 31,
+              "from": null,
+              "end": null,
+              "limit_at": 400,
+              "limit": "limit 40%",
+              "over": false,
+              "trend": "███",
+              "trend_values": [
+                1000,
+                1000,
+                1000
+              ]
+            },
+            {
+              "label": "Memory pressure",
+              "value": "0.500%",
+              "cells": [],
+              "missing": false,
+              "at": 5,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "███",
+              "trend_values": [
+                1000,
+                1000,
+                1000
+              ]
+            },
+            {
+              "label": "Disk busy",
+              "value": "9%",
+              "cells": [],
+              "missing": false,
+              "at": 90,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "███",
+              "trend_values": [
+                1000,
+                1000,
+                1000
+              ]
+            }
+          ]
+        },
+        {
+          "id": "slow",
+          "title": "How slow?",
+          "note": "one scale, 1–1,000 ms",
+          "kind": "times",
+          "columns": [],
+          "items": [
+            {
+              "label": "Run queue p99",
+              "value": "1.20 ms",
+              "cells": [],
+              "missing": false,
+              "at": 26,
+              "from": null,
+              "end": null,
+              "limit_at": 434,
+              "limit": "limit 20 ms",
+              "over": false,
+              "trend": "███",
+              "trend_values": [
+                1000,
+                1000,
+                1000
+              ]
+            },
+            {
+              "label": "Disk I/O p99",
+              "value": "4.80 ms",
+              "cells": [],
+              "missing": false,
+              "at": 227,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "███",
+              "trend_values": [
+                1000,
+                1000,
+                1000
+              ]
+            },
+            {
+              "label": "Connect p50",
+              "value": "18 ms",
+              "cells": [],
+              "missing": false,
+              "at": 418,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "███",
+              "trend_values": [
+                1000,
+                1000,
+                1000
+              ]
+            },
+            {
+              "label": "DNS p90",
+              "value": "21 ms",
+              "cells": [],
+              "missing": false,
+              "at": 441,
+              "from": null,
+              "end": null,
+              "limit_at": 900,
+              "limit": "limit 500 ms",
+              "over": false,
+              "trend": "███",
+              "trend_values": [
+                1000,
+                1000,
+                1000
+              ]
+            }
+          ]
+        },
+        {
+          "id": "busy",
+          "title": "How busy?",
+          "note": "each on its own scale",
+          "kind": "rates",
+          "columns": [],
+          "items": [
+            {
+              "label": "Switches",
+              "value": "8,400/s",
+              "cells": [],
+              "missing": false,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "▆▇█",
+              "trend_values": [
+                700,
+                850,
+                1000
+              ]
+            },
+            {
+              "label": "Disk IOPS",
+              "value": "180/s",
+              "cells": [],
+              "missing": false,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "▆▇█",
+              "trend_values": [
+                700,
+                850,
+                1000
+              ]
+            },
+            {
+              "label": "Network in",
+              "value": "892K/s",
+              "cells": [],
+              "missing": false,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "▆▇█",
+              "trend_values": [
+                700,
+                850,
+                1000
+              ]
+            },
+            {
+              "label": "Network out",
+              "value": "134K/s",
+              "cells": [],
+              "missing": false,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "▆▇█",
+              "trend_values": [
+                700,
+                850,
+                1000
+              ]
+            },
+            {
+              "label": "Disk traffic",
+              "value": "6.20 MB/s",
+              "cells": [],
+              "missing": false,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "▆▇█",
+              "trend_values": [
+                700,
+                850,
+                1000
+              ]
+            },
+            {
+              "label": "Execs",
+              "value": "3.20/s",
+              "cells": [],
+              "missing": false,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "▆▇█",
+              "trend_values": [
+                700,
+                850,
+                1000
+              ]
+            },
+            {
+              "label": "Major faults",
+              "value": "0.600/s",
+              "cells": [],
+              "missing": false,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "███",
+              "trend_values": [
+                1000,
+                1000,
+                1000
+              ]
+            }
+          ]
+        },
+        {
+          "id": "failing",
+          "title": "Anything failing?",
+          "note": "bar: share of the limit",
+          "kind": "errors",
+          "columns": [],
+          "items": [
+            {
+              "label": "Retransmits",
+              "value": "0.400%",
+              "cells": [],
+              "missing": false,
+              "at": 80,
+              "from": null,
+              "end": null,
+              "limit_at": 1000,
+              "limit": "limit 5%",
+              "over": false,
+              "trend": "███",
+              "trend_values": [
+                1000,
+                1000,
+                1000
+              ]
+            },
+            {
+              "label": "Interface errors",
+              "value": "0/s",
+              "cells": [],
+              "missing": false,
+              "at": 0,
+              "from": null,
+              "end": null,
+              "limit_at": 1000,
+              "limit": "limit 10/s",
+              "over": false,
+              "trend": "▁▁▁",
+              "trend_values": [
+                0,
+                0,
+                0
+              ]
+            },
+            {
+              "label": "Failed connects",
+              "value": "0.200/s",
+              "cells": [],
+              "missing": false,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "███",
+              "trend_values": [
+                1000,
+                1000,
+                1000
+              ]
+            },
+            {
+              "label": "Timeouts",
+              "value": "0.400/s",
+              "cells": [],
+              "missing": false,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "███",
+              "trend_values": [
+                1000,
+                1000,
+                1000
+              ]
+            }
+          ]
+        },
+        {
+          "id": "facts",
+          "title": "Also",
+          "note": "",
+          "kind": "facts",
+          "columns": [],
+          "items": [
+            {
+              "label": "IPC",
+              "value": "1.42",
+              "cells": [],
+              "missing": false,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "███",
+              "trend_values": [
+                1000,
+                1000,
+                1000
+              ]
+            },
+            {
+              "label": "Cache misses",
+              "value": "3.10%",
+              "cells": [],
+              "missing": false,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "███",
+              "trend_values": [
+                1000,
+                1000,
+                1000
+              ]
+            },
+            {
+              "label": "Memory available",
+              "value": "5,120 MB",
+              "cells": [],
+              "missing": false,
+              "at": null,
+              "from": null,
+              "end": null,
+              "limit_at": null,
+              "limit": "",
+              "over": false,
+              "trend": "███",
+              "trend_values": [
+                1000,
+                1000,
+                1000
+              ]
+            }
+          ]
+        }
+      ],
       "notes": [],
       "empty": null,
       "at": "09:00:00"

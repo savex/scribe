@@ -8,22 +8,22 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres degraded 
  kperf  v1  ● running  ok
  interval 1m · summary logged · connection times by host and program · captures up to 10m
  ··································································································
- ▸ Summary            │ Summary  up to three counters per section, live  09:00:00
-   CPU          live  │ CPU 22.4%  IPC 1.42  cache misses 3.10%
-   Scheduler    live  │ run queue p99 1.20 ms  switches 8,400/s  execs 3.20/s
-   System calls off   │ off
-   File systems off   │ off
-   Disk         live  │ IOPS 180  throughput 6.20 MB/s  I/O p99 4.80 ms
-   Network      log   │ retransmits 0.400%  connect p50 18 ms  DNS p90 21 ms
-   Memory       live  │ available 5,120 MB  major faults 0.600/s  pressure 0.500%
-   Tracepoints  off   │ off
-                      │
-                      │
-                      │
-
+ ▸ Summary            │ Summary  live, by what the values tell  09:00:00
+   CPU          live  │ How full?  share, 0–100%               How slow?  one scale, 1–1,000 ms
+   Scheduler    live  │ CPU used              22.4% ██······   Run queue p99       1.20 ms ●··│····
+   System calls off   │ CPU pressure          3.10% █··│····   Disk I/O p99        4.80 ms ·●······
+   File systems off   │ Memory pressure      0.500% █·······   Connect p50           18 ms ···●····
+   Disk         live  │ Disk busy                9% █·······   DNS p90               21 ms ···●···│
+   Network      log   │ How busy?  each on its own scale       Anything failing?  bar: share of th…
+   Memory       live  │ Switches            8,400/s ▆▇█        Retransmits          0.400% █·······
+   Tracepoints  off   │ Disk IOPS             180/s ▆▇█        Interface errors        0/s ········
+                      │ Network in           892K/s ▆▇█        Failed connects     0.200/s
+                      │ Network out          134K/s ▆▇█        Timeouts            0.400/s
+                      │ Disk traffic      6.20 MB/s ▆▇█
+                      │ +2 more lines
+                      │ Also  IPC 1.42  Cache misses 3.10%  Memory available 5,120 MB
  captures
    20231115-083000  done  net every 1s for 1m  540 rows  30m ago
-   20231114-221500  stopped (stopped by alice (uid 1000, pid 4242))  summary every 1s for 5m  1,350…
  j k section · c capture the summary every 1s · scribe kperf summary | live | capture
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ! sink_spooling: central: spooling 1,204 events               connected · /var/run/scribe/api.sock

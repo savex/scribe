@@ -18,7 +18,7 @@ use std::time::{Duration, SystemTime};
 use scribe_core::{FlowEvent, FlowKind, MetricSample, ModuleRecord, Protocol, Security};
 use scribe_storage_api::{
     AlertState, AuditRecord, BaselineEntry, EntrySource, EventKind, EventQuery, EventSink,
-    HostDelta, HostQuery, HostSort, MetricQuery, StateStore, StoredEvent,
+    HostDelta, HostQuery, HostSort, HoursOf, MetricQuery, StateStore, StoredEvent,
 };
 use serde_json::json;
 
@@ -51,6 +51,7 @@ pub async fn state_store_suite(store: &dyn StateStore) {
     unresolved_flag_is_sticky(store).await;
     process_counters_follow_deltas(store).await;
     hourly_buckets_add_up(store).await;
+    hours_of_several_rows(store).await;
     batched_deltas_match_single_ones(store).await;
     list_hosts_paginates(store).await;
     list_hosts_sorts_and_filters(store).await;
@@ -870,6 +871,79 @@ async fn hourly_buckets_add_up(store: &dyn StateStore) {
         .expect("after prune");
     assert_eq!(kept.len(), 1);
     assert_eq!(kept[0].hour, base + Duration::from_secs(3600));
+}
+
+/// `rows_hours` reads several hosts' or programs' buckets at once, by name then hour; a program's
+/// buckets add its hosts up and go with `prune_host_hours`.
+async fn hours_of_several_rows(store: &dyn StateStore) {
+    use std::time::Duration;
+    let base = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_002_800);
+    let hour = Duration::from_secs(3600);
+    let at = |host: &str, process: Option<&str>, offset_secs: u64, conns: u64| HostDelta {
+        seen_at: base + Duration::from_secs(offset_secs),
+        process: process.map(str::to_owned),
+        ..delta(host, conns, 0, conns * 10)
+    };
+    for d in [
+        at("b.rows.example", Some("/bin/rows-a"), 5, 2),
+        at("a.rows.example", Some("/bin/rows-a"), 10, 3),
+        at("a.rows.example", Some("/bin/rows-b"), 3600, 1),
+        at("a.rows.example", None, 3601, 4),
+        at("a.rows.example", Some("/bin/rows-a"), 7200, 0),
+    ] {
+        store.upsert_host(&d).await.expect("upsert");
+    }
+    let read = |of, names: &[&str], since| {
+        let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+        async move {
+            store
+                .rows_hours(of, &names, since)
+                .await
+                .expect("rows_hours")
+                .into_iter()
+                .map(|b| (b.host, b.hour, b.conn_count, b.bytes_out))
+                .collect::<Vec<_>>()
+        }
+    };
+    let row = |name: &str, at, conns: u64| (name.to_owned(), at, conns, conns * 10);
+    assert_eq!(
+        read(
+            HoursOf::Hosts,
+            &["b.rows.example", "a.rows.example", "none.example"],
+            base
+        )
+        .await,
+        [
+            row("a.rows.example", base, 3),
+            row("a.rows.example", base + hour, 5),
+            row("b.rows.example", base, 2),
+        ],
+        "by name then hour; names without buckets are left out"
+    );
+    assert_eq!(
+        read(HoursOf::Processes, &["/bin/rows-a", "/bin/rows-b"], base).await,
+        [
+            row("/bin/rows-a", base, 5),
+            row("/bin/rows-b", base + hour, 1)
+        ],
+        "a program's hosts add up; an all-zero delta makes no bucket"
+    );
+    assert_eq!(
+        read(
+            HoursOf::Processes,
+            &["/bin/rows-a", "/bin/rows-b"],
+            base + hour + Duration::from_secs(9)
+        )
+        .await,
+        [row("/bin/rows-b", base + hour, 1)],
+        "`since` counts from the start of its hour"
+    );
+    assert!(read(HoursOf::Hosts, &[], base).await.is_empty());
+    let removed = store.prune_host_hours(base + hour).await.expect("prune");
+    assert_eq!(removed, 3, "two hosts' and one program's first hour");
+    assert!(read(HoursOf::Processes, &["/bin/rows-a"], base)
+        .await
+        .is_empty());
 }
 
 /// `upsert_hosts` stores the same as `upsert_host` for each delta: counters, flags, first and last

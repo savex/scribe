@@ -9,21 +9,21 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres degraded 
  interval 1m · summary logged · connection times by host and program · captures up to 10m
  ··································································································
    Summary            │ Network  logged every 1m · live while open  09:00:00
-   CPU          live  │ metric                labels                          now  trend
-   Scheduler    live  │ connect_rtt_ms        host=api.example.com,st…         42  ███
-   System calls off   │ connect_rtt_ms        host=api.example.com,st…         18  ███
-   File systems off   │ dns_ms                resolver=192.0.2.53,sta…         21  ███
-   Disk         live  │ if_bytes_in           iface=eth0                  913,000  ▇██
- ▸ Network      log   │ if_bytes_out          iface=eth0                  137,500  ▇██
-   Memory       live  │ tcp_connect_fails                                   0.200  ███
-   Tracepoints  off   │ tcp_out_segs                                        2,090  ▇██
-                      │ tcp_retrans_ratio                                   0.004  ███
-                      │ tcp_retrans_segs                                     8.36  ▇██
-                      │
-
+   CPU          live  │ Traffic per interface                 in       out
+   Scheduler    live  │ eth0                              892K/s    134K/s  ▇██
+   System calls off   │ Errors  bar: share of the limit
+   File systems off   │ Retransmits                        0.400% ██······················ limit 5%
+   Disk         live  │ Errors and drops (eth0)               0/s ························
+ ▸ Network      log   │ Failed connects                   0.200/s
+   Memory       live  │ Retransmit timeouts               0.400/s
+   Tracepoints  off   │ Connection times by host       p50       p90       max     count  1–1,000 ms
+                      │ api.example.com              18 ms     42 ms    130 ms        42  ····██──··
+                      │ docs.example.com              9 ms     14 ms     20 ms         3  ···█─·····
+                      │ DNS by resolver                p50       p90       max     count  1–1,000 ms
+                      │ 192.0.2.53                    6 ms     21 ms     48 ms        35  ··███─···│
+                      │ +5 more lines
  captures
    20231115-083000  done  net every 1s for 1m  540 rows  30m ago
-   20231114-221500  stopped (stopped by alice (uid 1000, pid 4242))  summary every 1s for 5m  1,350…
  Esc summary · c capture net every 1s · o mode · scribe kperf live net
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ! sink_spooling: central: spooling 1,204 events               connected · /var/run/scribe/api.sock

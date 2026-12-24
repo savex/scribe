@@ -75,8 +75,14 @@ describe("host list, live", () => {
   it("shows totals before the d switch, with the default sort's arrow on Last", () => {
     draw(as(hosts));
     const table = within(screen.getByRole("region", { name: "Hosts" })).getByRole("table");
-    expect(headers(table)).toEqual(["", "Host", "Conns", "Sent", "Last▼", "Security", "Trend", "Flags"]);
+    expect(headers(table)).toEqual(["", "Host", "Conns", "Sent", "Last▼", "Security", "Last 24 h", "Flags"]);
     expect(within(table).getByText("1,532")).toBeTruthy();
+    // Each row's last 24 hours, a cell an hour; the chart above has the selected row's part.
+    const api = within(table).getByText("api.example.com").closest("tr")!;
+    expect(within(api).getByRole("img", { name: "1,532 connections in 24 hours" }).querySelectorAll("rect")).toHaveLength(24);
+    expect(api.querySelectorAll("svg.strip rect.s6").length).toBeGreaterThan(0);
+    const page = screen.getByRole("region", { name: "Hosts" });
+    expect(page.querySelector(".listchart .what")?.textContent).toContain("1,532 of 1,550 connections in 24 h");
   });
 
   it("says when only active hosts are shown", () => {
@@ -91,9 +97,9 @@ describe("program list, live", () => {
   it("has the same header, rates and trend lines", () => {
     draw(as(programsLive));
     const table = within(screen.getByRole("region", { name: "Programs" })).getByRole("table");
-    expect(headers(table)).toEqual(["", "Program", "Hosts", "Conns", "Sent▼", "New hosts", "Last", "Trend"]);
-    const trends = [...table.querySelectorAll("td.trend")].map((td) => td.textContent ?? "");
-    expect(trends.some((t) => t.length > 0)).toBe(true);
+    expect(headers(table)).toEqual(["", "Program", "Hosts", "Conns", "Sent▼", "New hosts", "Last", "Last 24 h"]);
+    const curl = within(table).getByText("curl").closest("tr")!;
+    expect(within(curl).getByRole("img", { name: "1,400 connections in 24 hours" })).toBeTruthy();
   });
 });
 

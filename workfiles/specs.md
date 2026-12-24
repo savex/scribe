@@ -310,7 +310,7 @@ outputs; the CLI and UI read and control everything through the local API.
 | Storage API | `crates/storage-api` | `StateStore`, `EventSink`, `StorageFactory`, data model, errors | core | Implemented (interfaces) |
 | Storage manager | `crates/storage-manager` | Backend registry, routing to sinks; later host cache, batching, spool, retention | storage-api, backends | Implemented (registry, writer tasks, spool, outage buffer, host cache, health)
 | SQLite backend | `crates/storage-sqlite` | Default state store and event sink | storage-api | Implemented (schemas v1–v2, both conformance suites)
-| PostgreSQL backend | `crates/storage-postgres` | Optional state store and event sink | storage-api | Implemented (phase 12; schema v6) |
+| PostgreSQL backend | `crates/storage-postgres` | Optional state store and event sink | storage-api | Implemented (phase 12; schema v7) |
 | Policy engine | `crates/policy` (`scribe-policy`), no I/O | Modes, scoring rules, threat lists, dedupe, learn time limit | core | Implemented (phase 4) |
 | Alert outputs | `crates/alerts` (`scribe-alerts`) | Dispatcher (queue and rate limit per output), log, webhook; OS notifications come from the `scribe notify` agent in the user's session | core, net, secrets | Implemented (phase 11) |
 | Local API | `crates/api` (`scribe-api`, features `server` / `client`) + `proto/scribe/v1/api.proto` | gRPC service and client | core, storage-api | Planned |
@@ -749,6 +749,12 @@ hour's start). Every host upsert with a non-zero delta adds to the bucket of its
 transaction. `StateStore::host_hours(host, since)` reads them (API `ListHostHours`, `scribe hosts --hourly`);
 `prune_host_hours(before)` deletes old ones, which `scribed` does at start and every hour for buckets older
 than `[storage.hours] keep` (default `90d`, `""` = forever). Host totals are never pruned.
+
+**Per program (schema v7, 2026-12-24).** `process_hours (process, hour)` holds the same counters per
+program, counted in the same transaction and pruned together with `host_hours`; nothing is filled in
+for hours before the upgrade. `StateStore::rows_hours(of, names, since)` reads the hours of many
+hosts or programs at once (API `ListRowHours`, at most 2,000 names) for the lists' 24-hour strips.
+Migration `0007_process_hours.sql`; snapshots `sqlite/v7.db`, `postgres/v7_seed.sql`.
 
 ### 10.3.3 Schema v5: the recording computer (implemented in phase 12)
 

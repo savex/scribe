@@ -473,6 +473,16 @@ first). The summary keeps `new/s` for the trend after it.
   so `NO_COLOR` still shows them.
 - **Trend lines**: a sparkline of the last polls after `new/s` and a trend column on hosts and
   programs (terminal: 80 columns and up).
+  Since 2026-12-24 the column holds the *last 24 hours* while totals are shown, see below; the trend
+  of the polls goes with the rates (`d`).
+- **Last 24 hours** (chosen by the owner from drawn options, 2026-12-24): a strip per host, domain
+  (its hosts added up) and program, a cell an hour, in seven fixed shades (0, 1, 3, 10, 30, 100,
+  300 connections and more, `format::SHADE_STEPS`), so rows, pages and refreshes compare; and a chart
+  above the list with every connection per hour and the selected row's part of it. Hours come from
+  `ListRowHours` for the rows on screen only (rows that come on screen at once, all again every
+  30 s) and `ListHostHours("")` for the whole. Terminal: `·░▒▓█` (ASCII `.:+%#`), an hour a cell
+  from 104 columns, else two hours a cell (the busier one's shade); the chart takes five lines
+  from a page height of 18. A scribed without `ListRowHours` keeps the polls' trend, silently.
 - **Marks** (Space marks and moves down, `U` clears): on Hosts `b` / `B` act on every marked host,
   on Alerts `a` on every marked open alert and `b` on their hosts; one confirmation in the status
   bar (the same key or Enter: yes, Esc: no, 5 s, `CONFIRM_FOR`), then one audited call per row;
@@ -535,9 +545,14 @@ fixtures `programs-tree` and `hosts-domains`, a `scribe-ui-desktop` test against
 `scribe-ui-core` (module `kperf`), drawn by both UIs.
 - **kperf page** (the module's tab): the summary and the eight sections (kperf spec 12) on the
   left, each with its mode (`log`, `live` for demand, `off`) from `details_json`; beside them the
-  selected row: the summary's counters per section (named as `scribe kperf summary` names them,
-  `—` for those with no source on this system), or the section's series as metric, labels, value
-  and a trend line of the last 16 frames, with the frame's notes. One `WatchModule` at a time
+  selected row's values in groups (2026-12-24, options 2 and 4 of the drawn ones; `kperf_groups`):
+  the summary by question — *How full?* (shares, limit marks), *How slow?* (one logarithmic scale,
+  1–1,000 ms), *How busy?* (rates, each with its own trend of the last 16 frames), *Anything
+  failing?* (the bar is the share of the limit), *Also* (values without a scale) — `—` for those
+  with no source on this system, sections that are off left out; a section by what its series
+  measure (tables per interface, disk or cgroup; spans p50–p90 or p99 with a line to the longest
+  per host, resolver or disk; histograms as shares), a series no group knows under *Other*. Limits
+  come from the module's details (`limits`), none from an older kperf. One `WatchModule` at a time
   (views `summary` or the section, every = the refresh switch, 250 ms – 10 s); moving the
   selection replaces it, an off section follows nothing and says so, leaving the page stops it
   (`Request::Watch(None)`), a failed view says why and is followed again at the next refresh.

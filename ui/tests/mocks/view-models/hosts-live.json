@@ -277,6 +277,8 @@
           0,
           3
         ],
+        "day_values": [],
+        "day": [],
         "active": true,
         "marked": false,
         "last": "0s",
@@ -308,6 +310,8 @@
           3,
           0
         ],
+        "day_values": [],
+        "day": [],
         "active": false,
         "marked": true,
         "last": "2s",
@@ -341,6 +345,8 @@
           0,
           2
         ],
+        "day_values": [],
+        "day": [],
         "active": true,
         "marked": false,
         "last": "0s",
@@ -376,6 +382,8 @@
           0,
           0
         ],
+        "day_values": [],
+        "day": [],
         "active": false,
         "marked": false,
         "last": "4s",
@@ -409,6 +417,8 @@
           2,
           0
         ],
+        "day_values": [],
+        "day": [],
         "active": false,
         "marked": false,
         "last": "2s",
@@ -435,6 +445,8 @@
     "search": null,
     "editing": null,
     "names": "names",
+    "day": false,
+    "chart": null,
     "empty": null,
     "footer": "following 198.51.100.7 (F) · 1 marked: b add to the baseline · B remove · U unmark · sorted by connections · filter all",
     "detail": null

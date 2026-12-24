@@ -5,19 +5,19 @@ Sensor: linux-ebpf ok  Mods: url
 Store:  state sqlite ok . local-history sqlite ok . central postgres degraded (spooling: 1,204 event
  1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 EncDNS.off  7 Beat.off  8 Kperf.off  9 Doctor
 ----------------------------------------------------------------------------------------------------
- program                                       hosts    conns     sent  new hosts  lastv trend
- > /usr/bin/curl                                   1    1,400     6.5M             0s
- > /opt/agent/bin/agent                            1        4      64B  1          30s
- > C:\Program Files\Example Corp\Example Appl~     1        1     517B  1          1m
- v /usr/lib/firefox/firefox                        2      133     513K  1          5m
-   ` api.example.com                                    1,532     7.0M             0s
-   ` docs.example.com                                       1     517B  new        5m
- > /usr/bin/apt                                    1       12      20K             50m
-
-
-
-
-
+ # api.example.com  1,532 of 1,550 connections in 24 h
+                                             # #
+                                         # # # #
+                         # # # # # # # # # # # #
+ 24 h ago                                    now   an hour: . 0  : 1+  + 10+  % 100+  # 300+
+ program                                     hosts    conns     sent  new hosts  lastv last 24 h
+ > /usr/bin/curl                                 1    1,400     6.5M             0s    ......+++%%#
+ > /opt/agent/bin/agent                          1        4      64B  1          30s   ...........:
+ > C:\Program Files\Example Corp\Example Ap~     1        1     517B  1          1m    ...........:
+ v /usr/lib/firefox/firefox                      2      133     513K  1          5m    ......:::+++
+   ` api.example.com                                  1,532     7.0M             0s    ......+++%%#
+   ` docs.example.com                                     1     517B  new        5m    ...........:
+ > /usr/bin/apt                                  1       12      20K             50m   ..........::
 
 
 

@@ -11,6 +11,23 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Hosts and Programs (desktop app and terminal UI): each row shows its last 24 hours, a cell an hour,
+  in shades that mean the same count on every row, and a chart above the list shows every connection
+  per hour with the selected row's part. With rates on (`d`) the column shows the live trend of the
+  last refreshes as before. Terminals with room for it show the chart; an older scribed leaves the
+  live trend.
+- Hourly counters per program, kept as long as the hosts' (`[storage.hours] keep`): schema version 7
+  (`process_hours`). They fill from the upgrade on; earlier hours of a program stay empty. API:
+  `ListRowHours` (hours of up to 2,000 hosts or programs in one read call, additive in API version 1).
+  Postgres state stores: run `packaging/postgres/roles.sql` again after the upgrade, or accounts in
+  `scribe_state` may not use the new table.
+- kperf page: the summary groups its values by the question they answer (How full? How slow? How
+  busy? Anything failing?), each group on a scale of its own kind, with the health limits marked and
+  values past them in red; a section shows its series in groups (Network: traffic per interface,
+  errors against their limits, connection times by host and DNS by resolver as bars from p50 to p90
+  with a line to the longest). The live summary view also carries CPU pressure, the busiest disk,
+  network bytes, interface errors, failed connects and retransmit timeouts (not logged), and
+  `scribe kperf status`'s details the limits in effect (`limits`).
 - Desktop app: edit `scribe.toml` in place from *Settings > Config* (Edit). scribed checks the text
   as you type (syntax, scribed's own checks, which settings apply at once and which restart it) and
   shows problems at their line; Save asks the OS for an administrator (UAC, the macOS admin prompt,

@@ -13,7 +13,9 @@ use serde::Serialize;
 
 use crate::access::Access;
 use crate::action::{self, Action};
-use crate::data::{Event, HostQuery, Model, RedrawGate, ACTIVE_LIMIT, DOMAIN_LIMIT, PAGE_SIZE};
+use crate::data::{
+    Event, HostQuery, Model, RedrawGate, ACTIVE_LIMIT, DOMAIN_LIMIT, HOSTS, PAGE_SIZE, PROGRAMS,
+};
 use crate::driver::Request;
 use crate::group::{self, Folded, Row};
 use crate::kperf::{self, Kperf};
@@ -79,6 +81,9 @@ pub const DEFAULT_ROWS: u64 = 17;
 /// The Overview reads its chart and busiest hosts again at most this often (adding every host's
 /// hours up costs scribed more than a status).
 pub const OVERVIEW_EVERY: Duration = Duration::from_secs(30);
+
+/// Names asked for in one `ListRowHours` call (scribed takes no more).
+const ROW_HOURS_ASKED: usize = 2_000;
 
 /// How long an action on marked rows waits for its confirmation (ui-spec 2.6 item 7).
 pub const CONFIRM_FOR: Duration = Duration::from_secs(5);
@@ -239,6 +244,9 @@ pub struct Ui {
     pending_alert: Option<u64>,
     /// When the Overview's chart and busiest hosts were last asked for.
     overview_read: Option<SystemTime>,
+    /// When the listed rows' hours were last read whole, and the names asked for since then.
+    day_read: Option<SystemTime>,
+    day_asked: BTreeSet<(&'static str, String)>,
     /// Readings of host and program rows: rates, activity, trends (ui-spec 2.6).
     live_hosts: Tracker,
     live_programs: Tracker,
@@ -339,6 +347,8 @@ impl Ui {
             program_selected: 0,
             pending_alert: None,
             overview_read: None,
+            day_read: None,
+            day_asked: BTreeSet::new(),
             live_hosts: Tracker::default(),
             live_programs: Tracker::default(),
             live_tree: Tracker::default(),
@@ -527,7 +537,134 @@ impl Ui {
         if matches!(self.page, Page::Hosts | Page::Programs) && self.detail.is_none() {
             requests.extend(self.quality_reads());
         }
+        requests.extend(self.day_reads());
         requests
+    }
+
+    /// Whether the lists show 24-hour strips and the chart: the *traffic* columns with totals
+    /// (rates, `d`, go with the trend of the last polls), from a scribed that has them.
+    fn shows_day(&self) -> bool {
+        self.settings.column_set() == ColumnSet::Traffic
+            && !self.settings.per_second()
+            && !self.model.row_hours.unsupported
+    }
+
+    /// The hours of the rows on screen: all of them again every [`OVERVIEW_EVERY`], and in
+    /// between those that came on screen (scrolled, sorted, opened).
+    fn day_reads(&mut self) -> Vec<Request> {
+        if !self.shows_day() || !self.model.conn.is_connected() {
+            return vec![];
+        }
+        let wanted: BTreeSet<(&'static str, String)> = match self.page {
+            Page::Hosts => self
+                .host_rows_on_screen()
+                .into_iter()
+                .map(|n| (HOSTS, n))
+                .collect(),
+            Page::Programs => {
+                let programs = self.program_list().into_iter().map(|p| p.path.clone());
+                let hosts = self.open_programs.iter().flat_map(|p| {
+                    self.tree_hosts(p)
+                        .iter()
+                        .map(|h| h.name.clone())
+                        .collect::<Vec<_>>()
+                });
+                programs
+                    .map(|p| (PROGRAMS, p))
+                    .chain(hosts.map(|h| (HOSTS, h)))
+                    .collect()
+            }
+            _ => return vec![],
+        };
+        if wanted.is_empty() {
+            return vec![];
+        }
+        let now = self.now();
+        let mut requests = Vec::new();
+        let since_ms = Some(self.now_ms() - (view::DAY_HOURS as i64 - 1) * 3_600_000);
+        if self
+            .day_read
+            .is_none_or(|at| now.duration_since(at).map_or(true, |d| d >= OVERVIEW_EVERY))
+        {
+            self.day_read = Some(now);
+            self.day_asked.clear();
+            self.model.row_hours.keep(&wanted);
+            requests.push(Request::HostHours(pb::ListHostHoursRequest {
+                host: String::new(),
+                since_ms,
+            }));
+        }
+        for kind in [HOSTS, PROGRAMS] {
+            let names: Vec<String> = wanted
+                .iter()
+                .filter(|w| w.0 == kind && !self.day_asked.contains(*w))
+                .map(|w| w.1.clone())
+                .take(ROW_HOURS_ASKED)
+                .collect();
+            if !names.is_empty() {
+                self.day_asked
+                    .extend(names.iter().map(|n| (kind, n.clone())));
+                requests.push(Request::RowHours(pb::ListRowHoursRequest {
+                    kind: kind.into(),
+                    names,
+                    since_ms,
+                }));
+            }
+        }
+        requests
+    }
+
+    /// The hosts behind the host list's rows on screen (a domain's row stands for its hosts).
+    fn host_rows_on_screen(&self) -> Vec<String> {
+        let domains = self.model.hosts.query().domains;
+        self.model
+            .hosts
+            .rows(self.host_first, self.rows)
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, h)| {
+                let h = h?;
+                Some(match self.folded.rows.get(self.host_first as usize + i) {
+                    Some(Row::Group { hosts, .. }) if domains => hosts.clone(),
+                    _ => vec![h.name.clone()],
+                })
+            })
+            .flatten()
+            .collect()
+    }
+
+    /// Connections in each of the last 24 hours of `hosts` added up; empty until all were read.
+    fn hosts_day(&self, hosts: &[String], now_ms: i64) -> Vec<u64> {
+        if !self.shows_day() {
+            return vec![];
+        }
+        let mut sum = vec![0u64; view::DAY_HOURS as usize];
+        for host in hosts {
+            let Some(h) = self.model.row_hours.host(host) else {
+                return vec![];
+            };
+            for (s, v) in sum.iter_mut().zip(view::hourly(h, view::DAY_HOURS, now_ms)) {
+                *s += v;
+            }
+        }
+        sum
+    }
+
+    /// A program's connections in each of the last 24 hours; empty until read.
+    fn program_day(&self, path: &str, now_ms: i64) -> Vec<u64> {
+        self.model
+            .row_hours
+            .program(path)
+            .filter(|_| self.shows_day())
+            .map(|h| view::hourly(h, view::DAY_HOURS, now_ms))
+            .unwrap_or_default()
+    }
+
+    /// The chart above a list, with the selected row's part.
+    fn list_chart(&self, row: Option<(&str, &[u64])>, now_ms: i64) -> Option<view::ListChart> {
+        let all = self.model.overview_hours.as_ref()?;
+        self.shows_day()
+            .then(|| view::list_chart(all, row.filter(|(_, v)| !v.is_empty()), now_ms))
     }
 
     /// The kperf page's reads: its live view (opened, replaced when the selection or the step
@@ -671,6 +808,8 @@ impl Ui {
                 // (Re)connected: everything on screen is read again.
                 self.model.apply(event);
                 self.overview_read = None;
+                self.day_read = None;
+                self.model.row_hours = Default::default();
                 self.quality_read = None;
                 self.captures_read = None;
                 self.kperf.watching = None;
@@ -729,7 +868,7 @@ impl Ui {
                     self.trees.insert(request.process.clone(), page);
                     self.clamp_tree_cursor();
                     self.model.mark_dirty();
-                    return vec![];
+                    return self.day_reads();
                 }
                 for h in &page.items {
                     self.live_hosts
@@ -783,6 +922,7 @@ impl Ui {
                 self.follow_program_row();
                 self.clamp_tree_cursor();
                 self.flush_model_messages();
+                requests.extend(self.day_reads());
                 return requests;
             }
             _ => {}
@@ -2550,7 +2690,8 @@ impl Ui {
             Page::Programs => {
                 let page = self.model.processes.as_ref();
                 let every = self.settings.refresh_interval();
-                let columns = view::program_columns(&self.settings);
+                let day = self.shows_day();
+                let columns = view::program_columns(&self.settings, day);
                 let set = self.settings.column_set();
                 let mut flat = 0u64;
                 let cursor = self.program_cursor();
@@ -2563,6 +2704,7 @@ impl Ui {
                         let live = RowLive {
                             rate: tracker.rate(&p.path),
                             trend: tracker.trend(&p.path),
+                            day: self.program_day(&p.path, data_ms),
                             active: live::active(
                                 tracker.rose(&p.path),
                                 p.last_seen_ms,
@@ -2606,6 +2748,7 @@ impl Ui {
                                     let live = RowLive {
                                         rate: tracker.rate(&key),
                                         trend: tracker.trend(&key),
+                                        day: self.hosts_day(std::slice::from_ref(&h.name), data_ms),
                                         active: live::active(
                                             tracker.rose(&key),
                                             h.last_seen_ms,
@@ -2653,7 +2796,17 @@ impl Ui {
                 if let Some(note) = self.column_note(true) {
                     footer = format!("{note} · {footer}");
                 }
+                let chosen = rows.iter().find_map(|r: &view::ProgramRow| {
+                    if r.selected {
+                        return Some((r.name.as_str(), r.day_values.as_slice()));
+                    }
+                    let h = r.tree.iter().find(|h| h.selected)?;
+                    Some((h.name.as_str(), h.day_values.as_slice()))
+                });
+                let chart = self.list_chart(chosen, data_ms);
                 PageView::Programs(view::ProgramsPage {
+                    day,
+                    chart,
                     filters: view::program_filters(active_only),
                     columns,
                     column_set: set,
@@ -2723,7 +2876,8 @@ impl Ui {
 
     fn hosts_view(&self, now_ms: i64) -> view::HostsPage {
         let q = self.model.hosts.query();
-        let columns = view::host_columns(&self.settings);
+        let day = self.shows_day();
+        let columns = view::host_columns(&self.settings, day);
         let set = self.settings.column_set();
         let rows: Vec<Option<view::HostRow>> = self
             .model
@@ -2750,6 +2904,10 @@ impl Ui {
                     let live = RowLive {
                         rate: tracker.rate(&key),
                         trend: tracker.trend(&key),
+                        day: match fold {
+                            Some(Row::Group { hosts, .. }) => self.hosts_day(hosts, now_ms),
+                            _ => self.hosts_day(std::slice::from_ref(&h.name), now_ms),
+                        },
                         active: live::active(
                             tracker.rose(&key),
                             h.last_seen_ms,
@@ -2864,7 +3022,16 @@ impl Ui {
         if self.settings.addresses() {
             footer.push_str(" · addresses: the host list has names only");
         }
+        let chart = self.list_chart(
+            rows.iter()
+                .flatten()
+                .find(|r| r.selected)
+                .map(|r| (r.name.as_str(), r.day_values.as_slice())),
+            now_ms,
+        );
         view::HostsPage {
+            day,
+            chart,
             filters: view::host_filters(q.active, &self.settings.filter),
             columns,
             per_second: self.settings.per_second(),

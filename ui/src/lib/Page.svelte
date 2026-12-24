@@ -9,6 +9,8 @@
   import SettingsView from "./SettingsView.svelte";
   import DoctorView from "./DoctorView.svelte";
   import Chart from "./Chart.svelte";
+  import ListChart from "./ListChart.svelte";
+  import Strip from "./Strip.svelte";
   import { MARK, reset, resize, width } from "./columns.svelte";
   import { prefs } from "./prefs.svelte";
   import type { Actions, AppInfo, Column, FilterButton, PageView, ProgramRow } from "./types";
@@ -46,6 +48,9 @@
     sorted: null,
     numeric: false,
   }));
+  // Beside the host details the names give way, so the last 24 hours keep their newest cells.
+  const columnWidth = (table: string, id: string) =>
+    page.page === "hosts" && page.detail !== null && id === "name" ? Math.min(150, width(table, id)) : width(table, id);
   const ariaSort = (c: Column) => (c.sorted === "asc" ? "ascending" : c.sorted === "desc" ? "descending" : undefined);
 
   // Host rows that fit: the list's height over one row's (CSS --row: 30 px at 100 % text).
@@ -60,12 +65,16 @@
     e.stopPropagation();
     trends = trends.includes(path) ? trends.filter((p) => p !== path) : [...trends, path];
   };
-  const trendChart = (row: ProgramRow) => ({
-    window: `${row.trend_values.length} refreshes`,
-    sparkline: row.trend,
-    values: row.trend_values,
-    total: String(row.trend_values.reduce((a, b) => a + b, 0)),
-  });
+  // Its hours while the list shows 24-hour strips, else its last refreshes.
+  const trendChart = (row: ProgramRow, day: boolean) => {
+    const values = day ? row.day_values : row.trend_values;
+    return {
+      window: day ? "24 h" : `${values.length} refreshes`,
+      sparkline: row.trend,
+      values,
+      total: values.reduce((a, b) => a + b, 0).toLocaleString("en"),
+    };
+  };
   const program = (path: string) => path.split(/[\\/]/).pop() || path;
   const titles: Record<string, string> = {
     keys: "Keys",
@@ -90,7 +99,7 @@
   <colgroup>
     <col width={MARK} />
     {#each columns as c, i (c.id)}
-      <col width={i < columns.length - 1 ? width(table, c.id) : undefined} />
+      <col width={i < columns.length - 1 ? columnWidth(table, c.id) : undefined} />
     {/each}
   </colgroup>
   <thead>
@@ -164,6 +173,7 @@
       {/if}
     </h2>
     {@render filters(page.filters, "Hosts")}
+    {#if page.day && page.rows.length > 0}<ListChart chart={page.chart} />{/if}
     <div class="list" bind:clientHeight={listHeight}>
       {#if page.empty}
         <p class="empty">{page.empty}</p>
@@ -187,7 +197,7 @@
                   <td class="num">{page.per_second ? row.sent_rate : row.sent}</td>
                   <td>{row.last}</td>
                   <td class:c-err={row.plaintext}>{row.security}</td>
-                  <td class="trend c-acc">{row.trend}</td>
+                  <td class="trend c-acc">{#if page.day}<Strip levels={row.day} values={row.day_values} />{:else}{row.trend}{/if}</td>
                   <td>
                     {#if row.new}<span class="pill p-warn">new</span>{/if}
                     {#if row.alerted}<span class="pill p-err">alert</span>{/if}
@@ -230,6 +240,7 @@
   {:else if page.page === "programs"}
     <h2>Programs{#if page.total !== null}<span class="pill p-mut">{page.total}</span>{/if}{#if page.active_only}<span class="pill p-acc">active</span>{/if}{#if page.following}<span class="pill p-acc">following</span>{/if}</h2>
     {@render filters(page.filters, "Programs")}
+    {#if page.day && page.rows.length > 0}<ListChart chart={page.chart} />{/if}
     {#if page.loading}
       <p class="empty">loading…</p>
     {:else if page.empty}
@@ -250,14 +261,14 @@
               <td class="num">{page.per_second ? row.sent_rate : row.sent}</td>
               <td class:c-warn={row.has_new}>{row.new_hosts}</td>
               <td>{row.last}</td>
-              <td class="trend c-acc">{row.trend}<button type="button" tabindex="-1" class="expand"
+              <td class="trend c-acc" class:opens={page.day}>{#if page.day}<Strip levels={row.day} values={row.day_values} />{:else}{row.trend}{/if}<button type="button" tabindex="-1" class="expand"
                 aria-expanded={trends.includes(row.path)} aria-label={trends.includes(row.path) ? `Close the trend of ${row.name}` : `Open the trend of ${row.name}`}
                 title="Trend" onmousedown={(e) => e.preventDefault()} onclick={(e) => toggleTrend(e, row.path)}>{trends.includes(row.path) ? "⤡" : "⤢"}</button></td>
               {/if}
             </tr>
             {#if trends.includes(row.path)}
               <tr class="trendrow"><td class="mark"></td><td colspan={page.columns.length}>
-                <Chart chart={trendChart(row)} label="Connections per refresh of {row.name}" />
+                <Chart chart={trendChart(row, page.day)} label="Connections per {page.day ? 'hour' : 'refresh'} of {row.name}" />
               </td></tr>
             {/if}
             {#if row.open && row.tree_loading}
@@ -278,7 +289,7 @@
                   {#if host.alerted}<span class="pill p-err">alert</span>{/if}
                 </td>
                 <td>{host.last}</td>
-                <td class="trend c-acc">{host.trend}</td>
+                <td class="trend c-acc" class:opens={page.day}>{#if page.day}<Strip levels={host.day} values={host.day_values} />{:else}{host.trend}{/if}</td>
                 {/if}
               </tr>
             {/each}

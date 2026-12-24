@@ -9,12 +9,12 @@ use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 use scribe_ui_core::doctor::{DoctorPage, Tone as DoctorTone};
 use scribe_ui_core::format::{self, Severity};
-use scribe_ui_core::kperf::KperfPage;
+use scribe_ui_core::kperf::{GroupKind, KperfGroup, KperfItem, KperfPage};
 use scribe_ui_core::settings::ColumnSet;
 use scribe_ui_core::view::{
-    AlertRow, AlertsPage, Banner, Column, HostDetail, HostRow, HostsPage, KeysPage, ModulePage,
-    OverviewPage, PageView, ProgramRow, ProgramsPage, Screen, SettingsPage, StatusBar, Summary,
-    Tone,
+    AlertRow, AlertsPage, Banner, Column, HostDetail, HostRow, HostsPage, KeysPage, ListChart,
+    ModulePage, OverviewPage, PageView, ProgramRow, ProgramsPage, Screen, SettingsPage, StatusBar,
+    Summary, Tone,
 };
 
 /// Terminals narrower than this lose the flags column (ui-spec 3).
@@ -105,6 +105,9 @@ impl Look {
                 '▇' => '*',
                 '█' | '▮' => '#',
                 '▯' => '.',
+                '░' => ':',
+                '▒' => '+',
+                '▓' => '%',
                 '─' | '—' | '–' => '-',
                 '│' => '|',
                 '·' => '.',
@@ -322,6 +325,129 @@ fn trend_cells(values: &[u64], look: Look) -> String {
     } else {
         format::sparkline(tail)
     }
+}
+
+/// A row's trend cell: the 24-hour strip in `cells` characters (each the busiest of its hours,
+/// so a shade keeps its meaning), or the trend of the last polls when the list shows that.
+fn row_trend(day: bool, levels: &[u8], polls: &[u64], cells: usize, look: Look) -> String {
+    if !day {
+        return trend_cells(polls, look);
+    }
+    let per = levels.len().div_ceil(cells.max(1)).max(1);
+    let busiest: Vec<u8> = levels
+        .chunks(per)
+        .map(|hours| hours.iter().copied().max().unwrap_or(0))
+        .collect();
+    format::shades(&busiest)
+}
+
+/// The width of the trend column's strip: an hour a cell where `width` has room for it.
+fn trend_width(day: bool, width: usize) -> usize {
+    match (day, width >= WIDE) {
+        (false, _) => TREND_CELLS,
+        (true, true) => 24,
+        (true, false) => 12,
+    }
+}
+
+/// Terminals at least this wide give a 24-hour strip an hour a cell.
+const WIDE: usize = 104;
+/// Lines the chart above a list takes, and the page height from which it is drawn.
+const CHART_LINES: usize = 5;
+const CHART_FROM: usize = 18;
+
+/// The chart above the host and program lists: connections per hour over the last 24 hours, the
+/// selected row's part in colour (without colours, solid on a light shade), and the strips'
+/// legend. Nothing on a page too short for it or without rows (`shown`).
+fn list_chart(
+    chart: Option<&ListChart>,
+    shown: bool,
+    look: Look,
+    width: usize,
+    height: usize,
+) -> Vec<Line<'static>> {
+    if !shown || height < CHART_FROM {
+        return vec![];
+    }
+    let Some(c) = chart else {
+        // Its lines are kept free, so the list doesn't move when the hours arrive.
+        let mut lines = vec![Line::from(
+            look.span(" reading the last 24 hours…", look.dim()),
+        )];
+        lines.resize(CHART_LINES, Line::default());
+        return lines;
+    };
+    let caption = if c.name.is_empty() {
+        vec![look.span(
+            format!(" {} connections in 24 h", c.total),
+            Style::default(),
+        )]
+    } else {
+        let rest = format!("  {} of {} connections in 24 h", c.row_total, c.total);
+        let room = width.saturating_sub(rest.chars().count() + 3).max(8);
+        vec![
+            look.span(" █ ", look.accent()),
+            look.span(format::truncate(&c.name, room), look.bold()),
+            look.span(rest, Style::default()),
+        ]
+    };
+    let mut lines = vec![Line::from(caption)];
+    let bars = CHART_LINES - 2;
+    // Bars and the gaps between them, so the legend still fits beside the axis.
+    let legend = format!("   {}", format::SHADE_LEGEND);
+    let legend_w = legend.chars().count();
+    let (bar_w, gap) = [(2, 1), (1, 1)]
+        .into_iter()
+        .find(|(b, g)| 1 + 24 * (b + g) + legend_w <= width)
+        .unwrap_or((1, 0));
+    let max = c.values.iter().copied().max().unwrap_or(0).max(1);
+    let steps = (bars * 8) as u64;
+    let height_of = |v: u64| match v {
+        0 => 0,
+        v => (v * steps).div_ceil(max),
+    };
+    const EIGHTHS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    for row in (0..bars as u64).rev() {
+        let within = |v: u64| height_of(v).saturating_sub(row * 8).min(8) as usize;
+        let mut spans = vec![Span::raw(" ")];
+        for (i, &total) in c.values.iter().enumerate() {
+            let all = within(total);
+            let mine = within(c.row_values.get(i).copied().unwrap_or(0));
+            let (ch, style) = if look.color && !look.ascii {
+                if mine > 0 {
+                    let style = look.accent();
+                    (
+                        EIGHTHS[mine],
+                        // The rest of the hour shows behind the row's part where it fills the cell.
+                        if mine < 8 && all == 8 {
+                            style.bg(Color::DarkGray)
+                        } else {
+                            style
+                        },
+                    )
+                } else {
+                    (EIGHTHS[all], look.fg(Color::DarkGray))
+                }
+            } else if mine >= 4 || (row == 0 && mine > 0) {
+                ('█', Style::default())
+            } else if all >= 4 || (row == 0 && all > 0) {
+                ('░', Style::default())
+            } else {
+                (' ', Style::default())
+            };
+            spans.push(look.span(ch.to_string().repeat(bar_w), style));
+            spans.push(Span::raw(" ".repeat(gap)));
+        }
+        lines.push(Line::from(spans));
+    }
+    let axis_w = 24 * (bar_w + gap) - gap;
+    let axis = format!(" {}{}", pad("24 h ago", axis_w - 3), "now");
+    let mut axis_line = vec![look.span(&axis, look.dim())];
+    if axis.chars().count() + legend_w <= width {
+        axis_line.push(look.span(legend, look.dim()));
+    }
+    lines.push(Line::from(axis_line));
+    lines
 }
 
 fn summary_lines(s: &Summary, look: Look, short: bool) -> Vec<Line<'static>> {
@@ -566,10 +692,26 @@ fn draw_page(frame: &mut Frame, page: &PageView, body: Rect, look: Look, areas: 
     let height = body.height as usize;
     let lines = match page {
         PageView::Keys(p) => keys_page(p, look, width, height),
-        PageView::Hosts(p) => hosts_page(p, look, width, height, body.y, areas),
+        PageView::Hosts(p) => {
+            let mut lines = {
+                let shown = p.day && !p.rows.is_empty();
+                list_chart(p.chart.as_ref(), shown, look, width, height)
+            };
+            let (n, top) = (lines.len(), body.y + lines.len() as u16);
+            lines.extend(hosts_page(p, look, width, height - n, top, areas));
+            lines
+        }
         PageView::HostDetail(p) => host_detail(p, look, width),
         PageView::Alerts(p) => alerts_page(p, look, width, height, body.y, areas),
-        PageView::Programs(p) => programs_page(p, look, width, height, body.y, areas),
+        PageView::Programs(p) => {
+            let mut lines = {
+                let shown = p.day && !p.rows.is_empty();
+                list_chart(p.chart.as_ref(), shown, look, width, height)
+            };
+            let (n, top) = (lines.len(), body.y + lines.len() as u16);
+            lines.extend(programs_page(p, look, width, height - n, top, areas));
+            lines
+        }
         PageView::Module(p) => module_page(p, look, width),
         PageView::Kperf(p) => kperf_page(p, look, width, height, body.y, areas),
         PageView::Settings(p) => settings_page(p, look),
@@ -714,9 +856,9 @@ fn keys_page(p: &KeysPage, look: Look, width: usize, height: usize) -> Vec<Line<
 /// Host list columns: name, conns, sent, last, security, then trend and flags on terminals of
 /// [`NARROW`] columns or more (ui-spec 3). Returns the name's width and whether the wide columns
 /// fit.
-fn host_columns(width: usize) -> (usize, bool) {
+fn host_columns(width: usize, trend_w: usize) -> (usize, bool) {
     let wide = width >= NARROW as usize;
-    let fixed = 1 + 9 + 9 + 2 + 6 + 10 + if wide { 11 + 16 } else { 0 };
+    let fixed = 1 + 9 + 9 + 2 + 6 + 10 + if wide { trend_w + 1 + 16 } else { 0 };
     (width.saturating_sub(fixed).clamp(12, 50), wide)
 }
 
@@ -748,7 +890,8 @@ fn hosts_page(
     if p.column_set != ColumnSet::Traffic {
         return hosts_set_page(p, look, width, height, top, areas);
     }
-    let (name_w, wide) = host_columns(width);
+    let trend_w = trend_width(p.day, width);
+    let (name_w, wide) = host_columns(width, trend_w);
     areas.list_rows = list_room(height) as u64;
     let col = |id: &str| label(&p.columns, id).to_owned();
     let mut header = format!(
@@ -760,7 +903,7 @@ fn hosts_page(
         pad(&col("security"), 10),
     );
     if wide {
-        header.push_str(&pad(&col("trend"), 11));
+        header.push_str(&pad(&col("trend"), trend_w + 1));
         header.push_str(&col("flags"));
     }
     let mut lines = vec![Line::from(look.span(header, look.dim()))];
@@ -792,7 +935,10 @@ fn hosts_page(
             pad(&r.last, 6)
         );
         let security = pad(&r.security, 10);
-        let trend = pad(&trend_cells(&r.trend_values, look), 11);
+        let trend = pad(
+            &row_trend(p.day, &r.day, &r.trend_values, trend_w, look),
+            trend_w + 1,
+        );
         let flag_text = pad(&r.flags.join(" "), 16);
         if r.selected {
             let mut all = format!("{}{text}{security}", mark(r.marked));
@@ -1187,7 +1333,8 @@ fn programs_page(
         return programs_set_page(p, look, width, height, top, areas);
     }
     let wide = width >= NARROW as usize;
-    let fixed = 1 + 6 + 9 + 9 + 2 + 11 + 6 + if wide { 11 } else { 0 };
+    let trend_w = trend_width(p.day, width);
+    let fixed = 1 + 6 + 9 + 9 + 2 + 11 + 6 + if wide { trend_w + 1 } else { 0 };
     let path_w = width.saturating_sub(fixed).clamp(16, 60);
     let col = |id: &str| label(&p.columns, id).to_owned();
     let mut header = format!(
@@ -1235,7 +1382,7 @@ fn programs_page(
         .filter(|l| !matches!(l, ProgramLine::Note(_)))
         .count() as u64;
     for item in items.iter().skip(first).take(room) {
-        let (cells, selected, has_new, new_text, trend_values) = match item {
+        let (cells, selected, has_new, new_text, trend_values, day) = match item {
             ProgramLine::Note(text) => {
                 lines.push(Line::from(look.span(format!(" {text}"), look.dim())));
                 continue;
@@ -1259,6 +1406,7 @@ fn programs_page(
                     r.has_new,
                     r.new_hosts.clone(),
                     &r.trend_values,
+                    &r.day,
                 )
             }
             ProgramLine::Host(h) => {
@@ -1279,6 +1427,7 @@ fn programs_page(
                     !h.flags.is_empty(),
                     h.flags.join(" "),
                     &h.trend_values,
+                    &h.day,
                 )
             }
         };
@@ -1292,7 +1441,7 @@ fn programs_page(
         let new = pad(if has_new { &new_text } else { "" }, 11);
         let last = pad(last, 6);
         let trend = if wide {
-            trend_cells(trend_values, look)
+            row_trend(p.day, day, trend_values, trend_w, look)
         } else {
             String::new()
         };
@@ -1479,14 +1628,17 @@ fn kperf_page(
     )));
 
     // Below the list: the captures (a header and up to three) and the footer.
-    let capture_lines = 1 + p.captures.len().clamp(1, 3);
-    let room = height
-        .saturating_sub(lines.len() + 1 + capture_lines + 1)
-        .max(p.sections.len());
     const LEFT: usize = 22;
     let right_w = width.saturating_sub(LEFT + 2);
+    let free = height.saturating_sub(lines.len() + 1);
+    let whole = kperf_panel(p, look, right_w, usize::MAX / 2).len();
+    // A panel that needs the lines gets them: one capture then, and no blank line before it.
+    let roomy = whole + 2 + p.captures.len().min(3) <= free;
+    let shown = if roomy { 3 } else { 1 };
+    let capture_lines = 1 + usize::from(roomy) + p.captures.len().min(shown);
+    let room = free.saturating_sub(capture_lines).max(p.sections.len());
     let panel = kperf_panel(p, look, right_w, room);
-    for i in 0..room.max(panel.len()).min(room) {
+    for i in 0..room {
         let mut spans = Vec::new();
         match p.sections.get(i) {
             Some(s) => {
@@ -1517,13 +1669,15 @@ fn kperf_page(
         }
         lines.push(Line::from(spans));
     }
-    lines.push(Line::default());
+    if roomy {
+        lines.push(Line::default());
+    }
     let mut captures = vec![look.span(" captures", look.bold())];
     if p.captures.is_empty() {
         captures.push(look.span("  none yet · c starts one", look.dim()));
     }
     lines.push(Line::from(captures));
-    for c in p.captures.iter().take(3) {
+    for c in p.captures.iter().take(shown) {
         let text = format!(
             "   {}  {}  {} every {} for {}  {} rows  {} ago",
             c.id, c.state, c.sections, c.step, c.window, c.rows, c.started
@@ -1540,8 +1694,7 @@ fn kperf_page(
     with_footer(lines, footer_line(&p.hint, width, look), height)
 }
 
-/// The panel beside kperf's section list: the summary's counters on the sections' lines, or
-/// a section's series with their trends.
+/// The panel beside kperf's section list: the summary's or a section's values in groups.
 fn kperf_panel(p: &KperfPage, look: Look, width: usize, room: usize) -> Vec<Line<'static>> {
     let panel = &p.panel;
     let mut title = vec![
@@ -1552,73 +1705,20 @@ fn kperf_panel(p: &KperfPage, look: Look, width: usize, room: usize) -> Vec<Line
         title.push(look.span(format!("  {}", panel.at), look.dim()));
     }
     let mut out = vec![Line::from(title)];
-    if panel.summary {
-        for s in p.sections.iter().skip(1) {
-            if s.mode == "off" {
-                out.push(Line::from(look.span("off", look.dim())));
-                continue;
-            }
-            let mut spans = Vec::new();
-            let mut used = 0;
-            for c in &s.counters {
-                let text = if c.label.is_empty() {
-                    c.value.clone()
-                } else {
-                    format!("{} {}", c.label, c.value)
-                };
-                let cell = format!("{text}  ");
-                used += cell.chars().count();
-                if used > width {
-                    break;
-                }
-                spans.push(look.span(
-                    cell,
-                    if c.missing {
-                        look.dim()
-                    } else {
-                        Style::default()
-                    },
-                ));
-            }
-            out.push(Line::from(spans));
-        }
-    } else if !panel.rows.is_empty() {
-        let wide = width >= 70;
-        let metric_w = 22;
-        let value_w = 11;
-        let trend_w = if wide { TREND_CELLS + 6 + 2 } else { 0 };
-        let labels_w = width
-            .saturating_sub(metric_w + value_w + trend_w + 1)
-            .max(6);
-        out.push(Line::from(look.span(
-            format!(
-                "{}{}{}{}",
-                pad("metric", metric_w),
-                pad("labels", labels_w),
-                lpad("now", value_w),
-                if wide { "  trend" } else { "" }
-            ),
-            look.dim(),
-        )));
-        let fit = room.saturating_sub(out.len() + panel.notes.len().min(2) + 1);
-        for r in panel.rows.iter().take(fit) {
-            let mut spans = vec![
-                look.span(pad(&r.metric, metric_w), Style::default()),
-                look.span(pad(&r.labels, labels_w), look.dim()),
-                look.span(lpad(&r.value, value_w), look.bold()),
-            ];
-            if wide {
-                spans.push(look.span(format!("  {}", look.text(&r.trend)), look.accent()));
-            }
-            out.push(Line::from(spans));
-        }
-        if panel.rows.len() > fit {
-            out.push(Line::from(look.span(
-                format!("+{} more series", panel.rows.len() - fit),
-                look.dim(),
-            )));
-        }
-    }
+    let fit = room.saturating_sub(out.len() + panel.notes.len().min(2));
+    out.extend(if panel.summary {
+        kperf_summary(&panel.groups, look, width, fit)
+    } else {
+        cut_lines(
+            panel
+                .groups
+                .iter()
+                .flat_map(|g| group_lines(g, look, width))
+                .collect(),
+            fit,
+            look,
+        )
+    });
     if let Some(empty) = &panel.empty {
         out.push(Line::from(
             look.span(format::truncate(empty, width), look.dim()),
@@ -1631,6 +1731,239 @@ fn kperf_panel(p: &KperfPage, look: Look, width: usize, room: usize) -> Vec<Line
         )));
     }
     out
+}
+
+/// `lines`, or as many as fit with the number left out on the last.
+fn cut_lines(mut lines: Vec<Line<'static>>, fit: usize, look: Look) -> Vec<Line<'static>> {
+    if lines.len() > fit {
+        let left = lines.len() + 1 - fit.max(1);
+        lines.truncate(fit.saturating_sub(1));
+        lines.push(Line::from(
+            look.span(format!("+{left} more lines"), look.dim()),
+        ));
+    }
+    lines
+}
+
+/// The summary's groups: two columns where the width allows, one where the height does, else
+/// each group's values as running text.
+fn kperf_summary(
+    groups: &[KperfGroup],
+    look: Look,
+    width: usize,
+    fit: usize,
+) -> Vec<Line<'static>> {
+    const COLUMN: usize = 36;
+    const GAP: usize = 3;
+    let height = |g: &KperfGroup| 1 + g.items.len();
+    // Values without a scale go on one line below.
+    let (facts, asked): (Vec<&KperfGroup>, Vec<&KperfGroup>) =
+        groups.iter().partition(|g| g.kind == GroupKind::Facts);
+    if width >= 2 * COLUMN + GAP {
+        let column = (width - GAP) / 2;
+        // Each group goes under the shorter column.
+        let mut sides: [Vec<Line<'static>>; 2] = [vec![], vec![]];
+        for g in &asked {
+            let side = usize::from(sides[1].len() < sides[0].len());
+            sides[side].extend(group_lines(g, look, column));
+        }
+        let room = fit.saturating_sub(facts.len());
+        let [left, right] = sides.map(|s| cut_lines(s, room, look));
+        let mut lines = Vec::new();
+        for i in 0..left.len().max(right.len()) {
+            let mut spans = left.get(i).map(|l| l.spans.clone()).unwrap_or_default();
+            let used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
+            spans.push(Span::raw(" ".repeat((column + GAP).saturating_sub(used))));
+            spans.extend(right.get(i).map(|l| l.spans.clone()).unwrap_or_default());
+            lines.push(Line::from(spans));
+        }
+        for g in facts {
+            lines.extend(running_lines(g, look, width).into_iter().take(1));
+        }
+        return lines;
+    }
+    if asked.iter().map(|g| height(g)).sum::<usize>() <= fit {
+        return asked
+            .iter()
+            .flat_map(|g| group_lines(g, look, width))
+            .collect();
+    }
+    cut_lines(
+        groups
+            .iter()
+            .flat_map(|g| running_lines(g, look, width))
+            .collect(),
+        fit,
+        look,
+    )
+}
+
+/// A group as running text: its question, then `name value` after `name value`.
+fn running_lines(g: &KperfGroup, look: Look, width: usize) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    let mut spans = vec![look.span(format!("{}  ", g.title), look.bold())];
+    let mut used = g.title.chars().count() + 2;
+    for item in &g.items {
+        let text = format!(
+            "{} {}{}  ",
+            item.label,
+            item.value,
+            if item.over { "!" } else { "" }
+        );
+        let n = text.chars().count();
+        if used + n > width + 2 && used > 2 {
+            lines.push(Line::from(std::mem::take(&mut spans)));
+            spans.push(Span::raw("  "));
+            used = 2;
+        }
+        used += n;
+        spans.push(look.span(text, item_style(item, look)));
+    }
+    lines.push(Line::from(spans));
+    lines
+}
+
+fn item_style(item: &KperfItem, look: Look) -> Style {
+    if item.over {
+        look.error().add_modifier(Modifier::BOLD)
+    } else if item.missing {
+        look.dim()
+    } else {
+        Style::default()
+    }
+}
+
+/// A position in thousandths as one of `width` cells.
+fn cell_of(at: u32, width: usize) -> usize {
+    ((at as usize * width) / 1000).min(width.saturating_sub(1))
+}
+
+/// An item's scale in `width` cells: a bar, a point or a span, and `│` at the limit.
+fn scale_cells(item: &KperfItem, kind: GroupKind, width: usize) -> String {
+    let Some(at) = item.at else {
+        return " ".repeat(width);
+    };
+    let mut cells = vec!['·'; width];
+    match kind {
+        GroupKind::Times => cells[cell_of(at, width)] = '●',
+        GroupKind::Spans => {
+            let from = cell_of(item.from.unwrap_or(at), width);
+            let to = cell_of(at, width);
+            if let Some(end) = item.end {
+                cells[to..=cell_of(end, width).max(to)].fill('─');
+            }
+            cells[from..=to.max(from)].fill('█');
+        }
+        // A bar; something small still shows.
+        _ => {
+            let filled = (at as usize * width).div_ceil(1000);
+            cells[..filled.min(width)].fill('█');
+        }
+    }
+    if let Some(limit) = item.limit_at.filter(|_| kind != GroupKind::Errors) {
+        cells[cell_of(limit, width)] = '│';
+    }
+    cells.into_iter().collect()
+}
+
+/// A group: its title and scale, a header for tables and spans, then a line per item.
+fn group_lines(g: &KperfGroup, look: Look, width: usize) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    if g.columns.is_empty() {
+        let mut title = vec![look.span(g.title.clone(), look.bold())];
+        if !g.note.is_empty() {
+            let room = width.saturating_sub(g.title.chars().count() + 2);
+            let note = format!("  {}", format::truncate(&g.note, room));
+            title.push(look.span(note, look.dim()));
+        }
+        lines.push(Line::from(title));
+        const VALUE: usize = 11;
+        const LABEL: usize = 16;
+        // On a wide panel the names get the space first, then the scales.
+        let label_w = (width.saturating_sub(VALUE + 10)).clamp(LABEL, 30);
+        let scale_w = width.saturating_sub(label_w + VALUE + 1).min(24);
+        for item in &g.items {
+            let limit = if g.kind == GroupKind::Errors && !item.limit.is_empty() {
+                format!(" {}", item.limit)
+            } else {
+                String::new()
+            };
+            let scale = if scale_w < 6 {
+                String::new()
+            } else if matches!(g.kind, GroupKind::Rates | GroupKind::Facts) {
+                item.trend.clone()
+            } else {
+                scale_cells(item, g.kind, scale_w)
+            };
+            let used = label_w + VALUE + 1 + scale_w;
+            let mut spans = vec![
+                look.span(pad(&item.label, label_w), look.dim()),
+                look.span(
+                    lpad(
+                        &format!("{}{}", item.value, if item.over { "!" } else { "" }),
+                        VALUE,
+                    ),
+                    item_style(item, look),
+                ),
+                look.span(
+                    format!(" {}", pad(&scale, scale_w)),
+                    if item.over {
+                        look.error()
+                    } else {
+                        look.accent()
+                    },
+                ),
+            ];
+            if used + limit.chars().count() <= width {
+                spans.push(look.span(limit, look.dim()));
+            }
+            lines.push(Line::from(spans));
+        }
+        return lines;
+    }
+    // A row per interface, disk, host or resolver: its name, the cells that fit, then the scale.
+    // The title stands over the names, which it tells.
+    let cell_w = 10;
+    let shown = (g.columns.len() - 1).min(width.saturating_sub(12) / cell_w);
+    let cells_w = shown * cell_w;
+    let label_w = width.saturating_sub(cells_w + 12).clamp(12, 30);
+    let scale_w = width.saturating_sub(label_w + cells_w + 2).min(24);
+    let mut header = String::new();
+    for c in &g.columns[1..=shown] {
+        header.push_str(&lpad(c, cell_w));
+    }
+    if scale_w >= 6 {
+        header.push_str(&format!("  {}", format::truncate(&g.note, scale_w)));
+    }
+    lines.push(Line::from(vec![
+        look.span(pad(&g.title, label_w), look.bold()),
+        look.span(header, look.dim()),
+    ]));
+    for item in &g.items {
+        let mut spans = vec![look.span(pad(&item.label, label_w), Style::default())];
+        for (i, c) in item.cells.iter().take(shown).enumerate() {
+            // The limit is on the p90 or p99, the second time of a span.
+            let over = item.over && i == 1;
+            spans.push(look.span(
+                lpad(&format!("{c}{}", if over { "!" } else { "" }), cell_w),
+                if over {
+                    item_style(item, look)
+                } else {
+                    Style::default()
+                },
+            ));
+        }
+        if scale_w >= 6 {
+            let scale = if g.kind == GroupKind::Spans {
+                scale_cells(item, g.kind, scale_w)
+            } else {
+                item.trend.clone()
+            };
+            spans.push(look.span(format!("  {scale}"), look.accent()));
+        }
+        lines.push(Line::from(spans));
+    }
+    lines
 }
 
 /// One line of the Programs page: a program, a host of its open tree, or a note under it.

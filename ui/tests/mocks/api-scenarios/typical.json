@@ -432,5 +432,200 @@
     ],
     "chosen": [],
     "source": "auto"
-  }
+  },
+  "process_hours": [
+    {
+      "host": "/usr/bin/curl",
+      "items": [
+        {
+          "hour_ms": 1699999200000,
+          "conn_count": 27,
+          "req_count": 0,
+          "bytes_out": 132120
+        },
+        {
+          "hour_ms": 1700002800000,
+          "conn_count": 41,
+          "req_count": 0,
+          "bytes_out": 200627
+        },
+        {
+          "hour_ms": 1700006400000,
+          "conn_count": 14,
+          "req_count": 0,
+          "bytes_out": 68507
+        },
+        {
+          "hour_ms": 1700010000000,
+          "conn_count": 14,
+          "req_count": 0,
+          "bytes_out": 68507
+        },
+        {
+          "hour_ms": 1700013600000,
+          "conn_count": 14,
+          "req_count": 0,
+          "bytes_out": 68507
+        },
+        {
+          "hour_ms": 1700017200000,
+          "conn_count": 27,
+          "req_count": 0,
+          "bytes_out": 132120
+        },
+        {
+          "hour_ms": 1700020800000,
+          "conn_count": 83,
+          "req_count": 0,
+          "bytes_out": 401685
+        },
+        {
+          "hour_ms": 1700024400000,
+          "conn_count": 140,
+          "req_count": 0,
+          "bytes_out": 671637
+        },
+        {
+          "hour_ms": 1700028000000,
+          "conn_count": 196,
+          "req_count": 0,
+          "bytes_out": 941171
+        },
+        {
+          "hour_ms": 1700031600000,
+          "conn_count": 238,
+          "req_count": 0,
+          "bytes_out": 1142222
+        },
+        {
+          "hour_ms": 1700035200000,
+          "conn_count": 308,
+          "req_count": 0,
+          "bytes_out": 1475848
+        },
+        {
+          "hour_ms": 1700038800000,
+          "conn_count": 298,
+          "req_count": 0,
+          "bytes_out": 1404712
+        }
+      ]
+    },
+    {
+      "host": "/usr/lib/firefox/firefox",
+      "items": [
+        {
+          "hour_ms": 1699999200000,
+          "conn_count": 3,
+          "req_count": 0,
+          "bytes_out": 14680
+        },
+        {
+          "hour_ms": 1700002800000,
+          "conn_count": 4,
+          "req_count": 0,
+          "bytes_out": 19573
+        },
+        {
+          "hour_ms": 1700006400000,
+          "conn_count": 1,
+          "req_count": 0,
+          "bytes_out": 4893
+        },
+        {
+          "hour_ms": 1700010000000,
+          "conn_count": 1,
+          "req_count": 0,
+          "bytes_out": 4893
+        },
+        {
+          "hour_ms": 1700013600000,
+          "conn_count": 1,
+          "req_count": 0,
+          "bytes_out": 4893
+        },
+        {
+          "hour_ms": 1700017200000,
+          "conn_count": 3,
+          "req_count": 0,
+          "bytes_out": 14680
+        },
+        {
+          "hour_ms": 1700020800000,
+          "conn_count": 8,
+          "req_count": 0,
+          "bytes_out": 38716
+        },
+        {
+          "hour_ms": 1700024400000,
+          "conn_count": 13,
+          "req_count": 0,
+          "bytes_out": 62366
+        },
+        {
+          "hour_ms": 1700028000000,
+          "conn_count": 18,
+          "req_count": 0,
+          "bytes_out": 86433
+        },
+        {
+          "hour_ms": 1700031600000,
+          "conn_count": 22,
+          "req_count": 0,
+          "bytes_out": 105583
+        },
+        {
+          "hour_ms": 1700035200000,
+          "conn_count": 30,
+          "req_count": 0,
+          "bytes_out": 139476
+        },
+        {
+          "hour_ms": 1700038800000,
+          "conn_count": 29,
+          "req_count": 0,
+          "bytes_out": 136700
+        }
+      ]
+    },
+    {
+      "host": "/usr/bin/apt",
+      "items": [
+        {
+          "hour_ms": 1700031600000,
+          "conn_count": 5,
+          "req_count": 16,
+          "bytes_out": 8192
+        },
+        {
+          "hour_ms": 1700035200000,
+          "conn_count": 7,
+          "req_count": 24,
+          "bytes_out": 12288
+        }
+      ]
+    },
+    {
+      "host": "/opt/agent/bin/agent",
+      "items": [
+        {
+          "hour_ms": 1700035200000,
+          "conn_count": 4,
+          "req_count": 0,
+          "bytes_out": 64
+        }
+      ]
+    },
+    {
+      "host": "C:\\Program Files\\Example Corp\\Example Application With Long Name\\bin\\example.exe",
+      "items": [
+        {
+          "hour_ms": 1700035200000,
+          "conn_count": 1,
+          "req_count": 0,
+          "bytes_out": 517
+        }
+      ]
+    }
+  ]
 }

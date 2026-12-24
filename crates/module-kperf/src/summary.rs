@@ -27,6 +27,22 @@ pub const COUNTERS: [(&str, [&str; 3]); 8] = [
     ("mem", ["available_mb", "major_faults", "pressure_pct"]),
     ("tracepoints", ["top", "top", "top"]),
 ];
+/// More counters a live summary shows (not logged, not in `scribe kperf summary`): how full the
+/// CPU and disks are, the network's traffic and what fails, for the interfaces' summary page.
+pub const LIVE_COUNTERS: [(&str, &[&str]); 3] = [
+    ("sched", &["pressure_pct"]),
+    ("disk", &["busy_pct"]),
+    (
+        "net",
+        &[
+            "bytes_in",
+            "bytes_out",
+            "if_errors",
+            "connect_fails",
+            "timeouts",
+        ],
+    ),
+];
 /// Metrics only made once an interval, which a live summary takes from the last interval.
 pub const PER_INTERVAL: [&str; 3] = [RUNQ, CONNECT_RTT, DNS];
 /// Tracepoints shown.
@@ -242,6 +258,51 @@ pub fn summary(samples: &[Sample], sections: &[&str]) -> Vec<Sample> {
     out
 }
 
+/// The [`LIVE_COUNTERS`] of `sections` from a frame's samples.
+pub fn live(samples: &[Sample], sections: &[&str]) -> Vec<Sample> {
+    let most = |name: &str| -> Option<f64> {
+        samples
+            .iter()
+            .filter(|s| s.name == name)
+            .map(|s| s.value)
+            .reduce(f64::max)
+    };
+    // The worst interface's errors and drops together, as the health check's limit counts them.
+    let mut errors: std::collections::BTreeMap<&str, f64> = Default::default();
+    for s in samples {
+        if s.name == "kperf.if_errors" || s.name == "kperf.if_drops" {
+            if let Some(iface) = label(s, "iface") {
+                *errors.entry(iface).or_default() += s.value;
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (section, counters) in LIVE_COUNTERS {
+        if !sections.contains(&section) {
+            continue;
+        }
+        for counter in counters {
+            let value = match *counter {
+                "pressure_pct" => plain(samples, "kperf.cpu_pressure"),
+                "busy_pct" => most("kperf.disk_util"),
+                "bytes_in" => sum(samples, "kperf.if_bytes_in"),
+                "bytes_out" => sum(samples, "kperf.if_bytes_out"),
+                "if_errors" => errors.values().copied().reduce(f64::max),
+                "connect_fails" => plain(samples, "kperf.tcp_connect_fails"),
+                _ => plain(samples, "kperf.tcp_timeouts"),
+            };
+            if let Some(v) = value.filter(|v| v.is_finite()) {
+                out.push(
+                    Sample::new(SUMMARY, v)
+                        .with("section", section)
+                        .with("counter", counter),
+                );
+            }
+        }
+    }
+    out
+}
+
 /// The sections a live summary shows (every one that isn't `off`) and those that are `off`.
 pub fn split(modes: &[(&'static str, Mode)]) -> (Vec<&'static str>, Vec<&'static str>) {
     let names = |off: bool| -> Vec<&'static str> {
@@ -259,9 +320,14 @@ pub fn off_note(off: &[&str]) -> Option<String> {
     (!off.is_empty()).then(|| format!("sections off: {}", off.join(", ")))
 }
 
-/// Summary counters one frame or interval can hold for `sections`.
+/// Summary counters one live frame can hold for `sections`.
 pub fn series(sections: &[&str]) -> u64 {
-    3 * sections.len() as u64
+    let more: usize = LIVE_COUNTERS
+        .iter()
+        .filter(|(s, _)| sections.contains(s))
+        .map(|(_, c)| c.len())
+        .sum();
+    (3 * sections.len() + more) as u64
 }
 
 /// Summary counters logged each interval with `summary = "log"`: for the sections on `demand`

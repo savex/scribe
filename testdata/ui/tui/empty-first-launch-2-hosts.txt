@@ -6,7 +6,7 @@ Store:  state sqlite ok
  1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 Doctor
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  nothing recorded yet: scribed is learning which hosts are normal
- host                                    conns     sent  last▼ security  trend      flags
+ host                                  conns     sent  last▼ security  last 24 h    flags
   no hosts recorded yet
 
 

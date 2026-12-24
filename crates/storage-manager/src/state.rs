@@ -18,7 +18,8 @@ use std::time::{Duration, SystemTime};
 
 use scribe_storage_api::{
     AlertState, Baseline, BaselineEntry, BoxFuture, Health, Host, HostDelta, HostHour, HostId,
-    HostQuery, ModuleState, Page, ProcessHost, Result, StateStore, StorageError, StoreCaps,
+    HostQuery, HoursOf, ModuleState, Page, ProcessHost, Result, StateStore, StorageError,
+    StoreCaps,
 };
 use serde_json::Value;
 
@@ -306,6 +307,15 @@ impl StateStore for BufferedState {
         since: SystemTime,
     ) -> BoxFuture<'a, Result<Vec<HostHour>>> {
         self.inner.host_hours(host, since)
+    }
+
+    fn rows_hours<'a>(
+        &'a self,
+        of: HoursOf,
+        names: &'a [String],
+        since: SystemTime,
+    ) -> BoxFuture<'a, Result<Vec<HostHour>>> {
+        self.inner.rows_hours(of, names, since)
     }
 
     fn prune_host_hours(&self, before: SystemTime) -> BoxFuture<'_, Result<u64>> {

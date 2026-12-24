@@ -21,12 +21,380 @@
         "over_budget": 0,
         "drops": 0,
         "enabled": true,
-        "details_json": "{\"interval_s\":60,\"summary\":\"log\",\"sections\":{\"cpu\":\"demand\",\"sched\":\"demand\",\"syscalls\":\"off\",\"fs\":\"off\",\"disk\":\"demand\",\"net\":\"log\",\"mem\":\"demand\",\"tracepoints\":\"off\"},\"hosts\":true,\"top_hosts\":20,\"by_process\":true,\"running\":true,\"capture_max_s\":600}"
+        "details_json": "{\"interval_s\":60,\"summary\":\"log\",\"sections\":{\"cpu\":\"demand\",\"sched\":\"demand\",\"syscalls\":\"off\",\"fs\":\"off\",\"disk\":\"demand\",\"net\":\"log\",\"mem\":\"demand\",\"tracepoints\":\"off\"},\"hosts\":true,\"top_hosts\":20,\"by_process\":true,\"running\":true,\"capture_max_s\":600,\"limits\":{\"net.dns_p90_ms\":500,\"net.if_errors\":10,\"net.retrans_pct\":5,\"sched.pressure_pct\":40,\"sched.runq_p99_ms\":20}}"
       }
     ]
   },
   "live": {
     "kperf/summary": [
+      {
+        "ts_ms": 1700038798000,
+        "samples": [
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "cpu",
+              "counter": "cpu_pct"
+            },
+            "value": 22.4
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "cpu",
+              "counter": "ipc"
+            },
+            "value": 1.42
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "cpu",
+              "counter": "cache_miss_pct"
+            },
+            "value": 3.1
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "sched",
+              "counter": "runq_p99_ms"
+            },
+            "value": 1.2
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "sched",
+              "counter": "ctx_switches"
+            },
+            "value": 5880.0
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "sched",
+              "counter": "execs"
+            },
+            "value": 2.24
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "disk",
+              "counter": "iops"
+            },
+            "value": 126.0
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "disk",
+              "counter": "mb"
+            },
+            "value": 4.34
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "disk",
+              "counter": "io_p99_ms"
+            },
+            "value": 4.8
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "retrans_pct"
+            },
+            "value": 0.4
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "connect_p50_ms"
+            },
+            "value": 18
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "dns_p90_ms"
+            },
+            "value": 21
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "mem",
+              "counter": "available_mb"
+            },
+            "value": 5120
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "mem",
+              "counter": "major_faults"
+            },
+            "value": 0.6
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "mem",
+              "counter": "pressure_pct"
+            },
+            "value": 0.5
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "sched",
+              "counter": "pressure_pct"
+            },
+            "value": 3.1
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "disk",
+              "counter": "busy_pct"
+            },
+            "value": 9
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "bytes_in"
+            },
+            "value": 639100.0
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "bytes_out"
+            },
+            "value": 96250.0
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "if_errors"
+            },
+            "value": 0
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "connect_fails"
+            },
+            "value": 0.2
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "timeouts"
+            },
+            "value": 0.4
+          }
+        ],
+        "notes": [
+          "sections off: syscalls, fs, tracepoints"
+        ]
+      },
+      {
+        "ts_ms": 1700038799000,
+        "samples": [
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "cpu",
+              "counter": "cpu_pct"
+            },
+            "value": 22.4
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "cpu",
+              "counter": "ipc"
+            },
+            "value": 1.42
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "cpu",
+              "counter": "cache_miss_pct"
+            },
+            "value": 3.1
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "sched",
+              "counter": "runq_p99_ms"
+            },
+            "value": 1.2
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "sched",
+              "counter": "ctx_switches"
+            },
+            "value": 7140.0
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "sched",
+              "counter": "execs"
+            },
+            "value": 2.72
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "disk",
+              "counter": "iops"
+            },
+            "value": 153.0
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "disk",
+              "counter": "mb"
+            },
+            "value": 5.27
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "disk",
+              "counter": "io_p99_ms"
+            },
+            "value": 4.8
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "retrans_pct"
+            },
+            "value": 0.4
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "connect_p50_ms"
+            },
+            "value": 18
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "dns_p90_ms"
+            },
+            "value": 21
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "mem",
+              "counter": "available_mb"
+            },
+            "value": 5120
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "mem",
+              "counter": "major_faults"
+            },
+            "value": 0.6
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "mem",
+              "counter": "pressure_pct"
+            },
+            "value": 0.5
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "sched",
+              "counter": "pressure_pct"
+            },
+            "value": 3.1
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "disk",
+              "counter": "busy_pct"
+            },
+            "value": 9
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "bytes_in"
+            },
+            "value": 776050.0
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "bytes_out"
+            },
+            "value": 116875.0
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "if_errors"
+            },
+            "value": 0
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "connect_fails"
+            },
+            "value": 0.2
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "timeouts"
+            },
+            "value": 0.4
+          }
+        ],
+        "notes": [
+          "sections off: syscalls, fs, tracepoints"
+        ]
+      },
       {
         "ts_ms": 1700038800000,
         "samples": [
@@ -149,6 +517,62 @@
               "counter": "pressure_pct"
             },
             "value": 0.5
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "sched",
+              "counter": "pressure_pct"
+            },
+            "value": 3.1
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "disk",
+              "counter": "busy_pct"
+            },
+            "value": 9
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "bytes_in"
+            },
+            "value": 913000
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "bytes_out"
+            },
+            "value": 137500
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "if_errors"
+            },
+            "value": 0
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "connect_fails"
+            },
+            "value": 0.2
+          },
+          {
+            "name": "kperf.summary",
+            "labels": {
+              "section": "net",
+              "counter": "timeouts"
+            },
+            "value": 0.4
           }
         ],
         "notes": [
@@ -206,9 +630,65 @@
             "name": "kperf.connect_rtt_ms",
             "labels": {
               "host": "api.example.com",
+              "stat": "p90"
+            },
+            "value": 42
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "api.example.com",
+              "stat": "max"
+            },
+            "value": 130
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "api.example.com",
               "stat": "count"
             },
             "value": 42
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "docs.example.com",
+              "stat": "p50"
+            },
+            "value": 9
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "docs.example.com",
+              "stat": "p90"
+            },
+            "value": 14
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "docs.example.com",
+              "stat": "max"
+            },
+            "value": 20
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "docs.example.com",
+              "stat": "count"
+            },
+            "value": 3
+          },
+          {
+            "name": "kperf.dns_ms",
+            "labels": {
+              "resolver": "192.0.2.53",
+              "stat": "p50"
+            },
+            "value": 6
           },
           {
             "name": "kperf.dns_ms",
@@ -217,6 +697,59 @@
               "stat": "p90"
             },
             "value": 21
+          },
+          {
+            "name": "kperf.dns_ms",
+            "labels": {
+              "resolver": "192.0.2.53",
+              "stat": "max"
+            },
+            "value": 48
+          },
+          {
+            "name": "kperf.dns_ms",
+            "labels": {
+              "resolver": "192.0.2.53",
+              "stat": "count"
+            },
+            "value": 35
+          },
+          {
+            "name": "kperf.tcp_timeouts",
+            "labels": {},
+            "value": 0.4
+          },
+          {
+            "name": "kperf.if_errors",
+            "labels": {
+              "iface": "eth0",
+              "dir": "in"
+            },
+            "value": 0.0
+          },
+          {
+            "name": "kperf.if_errors",
+            "labels": {
+              "iface": "eth0",
+              "dir": "out"
+            },
+            "value": 0.0
+          },
+          {
+            "name": "kperf.if_drops",
+            "labels": {
+              "iface": "eth0",
+              "dir": "in"
+            },
+            "value": 0.0
+          },
+          {
+            "name": "kperf.if_drops",
+            "labels": {
+              "iface": "eth0",
+              "dir": "out"
+            },
+            "value": 0.0
           }
         ]
       },
@@ -269,9 +802,65 @@
             "name": "kperf.connect_rtt_ms",
             "labels": {
               "host": "api.example.com",
+              "stat": "p90"
+            },
+            "value": 42
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "api.example.com",
+              "stat": "max"
+            },
+            "value": 130
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "api.example.com",
               "stat": "count"
             },
             "value": 42
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "docs.example.com",
+              "stat": "p50"
+            },
+            "value": 9
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "docs.example.com",
+              "stat": "p90"
+            },
+            "value": 14
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "docs.example.com",
+              "stat": "max"
+            },
+            "value": 20
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "docs.example.com",
+              "stat": "count"
+            },
+            "value": 3
+          },
+          {
+            "name": "kperf.dns_ms",
+            "labels": {
+              "resolver": "192.0.2.53",
+              "stat": "p50"
+            },
+            "value": 6
           },
           {
             "name": "kperf.dns_ms",
@@ -280,6 +869,59 @@
               "stat": "p90"
             },
             "value": 21
+          },
+          {
+            "name": "kperf.dns_ms",
+            "labels": {
+              "resolver": "192.0.2.53",
+              "stat": "max"
+            },
+            "value": 48
+          },
+          {
+            "name": "kperf.dns_ms",
+            "labels": {
+              "resolver": "192.0.2.53",
+              "stat": "count"
+            },
+            "value": 35
+          },
+          {
+            "name": "kperf.tcp_timeouts",
+            "labels": {},
+            "value": 0.4
+          },
+          {
+            "name": "kperf.if_errors",
+            "labels": {
+              "iface": "eth0",
+              "dir": "in"
+            },
+            "value": 0.0
+          },
+          {
+            "name": "kperf.if_errors",
+            "labels": {
+              "iface": "eth0",
+              "dir": "out"
+            },
+            "value": 0.0
+          },
+          {
+            "name": "kperf.if_drops",
+            "labels": {
+              "iface": "eth0",
+              "dir": "in"
+            },
+            "value": 0.0
+          },
+          {
+            "name": "kperf.if_drops",
+            "labels": {
+              "iface": "eth0",
+              "dir": "out"
+            },
+            "value": 0.0
           }
         ]
       },
@@ -332,9 +974,65 @@
             "name": "kperf.connect_rtt_ms",
             "labels": {
               "host": "api.example.com",
+              "stat": "p90"
+            },
+            "value": 42
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "api.example.com",
+              "stat": "max"
+            },
+            "value": 130
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "api.example.com",
               "stat": "count"
             },
             "value": 42
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "docs.example.com",
+              "stat": "p50"
+            },
+            "value": 9
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "docs.example.com",
+              "stat": "p90"
+            },
+            "value": 14
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "docs.example.com",
+              "stat": "max"
+            },
+            "value": 20
+          },
+          {
+            "name": "kperf.connect_rtt_ms",
+            "labels": {
+              "host": "docs.example.com",
+              "stat": "count"
+            },
+            "value": 3
+          },
+          {
+            "name": "kperf.dns_ms",
+            "labels": {
+              "resolver": "192.0.2.53",
+              "stat": "p50"
+            },
+            "value": 6
           },
           {
             "name": "kperf.dns_ms",
@@ -343,6 +1041,59 @@
               "stat": "p90"
             },
             "value": 21
+          },
+          {
+            "name": "kperf.dns_ms",
+            "labels": {
+              "resolver": "192.0.2.53",
+              "stat": "max"
+            },
+            "value": 48
+          },
+          {
+            "name": "kperf.dns_ms",
+            "labels": {
+              "resolver": "192.0.2.53",
+              "stat": "count"
+            },
+            "value": 35
+          },
+          {
+            "name": "kperf.tcp_timeouts",
+            "labels": {},
+            "value": 0.4
+          },
+          {
+            "name": "kperf.if_errors",
+            "labels": {
+              "iface": "eth0",
+              "dir": "in"
+            },
+            "value": 0.0
+          },
+          {
+            "name": "kperf.if_errors",
+            "labels": {
+              "iface": "eth0",
+              "dir": "out"
+            },
+            "value": 0.0
+          },
+          {
+            "name": "kperf.if_drops",
+            "labels": {
+              "iface": "eth0",
+              "dir": "in"
+            },
+            "value": 0.0
+          },
+          {
+            "name": "kperf.if_drops",
+            "labels": {
+              "iface": "eth0",
+              "dir": "out"
+            },
+            "value": 0.0
           }
         ]
       }

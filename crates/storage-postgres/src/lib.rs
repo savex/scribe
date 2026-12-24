@@ -22,7 +22,7 @@ use std::time::{Duration, SystemTime};
 use scribe_core::{Clock, SystemClock};
 use scribe_storage_api::{
     required_option, AlertState, BackendOptions, Baseline, BaselineEntry, BoxFuture, EventQuery,
-    EventSink, Health, Host, HostDelta, HostHour, HostId, HostQuery, ModuleState, Page,
+    EventSink, Health, Host, HostDelta, HostHour, HostId, HostQuery, HoursOf, ModuleState, Page,
     ProcessHost, Result, SinkCaps, StateStore, StorageFactory, StoreCaps, StoredEvent,
 };
 
@@ -37,6 +37,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0004_hours.sql"),
     include_str!("../migrations/0005_machine.sql"),
     include_str!("../migrations/0006_state_machine.sql"),
+    include_str!("../migrations/0007_process_hours.sql"),
 ];
 
 pub struct PostgresFactory;
@@ -159,6 +160,16 @@ impl StateStore for PostgresStore {
     ) -> BoxFuture<'a, Result<Vec<HostHour>>> {
         let host = host.to_owned();
         self.run(move |c, m| state::host_hours(c, m, host, since))
+    }
+
+    fn rows_hours<'a>(
+        &'a self,
+        of: HoursOf,
+        names: &'a [String],
+        since: SystemTime,
+    ) -> BoxFuture<'a, Result<Vec<HostHour>>> {
+        let names = names.to_vec();
+        self.run(move |c, m| state::rows_hours(c, m, of, names, since))
     }
 
     fn prune_host_hours(&self, before: SystemTime) -> BoxFuture<'_, Result<u64>> {

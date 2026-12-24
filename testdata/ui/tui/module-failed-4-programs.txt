@@ -6,7 +6,7 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres degraded 
  1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 Doctor
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ! module failed — url: flow hook panicked: index out of bounds
- program                                       hosts    conns     sent  new hosts  last▼ trend
+ program                                     hosts    conns     sent  new hosts  last▼ last 24 h
   no programs recorded yet
 
 

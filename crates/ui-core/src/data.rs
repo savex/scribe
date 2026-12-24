@@ -3,7 +3,7 @@
 //! the config. [`Model::apply`] takes the driver's [`Event`]s; [`RedrawGate`] coalesces redraws
 //! to the refresh interval, so an alert burst costs one redraw per interval.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::{Duration, SystemTime};
 
 use scribe_api::pb;
@@ -264,6 +264,8 @@ pub enum Event {
     Processes(pb::ProcessPage),
     /// A host's hourly counters; an empty host is every host added up (the Overview chart).
     HostHours(pb::HostHours),
+    /// Hourly counters of the rows a list shows; `None`: this scribed can't (older).
+    RowHours(pb::ListRowHoursRequest, Option<pb::RowHours>),
     /// The busiest hosts (most connections first), for the Overview.
     Busiest(pb::HostPage),
     Config(pb::ConfigReply),
@@ -286,6 +288,57 @@ pub enum Event {
     /// An action's outcome: its message for the status bar, and what it changed.
     Done(Box<Outcome>),
 }
+
+/// Hourly counters of the hosts and programs listed, by name (the 24-hour strips and the chart
+/// above the lists). A name asked for that had no traffic holds an empty entry.
+#[derive(Debug, Clone, Default)]
+pub struct RowHours {
+    hosts: HashMap<String, pb::HostHours>,
+    programs: HashMap<String, pb::HostHours>,
+    /// This scribed has no `ListRowHours`.
+    pub unsupported: bool,
+}
+
+impl RowHours {
+    fn store(&mut self, request: &pb::ListRowHoursRequest, answer: Option<pb::RowHours>) {
+        let Some(answer) = answer else {
+            self.unsupported = true;
+            return;
+        };
+        let map = if request.kind == PROGRAMS {
+            &mut self.programs
+        } else {
+            &mut self.hosts
+        };
+        for name in &request.names {
+            map.insert(name.clone(), pb::HostHours::default());
+        }
+        for h in answer.items {
+            map.insert(h.host.clone(), h);
+        }
+    }
+
+    /// Forgets the names that aren't in `wanted` (kind, name): the rows no longer listed.
+    pub fn keep(&mut self, wanted: &BTreeSet<(&'static str, String)>) {
+        self.hosts
+            .retain(|n, _| wanted.contains(&(HOSTS, n.clone())));
+        self.programs
+            .retain(|n, _| wanted.contains(&(PROGRAMS, n.clone())));
+    }
+
+    /// `name`'s hours, once read.
+    pub fn host(&self, name: &str) -> Option<&pb::HostHours> {
+        self.hosts.get(name)
+    }
+
+    pub fn program(&self, path: &str) -> Option<&pb::HostHours> {
+        self.programs.get(path)
+    }
+}
+
+/// `ListRowHoursRequest.kind` for hosts and for programs.
+pub const HOSTS: &str = "hosts";
+pub const PROGRAMS: &str = "programs";
 
 /// A status and when it was read, to work out rates the status doesn't carry.
 #[derive(Debug, Clone)]
@@ -316,8 +369,10 @@ pub struct Model {
     pub processes: Option<pb::ProcessPage>,
     /// The detail page's host and its hourly counters.
     pub host_hours: Option<pb::HostHours>,
-    /// Every host's hourly counters added up (the desktop's Overview chart).
+    /// Every host's hourly counters added up (the desktop's Overview chart, the lists' chart).
     pub overview_hours: Option<pb::HostHours>,
+    /// Hourly counters of the rows listed.
+    pub row_hours: RowHours,
     /// The hosts with the most connections (the desktop's Overview).
     pub busiest: Option<Vec<pb::Host>>,
     pub config: Option<pb::ConfigReply>,
@@ -355,6 +410,7 @@ impl Default for Model {
             processes: None,
             host_hours: None,
             overview_hours: None,
+            row_hours: RowHours::default(),
             busiest: None,
             config: None,
             config_file: None,
@@ -482,6 +538,7 @@ impl Model {
             Event::Processes(page) => self.processes = Some(page),
             Event::HostHours(hours) if hours.host.is_empty() => self.overview_hours = Some(hours),
             Event::HostHours(hours) => self.host_hours = Some(hours),
+            Event::RowHours(request, answer) => self.row_hours.store(&request, answer),
             Event::Busiest(page) => self.busiest = Some(page.items),
             Event::Config(config) => self.config = Some(config),
             Event::ConfigFile(file) => self.config_file = Some(file),

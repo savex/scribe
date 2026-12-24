@@ -8,22 +8,22 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres deg
  kperf  v1  ● running  ok
  interval 1m · summary logged · connection times by host and program ·…
  ······································································
- ▸ Summary            │ Summary  up to three counters per section, live
-   CPU          live  │ CPU 22.4%  IPC 1.42  cache misses 3.10%
-   Scheduler    live  │ run queue p99 1.20 ms  switches 8,400/s
-   System calls off   │ off
-   File systems off   │ off
-   Disk         live  │ IOPS 180  throughput 6.20 MB/s
-   Network      log   │ retransmits 0.400%  connect p50 18 ms
-   Memory       live  │ available 5,120 MB  major faults 0.600/s
-   Tracepoints  off   │ off
-                      │
-                      │
-                      │
-
+ ▸ Summary            │ Summary  live, by what the values tell  09:00:00
+   CPU          live  │ How full?  CPU used 22.4%  CPU pressure 3.10%
+   Scheduler    live  │   Memory pressure 0.500%  Disk busy 9%
+   System calls off   │ How slow?  Run queue p99 1.20 ms
+   File systems off   │   Disk I/O p99 4.80 ms  Connect p50 18 ms
+   Disk         live  │   DNS p90 21 ms
+   Network      log   │ How busy?  Switches 8,400/s  Disk IOPS 180/s
+   Memory       live  │   Network in 892K/s  Network out 134K/s
+   Tracepoints  off   │   Disk traffic 6.20 MB/s  Execs 3.20/s
+                      │   Major faults 0.600/s
+                      │ Anything failing?  Retransmits 0.400%
+                      │   Interface errors 0/s  Failed connects 0.200/s
+                      │   Timeouts 0.400/s
+                      │ +2 more lines
  captures
    20231115-083000  done  net every 1s for 1m  540 rows  30m ago
-   20231114-221500  stopped (stopped by alice (uid 1000, pid 4242))  su…
  j k section · c capture the summary every 1s · scribe kperf summary | …
 ────────────────────────────────────────────────────────────────────────
  ! sink_spooling: central: spooling 1,204 events              connected

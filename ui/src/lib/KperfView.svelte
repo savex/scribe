@@ -2,6 +2,7 @@
   // kperf's page (phase 16 step 6): the summary and the eight sections on the left, the
   // selected one's live view beside them, then the captures. scribe-ui-core decides what is
   // followed and what every cell says; a click selects a row (as j k do), keys do the rest.
+  import KperfGroupCard from "./KperfGroupCard.svelte";
   import ModuleSwitch from "./ModuleSwitch.svelte";
   import type { Actions, KperfPage } from "./types";
 
@@ -43,32 +44,9 @@
       <div class="panel card" aria-label={page.panel.title}>
         <h3>{page.panel.title}{#if page.panel.at}<span class="c-mut at">{page.panel.at}</span>{/if}</h3>
         <p class="c-mut how">{page.panel.how}</p>
-        {#if page.panel.summary}
-          <table class="counters">
-            <tbody>
-              {#each page.sections.slice(1) as s (s.id)}
-                <tr>
-                  <td class:c-mut={s.tag === "off"}>{s.label}</td>
-                  <td>
-                    {#if s.counters.length === 0}<span class="c-mut">off</span>{/if}
-                    {#each s.counters as c (c.label)}
-                      <span class="counter" class:c-mut={c.missing}>{c.label} <b>{c.value}</b></span>
-                    {/each}
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        {:else if page.panel.rows.length > 0}
-          <table class="series">
-            <thead><tr><th>Metric</th><th>Labels</th><th class="num">Now</th><th>Trend</th></tr></thead>
-            <tbody>
-              {#each page.panel.rows as r (r.metric + " " + r.labels)}
-                <tr><td class="mono">{r.metric}</td><td class="mono c-mut">{r.labels}</td><td class="num">{r.value}</td><td class="trend c-acc">{r.trend}</td></tr>
-              {/each}
-            </tbody>
-          </table>
-        {/if}
+        <div class="groups" class:summary={page.panel.summary}>
+          {#each page.panel.groups as g (g.id)}<KperfGroupCard group={g} />{/each}
+        </div>
         {#if page.panel.empty}<p class="empty">{page.panel.empty}</p>{/if}
         {#each page.panel.notes as n (n)}<p class="note c-mut">{n}</p>{/each}
       </div>
@@ -91,12 +69,14 @@
 </section>
 
 <style>
-  .split { display: grid; grid-template-columns: 190px 1fr; gap: 12px; align-items: start; }
+  .split { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 12px; align-items: start; }
   .sections { list-style: none; margin: 0; }
   .sections .sel { background: var(--accent-bg); }
   .panel h3 { display: flex; justify-content: space-between; margin: 0 0 2px; }
   .at { font-weight: 400; font-size: calc(12px * var(--scale)); }
   .how, .facts { font-size: calc(12px * var(--scale)); margin: 0 0 8px; }
-  .counter { margin-right: 14px; white-space: nowrap; }
+  .groups { display: grid; gap: 10px; }
+  /* The questions side by side where there is room for two. */
+  .groups.summary { grid-template-columns: repeat(auto-fit, minmax(calc(300px * var(--scale)), 1fr)); }
   .note { font-size: calc(12px * var(--scale)); margin: 6px 0 0; }
 </style>

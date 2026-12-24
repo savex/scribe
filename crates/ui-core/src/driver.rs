@@ -39,6 +39,8 @@ pub enum Request {
     Processes(pb::ListProcessesRequest),
     /// One host's hourly counters; an empty host for every host added up.
     HostHours(pb::ListHostHoursRequest),
+    /// Hourly counters of the hosts or programs listed (their 24-hour strips).
+    RowHours(pb::ListRowHoursRequest),
     /// The [`BUSIEST`] hosts with the most connections (the desktop's Overview).
     Busiest,
     Config,
@@ -445,6 +447,14 @@ impl Driver {
             },
             Request::HostHours(r) => match timed(timeout, client.list_host_hours(r)).await {
                 Ok(hours) => self.emit(Event::HostHours(hours)),
+                Err(e) => self.say_failed("hourly counters", &e),
+            },
+            Request::RowHours(r) => match timed(timeout, client.list_row_hours(r.clone())).await {
+                Ok(hours) => self.emit(Event::RowHours(r, Some(hours))),
+                // An older scribed has no ListRowHours: the lists keep the trend of the last polls.
+                Err(e) if e.code() == tonic::Code::Unimplemented => {
+                    self.emit(Event::RowHours(r, None))
+                }
                 Err(e) => self.say_failed("hourly counters", &e),
             },
             Request::Busiest => {

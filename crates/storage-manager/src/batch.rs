@@ -25,7 +25,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use scribe_core::Security;
 use scribe_storage_api::{
     AlertState, Baseline, BaselineEntry, BoxFuture, Health, Host, HostDelta, HostHour, HostId,
-    HostQuery, ModuleState, Page, ProcessHost, Result, StateStore, StoreCaps,
+    HostQuery, HoursOf, ModuleState, Page, ProcessHost, Result, StateStore, StoreCaps,
 };
 use serde_json::Value;
 use tokio::time::Instant;
@@ -303,6 +303,18 @@ impl StateStore for BatchedState {
         Box::pin(async move {
             self.flush().await;
             self.inner.host_hours(host, since).await
+        })
+    }
+
+    fn rows_hours<'a>(
+        &'a self,
+        of: HoursOf,
+        names: &'a [String],
+        since: SystemTime,
+    ) -> BoxFuture<'a, Result<Vec<HostHour>>> {
+        Box::pin(async move {
+            self.flush().await;
+            self.inner.rows_hours(of, names, since).await
         })
     }
 

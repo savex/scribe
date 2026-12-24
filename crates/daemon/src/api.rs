@@ -17,7 +17,7 @@ use scribe_api::pb;
 use scribe_api::pb::scribe_server::Scribe;
 use scribe_core::AttributionStats;
 use scribe_storage_api::{
-    AlertRecord, EntrySource, EventKind, EventQuery, Health, Host, HostQuery, HostSort,
+    AlertRecord, EntrySource, EventKind, EventQuery, Health, Host, HostQuery, HostSort, HoursOf,
     ProcessHost, StorageError, StoredEvent,
 };
 use scribe_storage_manager::{SinkStatus, StateStatus, Storage, StorageHealth};
@@ -790,7 +790,10 @@ impl Api {
     }
 }
 
-/// How far back `ListHostHours` looks without `since_ms`.
+/// Names one `ListRowHours` call may ask for (the list folded by domain reads as many hosts).
+const MAX_ROW_HOURS: usize = 2_000;
+
+/// How far back `ListHostHours` and `ListRowHours` look without `since_ms`.
 const DEFAULT_HOURS: Duration = Duration::from_secs(24 * 3600);
 /// `QueryMetrics` without `since_ms`: the last hour.
 const DEFAULT_METRIC_WINDOW: Duration = Duration::from_secs(3600);
@@ -1048,6 +1051,59 @@ impl Scribe for Api {
                 })
                 .collect(),
         }))
+    }
+
+    async fn list_row_hours(
+        &self,
+        request: Request<pb::ListRowHoursRequest>,
+    ) -> Reply<pb::RowHours> {
+        self.policy.check(&request, Access::Read)?;
+        let r = request.into_inner();
+        let of = match r.kind.as_str() {
+            "" | "hosts" => HoursOf::Hosts,
+            "programs" => HoursOf::Processes,
+            other => {
+                return Err(RpcStatus::invalid_argument(format!(
+                    "unknown kind \"{other}\"; use hosts or programs"
+                )))
+            }
+        };
+        if r.names.len() > MAX_ROW_HOURS {
+            return Err(RpcStatus::invalid_argument(format!(
+                "{} names; at most {MAX_ROW_HOURS} per call",
+                r.names.len()
+            )));
+        }
+        let since = match r.since_ms {
+            Some(ms) => from_ms(ms),
+            None => SystemTime::now()
+                .checked_sub(DEFAULT_HOURS)
+                .unwrap_or(UNIX_EPOCH),
+        };
+        let rows = self
+            .storage
+            .state()
+            .rows_hours(of, &r.names, since)
+            .await
+            .map_err(|e| storage_error("hourly counters", e))?;
+        // Ordered by name: a new name starts a new entry.
+        let mut items: Vec<pb::HostHours> = Vec::new();
+        for b in rows {
+            let hour = pb::HostHour {
+                hour_ms: epoch_ms(b.hour),
+                conn_count: b.conn_count,
+                req_count: b.req_count,
+                bytes_out: b.bytes_out,
+            };
+            match items.last_mut() {
+                Some(last) if last.host == b.host => last.items.push(hour),
+                _ => items.push(pb::HostHours {
+                    host: b.host,
+                    items: vec![hour],
+                }),
+            }
+        }
+        Ok(Response::new(pb::RowHours { items }))
     }
 
     async fn list_alerts(&self, request: Request<pb::ListAlertsRequest>) -> Reply<pb::AlertPage> {

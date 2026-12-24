@@ -62,6 +62,7 @@ is `permission denied` with the metadata `scribe-elevation` saying why: `denied`
 | `ListHosts(name_contains, offset, limit, sort, filter, process)` | Hosts with counters, programs, TLS/plaintext flags. `sort`: `name` (default), `last_seen`, `connections`, `sent` (newest / largest first); `filter`: `all`, `new` (not on the active profile's baseline), `plaintext`, `unresolved`, `alerted`; `process`: only hosts that program reached | `scribe hosts [--sort] [--only] [--process]` |
 | `ListProcesses(offset, limit, sort)` | Programs with their host count, connections, bytes sent, hosts not on the baseline and first / last seen; `sort`: `connections` (default), `hosts`, `sent`, `new_hosts`, `last_seen`, `name` | `scribe programs` |
 | `ListHostHours(host, since_ms)` | One host's counters per hour (default: last 24 h) | `scribe hosts --hourly` |
+| `ListRowHours(kind, names, since_ms)` | The same counters for up to 2,000 `hosts` or `programs` (by path) in one call; names without traffic are left out | the lists of `scribe tui` and the desktop app |
 | `ListAlerts(offset, limit, since_ms)` | Stored alerts | `scribe alerts` |
 | `WatchAlerts` | Stream of new alerts | `scribe alerts --watch`, `scribe notify` |
 | `GetBaseline(profile)` | Known hosts, each `learned` or `manual` | `scribe baseline` |

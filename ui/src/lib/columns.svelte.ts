@@ -10,12 +10,12 @@ export const MIN = 40;
 export const MARK = 24;
 
 const DEFAULTS: Record<string, number> = {
-  name: 260,
-  conns: 90,
-  sent: 90,
-  last: 100,
-  security: 120,
-  trend: 90,
+  name: 215,
+  conns: 76,
+  sent: 70,
+  last: 66,
+  security: 84,
+  trend: 145,
   flags: 90,
   program: 240,
   hosts: 70,

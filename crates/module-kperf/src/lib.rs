@@ -1019,6 +1019,7 @@ impl Module for KperfModule {
             "interval_s": self.interval.as_secs(),
             "summary": self.summary.as_str(),
             "sections": sections,
+            "limits": self.health_config.limits(),
             "hosts": self.hosts,
             "top_hosts": self.top_hosts,
             "by_process": self.by_process,
@@ -1506,7 +1507,9 @@ impl Live for KperfModule {
         v.bpf = cur_bpf.into_iter().map(|(p, m)| (p, (now, m))).collect();
         if summary_view {
             out.extend(last_interval);
+            let more = summary::live(&out, &on);
             out = summary::summary(&out, &on);
+            out.extend(more);
             notes.extend(summary::off_note(&off));
         }
         Ok(LiveFrame {

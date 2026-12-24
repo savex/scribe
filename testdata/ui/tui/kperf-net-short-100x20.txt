@@ -6,14 +6,14 @@ Flows:  18,342 total, 2.4 new/s  Hosts: 5 total, 3 new, 1 alerts open
  interval 1m · summary logged · connection times by host and program · captures up to 10m
  ··································································································
    Summary            │ Network  logged every 1m · live while open  09:00:00
-   CPU          live  │ metric                labels                          now  trend
-   Scheduler    live  │ connect_rtt_ms        host=api.example.com,st…         42  ███
-   System calls off   │ connect_rtt_ms        host=api.example.com,st…         18  ███
-   File systems off   │ dns_ms                resolver=192.0.2.53,sta…         21  ███
-   Disk         live  │ if_bytes_in           iface=eth0                  913,000  ▇██
- ▸ Network      log   │ if_bytes_out          iface=eth0                  137,500  ▇██
-   Memory       live  │ tcp_connect_fails                                   0.200  ███
-   Tracepoints  off   │ +3 more series
+   CPU          live  │ Traffic per interface                 in       out
+   Scheduler    live  │ eth0                              892K/s    134K/s  ▇██
+   System calls off   │ Errors  bar: share of the limit
+   File systems off   │ Retransmits                        0.400% ██······················ limit 5%
+   Disk         live  │ Errors and drops (eth0)               0/s ························
+ ▸ Network      log   │ Failed connects                   0.200/s
+   Memory       live  │ Retransmit timeouts               0.400/s
+   Tracepoints  off   │ +10 more lines
  Esc summary · c capture net every 1s · o mode · scribe kperf live net
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ! sink_spooling: central: spooling 1,204 events               connected · /var/run/scribe/api.sock

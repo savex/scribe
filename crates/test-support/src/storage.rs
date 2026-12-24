@@ -21,6 +21,7 @@ pub struct MemoryStore {
     modules: Mutex<HashMap<String, ModuleState>>,
     process_hosts: Mutex<Vec<ProcessHost>>,
     hours: Mutex<Vec<scribe_storage_api::HostHour>>,
+    process_hours: Mutex<Vec<scribe_storage_api::HostHour>>,
 }
 
 impl MemoryStore {
@@ -30,6 +31,25 @@ impl MemoryStore {
 
     pub fn host_for_ip(&self, ip: &IpAddr) -> Option<HostId> {
         self.ips.lock().unwrap().get(ip).copied()
+    }
+}
+
+/// Adds `d` to `name`'s bucket of its hour.
+fn count_hour(hours: &mut Vec<scribe_storage_api::HostHour>, name: &str, d: &HostDelta) {
+    let hour = scribe_storage_api::hour_of(d.seen_at);
+    match hours.iter_mut().find(|b| b.host == name && b.hour == hour) {
+        Some(b) => {
+            b.conn_count += d.connections;
+            b.req_count += d.requests;
+            b.bytes_out += d.bytes_out;
+        }
+        None => hours.push(scribe_storage_api::HostHour {
+            host: name.to_owned(),
+            hour,
+            conn_count: d.connections,
+            req_count: d.requests,
+            bytes_out: d.bytes_out,
+        }),
     }
 }
 
@@ -77,24 +97,9 @@ impl StateStore for MemoryStore {
             let id = h.id;
             drop(hosts);
             if d.connections + d.requests + d.bytes_out > 0 {
-                let hour = scribe_storage_api::hour_of(d.seen_at);
-                let mut hours = self.hours.lock().unwrap();
-                match hours
-                    .iter_mut()
-                    .find(|b| b.host == d.name && b.hour == hour)
-                {
-                    Some(b) => {
-                        b.conn_count += d.connections;
-                        b.req_count += d.requests;
-                        b.bytes_out += d.bytes_out;
-                    }
-                    None => hours.push(scribe_storage_api::HostHour {
-                        host: d.name.clone(),
-                        hour,
-                        conn_count: d.connections,
-                        req_count: d.requests,
-                        bytes_out: d.bytes_out,
-                    }),
+                count_hour(&mut self.hours.lock().unwrap(), &d.name, d);
+                if let Some(process) = &d.process {
+                    count_hour(&mut self.process_hours.lock().unwrap(), process, d);
                 }
             }
             if let Some(process) = &d.process {
@@ -161,13 +166,41 @@ impl StateStore for MemoryStore {
         })
     }
 
+    fn rows_hours<'a>(
+        &'a self,
+        of: scribe_storage_api::HoursOf,
+        names: &'a [String],
+        since: std::time::SystemTime,
+    ) -> BoxFuture<'a, Result<Vec<scribe_storage_api::HostHour>>> {
+        Box::pin(async move {
+            let from = scribe_storage_api::hour_of(since);
+            let table = match of {
+                scribe_storage_api::HoursOf::Hosts => &self.hours,
+                scribe_storage_api::HoursOf::Processes => &self.process_hours,
+            };
+            let mut rows: Vec<_> = table
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|b| b.hour >= from && names.contains(&b.host))
+                .cloned()
+                .collect();
+            rows.sort_by(|a, b| (&a.host, a.hour).cmp(&(&b.host, b.hour)));
+            Ok(rows)
+        })
+    }
+
     fn prune_host_hours(&self, before: std::time::SystemTime) -> BoxFuture<'_, Result<u64>> {
         Box::pin(async move {
             let cutoff = scribe_storage_api::hour_of(before);
-            let mut hours = self.hours.lock().unwrap();
-            let n = hours.len();
-            hours.retain(|b| b.hour >= cutoff);
-            Ok((n - hours.len()) as u64)
+            let mut removed = 0;
+            for table in [&self.hours, &self.process_hours] {
+                let mut hours = table.lock().unwrap();
+                let n = hours.len();
+                hours.retain(|b| b.hour >= cutoff);
+                removed += n - hours.len();
+            }
+            Ok(removed as u64)
         })
     }
 

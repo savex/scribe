@@ -46,7 +46,9 @@ fn the_state_store_needs_a_machine() {
 #[test]
 fn computers_sharing_a_database_keep_their_state_apart() {
     use scribe_core::Security;
-    use scribe_storage_api::{AlertState, BaselineEntry, EntrySource, HostDelta, StateStore};
+    use scribe_storage_api::{
+        AlertState, BaselineEntry, EntrySource, HostDelta, HoursOf, StateStore,
+    };
     use serde_json::json;
     use std::time::{Duration, UNIX_EPOCH};
     let Some(opts) = options() else { return };
@@ -100,13 +102,24 @@ fn computers_sharing_a_database_keep_their_state_apart() {
     assert!(!block_on(b.remove_from_baseline("default", "api.example.com")).unwrap());
     assert_eq!(
         block_on(b.prune_host_hours(at + Duration::from_secs(7200))).unwrap(),
-        1
+        2,
+        "the host's bucket and the program's"
     );
     assert_eq!(
         block_on(a.host_hours("api.example.com", at)).unwrap().len(),
         1,
         "pruning one computer's buckets leaves the other's"
     );
+    let curl = ["/usr/bin/curl".to_owned()];
+    let of_a = block_on(a.rows_hours(HoursOf::Processes, &curl, at)).unwrap();
+    assert_eq!(
+        (of_a.len(), of_a[0].conn_count),
+        (1, 1),
+        "nor its programs'"
+    );
+    assert!(block_on(b.rows_hours(HoursOf::Processes, &curl, at))
+        .unwrap()
+        .is_empty());
     assert_eq!(block_on(a.baseline("default")).unwrap().entries.len(), 1);
     assert_eq!(
         block_on(a.module_state("heartbeat")).unwrap()["seq"],

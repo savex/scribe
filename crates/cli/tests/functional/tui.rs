@@ -61,6 +61,7 @@ fn daemon(scenario: &Scenario) -> Daemon {
         config_file: scenario.config_file.clone(),
         interfaces: scenario.interfaces.clone(),
         host_hours: scenario.host_hours.clone(),
+        process_hours: scenario.process_hours.clone(),
         live: scenario.live.clone(),
         metrics: scenario.metrics.clone(),
         captures: scenario.captures.clone(),
@@ -492,8 +493,21 @@ fn the_typical_screen_has_its_parts_where_the_mockup_has_them() {
         lines[5]
     );
     assert!(lines[6].starts_with("────"));
-    assert!(lines[7].starts_with(" host"), "{}", lines[7]);
-    assert!(lines[8].starts_with(" api.example.com"), "{}", lines[8]);
+    // The chart above the list: the selected row's part of the last 24 hours.
+    assert!(
+        lines[7].contains("api.example.com  1,532 of 1,550 connections in 24 h"),
+        "{}",
+        lines[7]
+    );
+    assert!(lines[11].starts_with(" 24 h ago"), "{}", lines[11]);
+    assert!(lines[11].contains("█ 300+"), "legend: {}", lines[11]);
+    assert!(lines[12].starts_with(" host"), "{}", lines[12]);
+    assert!(lines[12].contains("last 24 h"), "{}", lines[12]);
+    assert!(
+        lines[13].starts_with(" api.example.com") && lines[13].contains("······▒▒▒▓▓█"),
+        "{}",
+        lines[13]
+    );
     assert!(lines[27].starts_with("────"));
     assert!(
         lines[28].starts_with(" ! sink_spooling"),
@@ -540,7 +554,8 @@ fn small_terminals_drop_columns_and_shrink_the_summary() {
     // Rows that fit follow the height.
     let (_, tall) = Shot::sized("many-hosts", 100, 40).draw();
     let (_, low) = Shot::sized("many-hosts", 100, 20).draw();
-    assert_eq!(tall.list_rows, 40 - 5 - 2 - 3 - 3);
+    // The tall one has the 24-hour chart above its list, the low one doesn't.
+    assert_eq!(tall.list_rows, 40 - 5 - 2 - 3 - 3 - 5);
     assert_eq!(low.list_rows, 20 - 2 - 2 - 3 - 3);
     // Tiny terminals draw what fits without panicking.
     for (w, h) in [(1, 1), (10, 3), (20, 8), (40, 12)] {
@@ -678,7 +693,7 @@ fn clicks_on_tabs_keys_and_rows() {
     let q = lines[29].find("qQuit").unwrap() as u16;
     assert_eq!(areas.hit(q + 2, 29), Some(Click::Key('q')));
     // Host rows: the third row is index 2; a click selects, a second click opens.
-    assert_eq!(areas.hit(10, 10), Some(Click::Row(2)));
+    assert_eq!(areas.hit(10, 15), Some(Click::Row(2)));
     let reads = shot.ui.click_row(2);
     shot.serve(reads);
     let reads = shot.ui.click_row(2);
@@ -797,7 +812,7 @@ fn live_view_screens_fit_and_stay_ascii_with_ascii() {
         .find(|(f, _)| f == "typical-marks-confirm.txt")
         .unwrap();
     let lines: Vec<&str> = marks.lines().collect();
-    assert!(lines[8].starts_with("*api.example.com"), "{}", lines[8]);
+    assert!(lines[13].starts_with("*api.example.com"), "{}", lines[13]);
     assert!(
         lines[28].contains("add to the baseline 2 hosts marked?"),
         "{}",

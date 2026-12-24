@@ -1,4 +1,4 @@
-//! The Postgres state store's queries (schema v6): hosts, counters, baselines, alert and module
+//! The Postgres state store's queries (schema v7): hosts, counters, baselines, alert and module
 //! state, each row under the computer that keeps it (`machine`), so many computers can share one
 //! database. They behave like the SQLite store's (`scribe-storage-sqlite` `state.rs`): counters
 //! are added as deltas in one statement, `tls_seen` / `plaintext_seen` / `unresolved` only turn
@@ -14,7 +14,7 @@ use scribe_core::Security;
 use scribe_storage_api::codec::{from_millis, to_millis};
 use scribe_storage_api::{
     hour_of, AlertState, Baseline, BaselineEntry, EntrySource, Host, HostDelta, HostHour, HostId,
-    HostQuery, HostSort, ModuleState, Page, ProcessHost, Result, StorageError,
+    HostQuery, HostSort, HoursOf, ModuleState, Page, ProcessHost, Result, StorageError,
 };
 use tokio_postgres::{Client, Row};
 
@@ -55,7 +55,7 @@ fn host(r: &Row) -> Host {
 }
 
 /// Host counters, the hour's bucket and, when the delta names a process, its process + host
-/// counters: one statement, so all or nothing is stored.
+/// counters and its own bucket: one statement, so all or nothing is stored.
 pub async fn upsert_host(c: Arc<Client>, m: String, d: HostDelta) -> Result<HostId> {
     let seen = ms(d.seen_at);
     let hour = hour_of(d.seen_at);
@@ -83,6 +83,13 @@ pub async fn upsert_host(c: Arc<Client>, m: String, d: HostDelta) -> Result<Host
                      conn_count = host_hours.conn_count + excluded.conn_count,
                      req_count  = host_hours.req_count + excluded.req_count,
                      bytes_out  = host_hours.bytes_out + excluded.bytes_out
+             ), pxh AS (
+                 INSERT INTO process_hours (machine, process, hour, conn_count, req_count, bytes_out)
+                 SELECT $1, $12, $10, $4, $5, $6 WHERE $11 AND $12::text IS NOT NULL
+                 ON CONFLICT (machine, process, hour) DO UPDATE SET
+                     conn_count = process_hours.conn_count + excluded.conn_count,
+                     req_count  = process_hours.req_count + excluded.req_count,
+                     bytes_out  = process_hours.bytes_out + excluded.bytes_out
              ), ph AS (
                  INSERT INTO process_hosts (machine, process, host, first_seen, last_seen,
                                             conn_count, req_count, bytes_out)
@@ -300,13 +307,52 @@ pub async fn host_hours(
         .collect())
 }
 
+pub async fn rows_hours(
+    c: Arc<Client>,
+    m: String,
+    of: HoursOf,
+    names: Vec<String>,
+    since: SystemTime,
+) -> Result<Vec<HostHour>> {
+    let sql = match of {
+        HoursOf::Hosts => {
+            "SELECT host, hour, conn_count, req_count, bytes_out FROM host_hours
+             WHERE machine = $1 AND host = ANY($2::text[]) AND hour >= $3
+             ORDER BY host COLLATE \"C\", hour"
+        }
+        HoursOf::Processes => {
+            "SELECT process, hour, conn_count, req_count, bytes_out FROM process_hours
+             WHERE machine = $1 AND process = ANY($2::text[]) AND hour >= $3
+             ORDER BY process COLLATE \"C\", hour"
+        }
+    };
+    let rows = c
+        .query(sql, &[&m, &names, &hour_of(since)])
+        .await
+        .map_err(|e| backend("hours of several rows", e))?;
+    Ok(rows
+        .iter()
+        .map(|r| HostHour {
+            host: r.get(0),
+            hour: r.get(1),
+            conn_count: uint(r.get(2)),
+            req_count: uint(r.get(3)),
+            bytes_out: uint(r.get(4)),
+        })
+        .collect())
+}
+
 pub async fn prune_host_hours(c: Arc<Client>, m: String, before: SystemTime) -> Result<u64> {
-    c.execute(
-        "DELETE FROM host_hours WHERE machine = $1 AND hour < $2",
-        &[&m, &hour_of(before)],
-    )
-    .await
-    .map_err(|e| backend("prune host hours", e))
+    let row = c
+        .query_one(
+            "WITH h AS (DELETE FROM host_hours WHERE machine = $1 AND hour < $2 RETURNING 1),
+                  p AS (DELETE FROM process_hours WHERE machine = $1 AND hour < $2 RETURNING 1)
+             SELECT (SELECT count(*) FROM h) + (SELECT count(*) FROM p)",
+            &[&m, &hour_of(before)],
+        )
+        .await
+        .map_err(|e| backend("prune host hours", e))?;
+    Ok(uint(row.get(0)))
 }
 
 pub async fn baseline(c: Arc<Client>, m: String, profile: String) -> Result<Baseline> {

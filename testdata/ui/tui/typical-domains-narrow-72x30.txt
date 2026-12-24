@@ -5,6 +5,11 @@ Sensor: linux-ebpf ok  Mods: url
 Store:  state sqlite ok · local-history sqlite ok · central postgres deg
  1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 EncDNS·off  7 Beat·off
 ────────────────────────────────────────────────────────────────────────
+ █ example.com  1,545 of 1,550 connections in 24 h
+                      ▃█▇
+                    ▃▇███
+             ▃▄▂▂▂▃▇█████
+ 24 h ago             now   an hour: · 0  ░ 1+  ▒ 10+  ▓ 100+  █ 300+
  host                                   conns     sent  last▼ security
  ▾ example.com (3)                      1,545     7.0M  0s    tls·plain
    └ api.example.com                    1,532     7.0M  0s    tls
@@ -12,11 +17,6 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres deg
    └ plain.example.com                     12      20K  50m   tls·plain
  198.51.100.7                               4      64B  30s   plain
  an-extremely-long-subdomain-name-t…        1     517B  1m    tls
-
-
-
-
-
 
 
 

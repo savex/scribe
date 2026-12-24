@@ -97,6 +97,21 @@ impl HealthConfig {
         Ok(())
     }
 
+    /// The limits in effect, by the summary counter they apply to (`<section>.<counter>`, in its
+    /// unit); a check that is off has none.
+    pub fn limits(&self) -> BTreeMap<&'static str, f64> {
+        [
+            ("net.retrans_pct", self.threshold(RETRANS_HIGH) * 100.0),
+            ("net.if_errors", self.threshold(IF_ERRORS)),
+            ("net.dns_p90_ms", self.threshold(DNS_SLOW)),
+            ("sched.pressure_pct", self.threshold(CPU_PRESSURE)),
+            ("sched.runq_p99_ms", self.threshold(RUNQ_SLOW)),
+        ]
+        .into_iter()
+        .filter(|(_, v)| *v > 0.0)
+        .collect()
+    }
+
     fn threshold(&self, check: &str) -> f64 {
         if !self.enabled {
             return 0.0;

@@ -50,7 +50,7 @@ describe("desktop skeleton", () => {
     expect(actions.openTab).toHaveBeenCalledWith(fixture.tabs.findIndex((t) => t.label === "Alerts"));
     await fireEvent.click(within(screen.getByRole("navigation")).getByText("Doctor"));
     expect(actions.openTab).toHaveBeenCalledWith(fixture.tabs.length - 1);
-    await fireEvent.click(screen.getByText("api.example.com"));
+    await fireEvent.click(within(screen.getByRole("table")).getByText("api.example.com"));
     expect(onrow).toHaveBeenCalledWith(0);
   });
 

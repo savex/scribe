@@ -22,6 +22,8 @@ service Scribe {
   rpc ListProcesses(ListProcessesRequest) returns (ProcessPage);
   // One host's hourly counters, oldest first (`scribe hosts --hourly`).
   rpc ListHostHours(ListHostHoursRequest) returns (HostHours);
+  // Hourly counters of several hosts or programs in one call (the lists' 24-hour strips).
+  rpc ListRowHours(ListRowHoursRequest) returns (RowHours);
   rpc ListAlerts(ListAlertsRequest) returns (AlertPage);
   // New alerts as they are raised, until the client hangs up.
   rpc WatchAlerts(WatchAlertsRequest) returns (stream Alert);
@@ -269,6 +271,20 @@ message HostHour {
   uint64 conn_count = 2;
   uint64 req_count = 3;
   uint64 bytes_out = 4;
+}
+
+message ListRowHoursRequest {
+  // "hosts" (also empty) or "programs"; anything else is INVALID_ARGUMENT.
+  string kind = 1;
+  // Host names, or programs by path (Process.path), at most 2,000.
+  repeated string names = 2;
+  // From the hour holding this time on; absent for the last 24 hours.
+  optional int64 since_ms = 3;
+}
+
+// One entry per name with traffic in that time, ordered by name; HostHours.host holds the name.
+message RowHours {
+  repeated HostHours items = 1;
 }
 
 // ------------------------------------------------------------------------------------------ alerts

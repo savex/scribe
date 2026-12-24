@@ -19,7 +19,7 @@ use crate::db::Db;
 
 use scribe_storage_api::{
     required_option, AlertState, BackendOptions, Baseline, BaselineEntry, BoxFuture, EventQuery,
-    EventSink, Health, Host, HostDelta, HostHour, HostId, HostQuery, ModuleState, Page,
+    EventSink, Health, Host, HostDelta, HostHour, HostId, HostQuery, HoursOf, ModuleState, Page,
     ProcessHost, Result, SinkCaps, StateStore, StorageFactory, StoreCaps, StoredEvent,
 };
 
@@ -34,6 +34,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0004_hours.sql"),
     include_str!("../migrations/0005_machine.sql"),
     include_str!("../migrations/0006_state_machine.sql"),
+    include_str!("../migrations/0007_process_hours.sql"),
 ];
 
 pub struct SqliteFactory;
@@ -154,6 +155,19 @@ impl StateStore for SqliteStore {
     ) -> BoxFuture<'a, Result<Vec<HostHour>>> {
         let host = host.to_owned();
         Box::pin(self.db.with(move |c| state::host_hours(c, &host, since)))
+    }
+
+    fn rows_hours<'a>(
+        &'a self,
+        of: HoursOf,
+        names: &'a [String],
+        since: SystemTime,
+    ) -> BoxFuture<'a, Result<Vec<HostHour>>> {
+        let names = names.to_vec();
+        Box::pin(
+            self.db
+                .with(move |c| state::rows_hours(c, of, &names, since)),
+        )
     }
 
     fn prune_host_hours(&self, before: SystemTime) -> BoxFuture<'_, Result<u64>> {

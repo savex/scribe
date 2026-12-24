@@ -774,6 +774,9 @@ pub struct RowLive {
     pub rate: Option<RowRate>,
     /// New connections per poll, oldest first.
     pub trend: Vec<u64>,
+    /// Connections in each of the last 24 hours, oldest first; empty until read, or when the
+    /// list shows the polls' trend instead.
+    pub day: Vec<u64>,
     /// Something since the last refresh.
     pub active: bool,
     pub marked: bool,
@@ -823,9 +826,11 @@ pub fn columns(
         .collect()
 }
 
-/// The host list's columns for the column set (`v`, ui-spec 2.6 item 10).
-pub fn host_columns(settings: &ViewSettings) -> Vec<Column> {
+/// The host list's columns for the column set (`v`, ui-spec 2.6 item 10); `day`: the trend column
+/// holds the 24-hour strips.
+pub fn host_columns(settings: &ViewSettings, day: bool) -> Vec<Column> {
     let per_s = settings.per_second();
+    let trend = if day { "last 24 h" } else { "trend" };
     let name = (
         "name",
         if settings.addresses() {
@@ -855,7 +860,7 @@ pub fn host_columns(settings: &ViewSettings) -> Vec<Column> {
             ),
             last,
             ("security", "security", None, false),
-            ("trend", "trend", None, false),
+            ("trend", trend, None, false),
             ("flags", "flags", None, false),
         ],
         ColumnSet::Security => vec![
@@ -879,8 +884,9 @@ pub fn host_columns(settings: &ViewSettings) -> Vec<Column> {
 }
 
 /// The program list's columns for the column set.
-pub fn program_columns(settings: &ViewSettings) -> Vec<Column> {
+pub fn program_columns(settings: &ViewSettings, day: bool) -> Vec<Column> {
     let per_s = settings.per_second();
+    let trend = if day { "last 24 h" } else { "trend" };
     let program = ("program", "program", Some("name"), false);
     let hosts = ("hosts", "hosts", None, true);
     let last = ("last", "last", Some("last seen"), false);
@@ -902,7 +908,7 @@ pub fn program_columns(settings: &ViewSettings) -> Vec<Column> {
             ),
             ("new", "new hosts", None, false),
             last,
-            ("trend", "trend", None, false),
+            ("trend", trend, None, false),
         ],
         ColumnSet::Security => vec![
             program,
@@ -1082,6 +1088,10 @@ pub struct HostRow {
     /// New connections per poll over the last polls (2.6 item 6), and its values.
     pub trend: String,
     pub trend_values: Vec<u64>,
+    /// Connections in each of the last 24 hours, oldest first, and their shades (0–6,
+    /// [`format::SHADE_STEPS`]); empty when the trend above is shown instead.
+    pub day_values: Vec<u64>,
+    pub day: Vec<u8>,
     /// Something since the last refresh (2.6 item 2).
     pub active: bool,
     /// Marked (Space) for `b` / `B` (2.6 item 7).
@@ -1136,6 +1146,10 @@ pub struct HostsPage {
     pub editing: Option<String>,
     pub names: String,
     /// What an empty list says.
+    /// The trend column holds 24-hour strips (totals shown), not the polls' trend (rates, `d`).
+    pub day: bool,
+    /// Connections per hour above the list, with the selected row's part of them.
+    pub chart: Option<ListChart>,
     pub empty: Option<String>,
     pub footer: String,
     /// The open host's details (desktop: a drawer beside the list; the TUI shows
@@ -1190,6 +1204,8 @@ pub fn host_row(
         sent_rate: sent_rate(live.rate),
         trend: trend_line(&live.trend),
         trend_values: live.trend.clone(),
+        day_values: live.day.clone(),
+        day: live.day.iter().map(|&n| format::shade(n)).collect(),
         active: live.active,
         marked: live.marked,
         last: age_ms(now_ms, h.last_seen_ms),
@@ -1214,6 +1230,39 @@ pub struct Chart {
     /// Connections per bucket, oldest first.
     pub values: Vec<u64>,
     pub total: String,
+}
+
+/// The chart above the host and program lists: every connection per hour over the last 24 hours,
+/// and the selected row's share of each hour.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ListChart {
+    /// Connections per hour, oldest first; never less than the row's.
+    pub values: Vec<u64>,
+    pub total: String,
+    /// The selected row; empty until its hours are read.
+    pub name: String,
+    pub row_values: Vec<u64>,
+    pub row_total: String,
+}
+
+/// Hours the strips and the lists' chart cover.
+pub const DAY_HOURS: u64 = 24;
+
+/// The lists' chart from every host's hours and the selected row's (`name`, connections per
+/// hour). The two are read a moment apart, so an hour's total is at least the row's.
+pub fn list_chart(all: &pb::HostHours, row: Option<(&str, &[u64])>, now_ms: i64) -> ListChart {
+    let mut values = hourly(all, DAY_HOURS, now_ms);
+    let (name, row_values) = row.map_or((String::new(), vec![]), |(n, v)| (n.into(), v.to_vec()));
+    for (all, mine) in values.iter_mut().zip(&row_values) {
+        *all = (*all).max(*mine);
+    }
+    ListChart {
+        total: format::number(values.iter().sum()),
+        values,
+        name,
+        row_total: format::number(row_values.iter().sum()),
+        row_values,
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1426,6 +1475,10 @@ pub struct ProgramRow {
     pub sent_rate: String,
     pub trend: String,
     pub trend_values: Vec<u64>,
+    /// Connections in each of the last 24 hours, oldest first, and their shades (0–6,
+    /// [`format::SHADE_STEPS`]); empty when the trend above is shown instead.
+    pub day_values: Vec<u64>,
+    pub day: Vec<u8>,
     pub active: bool,
     pub new_hosts: String,
     pub has_new: bool,
@@ -1458,6 +1511,10 @@ pub struct ProgramsPage {
     pub rows: Vec<ProgramRow>,
     pub selected: Option<usize>,
     pub total: Option<u64>,
+    /// The trend column holds 24-hour strips (totals shown), not the polls' trend (rates, `d`).
+    pub day: bool,
+    /// Connections per hour above the list, with the selected row's part of them.
+    pub chart: Option<ListChart>,
     pub loading: bool,
     pub empty: Option<String>,
     pub footer: String,
@@ -1475,6 +1532,8 @@ pub fn program_row(p: &pb::Process, now_ms: i64, selected: bool, live: &RowLive)
         sent_rate: sent_rate(live.rate),
         trend: trend_line(&live.trend),
         trend_values: live.trend.clone(),
+        day_values: live.day.clone(),
+        day: live.day.iter().map(|&n| format::shade(n)).collect(),
         active: live.active,
         new_hosts: if p.new_hosts == 0 {
             String::new()
