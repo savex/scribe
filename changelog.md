@@ -140,6 +140,7 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- Docs: the desktop app's Windows hand checks are done.
 - macOS: uninstalling removes everything scribe made, without `--purge`: the config, history, logs, user
   and groups, and now also each person's app settings, web data, caches, start at login and
   `~/.config/scribe`; the running app and the notify agent are stopped. `--keep-data` keeps the
@@ -208,6 +209,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 
 ### Fixed
+- Windows MSI: *Modify* can add the desktop app later; it stopped with a message that the WebView2 Runtime
+  is missing although it was installed. Removing the app also removes its start at login entry.
 - A single host opened from a program's hosts has the way back too: the arrow (or Backspace) returns to
   Programs with that host selected.
 - Desktop app: wide host details no longer cover the chart's legend in a small window; the legend goes

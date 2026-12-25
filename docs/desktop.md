@@ -140,4 +140,5 @@ such as a browser or `open scribe://alert/42` (macOS) / `start scribe://alert/42
 The app keeps its view settings in `view.json` in your user config folder (on macOS the uninstaller
 removes it). If you turned on start
 at login, turn it off in Settings first, or delete `~/.config/autostart/scribe.desktop` (Linux),
-`~/Library/LaunchAgents/scribe.plist` (macOS) or the *scribe* entry under Startup apps (Windows).
+`~/Library/LaunchAgents/scribe.plist` (macOS) or the *scribe* entry under Startup apps (Windows; the installer removes it with the app for
+the person who runs it).

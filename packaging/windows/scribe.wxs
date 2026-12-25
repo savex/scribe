@@ -118,12 +118,16 @@
       <ComponentGroupRef Id="DesktopApp" />
     </Feature>
 
-    <!-- WebView2 Runtime (per machine, or per user for the installing user): its version, if any. -->
-    <Property Id="WEBVIEW2MACHINE">
+    <!-- WebView2 Runtime (per machine, or per user for the installing user): its version, if any.
+         Secure: with the dialogs the search runs in the person's own process and isn't repeated by
+         the elevated service, which ignores properties that are not in SecureCustomProperties when
+         the product is installed already (Modify: the app added later). -->
+    <Property Id="DESKTOP" Secure="yes" />
+    <Property Id="WEBVIEW2MACHINE" Secure="yes">
       <RegistrySearch Root="HKLM" Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
                       Name="pv" Type="raw" Bitness="always32" />
     </Property>
-    <Property Id="WEBVIEW2USER">
+    <Property Id="WEBVIEW2USER" Secure="yes">
       <RegistrySearch Root="HKCU" Key="Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
                       Name="pv" Type="raw" />
     </Property>
@@ -161,6 +165,14 @@
     </UI>
     <UIRef Id="WixUI_Common" />
 
+    <!-- Start at login (the app's Settings) is a value in the person's own Run key, which the MSI
+         doesn't own: removed with the app, as the person who runs the installer, or it would name a
+         program that is gone. reg.exe fails when there is none, which is fine. -->
+    <SetProperty Id="RemoveStartAtLogin" Sequence="execute" Before="RemoveStartAtLogin"
+                 Value="&quot;[System64Folder]reg.exe&quot; delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v scribe /f" />
+    <CustomAction Id="RemoveStartAtLogin" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+
     <CustomAction Id="NoWebView2"
                   Error="The scribe desktop app needs the Microsoft Edge WebView2 Runtime, which is not installed. Get the Evergreen Runtime from https://developer.microsoft.com/microsoft-edge/webview2/ and run this installer again (or install without the desktop app)." />
 <?endif?>
@@ -189,6 +201,8 @@
            ("0.0.0.0" is what a broken WebView2 install leaves behind). -->
       <Custom Action="NoWebView2" After="CostFinalize"
               Condition="(&amp;Desktop=3) AND (NOT WEBVIEW2MACHINE OR WEBVIEW2MACHINE=&quot;0.0.0.0&quot;) AND (NOT WEBVIEW2USER OR WEBVIEW2USER=&quot;0.0.0.0&quot;)" />
+      <!-- The app is going (Modify or uninstall), not being replaced by an upgrade. -->
+      <Custom Action="RemoveStartAtLogin" Before="RemoveFiles" Condition="(&amp;Desktop=2) AND NOT UPGRADINGPRODUCTCODE" />
 <?endif?>
       <Custom Action="RemoveService" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot;" />
       <!-- Only when this product is not installed yet: a first install, or a major upgrade (the old

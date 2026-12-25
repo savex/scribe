@@ -687,8 +687,17 @@ Release dry run `50854076543` (2026-12-21, `1136567`) green: the app built for a
 the MSI with the desktop feature, `sign-local.sh --test-keys` with the desktop packages and
 `Scribe.app`, the `.pkg` installed, upgraded and removed with the app and installed without it
 (`pkg-check.sh --desktop`), and both desktop packages in clean `ubuntu:26.04` and `fedora:44`
-containers. Not checked yet: installing the MSI with the app, the desktop hand checks and a release
-signed with the real keys. Screenshots for the docs come from the UI
+containers. Not checked yet: the Linux desktop hand checks and a release with the app signed with the
+real keys. Release dry run `51846480926` (2026-12-25, `70f58c0`) green.
+
+Checked by hand on the Windows PC 2026-12-25 with that run's MSI: the upgrade of a 21 December build
+(config, history, service and app kept), window, tray and popover, lists, program paths, kperf, the UAC
+prompt for a module switch, `scribe://host/` into the running app, light and dark mode, start at login
+over a real sign-in, *Modify* removing only the app (scribed not restarted). Found and fixed: *Modify*
+could not add the app (WebView2 reported missing: `WEBVIEW2MACHINE` / `WEBVIEW2USER` were not secure
+properties, so the elevated part didn't get the dialogs' search result), the app's start at login entry
+stayed after its removal, no way back from a single host, the chart's legend under wide host details. The
+installer fixes were checked there with a test MSI; the two page fixes only on the Mac. Screenshots for the docs come from the UI
 tests (`ui/tests/visual/screens/`).
 
 ## 9. Risks
