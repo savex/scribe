@@ -204,6 +204,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 
 ### Fixed
+- Lint with Rust 1.101 (needless closures in `scribe-core` and kperf); Linux screenshots of the desktop app
+  updated.
 - Desktop app: moving the selection with the keys keeps the selected row in sight in Programs and
   Alerts, which now scroll under a fixed header with the title and chart in place, and in Hosts,
   where the last row could be cut off.

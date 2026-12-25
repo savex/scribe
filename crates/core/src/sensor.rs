@@ -107,7 +107,7 @@ impl AttributionStats {
     /// Share of new flows with a process, `None` before the first one.
     pub fn hit_rate(&self) -> Option<f64> {
         let total = self.attributed + self.missed;
-        (total > 0).then(|| self.attributed as f64 / total as f64)
+        (total > 0).then_some(self.attributed as f64 / total as f64)
     }
 }
 

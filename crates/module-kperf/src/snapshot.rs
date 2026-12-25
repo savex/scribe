@@ -241,7 +241,7 @@ pub fn samples(prev: &Snapshot, cur: &Snapshot, elapsed: Duration, wanted: Wante
     let secs = elapsed.as_secs_f64();
     let rate = |a: Option<u64>, b: Option<u64>| -> Option<f64> {
         let d = b?.checked_sub(a?)?;
-        (secs > 0.0).then(|| d as f64 / secs)
+        (secs > 0.0).then_some(d as f64 / secs)
     };
     if wanted.net {
         let counters = [
