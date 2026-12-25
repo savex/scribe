@@ -370,7 +370,7 @@ is tested with the rest of the workspace (MSRV 1.89, the fast run). The Tauri sh
 own `Cargo.lock` and minimum Rust **1.94** (Tauri 2.13 needs 1.92, tauri-plugin-dialog 2.9 needs
 1.94): the normal cargo checks never build WebKitGTK and never need Node; the UI tests workflow
 builds and lints it (job *Desktop app*, Linux). Commands `screen`, `key`, `click_row`,
-`set_rows`, `export` and one event, `screen`; `--socket`, else `SCRIBE_SOCKET`, else the OS
+`set_rows`, `export` (since 2026-12-25 also `scroll_hosts`) and one event, `screen`; `--socket`, else `SCRIBE_SOCKET`, else the OS
 default. Security: the commands have permissions of their own (`tauri-build` app manifest) and
 the one capability (`main`) grants exactly those plus `core:event:allow-listen` / `unlisten` — not
 `core:default`; plugins: only the dialog, and the app opens the save dialog itself, so the web
@@ -572,6 +572,12 @@ fixtures `programs-tree` and `hosts-domains`, a `scribe-ui-desktop` test against
   a program's tree has it too (`HostsPage.back`, 2026-12-25), and goes back to that host's row. Programs and Alerts scroll
   in `.list.scrolls` under a sticky header, and the selected row is scrolled to when the selection
   changes, not on a refresh. Hosts counts its rows by their drawn height.
+- **Navigation (desktop, 2026-12-25)**: no number keys next to the page names (the user's choice);
+  the keys still open the pages.
+- **Scrolling Hosts (desktop, 2026-12-25)**: the page still has only the rows on screen. They are
+  pinned in a box as tall as the whole list (`.list.window`); scrolling it asks for the row on top
+  (`Ui::scroll_hosts`, one call at a time, then the latest place). The selection stays and may be
+  off screen; a refresh leaves the list there, and moving the selection brings it back in sight.
 - **Program paths (desktop, host details)**: a row per program with its name; a click opens the
   whole path under it, wrapped at separators, selectable, with *Copy* (`ProgramPaths.svelte`,
   options B and C of the drawn ones). An only program is open by default; choices last while the

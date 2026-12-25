@@ -32,6 +32,8 @@ describe("desktop skeleton", () => {
     expect(within(nav).getByText("Modules")).toBeTruthy();
     expect(within(nav).getByText("Url")).toBeTruthy();
     expect(nav.querySelector('[aria-current="page"]')?.textContent).toContain("Hosts");
+    // No number keys by the page names (the keys themselves work).
+    expect(nav.querySelector("kbd")).toBeNull();
 
     expect(screen.getByRole("region", { name: "Hosts" }).textContent).toContain("api.example.com");
     expect(screen.getByRole("status").textContent).toContain("sink_spooling");

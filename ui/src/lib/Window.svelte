@@ -24,9 +24,10 @@
     onexport: () => void;
     onautostart?: (on: boolean) => void;
     onrows: (rows: number) => void;
+    onfirst?: (first: number) => Promise<void>;
     actions: Actions;
   }
-  let { screen, info = null, onkey, onrow, onsort = () => {}, oncontrol = () => {}, oninterfaces = () => {}, onfilter = () => {}, onexport, onautostart = () => {}, onrows, actions }: Props = $props();
+  let { screen, info = null, onkey, onrow, onsort = () => {}, oncontrol = () => {}, oninterfaces = () => {}, onfilter = () => {}, onexport, onautostart = () => {}, onrows, onfirst, actions }: Props = $props();
 
   const sections: [Section, string | null][] = [
     ["main", null],
@@ -62,8 +63,6 @@
                 <span class="count">{openAlerts}</span>
               {:else if tab.off}
                 <span class="offtag">off</span>
-              {:else if tab.key}
-                <kbd>{tab.key}</kbd>
               {/if}
             </button>
           {/each}
@@ -75,7 +74,7 @@
       <Summary summary={screen.summary} />
       <Banners banners={screen.banners} />
       {#if screen.loading}<div class="loading" aria-live="polite">{screen.loading}</div>{/if}
-      <Page page={screen.page} {info} {onkey} {onrow} {onsort} {oncontrol} {oninterfaces} {onfilter} {onexport} {onautostart} {onrows} {actions} />
+      <Page page={screen.page} {info} {onkey} {onrow} {onsort} {oncontrol} {oninterfaces} {onfilter} {onexport} {onautostart} {onrows} {onfirst} {actions} />
     </main>
   </div>
   <StatusBar bar={screen.status_bar} {onkey} />

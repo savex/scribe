@@ -40,7 +40,7 @@ export async function open(page: Page, start: string, steps: Step[] = [], path =
         if (!args) return "";
         // `set_module:encdns true`; the config editor's text is left out (`config_text:`).
         if (args.id !== undefined) return `${String(args.id)} ${String(args.on)}`;
-        const v = args.name ?? args.index ?? args.value ?? args.rows ?? args.on;
+        const v = args.name ?? args.index ?? args.value ?? args.rows ?? args.first ?? args.on;
         return v === undefined ? "" : String(v);
       };
       const w = window as unknown as Record<string, unknown>;
@@ -69,6 +69,13 @@ export async function open(page: Page, start: string, steps: Step[] = [], path =
           const call = cmd === "screen" ? "screen" : `${cmd}:${arg(args)}`;
           calls.push(call);
           if (pending.length > 0 && pending[0].call === call) current = pending.shift()!.then;
+          // A host list with all its rows (`page.all`): answers with the ones scrolled to.
+          const shown = screens[current] as { page: { all?: unknown[]; first: number; rows: unknown[] } };
+          if (cmd === "scroll_hosts" && shown.page.all) {
+            const { all, rows } = shown.page;
+            const first = Math.min(Number(args?.first), all.length - rows.length);
+            screens[current] = { ...shown, page: { ...shown.page, first, rows: all.slice(first, first + rows.length) } };
+          }
           return screens[current];
         },
       };

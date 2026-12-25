@@ -89,7 +89,8 @@ Closing the window keeps the app in the tray; *Quit scribe* in the tray icon's m
   button. A host's only program is open already.
 - **What a value means**: rest the pointer on its label for three seconds.
 - **Lists** (Hosts, Alerts, Programs) have filter buttons above them: Active / New / Flagged / All
-  hosts, Open / Acknowledged / All alerts, Active / All programs. Columns keep their width while
+  hosts, Open / Acknowledged / All alerts, Active / All programs. They scroll with the wheel, a
+  trackpad or the scroll bar; the arrow keys bring the selected row back in sight. Columns keep their width while
   the numbers change; drag a column header's right edge to resize it, double-click there for the
   default width. A page that is still waiting for scribed says *Loading …* at the top.
 - **Settings** shows the config as scribed reads it (secrets as `<set>`), and has the mode (learn,

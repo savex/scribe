@@ -57,8 +57,11 @@ describe("host list, live", () => {
     const on = [...screen.getByLabelText("Keys").querySelectorAll("button.on")].map((b) => b.textContent);
     expect(on).toContain("dPerSec");
     expect(on).toContain("FFollow");
-    // No inline styles (the CSP allows none).
-    expect(document.querySelector("[style]")).toBeNull();
+    // No inline styles (the CSP allows none); only the box the host list scrolls in gets its height,
+    // through the style object, which the CSP allows.
+    const styled = [...document.querySelectorAll("[style]")];
+    expect(styled.map((e) => e.getAttribute("style"))).toEqual([expect.stringMatching(/^height: \d+px;$/)]);
+    expect(styled[0].querySelector(":scope > .pin > table")).not.toBeNull();
   });
 
   it("sorts by a column header click and leaves other columns alone", async () => {

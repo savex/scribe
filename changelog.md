@@ -140,6 +140,7 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- Desktop app: the navigation no longer shows the number key of each page; the keys still work.
 - Docs: the desktop app's Windows hand checks are done.
 - macOS: uninstalling removes everything scribe made, without `--purge`: the config, history, logs, user
   and groups, and now also each person's app settings, web data, caches, start at login and
@@ -209,6 +210,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 
 ### Fixed
+- Desktop app: the Hosts table scrolls with the mouse wheel, trackpad and touch gestures and a scroll
+  bar; only the keys moved it. It stays where it was scrolled to when new data comes in, until the
+  selection moves.
+- A list sorted, filtered or scrolled while the screen is frozen (`z`) shows its rows when they arrive.
 - Windows MSI: *Modify* can add the desktop app later; it stopped with a message that the WebView2 Runtime
   is missing although it was installed. Removing the app also removes its start at login entry.
 - A single host opened from a program's hosts has the way back too: the arrow (or Backspace) returns to

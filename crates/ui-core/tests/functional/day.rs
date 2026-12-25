@@ -197,3 +197,73 @@ fn shades_start_at_fixed_counts() {
     assert_eq!(levels, [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6]);
     assert_eq!(format::shades(&[0, 1, 2, 3, 4, 5, 6]), "·░░▒▒▓█");
 }
+
+/// 1,000 hosts, ten rows on screen.
+fn long_list() -> (Ui, Scenario, FakeClock) {
+    let clock = FakeClock::at_unix(SCENARIO_NOW);
+    let (mut ui, mut scenario) = started("typical", &clock, Access::Allowed);
+    let host = scenario.hosts[0].clone();
+    scenario.hosts = (0..1000)
+        .map(|i| pb::Host {
+            name: format!("h{i:03}.example.com"),
+            ..host.clone()
+        })
+        .collect();
+    let mut reads = ui.set_rows(10);
+    reads.extend(ui.go(Page::Hosts));
+    serve(&mut ui, &scenario, reads);
+    (ui, scenario, clock)
+}
+
+#[test]
+fn a_scrolled_host_list_stays_there_until_the_selection_moves() {
+    let (mut ui, scenario, clock) = long_list();
+    let reads = ui.scroll_hosts(40);
+    serve(&mut ui, &scenario, reads);
+    let p = hosts(&ui);
+    assert_eq!((p.first, p.selected), (40, 0));
+    assert!(p.rows.iter().all(Option::is_some));
+
+    // A refresh and another window height leave it there.
+    let reads = ui.event(Event::Status(
+        Box::new(scenario.status.clone()),
+        clock.now(),
+    ));
+    serve(&mut ui, &scenario, reads);
+    let reads = ui.set_rows(12);
+    serve(&mut ui, &scenario, reads);
+    assert_eq!(hosts(&ui).first, 40);
+
+    // A key moves the selection, and the list goes back to it.
+    let reads = ui.key(Key::Down);
+    serve(&mut ui, &scenario, reads);
+    let p = hosts(&ui);
+    assert_eq!((p.first, p.selected), (1, 1));
+
+    // No further than the last row; a new order starts at the top.
+    let reads = ui.scroll_hosts(5_000);
+    serve(&mut ui, &scenario, reads);
+    assert_eq!(hosts(&ui).first, 988);
+    let reads = ui.sort_by("name");
+    serve(&mut ui, &scenario, reads);
+    assert_eq!(hosts(&ui).first, 0);
+}
+
+#[test]
+fn rows_scrolled_to_are_drawn_when_they_arrive_also_while_frozen() {
+    for frozen in [false, true] {
+        let (mut ui, scenario, _clock) = long_list();
+        if frozen {
+            ui.key(Key::Char('z'));
+            let reads = ui.key(Key::Enter);
+            serve(&mut ui, &scenario, reads);
+            assert!(ui.settings().frozen(), "z freezes the screen");
+        }
+        while ui.redraw_due() {}
+        let reads = ui.scroll_hosts(700);
+        assert!(hosts(&ui).rows.iter().all(Option::is_none), "not read yet");
+        serve(&mut ui, &scenario, reads);
+        assert!(ui.redraw_due(), "frozen: {frozen}");
+        assert!(hosts(&ui).rows.iter().all(Option::is_some));
+    }
+}

@@ -12,6 +12,7 @@
     "allow-key",
     "allow-click-row",
     "allow-set-rows",
+    "allow-scroll-hosts",
     "allow-sort",
     "allow-filter",
     "allow-control",

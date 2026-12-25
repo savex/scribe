@@ -8,6 +8,8 @@ export const screen = () => invoke<Screen>("screen");
 export const key = (name: string) => invoke<Screen>("key", { name });
 export const clickRow = (index: number) => invoke<Screen>("click_row", { index });
 export const setRows = (rows: number) => invoke<Screen>("set_rows", { rows });
+/** The host list scrolled so that row `first` is on top. */
+export const scrollHosts = (first: number) => invoke<Screen>("scroll_hosts", { first });
 /** A click on a sortable column header, with the column's sort value. */
 export const sort = (value: string) => invoke<Screen>("sort", { value });
 /** A filter button above a list, by its id: hosts:new, alerts:open, programs:active, … */

@@ -68,6 +68,12 @@ fn set_rows(app: State<'_, App>, rows: u64) -> Screen {
     app.desktop.set_rows(rows)
 }
 
+/// The host list scrolled so that row `first` is on top.
+#[tauri::command]
+fn scroll_hosts(app: State<'_, App>, first: u64) -> Screen {
+    app.desktop.scroll_hosts(first)
+}
+
 /// A click on a sortable column header, with the column's sort value.
 #[tauri::command]
 fn sort(app: State<'_, App>, value: String) -> Screen {
@@ -364,6 +370,7 @@ fn main() {
             key,
             click_row,
             set_rows,
+            scroll_hosts,
             sort,
             filter,
             control,

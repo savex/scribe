@@ -237,6 +237,9 @@ pub struct Ui {
     page: Page,
     rows: u64,
     host_first: u64,
+    /// The host list was scrolled by hand: it stays there when data comes in, until the
+    /// selection moves.
+    host_scrolled: bool,
     host_selected: u64,
     /// The host whose details are open.
     detail: Option<String>,
@@ -286,8 +289,8 @@ pub struct Ui {
     opened_from: Option<ProgramRow>,
     /// The active-only read came back full: more active hosts than [`ACTIVE_LIMIT`].
     active_cut: bool,
-    /// The host list's order or filter changed and its first page hasn't come back yet: the
-    /// page is drawn as soon as it does, not at the next refresh (a header click answers at once).
+    /// The host list's order or filter changed, or it was scrolled far, and its rows haven't come
+    /// back yet: the page is drawn as soon as they do, not at the next refresh.
     list_waiting: bool,
     /// That page came back: redraw now.
     list_arrived: bool,
@@ -351,6 +354,7 @@ impl Ui {
             },
             rows: DEFAULT_ROWS,
             host_first: 0,
+            host_scrolled: false,
             host_selected: 0,
             detail: None,
             editing: None,
@@ -500,8 +504,29 @@ impl Ui {
     /// How many list rows fit; returns the reads that makes necessary.
     pub fn set_rows(&mut self, rows: u64) -> Vec<Request> {
         self.rows = rows.max(1);
-        self.scroll_to_selection();
+        self.keep_in_window();
         self.page_reads(false)
+    }
+
+    /// Scrolls the host list so that row `first` is on top (the desktop's wheel, gestures and
+    /// scroll bar). The selection stays where it is, on screen or not.
+    pub fn scroll_hosts(&mut self, first: u64) -> Vec<Request> {
+        // Nothing to scroll while the list's length isn't known (it is read again).
+        if self.page != Page::Hosts || self.model.hosts.total().is_none() {
+            return vec![];
+        }
+        self.host_first = first;
+        self.host_scrolled = true;
+        self.keep_in_window();
+        self.model.mark_dirty();
+        // A long jump: its rows are drawn when they are read, not at the next refresh.
+        self.list_waiting |= !self.rows_on_screen_read();
+        if self.detail.is_none() {
+            return self.page_reads(false);
+        }
+        let mut requests = self.list_reads();
+        requests.extend(self.day_reads());
+        requests
     }
 
     /// Opens a page.
@@ -921,12 +946,15 @@ impl Ui {
                     self.fold_source = None;
                 }
                 self.model.apply(Event::Hosts(request, page));
-                if self.list_waiting && self.model.hosts.total().is_some() {
+                self.follow_host_row();
+                self.keep_in_window();
+                if self.list_waiting
+                    && self.model.hosts.total().is_some()
+                    && self.rows_on_screen_read()
+                {
                     self.list_waiting = false;
                     self.list_arrived = true;
                 }
-                self.follow_host_row();
-                self.scroll_to_selection();
                 return self.page_reads(false);
             }
             Event::Processes(page) => {
@@ -1001,8 +1029,9 @@ impl Ui {
             self.drawn_at(now);
             return true;
         }
-        // The list the user just re-sorted or re-filtered came back: at once, not at the refresh.
-        if std::mem::take(&mut self.list_arrived) && !self.settings.frozen() {
+        // The list the user just re-sorted, re-filtered or scrolled came back: at once, not at the
+        // refresh, and while frozen too (they asked for these rows).
+        if std::mem::take(&mut self.list_arrived) {
             self.drawn_at(now);
             return true;
         }
@@ -1246,7 +1275,26 @@ impl Ui {
         }
     }
 
+    fn rows_on_screen_read(&self) -> bool {
+        let rows = self.model.hosts.rows(self.host_first, self.rows);
+        rows.iter().all(Option::is_some)
+    }
+
+    /// New data or another window height: the selected row stays in sight, or the list where it
+    /// was scrolled to by hand.
+    fn keep_in_window(&mut self) {
+        if !self.host_scrolled {
+            return self.scroll_to_selection();
+        }
+        // While the list is read again its length isn't known: nothing to cut off yet.
+        if let Some(total) = self.model.hosts.total() {
+            self.host_selected = self.host_selected.min(total.saturating_sub(1));
+            self.host_first = self.host_first.min(total.saturating_sub(self.rows));
+        }
+    }
+
     fn scroll_to_selection(&mut self) {
+        self.host_scrolled = false;
         let total = self.model.hosts.total().unwrap_or(0);
         self.host_selected = self.host_selected.min(total.saturating_sub(1));
         if self.host_selected < self.host_first {
@@ -2023,6 +2071,7 @@ impl Ui {
         change(&mut q);
         if self.model.hosts.set_query(q) {
             self.host_first = 0;
+            self.host_scrolled = false;
             self.host_selected = 0;
             self.list_waiting = true;
         }
@@ -2345,6 +2394,11 @@ impl Ui {
                 None => vec![],
             },
             SwitchKey::Freeze if !self.settings.frozen() => self.page_reads(true),
+            // What came in before is on the screen that stays.
+            SwitchKey::Freeze => {
+                self.list_arrived = false;
+                vec![]
+            }
             _ => vec![],
         }
     }

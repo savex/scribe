@@ -32,9 +32,11 @@
     onexport: () => void;
     onautostart: (on: boolean) => void;
     onrows: (rows: number) => void;
+    /** The host list was scrolled: this row is on top now. Done when the app has drawn it. */
+    onfirst?: (first: number) => Promise<void>;
     actions: Actions;
   }
-  let { page, info, onkey, onrow, onsort, oncontrol, oninterfaces = () => {}, onfilter = () => {}, onexport, onautostart, onrows, actions }: Props = $props();
+  let { page, info, onkey, onrow, onsort, oncontrol, oninterfaces = () => {}, onfilter = () => {}, onexport, onautostart, onrows, onfirst = async () => {}, actions }: Props = $props();
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   // ▸ / ▾ before a program or a domain (2.6 items 8–9): select its row, then → or ←. A click on
   // a row already selected would be Enter, so the row is clicked only when it isn't.
@@ -66,13 +68,44 @@
     if (page.page !== "hosts" || listHeight <= 0) return;
     const body = drawn > 0 ? (list?.querySelector("tbody")?.getBoundingClientRect().height ?? 0) : 0;
     const head = list?.querySelector("thead")?.getBoundingClientRect().height || row;
-    onrows(Math.max(1, Math.floor((listHeight - head + 0.5) / (body > 0 ? body / drawn : row))));
+    rowHeight = body > 0 ? body / drawn : row;
+    fits = Math.max(1, Math.floor((listHeight - head + 0.5) / rowHeight));
+    onrows(fits);
+  });
+
+  // The host list holds only the rows on screen, so its table is pinned to the top of a box as tall
+  // as the whole list: the web view scrolls that box (wheel, gestures, scroll bar), and the app
+  // answers with the rows for the place it was scrolled to. When the list moves on its own (keys,
+  // another order), the box follows. The height goes through the style object: the CSP allows no
+  // inline styles.
+  let rowHeight = $state(30);
+  let fits = $state(1);
+  let sizer = $state<HTMLElement>();
+  let scrolls = $state(0);
+  let asked = 0;
+  const lastTop = $derived(page.page === "hosts" ? Math.max(0, (page.total ?? 0) - fits) : 0);
+  // Within the list: macOS scrolls past both ends and springs back.
+  const top = () => Math.min(lastTop, Math.max(0, Math.floor(((list?.scrollTop ?? 0) + 1) / rowHeight)));
+  const onscroll = async () => {
+    if (page.page !== "hosts" || top() === asked) return;
+    asked = top();
+    scrolls += 1;
+    await onfirst(asked);
+    scrolls -= 1;
+  };
+  $effect(() => {
+    if (page.page !== "hosts" || !list || !sizer) return;
+    sizer.style.height = `${listHeight + lastTop * rowHeight}px`;
+    if (scrolls > 0 || top() === page.first) return;
+    asked = page.first;
+    list.scrollTop = page.first * rowHeight;
   });
 
   // The selected row stays in sight: the list scrolls to it when the selection moves (keys, a
   // program opened again), never when a refresh redraws the page, so scrolling by hand holds.
   const selected = $derived.by(() => {
-    if (page.page === "hosts") return page.selected;
+    // The app itself keeps the selected host among the rows it sends.
+    if (page.page === "hosts") return -1;
     if (page.page === "alerts") return page.rows.findIndex((r) => r.selected);
     if (page.page !== "programs") return -1;
     for (const r of page.rows) {
@@ -208,12 +241,13 @@
     </h2>
     {@render filters(page.filters, "Hosts")}
     {#if page.day && page.rows.length > 0}<ListChart chart={page.chart} />{/if}
-    <div class="list" bind:this={list} bind:clientHeight={listHeight}>
+    <div class="list window" bind:this={list} bind:clientHeight={listHeight} {onscroll}>
       {#if page.empty}
         <p class="empty">{page.empty}</p>
       {:else if page.total === null}
         <p class="empty">no host list yet</p>
       {:else}
+        <div bind:this={sizer}><div class="pin">
         <table class="fixed">
           {@render head(page.columns, "hosts")}
           <tbody>
@@ -244,6 +278,7 @@
             {/each}
           </tbody>
         </table>
+        </div></div>
       {/if}
     </div>
     <p class="foot">{page.footer}</p>

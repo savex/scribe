@@ -301,6 +301,13 @@ async fn page_keys_rows_and_clicks_drive_the_page() {
     let screen = s.desktop.key("Escape");
     assert!(hosts(&screen).detail.is_none());
 
+    // Scrolled: another row on top, the selection stays; no further than the last row.
+    let total = hosts(&screen).total.unwrap();
+    let screen = s.desktop.scroll_hosts(1);
+    assert_eq!((hosts(&screen).first, hosts(&screen).selected), (1, 2));
+    let screen = s.desktop.scroll_hosts(u64::MAX);
+    assert_eq!(hosts(&screen).first, total - 3);
+
     // Digits open pages (1 Keys, 2 Overview, 3 Hosts, 4 Alerts); ? the keys; unknown keys
     // change nothing.
     let screen = s.desktop.key("4");

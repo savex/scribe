@@ -61,6 +61,23 @@
       send(ipc.setRows(n));
     }
   }
+
+  // Scrolling the host list: one call at a time, then the latest place asked for meanwhile, so a
+  // fast swipe doesn't queue a call per row. Done when the list is where it was scrolled to.
+  let first: number | null = null;
+  let scrolling: Promise<void> | null = null;
+  function onfirst(n: number): Promise<void> {
+    first = n;
+    scrolling ??= (async () => {
+      while (first !== null) {
+        const to = first;
+        first = null;
+        await send(ipc.scrollHosts(to));
+      }
+      scrolling = null;
+    })();
+    return scrolling;
+  }
 </script>
 
 {#if current}
@@ -76,6 +93,7 @@
     onexport={() => send(ipc.exportData())}
     onautostart={(on) => readInfo(ipc.setAutostart(on))}
     {onrows}
+    {onfirst}
     {actions}
   />
 {:else}

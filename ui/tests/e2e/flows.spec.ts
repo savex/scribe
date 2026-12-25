@@ -173,6 +173,52 @@ test("Programs from Hosts: the arrow by the program filter goes back", async ({ 
   await expect(page.getByRole("button", { name: "Back to Programs" })).toHaveCount(0);
 });
 
+/** 500 hosts, as many on screen as fit, row `first` on top. */
+function manyHosts(rows: number, first: number): unknown {
+  const s = structuredClone(fixture("hosts")) as { page: Record<string, unknown> & { rows: Record<string, unknown>[] } };
+  const row = s.page.rows[0];
+  const all = Array.from({ length: 500 }, (_, i) => ({ ...row, name: `h${i}.example.com`, index: i, selected: i === first }));
+  s.page = { ...s.page, all, total: 500, first, selected: first, rows: all.slice(first, first + rows) };
+  return s;
+}
+
+test("Hosts scrolls with the wheel to its last row, and follows the keys", async ({ page }) => {
+  await open(page, "hosts");
+  const table = page.getByRole("region", { name: "Hosts" });
+  const list = table.locator(".list");
+  const rows = await page.evaluate(() => {
+    const made = (window as unknown as { __mock: { calls: string[] } }).__mock.calls.filter((c) => c.startsWith("set_rows:"));
+    return Number(made.at(-1)!.split(":")[1]);
+  });
+  await push(page, "many", manyHosts(rows, 0));
+  const names = table.locator("tbody td.name");
+  await expect(names.first()).toHaveText("h0.example.com");
+  const head = (await table.locator("thead").boundingBox())!;
+
+  await list.hover();
+  await page.mouse.wheel(0, 1500);
+  await expect(names.first()).toHaveText("h50.example.com");
+  expect((await calls(page)).at(-1)).toBe("scroll_hosts:50");
+  // The header and the rows stay in place, and new data leaves the list where it is.
+  expect((await table.locator("thead").boundingBox())!.y).toBeCloseTo(head.y, 0);
+  await push(page, "again", manyHosts(rows, 50));
+  expect(await list.evaluate((e) => e.scrollTop)).toBe(1500);
+
+  await page.mouse.wheel(0, 1_000_000);
+  await expect(names.last()).toHaveText("h499.example.com");
+  const last = (await names.last().boundingBox())!;
+  const box = (await list.boundingBox())!;
+  expect(last.y + last.height).toBeLessThanOrEqual(box.y + box.height + 1);
+
+  // The keys moved the list: the scroll bar goes with it, and nothing is sent back.
+  const before = (await calls(page)).length;
+  await push(page, "keys", manyHosts(rows, 7));
+  await expect.poll(() => list.evaluate((e) => e.scrollTop)).toBe(210);
+  await page.waitForTimeout(100);
+  await expect(names.first()).toHaveText("h7.example.com");
+  expect((await calls(page)).length).toBe(before);
+});
+
 test("a single host opened from Programs has the way back too", async ({ page }) => {
   const screen = fixture("host-drawer") as { page: { back: boolean; process: string | null } };
   expect(screen.page.process).toBeNull();

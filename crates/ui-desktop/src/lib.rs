@@ -261,6 +261,11 @@ impl Desktop {
         state.drawn_screen()
     }
 
+    /// The host list scrolled so that row `first` is on top (wheel, gestures, scroll bar).
+    pub fn scroll_hosts(&self, first: u64) -> Screen {
+        self.with_ui(|ui| ui.scroll_hosts(first))
+    }
+
     /// A click on a sortable column header: sorts by the sort switch's `value` (`last seen`,
     /// `connections`, `sent`, `name`, as the column's `sort` names it); the sorted column turns
     /// the order over (ui-spec 2.6 item 4). Anything else changes nothing.
