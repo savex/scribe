@@ -3,7 +3,7 @@
 # install and ships this script as /usr/local/share/scribe/uninstall.sh. Run with sudo.
 #
 #   scripts/install/macos.sh install [--from <dir>] [--as-root] [--no-join] [--dry-run]
-#   scripts/install/macos.sh uninstall [--purge] [--dry-run]
+#   scripts/install/macos.sh uninstall [--keep-data] [--dry-run]
 #
 # install    scribed and scribe to /usr/local/bin, the config to
 #            /Library/Application Support/scribe/scribe.toml (kept if it is there), data in its
@@ -13,9 +13,12 @@
 #            keeps opening /dev/bpf and reading the socket table for it), the LaunchDaemon, loaded
 #            and running. Run it again to upgrade. The `scribe notify` LaunchAgent goes to
 #            /Library/LaunchAgents/ (each user loads it).
-# uninstall  stops and removes the daemon, the agent and the binaries (and what the .pkg added:
-#            /usr/local/share/scribe, /Applications/Scribe.app and their receipts); keeps the config, data, logs and groups
-#            unless --purge (which removes the user `_scribe` too).
+# uninstall  removes everything scribe made: the daemon, the agent, the binaries, what the .pkg
+#            added (/usr/local/share/scribe, /Applications/Scribe.app, the receipts), the config,
+#            data, logs, the user `_scribe` and the groups, and for each person on this Mac the
+#            desktop app's and scribe tui's settings, web data, caches and start at login.
+# --keep-data  keeps the config, data, logs, user, groups and each person's settings, to install
+#            scribe again later. (--purge, once needed to remove them, is still accepted.)
 # --from     the folder with scribed and scribe: an extracted release archive (the default when
 #            this script sits in one), else this repository's release build
 #            (target/<this Mac's arch>-apple-darwin/release, target/universal-apple-darwin/release,
@@ -36,13 +39,16 @@ LOGS=/var/log/scribe
 STDERR_LOGS=/Library/Logs/scribe
 LABEL=io.github.savex.scribed
 DAEMON=/Library/LaunchDaemons/$LABEL.plist
-AGENT=/Library/LaunchAgents/io.github.savex.scribe-notify.plist
+AGENT_LABEL=io.github.savex.scribe-notify
+AGENT=/Library/LaunchAgents/$AGENT_LABEL.plist
 SHARE=/usr/local/share/scribe
 RIGHT=io.github.savex.scribe.control
 PKG_ID=io.github.savex.scribe
 DESKTOP_PKG_ID=io.github.savex.scribe.desktop
 DESKTOP_APP=/Applications/Scribe.app
 ACCOUNT=_scribe
+# What the .pkg's preinstall notes for its postinstall (left only when an install broke off).
+PKG_NOTES=/private/var/tmp/io.github.savex.scribe.dirs
 DATA="$SUPPORT/data"
 
 DRY=""
@@ -52,7 +58,7 @@ run() {
   if [[ -n $DRY ]]; then printf '    %s\n' "$*"; else "$@"; fi
 }
 
-usage() { sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 find_bins() {
   local from=$1 arch dir
@@ -265,44 +271,129 @@ install_scribed() {
   echo "    notifications: launchctl bootstrap gui/\$(id -u) $AGENT   (as each desktop user)"
 }
 
+# Lists what the desktop app, `scribe tui` and the web view left in a person's home, caches and
+# temporary folder. Runs as that person, with their HOME. Exact names only: `*scribe*` would also
+# match Apple's own `…Subscriber` files. (The names with scribe-desktop are from an app run outside
+# its bundle.)
+USER_FILES='
+shopt -s nullglob
+id=io.github.savex.scribe.desktop
+cache=$(getconf DARWIN_USER_CACHE_DIR 2>/dev/null) tmp=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)
+lib=$HOME/Library
+set -- "$HOME/.config/scribe" "$lib/Application Support/$id" "$lib/Preferences/$id.plist" \
+  "$lib/Preferences/scribe-desktop.plist" "$lib/Saved Application State/$id.savedState" "$lib/Logs/$id"
+for name in "$id" scribe-desktop; do
+  set -- "$@" "$lib/WebKit/$name" "$lib/Caches/$name" "$lib/HTTPStorages/$name" \
+    "$lib/HTTPStorages/$name.binarycookies" "$lib/Cookies/$name.binarycookies"
+done
+for dir in "$cache" "$tmp"; do
+  [[ $dir == /*/* ]] || continue
+  dir=${dir%/}
+  set -- "$@" "$dir/$id" "$dir/scribe-desktop" "$dir"/com.apple.WebKit.*+"$id" \
+    "$dir"/com.apple.WebKit.*+scribe_desktop-* "$dir"/scribe-config-*.toml
+done
+for f; do [[ ! -e $f && ! -L $f ]] || printf "%s\n" "$f"; done
+'
+
+# Everyone with a login on this Mac: "<name> <uid> <home>".
+people() {
+  local name uid home
+  dscl . -list /Users UniqueID | while read -r name uid; do
+    [[ $uid -ge 500 ]] || continue
+    home=$(dscl . -read "/Users/$name" NFSHomeDirectory 2>/dev/null | sed -n 's/^NFSHomeDirectory: //p')
+    [[ $home == /*/* && $home != /var/* && -d $home ]] || continue
+    printf '%s %s %s\n' "$name" "$uid" "$home"
+  done
+}
+
+# Stops what runs in each person's session (the app, the notify agent) and removes start at login:
+# all of it would fail without the programs. Without --keep-data their files go too, removed as
+# that person, so a link in a home folder can't lead root elsewhere.
+clean_people() {
+  local keep=$1 name uid home login file
+  while read -r name uid home <&3; do
+    if launchctl print "gui/$uid/$AGENT_LABEL" >/dev/null 2>&1; then
+      run launchctl bootout "gui/$uid/$AGENT_LABEL" || true
+    fi
+    login=$home/Library/LaunchAgents/scribe.plist
+    if sudo -u "$name" grep -q scribe-desktop "$login" 2>/dev/null; then
+      if launchctl print "gui/$uid/scribe" >/dev/null 2>&1; then
+        run launchctl bootout "gui/$uid/scribe" || true
+      fi
+      run sudo -u "$name" rm -f "$login"
+    fi
+    if pgrep -U "$uid" -x scribe-desktop >/dev/null; then
+      run pkill -U "$uid" -x scribe-desktop || true
+      [[ -n $DRY ]] || sleep 1
+    fi
+    [[ -z $keep ]] || continue
+    while IFS= read -r file; do
+      run sudo -u "$name" rm -rf "$file" </dev/null || echo "    could not remove $file"
+    done < <(cd / && sudo -u "$name" env HOME="$home" /bin/bash -c "$USER_FILES" </dev/null)
+  done 3< <(people)
+}
+
+# Folders and files the config puts elsewhere are the admin's choice: named, not deleted.
+elsewhere() {
+  local path
+  [[ -r $SUPPORT/scribe.toml ]] || return 0
+  sed -nE 's/^[[:space:]]*(data_dir|file|path|dir)[[:space:]]*=[[:space:]]*"(\/[^"]*)".*/\2/p' "$SUPPORT/scribe.toml" |
+    while IFS= read -r path; do
+      case $path in
+        "$SUPPORT" | "$SUPPORT"/* | "$LOGS"/* | "$STDERR_LOGS"/*) ;;
+        *) [[ ! -e $path ]] || echo "    left: $path (set in scribe.toml; delete it yourself if nothing else uses it)" ;;
+      esac
+    done
+}
+
 uninstall_scribed() {
-  local purge=""
+  local keep=""
   while [[ $# -gt 0 ]]; do
     case $1 in
-      --purge) purge=1; shift ;;
+      --keep-data) keep=1; shift ;;
+      --purge) keep=""; shift ;;
       --dry-run) DRY=1; shift ;;
       *) usage 2 ;;
     esac
   done
   need_root uninstall
-  say "stopping and removing the daemon"
-  if [[ -n $DRY ]] || loaded; then
+  say "stopping scribed, the desktop app and the notify agent"
+  if loaded; then
     run launchctl bootout "system/$LABEL"
     unloaded
   fi
+  clean_people "$keep"
+  say "removing the programs"
   run rm -f "$DAEMON" "$AGENT" "$BIN/scribed" "$BIN/scribe"
   if [[ -n $DRY ]] || security authorizationdb read "$RIGHT" >/dev/null 2>&1; then
     run security authorizationdb remove "$RIGHT"
   fi
-  # Installed from the .pkg: its shared files and the receipt, so Installer sees no scribe left.
-  if [[ -n $DRY || -d $SHARE ]]; then run rm -rf "$SHARE"; fi
-  if [[ -n $DRY ]] || pkgutil --pkg-info "$PKG_ID" >/dev/null 2>&1; then run pkgutil --forget "$PKG_ID"; fi
   # The desktop app, the .pkg's optional choice (phase 16 step 8): only the one it installed.
   if [[ -n $DRY ]] || pkgutil --pkg-info "$DESKTOP_PKG_ID" >/dev/null 2>&1; then
     run rm -rf "$DESKTOP_APP"
     run pkgutil --forget "$DESKTOP_PKG_ID"
-    echo "    users who turned on start at login: rm ~/Library/LaunchAgents/scribe.plist"
   fi
-  if [[ -n $purge ]]; then
+  if [[ -z $keep ]]; then
     say "removing config, data, logs, the user and the groups"
-    run rm -rf "$SUPPORT" "$LOGS" "$STDERR_LOGS" /var/run/scribe
-    if [[ -n $DRY ]] || id -u "$ACCOUNT" >/dev/null 2>&1; then run dscl . -delete "/Users/$ACCOUNT"; fi
+    elsewhere
+    run rm -rf "$SUPPORT" "$LOGS" "$STDERR_LOGS" /var/run/scribe "$PKG_NOTES"
+    if [[ -n $DRY ]] || id -u "$ACCOUNT" >/dev/null 2>&1; then
+      # The caches and temporary folder macOS made for that user.
+      local dir
+      while IFS= read -r dir; do
+        run rm -rf "$dir"
+      done < <(find /private/var/folders -mindepth 2 -maxdepth 2 -type d -user "$ACCOUNT" 2>/dev/null)
+      run dscl . -delete "/Users/$ACCOUNT"
+    fi
     if [[ -n $DRY ]] || dseditgroup -o read scribe-admin >/dev/null 2>&1; then run dseditgroup -o delete scribe-admin; fi
     if [[ -n $DRY ]] || dseditgroup -o read scribe >/dev/null 2>&1; then run dseditgroup -o delete scribe; fi
   else
-    echo "    kept: $SUPPORT, $LOGS, $STDERR_LOGS, the user $ACCOUNT and the groups (--purge removes them)"
+    echo "    kept: $SUPPORT, $LOGS, $STDERR_LOGS, the user $ACCOUNT, the groups and each person's settings"
   fi
-  echo "    users who loaded the notify agent: launchctl bootout gui/\$(id -u)/io.github.savex.scribe-notify"
+  # Installed from the .pkg: its shared files (this script too) and the receipt, so Installer sees
+  # no scribe left. Last, so a run that stopped half way can be repeated.
+  if [[ -n $DRY || -d $SHARE ]]; then run rm -rf "$SHARE"; fi
+  if [[ -n $DRY ]] || pkgutil --pkg-info "$PKG_ID" >/dev/null 2>&1; then run pkgutil --forget "$PKG_ID"; fi
   say "scribed removed"
 }
 

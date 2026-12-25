@@ -55,7 +55,8 @@ scribe has no telemetry and doesn't check for updates.
 - **Delete everything:** stop scribed, delete `state.db`, `events.db` and `spool/` in the data folder,
   and start it again. It starts learning from scratch. `scribe audit verify` will then report the
   deleted records as missing; that is expected.
-- **Remove scribe and its data:** uninstall with `--purge` (see [Install](install.md#uninstall)).
+- **Remove scribe and its data:** uninstall with `--purge` on Linux; on macOS a plain
+  uninstall does it (see [Install](install.md#uninstall)).
 
 `scribe export` writes your hosts and known list to a file only you can read (`-o file.json`), for
 backups or to move to another computer.

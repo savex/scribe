@@ -151,15 +151,20 @@ Install the new version the same way. Your config, known hosts, history and mode
 
 ## Uninstall
 
-Uninstalling keeps your config, data and logs unless you ask to remove them.
+On Linux and Windows, uninstalling keeps your config, data and logs unless you ask to remove them. On
+macOS it removes everything scribe made, unless you ask to keep them: the service, the programs and
+*Scribe.app*, the config, history and logs, the `_scribe` user and the `scribe` groups, and for each
+person on the Mac the app's settings, caches and start at login. Data or log folders you put elsewhere
+in `scribe.toml` are named, not deleted; files you exported stay where you saved them. Dragging
+*Scribe.app* to the Bin removes only the app.
 
 | How you installed | Keep data | Remove everything |
 |---|---|---|
 | `.deb` | `sudo apt remove scribe` | `sudo apt purge scribe` |
 | `.rpm` | `sudo dnf remove scribe` | then delete `/etc/scribe`, `/var/lib/scribe`, `/var/log/scribe` |
 | Linux script | `sudo scripts/install/linux.sh uninstall` | add `--purge` |
-| macOS `.pkg` | `sudo /usr/local/share/scribe/uninstall.sh uninstall` | add `--purge` |
-| macOS script | `sudo scripts/install/macos.sh uninstall` | add `--purge` |
+| macOS `.pkg` | `sudo /usr/local/share/scribe/uninstall.sh uninstall --keep-data` | `sudo /usr/local/share/scribe/uninstall.sh uninstall` |
+| macOS script | `sudo scripts/install/macos.sh uninstall --keep-data` | `sudo scripts/install/macos.sh uninstall` |
 | MSI | Settings > Apps > scribe > Uninstall | then delete `C:\Program Files\scribe` |
 | Desktop app | `scribe-desktop` package: `sudo apt remove scribe-desktop` / `sudo dnf remove scribe-desktop`; macOS and Windows: removed with scribe | see [Desktop app](desktop.md#remove) |
 | Windows script | `scripts\install\windows.ps1 uninstall` | add `-Purge` |

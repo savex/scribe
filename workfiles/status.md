@@ -185,7 +185,8 @@ the log and the audit records (`scribe audit verify`: chain intact).
    `elevated=` in the log.
 10. `cargo nextest run -p scribe-daemon --test functional --run-ignored only -E 'test(made_up)'`:
     passes without any dialog (securityd refuses a made-up external form; about 5 s).
-11. `sudo /usr/local/share/scribe/uninstall.sh uninstall`: the right is gone
+11. `sudo /usr/local/share/scribe/uninstall.sh uninstall` (removes everything, history too;
+    `--keep-data` keeps it): the right is gone
     (`security authorizationdb read io.github.savex.scribe.control` fails).
 
 ## Product modules

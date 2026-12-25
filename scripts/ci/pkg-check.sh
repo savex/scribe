@@ -2,7 +2,8 @@
 # macOS runner (sudo): the .pkg from scripts/build/macos-pkg.sh. Installer installs it and
 # scribed runs from the LaunchDaemon with universal binaries; a member of the scribe group reads its
 # status; installing it again upgrades in place and keeps the config;
-# /usr/local/share/scribe/uninstall.sh uninstall --purge leaves nothing behind, not even the receipt.
+# /usr/local/share/scribe/uninstall.sh uninstall --keep-data keeps the config and people's settings;
+# without it nothing is left behind, not even the receipt or a person's own scribe files.
 # With --signed, the programs and the package must carry Developer ID signatures and, with
 # --notarized, the package a stapled notarization ticket that Gatekeeper accepts.
 # With --desktop (phase 16 step 8), the package must offer the desktop app as a choice the user can
@@ -21,7 +22,7 @@ while [[ $# -gt 1 ]]; do
     *) break ;;
   esac
 done
-[[ $# == 1 ]] || { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[[ $# == 1 ]] || { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 pkg=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 me=$(id -un)
 config="/Library/Application Support/scribe/scribe.toml"
@@ -41,7 +42,7 @@ cleanup() {
     grep -iE 'scribe|installer\[' /var/log/install.log 2>/dev/null | tail -40 || true
   fi
   if [[ -x /usr/local/share/scribe/uninstall.sh ]]; then
-    sudo /usr/local/share/scribe/uninstall.sh uninstall --purge >/dev/null 2>&1 || true
+    sudo /usr/local/share/scribe/uninstall.sh uninstall >/dev/null 2>&1 || true
   fi
   exit "$status"
 }
@@ -122,11 +123,39 @@ sudo installer -pkg "$pkg" -target / | tail -2
 sudo grep -q 'kept across upgrades' "$config" || fail "the upgrade replaced $config"
 sudo -u "$me" /usr/local/bin/scribe status >/dev/null || fail "scribed did not come back after the upgrade"
 
-sudo /usr/local/share/scribe/uninstall.sh uninstall --purge
+# What the app and scribe tui leave in a home folder, and a file of someone else's that only looks alike.
+id=io.github.savex.scribe.desktop
+tmp=$(getconf DARWIN_USER_TEMP_DIR)
+mine=("$HOME/.config/scribe/tui.toml" "$HOME/Library/Application Support/$id/view.json"
+  "$HOME/Library/WebKit/$id/x" "$HOME/Library/Caches/$id/x" "$HOME/Library/Preferences/$id.plist"
+  "${tmp%/}/com.apple.WebKit.GPU+$id/x")
+other="${tmp%/}/com.example.Subscriber"
+login="$HOME/Library/LaunchAgents/scribe.plist"
+for f in "${mine[@]}" "$login"; do mkdir -p "$(dirname "$f")"; echo scribe-desktop >"$f"; done
+echo keep >"$other"
+
+# --keep-data: the programs and start at login go, the config, data and settings stay.
+sudo /usr/local/share/scribe/uninstall.sh uninstall --keep-data
+[[ ! -e /usr/local/bin/scribed && ! -e $login ]] || fail "programs or start at login left after uninstall --keep-data"
+sudo grep -q 'kept across upgrades' "$config" || fail "uninstall --keep-data removed $config"
+for f in "${mine[@]}"; do [[ -e $f ]] || fail "uninstall --keep-data removed $f"; done
+sudo installer -pkg "$pkg" -target / | tail -2
+sudo grep -q 'kept across upgrades' "$config" || fail "installing again replaced the kept $config"
+
+caches=$(sudo find /private/var/folders -mindepth 2 -maxdepth 2 -user _scribe 2>/dev/null || true)
+sudo /usr/local/share/scribe/uninstall.sh uninstall
+for f in "${mine[@]}"; do [[ ! -e $f ]] || fail "$f left after uninstall"; done
+[[ ! -d $HOME/.config/scribe && ! -d $HOME/Library/WebKit/$id ]] || fail "folders left in $HOME"
+[[ -e $other ]] || fail "uninstall removed $other, which is not scribe's"
+rm -f "$other"
+while IFS= read -r f; do
+  sudo test ! -e "$f" || fail "$f (_scribe's) left after uninstall"
+done < <(grep . <<<"$caches" || true)
 for f in /usr/local/bin/scribed /usr/local/bin/scribe /usr/local/share/scribe \
   /Library/LaunchDaemons/io.github.savex.scribed.plist \
-  /Library/LaunchAgents/io.github.savex.scribe-notify.plist "/Library/Application Support/scribe"; do
-  sudo test ! -e "$f" || fail "$f left after uninstall --purge"
+  /Library/LaunchAgents/io.github.savex.scribe-notify.plist "/Library/Application Support/scribe" \
+  /var/log/scribe /Library/Logs/scribe /var/run/scribe; do
+  sudo test ! -e "$f" || fail "$f left after uninstall"
 done
 ! pkgutil --pkg-info io.github.savex.scribe >/dev/null 2>&1 || fail "the receipt is left"
 if [[ -n $desktop ]]; then
@@ -145,7 +174,7 @@ XML
   sudo installer -pkg "$pkg" -target / -applyChoiceChangesXML "${TMPDIR:-/tmp}/no-desktop.plist" | tail -2
   [[ -x /usr/local/bin/scribed ]] || fail "scribed not installed with the desktop choice unselected"
   [[ ! -e $app ]] || fail "$app installed although its choice was unselected"
-  sudo /usr/local/share/scribe/uninstall.sh uninstall --purge >/dev/null
+  sudo /usr/local/share/scribe/uninstall.sh uninstall >/dev/null
 fi
 ! security authorizationdb read io.github.savex.scribe.control >/dev/null 2>&1 || fail "the authorization right is left"
 ! dseditgroup -o read scribe >/dev/null 2>&1 || fail "group scribe left"

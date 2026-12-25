@@ -140,6 +140,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- macOS: uninstalling removes everything scribe made, without `--purge`: the config, history, logs, user
+  and groups, and now also each person's app settings, web data, caches, start at login and
+  `~/.config/scribe`; the running app and the notify agent are stopped. `--keep-data` keeps the
+  config, data, logs and settings.
 - Docs: the desktop app's open macOS hand checks are done (tray right-click menu, start at login, program
   trees and domain groups); a real login, Linux and Windows are still to check.
 - Docs: the macOS password prompt checklist was run on an installed `.pkg`; steps 1–10 pass and the open

@@ -75,7 +75,7 @@ and adds the person at the console to `scribe`; the default config and `uninstal
 
 ```sh
 sudo installer -pkg scribe-<version>-universal-apple-darwin.pkg -target /   # or double-click it
-sudo /usr/local/share/scribe/uninstall.sh uninstall    # keeps config, data and logs; --purge removes them
+sudo /usr/local/share/scribe/uninstall.sh uninstall    # removes everything; --keep-data keeps config, data, logs and settings
 ```
 
 The desktop app is an optional choice in the same `.pkg` (phase 16 step 8; component

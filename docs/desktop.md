@@ -134,9 +134,10 @@ such as a browser or `open scribe://alert/42` (macOS) / `start scribe://alert/42
 |---|---|
 | `.deb` | `sudo apt remove scribe-desktop` |
 | `.rpm` | `sudo dnf remove scribe-desktop` |
-| macOS `.pkg` | `sudo /usr/local/share/scribe/uninstall.sh uninstall` removes it with scribe; or drag *Scribe.app* to the Bin |
+| macOS `.pkg` | `sudo /usr/local/share/scribe/uninstall.sh uninstall` removes it with scribe, its settings and start at login; dragging *Scribe.app* to the Bin removes only the app |
 | MSI | Settings > Apps > *scribe* > *Modify*: *Change* removes only the app (untick it in the feature list) and keeps scribed; *Remove* (or *Uninstall* in Apps) takes away scribe, the service and the app. From the command line: `msiexec /i scribe-<version>-x86_64-pc-windows-msvc.msi REMOVE=Desktop` with the MSI you installed |
 
-The app keeps its view settings in `view.json` in your user config folder. If you turned on start
+The app keeps its view settings in `view.json` in your user config folder (on macOS the uninstaller
+removes it). If you turned on start
 at login, turn it off in Settings first, or delete `~/.config/autostart/scribe.desktop` (Linux),
 `~/Library/LaunchAgents/scribe.plist` (macOS) or the *scribe* entry under Startup apps (Windows).
