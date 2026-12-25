@@ -28,5 +28,5 @@ pub use os::{os_table, parse_proc_net, ProcNetEntry};
 pub use scribe_core::AttributionStats;
 pub use table::{
     normalise, Owner, Resolver, ScanStats, SocketEntry, SocketTable, Transport, MAX_REFRESH,
-    MIN_REFRESH, SCAN_BUDGET, SLOW_FACTOR,
+    MIN_REFRESH, PATH_TTL, SCAN_BUDGET, SLOW_FACTOR,
 };

@@ -18,7 +18,7 @@ each database, the API, the CLI, and so on.
 |---|---|---|
 | Linux | **eBPF** (`libbpf-rs`) | A tiny, safety-checked program that runs inside the Linux kernel and reports each new connection with its program. Needs Linux 5.8 or newer. |
 | Windows | **ETW** (`windows-sys`) | Event Tracing for Windows, the system's built-in event stream, which reports network activity per program. |
-| macOS, and fallback | **libpcap** | Classic packet capture. The program behind a connection comes from the system's socket table (`libproc` on macOS). |
+| macOS, and fallback | **libpcap** | Classic packet capture. On macOS each packet comes with its program (the kernel's `pktap` interface, opened by scribed's root helper); otherwise the program comes from the system's socket table (`libproc` on macOS). |
 
 ## Reading the traffic
 

@@ -1370,7 +1370,8 @@ fn privileged_helper(settings: &Settings) -> anyhow::Result<Helper> {
 
 fn platform_sensor(settings: &Settings, helper: Helper, devices: Vec<String>) -> Box<dyn Sensor> {
     #[allow(unused_mut)]
-    let mut pcap = scribe_sensor_pcap::PcapSensor::with_interfaces(devices.clone());
+    let mut pcap = scribe_sensor_pcap::PcapSensor::with_interfaces(devices.clone())
+        .with_programs(settings.config.sensor.process_lookup);
     #[cfg(unix)]
     if let Some(h) = &helper {
         pcap = pcap.with_opener(h.opener());

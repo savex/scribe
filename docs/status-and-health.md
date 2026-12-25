@@ -31,7 +31,7 @@ modules    url 1: running, ok
 | first line | The version, the API version (the CLI and scribed must agree), the state (`running`, `hibernating`) and how long it has run. |
 | `!` lines | Warnings: something needs your attention. Each one is explained [below](#warnings). No `!` lines means all is well. |
 | `mode` | The mode (`learn`, `caution` or `alert`) and the profile, the list of known hosts in use. In learn mode scribed only records; it raises no alerts. |
-| `sensor` | Which sensor captures connections and whether it knows the program behind each one. `linux-ebpf` and `windows-etw` are the native sensors; `pcap` is packet capture; `+sockets` means the program is looked up in the system's socket table. |
+| `sensor` | Which sensor captures connections and whether it knows the program behind each one. `linux-ebpf` and `windows-etw` are the native sensors; `pcap` is packet capture; `+sockets` means the program comes with each packet (macOS) or is looked up in the system's socket table. |
 | `process` | How many new connections got their program. The socket-table numbers show how often scribed read the table and how long a read took; "over budget" reads were slow, so the next one waited a little. |
 | `config` | The config file in use and when it was read. |
 | `counters` | Since start: connections (`flows`), events per second, alerts, hosts never seen before, and records lost. `drops` should stay 0. |
@@ -76,9 +76,11 @@ runs without the rights it needs, but it isn't the only one.
 | Cause | Where you see it | Can it be fixed? |
 |---|---|---|
 | scribed can't read other processes | Linux or Windows with a changed service account; a scribed you started yourself without `sudo` | Yes: run scribed as the installers set it up. |
-| Programs that use Apple's newer networking (Network framework) have connections the socket table doesn't list | macOS: Apple's own services (`*.apple.com`, `*.icloud.com`), and other apps such as Creative Cloud | Not with the current macOS sensor. A Network Extension sensor (planned as an option) would see them. |
+| Packets come without their program, and programs that use Apple's newer networking (Network framework) aren't in the socket table | macOS, when scribed captures without its root helper (`[daemon] user` empty) or on a device that isn't Ethernet or Wi-Fi: Apple's own services (`*.apple.com`, `*.icloud.com`), and other apps such as Creative Cloud | Yes: run scribed as the installer sets it up. Its log then says "macOS names the program of each packet". |
 | iCloud Private Relay and VPNs carry other apps' traffic | macOS: `apple-relay.cloudflare.com`; any system: VPN servers | Partly: the program shown is the relay or VPN, not the app behind it. |
 | Virtual machines and containers | Traffic that passes through your computer from a VM; no program on your computer owns it | No: the program runs inside the VM. Run scribe inside the VM to see it. |
-| Very short connections | A connection opened and closed between two socket-table reads (packet capture only) | Mostly no; the native sensors (Linux eBPF, Windows ETW) don't have this gap. |
+| Very short connections | A connection opened and closed between two socket-table reads (packet capture that uses the socket table: Linux and Windows fallback, macOS as above). DNS lookups are the most common: their socket closes within milliseconds. | Mostly no; the native sensors (Linux eBPF, Windows ETW) and the macOS root helper don't have this gap. |
 
-On a Mac with many such programs, about half of the connections getting a program is normal for now.
+On a Mac, the program shown is the app behind a connection where macOS knows it: a name that
+mDNSResponder looks up for an app counts for the app. A program that ended before its path could be
+read is shown by its short name (`dig` instead of `/usr/bin/dig`).

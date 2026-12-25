@@ -1,5 +1,6 @@
 //! Fallback sensor on every OS: libpcap (Linux, macOS) or Npcap (Windows), loaded at run time
-//! ([`ffi`]). It sees packets, not processes, so flows carry no pid or path.
+//! ([`ffi`]). It sees packets, not processes, so flows carry no pid or path, except on macOS
+//! through scribed's root helper, where the kernel names each packet's program ([`pktap`]).
 //!
 //! [`decode`] turns frames into TCP / UDP packets, [`flows`] turns packets into observations, and
 //! [`file`] reads pcap files so captures and fixtures replay through the same code.
@@ -9,6 +10,7 @@ pub mod decode;
 pub mod ffi;
 pub mod file;
 pub mod flows;
+pub mod pktap;
 
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -121,6 +123,7 @@ pub struct PcapSensor {
     /// Capture devices; empty = automatic ([`choose_devices`]).
     pub interfaces: Vec<String>,
     payload: bool,
+    programs: bool,
     clock: Arc<dyn Clock>,
     #[cfg(unix)]
     opener: Option<Opener>,
@@ -138,6 +141,7 @@ impl PcapSensor {
         Self {
             interfaces,
             payload: true,
+            programs: false,
             clock: Arc::new(SystemClock),
             #[cfg(unix)]
             opener: None,
@@ -150,6 +154,13 @@ impl PcapSensor {
     #[cfg(unix)]
     pub fn with_opener(mut self, opener: Opener) -> Self {
         self.opener = Some(opener);
+        self
+    }
+
+    /// Report the program of each flow where the capture names it (pid, and the kernel's short
+    /// process name as the path; `scribe_process::Attributed` turns it into the full path).
+    pub fn with_programs(mut self, programs: bool) -> Self {
+        self.programs = programs;
         self
     }
 }
@@ -276,8 +287,13 @@ impl Sensor for PcapSensor {
         let stop = Arc::new(AtomicBool::new(false));
         let mut threads = Vec::new();
         for (handle, device, linktype) in captures {
+            let programs = self.programs && linktype == pktap::DLT_PKTAP;
+            if programs {
+                tracing::info!("{device}: macOS names the program of each packet");
+            }
             let opts = TrackerOptions {
                 payload: self.payload,
+                programs,
                 local: local.clone(),
                 ..TrackerOptions::default()
             };

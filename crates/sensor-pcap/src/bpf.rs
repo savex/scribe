@@ -44,6 +44,9 @@ pub struct HandOver {
     pub linktype: i32,
     /// The device's buffer size: each read must offer at least this much.
     pub buffer_len: usize,
+    /// The interface the descriptor reads from when it was made for it; must outlive the capture,
+    /// so the process that opened it keeps it.
+    pub tap: Option<crate::pktap::Tap>,
 }
 
 #[cfg(unix)]
@@ -65,13 +68,56 @@ impl std::fmt::Debug for HandOver {
 /// would open it read-write, and a writable BPF descriptor can send packets. macOS has no
 /// `BIOCLOCK`, so the unprivileged side could still replace the filter, which shows it no more
 /// than the traffic it already sees.
+///
+/// On an Ethernet-like device (Wi-Fi included) the packets come through a `pktap` interface,
+/// which names each one's program ([`crate::pktap`]); if that fails, or on another kind of
+/// device, from the device itself.
 #[cfg(target_os = "macos")]
 pub fn open_for_handover(interface: Option<&str>) -> Result<HandOver, scribe_core::SensorError> {
+    let io = |m: String| scribe_core::SensorError::Io(std::io::Error::other(m));
+    let lib = crate::ffi::Lib::load().map_err(io)?;
+    let devices = lib.devices().map_err(io)?;
+    let (device, local) = crate::choose_device(&devices, interface).map_err(io)?;
+    let (mut fd, mut linktype, mut buffer_len) = open_device(&lib, &device, None)?;
+    let mut tap = None;
+    if linktype == crate::decode::LINKTYPE_ETHERNET {
+        let tapped = crate::pktap::Tap::create(&device)
+            .map_err(scribe_core::SensorError::Io)
+            .and_then(|t| Ok((open_device(&lib, t.name(), Some(linktype))?, t)));
+        match tapped {
+            Ok((opened, t)) => {
+                (fd, linktype, buffer_len) = opened;
+                tap = Some(t);
+            }
+            Err(e) => eprintln!(
+                "scribed: {device}: packets come without their programs, the socket table is \
+                 used instead: {e}"
+            ),
+        }
+    }
+    Ok(HandOver {
+        fd,
+        device,
+        local,
+        linktype,
+        buffer_len,
+        tap,
+    })
+}
+
+/// A read-only BPF device attached to `device`, its link type and buffer size. `tapping` is the
+/// link type of the frames behind the header when `device` is a `pktap` interface.
+#[cfg(target_os = "macos")]
+fn open_device(
+    lib: &crate::ffi::Lib,
+    device: &str,
+    tapping: Option<i32>,
+) -> Result<(std::os::fd::OwnedFd, i32, usize), scribe_core::SensorError> {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
     use scribe_core::SensorError;
 
-    use crate::ffi::Lib;
+    use crate::pktap;
 
     const BIOCSBLEN: libc::c_ulong = 0xc004_4266;
     const BIOCGBLEN: libc::c_ulong = 0x4004_4266;
@@ -79,14 +125,13 @@ pub fn open_for_handover(interface: Option<&str>) -> Result<HandOver, scribe_cor
     const BIOCIMMEDIATE: libc::c_ulong = 0x8004_4270;
     const BIOCGDLT: libc::c_ulong = 0x4004_426a;
     const BIOCSSEESENT: libc::c_ulong = 0x8004_4277;
+    /// Without it a `pktap` interface gives bare frames.
+    const BIOCSWANTPKTAP: libc::c_ulong = 0xc004_427f;
     const FIONBIO: libc::c_ulong = 0x8004_667e;
     /// What `PcapSensor` asks libpcap for; the kernel's limit (`debug.bpf_maxbufsize`) may be lower.
     const WANTED_BUFFER: libc::c_uint = 8 << 20;
 
     let io = |m: String| SensorError::Io(std::io::Error::other(m));
-    let lib = Lib::load().map_err(io)?;
-    let devices = lib.devices().map_err(io)?;
-    let (device, local) = crate::choose_device(&devices, interface).map_err(io)?;
     let os = |what: &str| {
         let e = std::io::Error::last_os_error();
         let m = format!("{device}: {what}: {e}");
@@ -135,6 +180,10 @@ pub fn open_for_handover(interface: Option<&str>) -> Result<HandOver, scribe_cor
             }
             size /= 2;
         }
+        let mut on: libc::c_uint = 1;
+        if tapping.is_some() && libc::ioctl(raw, BIOCSWANTPKTAP, &mut on) != 0 {
+            return Err(os("asking for programs"));
+        }
         if libc::ioctl(raw, BIOCSETIF, ifr.as_mut_ptr()) != 0 {
             return Err(os("cannot attach to the interface"));
         }
@@ -151,7 +200,14 @@ pub fn open_for_handover(interface: Option<&str>) -> Result<HandOver, scribe_cor
             return Err(os("link type"));
         }
         let linktype = dlt as i32;
-        lib.set_filter_on(raw, linktype, "tcp or udp")
+        let (filter_for, shift) = match tapping {
+            Some(_) if linktype != pktap::DLT_PKTAP => {
+                return Err(io(format!("{device}: link type {linktype}, not pktap's")));
+            }
+            Some(inner) => (inner, pktap::HEADER_LEN as u32),
+            None => (linktype, 0),
+        };
+        lib.set_filter_on(raw, filter_for, "tcp or udp", shift)
             .map_err(|e| io(format!("{device}: filter: {e}")))?;
         let mut on: libc::c_int = 1;
         if libc::ioctl(raw, FIONBIO, &mut on) != 0 {
@@ -161,13 +217,7 @@ pub fn open_for_handover(interface: Option<&str>) -> Result<HandOver, scribe_cor
         if libc::ioctl(raw, BIOCGBLEN, &mut blen) != 0 {
             return Err(os("buffer size"));
         }
-        Ok(HandOver {
-            fd,
-            device,
-            local,
-            linktype,
-            buffer_len: (blen as usize).max(4096),
-        })
+        Ok((fd, linktype, (blen as usize).max(4096)))
     }
 }
 

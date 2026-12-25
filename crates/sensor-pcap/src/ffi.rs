@@ -245,7 +245,13 @@ impl Lib {
     /// Compile `expr` for `linktype` (on a dead handle: nothing is opened) and set it on the BPF
     /// descriptor `fd` (macOS privilege split: the helper opens the device itself, read-only).
     #[cfg(target_os = "macos")]
-    pub fn set_filter_on(&self, fd: c_int, linktype: i32, expr: &str) -> Result<(), String> {
+    pub fn set_filter_on(
+        &self,
+        fd: c_int,
+        linktype: i32,
+        expr: &str,
+        shift: u32,
+    ) -> Result<(), String> {
         /// `_IOW('B', 103, struct bpf_program)` on 64-bit macOS.
         const BIOCSETF: std::ffi::c_ulong = 0x8010_4267;
         let open_dead = self
@@ -267,6 +273,13 @@ impl Lib {
             let result = if (self.0.compile)(p, &mut prog, expr.as_ptr(), 1, 0xffff_ffff) != 0 {
                 Err(cstr((self.0.geterr)(p)))
             } else {
+                if shift > 0 && !prog.bf_insns.is_null() {
+                    // libpcap's own array of `bf_len` instructions, freed below.
+                    crate::pktap::shift_filter(
+                        std::slice::from_raw_parts_mut(prog.bf_insns.cast(), prog.bf_len as usize),
+                        shift,
+                    );
+                }
                 let rc = libc::ioctl(fd, BIOCSETF, &mut prog);
                 (self.0.freecode)(&mut prog);
                 if rc == 0 {

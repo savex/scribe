@@ -54,6 +54,7 @@ impl Privileged for Fake {
             local: vec!["192.0.2.10".parse().unwrap()],
             linktype: ETHERNET,
             buffer_len: 4096,
+            tap: None,
         })
     }
 

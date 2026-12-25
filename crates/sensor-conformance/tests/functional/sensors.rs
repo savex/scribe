@@ -62,6 +62,60 @@ fn pcap_sensor_conforms_through_a_handed_over_device() {
     }
 }
 
+/// macOS names each packet's program through a `pktap` interface: a connection from here comes
+/// with this process, and the interface goes with the capture. Uses the automatic device, since
+/// loopback is read directly; the peer is a documentation address nobody answers on.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs root (a pktap interface) and a network"]
+fn packets_come_with_their_program() {
+    use std::sync::{mpsc, Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    use scribe_core::{FlowKind, Sensor};
+    use scribe_sensor_pcap::{bpf, pktap::Tap, PcapSensor};
+
+    let kept: Arc<Mutex<Option<Tap>>> = Arc::default();
+    let keep = kept.clone();
+    let opener: scribe_sensor_pcap::Opener = Arc::new(move |interface| {
+        let mut h = bpf::open_for_handover(interface)?;
+        *keep.lock().unwrap() = h.tap.take();
+        Ok(h)
+    });
+    let mut sensor = PcapSensor::new(None)
+        .with_opener(opener)
+        .with_programs(true);
+    let (tx, rx) = mpsc::channel();
+    sensor.start(tx.into()).unwrap();
+    let name = match kept.lock().unwrap().as_ref() {
+        Some(tap) => tap.name().to_owned(),
+        None => panic!("no pktap interface (the reason is on standard error)"),
+    };
+    let exists = |name: &str| {
+        let name = std::ffi::CString::new(name).unwrap();
+        // SAFETY: a NUL-terminated name.
+        unsafe { libc::if_nametoindex(name.as_ptr()) != 0 }
+    };
+    assert!(exists(&name));
+
+    let peer: std::net::SocketAddr = "192.0.2.1:9".parse().unwrap();
+    let _ = std::net::TcpStream::connect_timeout(&peer, Duration::from_millis(300));
+    let until = Instant::now() + Duration::from_secs(5);
+    let found = std::iter::from_fn(|| {
+        rx.recv_timeout(until.saturating_duration_since(Instant::now()))
+            .ok()
+    })
+    .map(|o| o.event)
+    .find(|e| e.kind == FlowKind::NewFlow && e.dst_ip == peer.ip());
+    let found = found.expect("the connection was captured");
+    assert_eq!(found.pid, Some(std::process::id()), "{found:?}");
+    assert!(found.process_path.is_some_and(|n| !n.is_empty()));
+
+    sensor.stop();
+    *kept.lock().unwrap() = None;
+    assert!(!exists(&name), "{name} is still there");
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "needs root, or CAP_BPF, CAP_PERFMON and CAP_NET_RAW; kernel 5.8+ (6.0+ on arm64)"]

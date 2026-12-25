@@ -50,7 +50,27 @@ impl Attributed {
 
 fn attribute(obs: &mut Observation, resolver: &Mutex<Resolver>, counters: &Counters) {
     let e = &mut obs.event;
-    if e.pid.is_some() || !matches!(e.kind, FlowKind::NewFlow | FlowKind::Payload) {
+    if !matches!(e.kind, FlowKind::NewFlow | FlowKind::Payload) {
+        return;
+    }
+    if let Some(pid) = e.pid {
+        // The sensor knows the process. One with only its short name (macOS `pktap`) gets the
+        // path; a program that has ended already keeps the name.
+        if !e
+            .process_path
+            .as_deref()
+            .is_some_and(|p| p.contains(['/', '\\']))
+        {
+            let name = e.process_path.take();
+            let path = resolver
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .path_of(pid, name.as_deref().unwrap_or_default());
+            e.process_path = path.or(name);
+            if e.kind == FlowKind::NewFlow {
+                counters.attributed.fetch_add(1, Ordering::Relaxed);
+            }
+        }
         return;
     }
     let transport = match e.proto {

@@ -153,6 +153,7 @@ fn a_capture_that_ended_is_not_listed_as_captured() {
             local: Vec::new(),
             linktype: scribe_sensor_pcap::decode::LINKTYPE_ETHERNET,
             buffer_len: 4096,
+            tap: None,
         })
     }));
     let (tx, _rx) = mpsc::channel();

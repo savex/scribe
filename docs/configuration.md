@@ -366,7 +366,7 @@ retention = "7d"
 | Option | Default | What it does |
 |---|---|---|
 | `interfaces` | `[]` (automatic) | The network adapters packet capture listens on, as `scribe interfaces` names them, such as `["en0"]` or `["eth0", "eth1"]`. Automatic takes every adapter that is up, connected and has a real (not self-assigned) address; Linux uses `any`. Used on macOS, on Windows with Npcap, and as the fallback elsewhere. Applies on reload. `scribe interfaces set` and the desktop app's *Settings > Capture* choose them too; that choice is kept in the data folder until you edit this line. The older `interface = "<one device>"` still works. |
-| `process_lookup` | `true` | With packet capture, find the program behind each connection in the system's socket table. Restart needed. |
+| `process_lookup` | `true` | With packet capture, find the program behind each connection: from macOS with each packet, else in the system's socket table. Restart needed. |
 
 On Linux (eBPF) and Windows (ETW) scribed knows the program directly and these options rarely matter.
 

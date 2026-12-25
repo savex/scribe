@@ -50,7 +50,7 @@ Each operating system has its own sensor. It reports the destination, the progra
 |---|---|---|
 | Linux | eBPF | Yes |
 | Windows | ETW | Yes |
-| macOS | Packet capture with the process from the system's socket table (a Network Extension is an option for later) | Yes (very short connections may have none) |
+| macOS | Packet capture where macOS names the program of each packet, with the system's socket table as the fallback | Yes |
 | Any of them | Packet capture (libpcap / Npcap) | No (fallback) |
 
 ### 2. Enrichment finds the host name
@@ -292,7 +292,7 @@ The [docs](docs/README.md) folder has guides in plain language:
 | Live capture with the pcap sensor (every system), with the process of each connection from the system's socket table | Done |
 | Command-line queries and the local API (Unix socket, Windows named pipe) | Done |
 | Alert outputs (notifications, log, webhook), threat-list downloads, OS key stores | Done |
-| Native sensors for Linux (eBPF) and Windows (ETW); macOS keeps packet capture with the socket table | Done |
+| Native sensors for Linux (eBPF) and Windows (ETW); macOS uses packet capture with the program of each packet | Done |
 | PostgreSQL: a central history and a shared state store | Done |
 | Installers: `.deb`, `.rpm`, MSI, macOS `.pkg`; signed releases | Done (first signed release `v0.4.0-rc.1`, 2026-12-19) |
 | Encrypted DNS detection module | Done |

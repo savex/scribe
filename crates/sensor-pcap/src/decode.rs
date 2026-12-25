@@ -3,10 +3,13 @@
 //!
 //! Link types (pcap `LINKTYPE_*` / `DLT_*`): Ethernet with 802.1Q / 802.1ad tags, BSD loopback
 //! (`NULL`, host byte order, and `LOOP`, network byte order: macOS `lo0`, Npcap loopback), raw IP,
-//! Linux cooked capture v1 and v2 (the Linux `any` device).
+//! Linux cooked capture v1 and v2 (the Linux `any` device), and macOS `pktap` ([`crate::pktap`]:
+//! any of these behind a header with the packet's program).
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::SystemTime;
+
+use crate::pktap::{self, Owner, DLT_PKTAP, LINKTYPE_PKTAP};
 
 pub const LINKTYPE_NULL: i32 = 0;
 pub const LINKTYPE_ETHERNET: i32 = 1;
@@ -34,6 +37,8 @@ pub fn supported(linktype: i32) -> bool {
             | LINKTYPE_IPV4
             | LINKTYPE_IPV6
             | LINKTYPE_LINUX_SLL2
+            | DLT_PKTAP
+            | LINKTYPE_PKTAP
     )
 }
 
@@ -56,6 +61,8 @@ pub struct Packet<'a> {
     pub dst: SocketAddr,
     pub transport: Transport,
     pub payload: &'a [u8],
+    /// The local program and whether it sent the packet, when the capture names it (`pktap`).
+    pub owner: Option<(Owner<'a>, bool)>,
 }
 
 impl Packet<'_> {
@@ -77,6 +84,15 @@ fn u16_be(b: &[u8], at: usize) -> Option<u16> {
 
 /// Decode one captured frame of the given link type.
 pub fn decode(linktype: i32, frame: &[u8], ts: SystemTime) -> Option<Packet<'_>> {
+    if matches!(linktype, DLT_PKTAP | LINKTYPE_PKTAP) {
+        let tapped = pktap::parse(frame)?;
+        if matches!(tapped.linktype, DLT_PKTAP | LINKTYPE_PKTAP) {
+            return None;
+        }
+        let mut p = decode(tapped.linktype, tapped.frame, ts)?;
+        p.owner = tapped.owner.map(|o| (o, tapped.outgoing));
+        return Some(p);
+    }
     let (ethertype, ip) = match linktype {
         LINKTYPE_ETHERNET => ethernet(frame)?,
         LINKTYPE_NULL | LINKTYPE_LOOP => {
@@ -233,5 +249,6 @@ fn transport<'a>(
         dst: SocketAddr::new(dst, dport),
         transport,
         payload,
+        owner: None,
     })
 }

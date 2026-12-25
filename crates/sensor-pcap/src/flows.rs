@@ -18,6 +18,10 @@
 //! addresses and DNS id), for queries at most [`DNS_TTL`] old; at most [`DNS_PENDING`] queries are
 //! remembered.
 //!
+//! Programs ([`TrackerOptions::programs`], macOS `pktap`): a flow belongs to the first program a
+//! packet of its client side names. A UDP flow whose first datagram names none is held until
+//! another packet does, at most [`OWNER_WAIT`]; then it is reported without.
+//!
 //! Time comes from the packets, so replays and live capture behave the same.
 
 use std::collections::{BTreeMap, HashMap};
@@ -32,6 +36,8 @@ use crate::decode::{Packet, Transport, TCP_ACK, TCP_FIN, TCP_RST, TCP_SYN};
 pub struct TrackerOptions {
     /// Report later plaintext HTTP requests on a connection (an enabled module needs payload).
     pub payload: bool,
+    /// The capture names programs: report them, and wait for them ([`OWNER_WAIT`]).
+    pub programs: bool,
     /// Report a TCP flow without client data after this long.
     pub first_data_wait: Duration,
     pub tcp_idle: Duration,
@@ -47,6 +53,7 @@ impl Default for TrackerOptions {
     fn default() -> Self {
         Self {
             payload: true,
+            programs: false,
             first_data_wait: Duration::from_secs(1),
             tcp_idle: Duration::from_secs(300),
             udp_idle: Duration::from_secs(60),
@@ -58,6 +65,10 @@ impl Default for TrackerOptions {
 
 /// How many datagrams after the first may still be QUIC Initials worth passing on.
 const QUIC_FOLLOW_UP: u32 = 4;
+
+/// How long a UDP flow waits for a packet that names its program. A DNS query usually comes without
+/// one and its answer with it.
+pub const OWNER_WAIT: Duration = Duration::from_secs(1);
 
 /// Unanswered DNS queries remembered for timing, and for how long.
 pub const DNS_PENDING: usize = 4_096;
@@ -105,6 +116,47 @@ struct Flow {
     unreported: u64,
     tcp: Option<Tcp>,
     datagrams: u32,
+    /// The program (pid, short name), once a packet named it.
+    owner: Option<(u32, String)>,
+    /// A UDP flow's observations while it waits for its program.
+    held: Option<Vec<Observation>>,
+}
+
+impl Flow {
+    /// Take the program from a packet: one this side sent, or one that arrived for it. (On a flow
+    /// between two programs of this machine the other direction names the other program.)
+    fn learn(&mut self, p: &Packet<'_>) {
+        if let Some((owner, outgoing)) = &p.owner {
+            if self.owner.is_none() && *outgoing == (p.src == self.client) {
+                self.owner = Some((owner.pid, owner.name.to_owned()));
+            }
+        }
+    }
+
+    fn name(&self, obs: &mut Observation) {
+        if let Some((pid, name)) = &self.owner {
+            obs.event.pid = Some(*pid);
+            obs.event.process_path = (!name.is_empty()).then(|| name.clone());
+        }
+    }
+
+    /// Send an observation on, or hold it while the flow waits for its program.
+    fn report(&mut self, mut obs: Observation, out: &mut Vec<Observation>) {
+        if let Some(held) = &mut self.held {
+            held.push(obs);
+            return;
+        }
+        self.name(&mut obs);
+        out.push(obs);
+    }
+
+    /// Stop waiting: what was held goes out, with the program if it is known.
+    fn release(&mut self, out: &mut Vec<Observation>) {
+        for mut obs in self.held.take().unwrap_or_default() {
+            self.name(&mut obs);
+            out.push(obs);
+        }
+    }
 }
 
 pub struct FlowTracker {
@@ -266,26 +318,29 @@ impl FlowTracker {
         if flags & TCP_SYN != 0 && flags & TCP_ACK == 0 {
             if !self.flows.contains_key(&forward) && self.is_local(p.src.ip()) {
                 self.make_room(out);
-                self.flows.insert(
-                    forward,
-                    Flow {
-                        client: p.src,
-                        server: p.dst,
-                        first: p.ts,
-                        last: p.ts,
-                        unreported: 0,
-                        datagrams: 0,
-                        tcp: Some(Tcp {
-                            base: seq.wrapping_add(1),
-                            head: Vec::new(),
-                            pending: BTreeMap::new(),
-                            reported: false,
-                            http: false,
-                            request: Vec::new(),
-                            handshake: None,
-                        }),
-                    },
-                );
+                let mut flow = Flow {
+                    client: p.src,
+                    server: p.dst,
+                    first: p.ts,
+                    last: p.ts,
+                    unreported: 0,
+                    datagrams: 0,
+                    tcp: Some(Tcp {
+                        base: seq.wrapping_add(1),
+                        head: Vec::new(),
+                        pending: BTreeMap::new(),
+                        reported: false,
+                        http: false,
+                        request: Vec::new(),
+                        handshake: None,
+                    }),
+                    owner: None,
+                    held: None,
+                };
+                if self.opts.programs {
+                    flow.learn(p);
+                }
+                self.flows.insert(forward, flow);
             }
             return;
         }
@@ -298,8 +353,12 @@ impl FlowTracker {
         };
         let from_client = key == forward;
         let payload = self.opts.payload;
+        let programs = self.opts.programs;
         if let Some(flow) = self.flows.get_mut(&key) {
             flow.last = p.ts;
+            if programs {
+                flow.learn(p);
+            }
             if !from_client && flags & (TCP_SYN | TCP_ACK) == TCP_SYN | TCP_ACK {
                 if let Some(tcp) = flow.tcp.as_mut().filter(|t| t.handshake.is_none()) {
                     tcp.handshake = Some(p.ts.duration_since(flow.first).unwrap_or_default());
@@ -323,7 +382,7 @@ impl FlowTracker {
                                 event(p.ts, Kind::Tcp, flow.client, flow.server, FlowKind::Payload);
                             e.bytes_out = std::mem::take(&mut flow.unreported);
                             let head = std::mem::take(&mut tcp.request);
-                            out.push(Observation::new(e).with_head(&head));
+                            flow.report(Observation::new(e).with_head(&head), out);
                         }
                     }
                 }
@@ -355,12 +414,28 @@ impl FlowTracker {
             tcp.head = Vec::new();
             tcp.pending.clear();
         }
+        flow.name(&mut obs);
         obs
     }
 
     fn udp(&mut self, p: &Packet<'_>, out: &mut Vec<Observation>) {
         let forward = (p.src, p.dst, Kind::Udp);
         let reverse = (p.dst, p.src, Kind::Udp);
+        let programs = self.opts.programs;
+        if programs {
+            // Either direction may name the program; the flow goes out before the answer it carries.
+            let key = if self.flows.contains_key(&forward) {
+                forward
+            } else {
+                reverse
+            };
+            if let Some(flow) = self.flows.get_mut(&key) {
+                flow.learn(p);
+                if flow.owner.is_some() || p.src.port() == 53 {
+                    flow.release(out);
+                }
+            }
+        }
         if p.src.port() == 53 {
             let e = event(p.ts, Kind::Udp, p.src, p.dst, FlowKind::DnsResponse);
             let mut obs = Observation::new(e).with_head(p.payload);
@@ -387,7 +462,7 @@ impl FlowTracker {
             if flow.datagrams <= QUIC_FOLLOW_UP && long_header {
                 let mut e = event(p.ts, Kind::Udp, flow.client, flow.server, FlowKind::Payload);
                 e.bytes_out = std::mem::take(&mut flow.unreported);
-                out.push(Observation::new(e).with_head(p.payload));
+                flow.report(Observation::new(e).with_head(p.payload), out);
             }
             return;
         }
@@ -407,12 +482,20 @@ impl FlowTracker {
             unreported: p.payload.len() as u64,
             datagrams: 1,
             tcp: None,
+            owner: None,
+            held: None,
         };
+        if programs {
+            flow.learn(p);
+            if flow.owner.is_none() {
+                flow.held = Some(Vec::new());
+            }
+        }
         let mut obs = Self::first_observation(&mut flow, Kind::Udp);
         if !p.payload.is_empty() {
             obs = obs.with_head(p.payload);
         }
-        out.push(obs);
+        flow.report(obs, out);
         self.flows.insert(forward, flow);
     }
 
@@ -441,6 +524,7 @@ impl FlowTracker {
         let Some(mut flow) = self.flows.remove(&key) else {
             return out;
         };
+        flow.release(&mut out);
         if flow.tcp.as_ref().is_some_and(|t| !t.reported) {
             out.push(Self::first_observation(&mut flow, key.2));
         }
@@ -473,6 +557,9 @@ impl FlowTracker {
         // Flows whose first bytes didn't complete in time are reported with what arrived (or none).
         let wait = self.opts.first_data_wait;
         for flow in self.flows.values_mut() {
+            if flow.held.is_some() && age(flow.first) >= OWNER_WAIT {
+                flow.release(&mut out);
+            }
             let waiting = flow.tcp.as_ref().is_some_and(|t| !t.reported);
             if waiting && age(flow.first) >= wait {
                 out.push(Self::first_observation(flow, Kind::Tcp));

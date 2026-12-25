@@ -8,7 +8,7 @@
 //! |---|---|---|
 //! | `Snapshot` | every TCP / UDP socket with its pid (`libproc`) | other users' sockets |
 //! | `Path { pid }` | the executable of `pid` | other users' processes |
-//! | `Open { interface }` | a BPF descriptor, configured by libpcap, passed with `SCM_RIGHTS` | `/dev/bpf*` |
+//! | `Open { interface }` | a read-only BPF descriptor on a `pktap` interface for it (packets with their programs), or on the interface itself, passed with `SCM_RIGHTS` | `/dev/bpf*`, creating the interface |
 //! | `TcpStats` | `sysctl net.inet.tcp.stats` (`struct tcpstat`) as the kernel gives it, at most [`MAX_RAW`] bytes | macOS 27 shows it to root only |
 //!
 //! `TcpStats` reaches modules as the probe [`TCP_STATS`] of [`HelperClient::probe_host`] (kperf
@@ -352,6 +352,7 @@ impl HelperClient {
                 local,
                 linktype,
                 buffer_len: buffer_len.clamp(4096, 64 << 20),
+                tap: None, // the helper keeps it
             }),
             (
                 _,
@@ -473,6 +474,8 @@ pub fn spawn() -> io::Result<Arc<HelperClient>> {
 #[cfg(target_os = "macos")]
 struct OsPrivileged {
     table: Option<Box<dyn SocketTable>>,
+    /// The interface of the capture handed over last; removed with the next one and at the end.
+    tap: Option<scribe_sensor_pcap::pktap::Tap>,
 }
 
 #[cfg(target_os = "macos")]
@@ -489,7 +492,9 @@ impl Privileged for OsPrivileged {
     }
 
     fn open_capture(&mut self, interface: Option<&str>) -> Result<HandOver, SensorError> {
-        scribe_sensor_pcap::bpf::open_for_handover(interface)
+        let mut opened = scribe_sensor_pcap::bpf::open_for_handover(interface)?;
+        self.tap = opened.tap.take();
+        Ok(opened)
     }
 
     fn tcp_stats(&self) -> io::Result<Vec<u8>> {
@@ -533,6 +538,7 @@ pub fn run() -> std::process::ExitCode {
     let result = {
         let mut privileged = OsPrivileged {
             table: scribe_process::os_table(),
+            tap: None,
         };
         serve(stream, &mut privileged)
     };
