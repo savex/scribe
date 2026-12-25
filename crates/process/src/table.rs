@@ -16,11 +16,6 @@ pub const SLOW_FACTOR: u32 = 10;
 /// Longest wait between two reads after slow ones.
 pub const MAX_REFRESH: Duration = Duration::from_secs(5);
 
-/// How long a path found by pid is used again; a pid can go to another program.
-pub const PATH_TTL: Duration = Duration::from_secs(5);
-/// Paths kept by [`Resolver::path_of`] before old ones are dropped.
-const PATHS_KEPT: usize = 1024;
-
 /// Reads of the socket table and how long they took.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ScanStats {
@@ -84,8 +79,6 @@ pub struct Resolver {
     /// (transport, local port) → pid, for sockets bound to a wildcard or another local address.
     by_port: HashMap<(Transport, u16), u32>,
     paths: HashMap<u32, Option<String>>,
-    /// Paths asked for by pid and short name, without a table read, and when.
-    named: HashMap<(u32, String), (String, SystemTime)>,
     read_at: Option<SystemTime>,
     /// Wait before the next read: [`MIN_REFRESH`], longer after a slow read.
     gap: Duration,
@@ -101,7 +94,6 @@ impl Resolver {
             exact: HashMap::new(),
             by_port: HashMap::new(),
             paths: HashMap::new(),
-            named: HashMap::new(),
             read_at: None,
             gap: MIN_REFRESH,
             scans: ScanStats::default(),
@@ -178,25 +170,6 @@ impl Resolver {
         } else {
             self.gap = MIN_REFRESH;
         }
-    }
-
-    /// The executable of a process the sensor named (`name`: its short name, so a pid that runs
-    /// another program by now is asked for again). `None` when it has ended.
-    pub fn path_of(&mut self, pid: u32, name: &str) -> Option<String> {
-        let now = self.clock.now();
-        let fresh = |at: &SystemTime| now.duration_since(*at).is_ok_and(|age| age < PATH_TTL);
-        let key = (pid, name.to_owned());
-        if let Some((path, at)) = self.named.get(&key) {
-            if fresh(at) {
-                return Some(path.clone());
-            }
-        }
-        if self.named.len() >= PATHS_KEPT {
-            self.named.retain(|_, (_, at)| fresh(at));
-        }
-        let path = self.table.process_path(pid)?;
-        self.named.insert(key, (path.clone(), now));
-        Some(path)
     }
 
     /// The owner of the flow from `local` to `remote`, if its socket is still open.

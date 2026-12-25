@@ -241,6 +241,31 @@ impl BpfReader {
         }
     }
 
+    /// Wait for a packet, at most `limit`. Under load it returns at most every millisecond, so
+    /// packets are read in batches.
+    pub fn wait(&self, limit: Duration) {
+        use std::os::fd::AsRawFd;
+
+        let raw = self.fd.as_raw_fd();
+        if raw as usize >= libc::FD_SETSIZE {
+            return std::thread::sleep(limit); // `select` can't watch it
+        }
+        // `select`, since macOS's `poll` doesn't cover every device.
+        // SAFETY: a set on the stack holding one valid descriptor below FD_SETSIZE.
+        unsafe {
+            let mut set: libc::fd_set = std::mem::zeroed();
+            libc::FD_SET(raw, &mut set);
+            let mut t = libc::timeval {
+                tv_sec: limit.as_secs() as _,
+                tv_usec: limit.subsec_micros() as _,
+            };
+            let null = std::ptr::null_mut();
+            if libc::select(raw + 1, &mut set, null, null, &mut t) != 0 {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+
     /// The next frame, or `Timeout` at once when none is waiting.
     pub fn read(&mut self) -> crate::ffi::Next<'_> {
         use std::os::fd::AsRawFd;

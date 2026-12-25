@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use scribe_core::{FlowKind, Sensor};
 use scribe_process::{
-    Attributed, AttributionStats, Owner, Resolver, SocketEntry, SocketTable, Transport,
+    Attributed, AttributionStats, Owner, Paths, Resolver, SocketEntry, SocketTable, Transport,
     MAX_REFRESH, MIN_REFRESH, PATH_TTL, SCAN_BUDGET,
 };
 use scribe_test_support::{flow, FakeClock, FakeSensor};
@@ -235,47 +235,21 @@ fn the_wrapper_fills_in_new_flows_and_keeps_what_the_sensor_knew() {
     let stats = sensor.stats();
     assert_eq!(
         (stats.attributed, stats.missed),
-        (2, 1),
-        "the new TCP and QUIC flows found, the unknown one missed; the close isn't counted"
+        (3, 1),
+        "one known to the sensor, the new TCP and QUIC flows found, the unknown one missed; the \
+         close isn't counted"
     );
-    assert_eq!(stats.hit_rate(), Some(2.0 / 3.0));
+    assert_eq!(stats.hit_rate(), Some(0.75));
     assert!(stats.scans >= 1);
     assert_eq!(sensor.attribution(), Some(stats));
     assert_eq!(AttributionStats::default().hit_rate(), None);
 }
 
-/// A process the sensor named without its path (macOS `pktap`): the path is looked up by pid, the
-/// socket table isn't read, and a program that has ended keeps its short name.
-#[test]
-fn a_process_known_by_its_short_name_gets_its_path() {
-    let table = Table::default();
-    let (r, _) = resolver(&table);
-    let named = |pid: u32, name: &str| {
-        let mut o = flow("203.0.113.9:443").process(pid, name).observe();
-        o.event.kind = FlowKind::NewFlow;
-        o
-    };
-    // The table knows no path for pid 0: ended.
-    let inner = FakeSensor::from_observations(vec![named(77, "app"), named(0, "dig")]);
-    let mut sensor = Attributed::new(Box::new(inner), r);
-    let (tx, rx) = mpsc::channel();
-    sensor.start(tx.into()).unwrap();
-    let paths: Vec<_> = rx.iter().take(2).map(|o| o.event.process_path).collect();
-    assert_eq!(
-        paths,
-        [Some("/opt/app77/bin/app".into()), Some("dig".into())]
-    );
-    sensor.stop();
-    let stats = sensor.stats();
-    assert_eq!((stats.attributed, stats.missed, stats.scans), (2, 0, 0));
-    assert_eq!(table.reads(), 0);
-}
-
 #[test]
 fn a_path_found_by_pid_is_asked_again_after_a_while_or_for_another_name() {
     /// Counts the questions; the answer names the question.
-    struct Paths(Arc<Mutex<usize>>);
-    impl SocketTable for Paths {
+    struct Counting(Arc<Mutex<usize>>);
+    impl SocketTable for Counting {
         fn snapshot(&mut self) -> io::Result<Vec<SocketEntry>> {
             Ok(Vec::new())
         }
@@ -286,7 +260,7 @@ fn a_path_found_by_pid_is_asked_again_after_a_while_or_for_another_name() {
         }
     }
     let clock = Arc::new(FakeClock::at_unix(1_800_000_000));
-    let mut r = Resolver::new(Box::new(Paths(Arc::default())), clock.clone());
+    let r = Paths::new(Box::new(Counting(Arc::default())), clock.clone());
     assert_eq!(r.path_of(7, "zsh").as_deref(), Some("/bin/1"));
     assert_eq!(r.path_of(7, "zsh").as_deref(), Some("/bin/1"), "kept");
     assert_eq!(

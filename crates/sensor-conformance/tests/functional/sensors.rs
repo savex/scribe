@@ -73,7 +73,7 @@ fn packets_come_with_their_program() {
     use std::time::{Duration, Instant};
 
     use scribe_core::{FlowKind, Sensor};
-    use scribe_sensor_pcap::{bpf, pktap::Tap, PcapSensor};
+    use scribe_sensor_pcap::{bpf, flows::Programs, pktap::Tap, PcapSensor};
 
     let kept: Arc<Mutex<Option<Tap>>> = Arc::default();
     let keep = kept.clone();
@@ -84,7 +84,7 @@ fn packets_come_with_their_program() {
     });
     let mut sensor = PcapSensor::new(None)
         .with_opener(opener)
-        .with_programs(true);
+        .with_programs(Programs(Arc::new(|_, name| Some(format!("/{name}")))));
     let (tx, rx) = mpsc::channel();
     sensor.start(tx.into()).unwrap();
     let name = match kept.lock().unwrap().as_ref() {
@@ -109,7 +109,7 @@ fn packets_come_with_their_program() {
     .find(|e| e.kind == FlowKind::NewFlow && e.dst_ip == peer.ip());
     let found = found.expect("the connection was captured");
     assert_eq!(found.pid, Some(std::process::id()), "{found:?}");
-    assert!(found.process_path.is_some_and(|n| !n.is_empty()));
+    assert!(found.process_path.is_some_and(|p| p.len() > 1));
 
     sensor.stop();
     *kept.lock().unwrap() = None;

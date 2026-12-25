@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use scribe_core::{FlowKind, Observation};
 use scribe_sensor_pcap::decode::{decode, supported, LINKTYPE_ETHERNET, TCP_ACK, TCP_SYN};
-use scribe_sensor_pcap::flows::{FlowTracker, TrackerOptions, OWNER_WAIT};
+use scribe_sensor_pcap::flows::{FlowTracker, Programs, TrackerOptions, OWNER_WAIT};
 use scribe_sensor_pcap::pktap::{parse, shift_filter, Insn, DLT_PKTAP, HEADER_LEN, LINKTYPE_PKTAP};
 use scribe_test_support::packets::{tcp_frame, udp_frame};
 
@@ -44,9 +44,11 @@ fn tapped(
     h
 }
 
+/// Every program but `curl` had ended when asked.
 fn tracker() -> FlowTracker {
+    let paths = |pid, name: &str| (name == "curl").then(|| format!("/opt/{pid}/curl"));
     FlowTracker::new(TrackerOptions {
-        programs: true,
+        programs: Some(Programs(std::sync::Arc::new(paths))),
         local: vec!["192.0.2.10".parse().unwrap()],
         ..TrackerOptions::default()
     })
@@ -251,9 +253,15 @@ fn a_tcp_flow_gets_the_program_of_its_own_side() {
         )
     };
     let obs = push(&mut t, 6, &tapped(&get(2), None, None, OUT));
-    assert_eq!(seen(&obs), [(FlowKind::NewFlow, Some(77), Some("curl"))]);
+    assert_eq!(
+        seen(&obs),
+        [(FlowKind::NewFlow, Some(77), Some("/opt/77/curl"))]
+    );
     let obs = push(&mut t, 7, &tapped(&get(20), None, None, OUT));
-    assert_eq!(seen(&obs), [(FlowKind::Payload, Some(77), Some("curl"))]);
+    assert_eq!(
+        seen(&obs),
+        [(FlowKind::Payload, Some(77), Some("/opt/77/curl"))]
+    );
 }
 
 #[test]

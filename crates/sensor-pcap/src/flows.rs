@@ -26,18 +26,33 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use scribe_core::{FlowEvent, FlowKind, Notes, Observation, Protocol, Security, HEAD_MAX};
 
 use crate::decode::{Packet, Transport, TCP_ACK, TCP_FIN, TCP_RST, TCP_SYN};
 
+/// A pid and its short name to the path of its executable.
+pub type FindPath = dyn Fn(u32, &str) -> Option<String> + Send + Sync;
+
+/// Finds a program's path from its pid and short name; asked when a packet first names it, since a
+/// quick program ends soon after. Without a path the short name is reported.
+#[derive(Clone)]
+pub struct Programs(pub Arc<FindPath>);
+
+impl std::fmt::Debug for Programs {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Programs")
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct TrackerOptions {
     /// Report later plaintext HTTP requests on a connection (an enabled module needs payload).
     pub payload: bool,
     /// The capture names programs: report them, and wait for them ([`OWNER_WAIT`]).
-    pub programs: bool,
+    pub programs: Option<Programs>,
     /// Report a TCP flow without client data after this long.
     pub first_data_wait: Duration,
     pub tcp_idle: Duration,
@@ -53,7 +68,7 @@ impl Default for TrackerOptions {
     fn default() -> Self {
         Self {
             payload: true,
-            programs: false,
+            programs: None,
             first_data_wait: Duration::from_secs(1),
             tcp_idle: Duration::from_secs(300),
             udp_idle: Duration::from_secs(60),
@@ -116,7 +131,7 @@ struct Flow {
     unreported: u64,
     tcp: Option<Tcp>,
     datagrams: u32,
-    /// The program (pid, short name), once a packet named it.
+    /// The program (pid; path, or the short name of one that had ended), once a packet named it.
     owner: Option<(u32, String)>,
     /// A UDP flow's observations while it waits for its program.
     held: Option<Vec<Observation>>,
@@ -125,10 +140,11 @@ struct Flow {
 impl Flow {
     /// Take the program from a packet: one this side sent, or one that arrived for it. (On a flow
     /// between two programs of this machine the other direction names the other program.)
-    fn learn(&mut self, p: &Packet<'_>) {
+    fn learn(&mut self, p: &Packet<'_>, programs: &Programs) {
         if let Some((owner, outgoing)) = &p.owner {
             if self.owner.is_none() && *outgoing == (p.src == self.client) {
-                self.owner = Some((owner.pid, owner.name.to_owned()));
+                let path = (programs.0)(owner.pid, owner.name);
+                self.owner = Some((owner.pid, path.unwrap_or_else(|| owner.name.to_owned())));
             }
         }
     }
@@ -337,8 +353,8 @@ impl FlowTracker {
                     owner: None,
                     held: None,
                 };
-                if self.opts.programs {
-                    flow.learn(p);
+                if let Some(programs) = &self.opts.programs {
+                    flow.learn(p, programs);
                 }
                 self.flows.insert(forward, flow);
             }
@@ -353,11 +369,11 @@ impl FlowTracker {
         };
         let from_client = key == forward;
         let payload = self.opts.payload;
-        let programs = self.opts.programs;
+        let programs = self.opts.programs.as_ref();
         if let Some(flow) = self.flows.get_mut(&key) {
             flow.last = p.ts;
-            if programs {
-                flow.learn(p);
+            if let Some(programs) = programs {
+                flow.learn(p, programs);
             }
             if !from_client && flags & (TCP_SYN | TCP_ACK) == TCP_SYN | TCP_ACK {
                 if let Some(tcp) = flow.tcp.as_mut().filter(|t| t.handshake.is_none()) {
@@ -421,8 +437,7 @@ impl FlowTracker {
     fn udp(&mut self, p: &Packet<'_>, out: &mut Vec<Observation>) {
         let forward = (p.src, p.dst, Kind::Udp);
         let reverse = (p.dst, p.src, Kind::Udp);
-        let programs = self.opts.programs;
-        if programs {
+        if let Some(programs) = &self.opts.programs {
             // Either direction may name the program; the flow goes out before the answer it carries.
             let key = if self.flows.contains_key(&forward) {
                 forward
@@ -430,7 +445,7 @@ impl FlowTracker {
                 reverse
             };
             if let Some(flow) = self.flows.get_mut(&key) {
-                flow.learn(p);
+                flow.learn(p, programs);
                 if flow.owner.is_some() || p.src.port() == 53 {
                     flow.release(out);
                 }
@@ -485,8 +500,8 @@ impl FlowTracker {
             owner: None,
             held: None,
         };
-        if programs {
-            flow.learn(p);
+        if let Some(programs) = &self.opts.programs {
+            flow.learn(p, programs);
             if flow.owner.is_none() {
                 flow.held = Some(Vec::new());
             }

@@ -207,8 +207,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 - macOS: connections that had no program get one. The root helper now captures through a `pktap`
   interface, where macOS names the program of each packet, so short DNS lookups and connections of
   apps on Apple's Network framework are no longer missed; the socket table stays as the fallback. A
-  connection a system service makes for an app (e.g. mDNSResponder's lookups) shows the app. A
-  program that ended before its path could be read shows its short name.
+  connection a system service makes for an app (e.g. mDNSResponder's lookups) shows the app. The
+  path is looked up as soon as a packet names the program; one that had already ended shows its short
+  name.
 - Lint with Rust 1.101 (needless closures in `scribe-core` and kperf); Linux screenshots of the desktop app
   updated.
 - Desktop app: moving the selection with the keys keeps the selected row in sight in Programs and

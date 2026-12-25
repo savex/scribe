@@ -89,3 +89,23 @@ fn a_reader_returns_each_record_then_waits() {
         "nothing more waiting"
     );
 }
+
+/// The pause between reads ends with the next packet, not after its whole length.
+#[cfg(unix)]
+#[test]
+fn waiting_ends_when_a_packet_arrives() {
+    use std::io::Write;
+    use std::time::Instant;
+
+    use scribe_sensor_pcap::bpf::BpfReader;
+
+    let (read_end, mut write_end) = std::io::pipe().unwrap();
+    let reader = BpfReader::new(read_end.into(), 4096);
+    let start = Instant::now();
+    reader.wait(Duration::from_millis(30));
+    assert!(start.elapsed() >= Duration::from_millis(30), "nothing came");
+    write_end.write_all(&record(10, 0, b"frame", 18)).unwrap();
+    let start = Instant::now();
+    reader.wait(Duration::from_secs(20));
+    assert!(start.elapsed() < Duration::from_secs(10), "a packet waits");
+}

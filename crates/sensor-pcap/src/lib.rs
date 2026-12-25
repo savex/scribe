@@ -117,13 +117,25 @@ impl Capture {
             Capture::Bpf(r) => r.read(),
         }
     }
+
+    /// Nothing waiting: pause up to 20 ms, which keeps the loop cheap and `stop` quick. A
+    /// handed-over descriptor ends the pause with the next packet, so the program it names is
+    /// looked up before it ends.
+    fn pause(&self) {
+        const PAUSE: Duration = Duration::from_millis(20);
+        match self {
+            Capture::Pcap(_) => std::thread::sleep(PAUSE),
+            #[cfg(unix)]
+            Capture::Bpf(r) => r.wait(PAUSE),
+        }
+    }
 }
 
 pub struct PcapSensor {
     /// Capture devices; empty = automatic ([`choose_devices`]).
     pub interfaces: Vec<String>,
     payload: bool,
-    programs: bool,
+    programs: Option<flows::Programs>,
     clock: Arc<dyn Clock>,
     #[cfg(unix)]
     opener: Option<Opener>,
@@ -141,7 +153,7 @@ impl PcapSensor {
         Self {
             interfaces,
             payload: true,
-            programs: false,
+            programs: None,
             clock: Arc::new(SystemClock),
             #[cfg(unix)]
             opener: None,
@@ -157,10 +169,10 @@ impl PcapSensor {
         self
     }
 
-    /// Report the program of each flow where the capture names it (pid, and the kernel's short
-    /// process name as the path; `scribe_process::Attributed` turns it into the full path).
-    pub fn with_programs(mut self, programs: bool) -> Self {
-        self.programs = programs;
+    /// Report the program of each flow where the capture names it: its pid, and the path `programs`
+    /// finds or else the kernel's short process name.
+    pub fn with_programs(mut self, programs: flows::Programs) -> Self {
+        self.programs = Some(programs);
         self
     }
 }
@@ -287,8 +299,11 @@ impl Sensor for PcapSensor {
         let stop = Arc::new(AtomicBool::new(false));
         let mut threads = Vec::new();
         for (handle, device, linktype) in captures {
-            let programs = self.programs && linktype == pktap::DLT_PKTAP;
-            if programs {
+            let programs = self
+                .programs
+                .clone()
+                .filter(|_| linktype == pktap::DLT_PKTAP);
+            if programs.is_some() {
                 tracing::info!("{device}: macOS names the program of each packet");
             }
             let opts = TrackerOptions {
@@ -354,14 +369,14 @@ fn spawn_capture(
             let mut last_tick = clock.now();
             let send = |obs: Vec<Observation>| obs.into_iter().all(|o| out.send(o).is_ok());
             while !stopping.load(Ordering::Relaxed) {
+                let mut idle = false;
                 let batch = match handle.read() {
                     Next::Packet { ts, data } => match decode::decode(linktype, data, ts) {
                         Some(p) => tracker.push(&p),
                         None => Vec::new(),
                     },
                     Next::Timeout => {
-                        // Nothing waiting: a short pause keeps the loop cheap and `stop` quick.
-                        std::thread::sleep(Duration::from_millis(20));
+                        idle = true;
                         Vec::new()
                     }
                     Next::Error(e) => {
@@ -369,6 +384,9 @@ fn spawn_capture(
                         break;
                     }
                 };
+                if idle {
+                    handle.pause();
+                }
                 if !send(batch) {
                     break; // the daemon is gone
                 }
