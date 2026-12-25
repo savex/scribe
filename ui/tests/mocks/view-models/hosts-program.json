@@ -337,6 +337,7 @@
     "sort": "last seen",
     "filter": "all",
     "process": "/usr/bin/curl",
+    "back": true,
     "search": null,
     "editing": null,
     "names": "names",

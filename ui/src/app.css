@@ -130,8 +130,8 @@ h4 { font-size: calc(12px * var(--scale)); font-weight: 500; color: var(--muted)
 .chart figcaption { display: flex; justify-content: space-between; font-size: calc(11px * var(--scale)); color: var(--muted); margin-top: 2px; }
 
 .page.with-drawer { flex-direction: row; gap: 12px; overflow: hidden; }
-.listpane { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
-.drawer { width: 340px; flex: none; position: relative; overflow-y: auto; border-left: 1px solid var(--border); padding: 0 0 0 12px; }
+.listpane { container-type: inline-size; flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.drawer { width: 340px; max-width: 65%; flex: none; position: relative; overflow-y: auto; border-left: 1px solid var(--border); padding: 0 0 0 12px; }
 .drawer .dhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .drawer .dhead h3 { font-size: calc(16px * var(--scale)); color: var(--text); margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drawer p { margin: 8px 0; display: flex; gap: 6px; flex-wrap: wrap; }
@@ -313,8 +313,10 @@ td.trend.opens svg.strip { width: calc(100% - 26px * var(--scale)); }
 .chart.listchart figcaption { align-items: center; gap: 8px; }
 .chart.listchart .what { justify-content: flex-start; font-size: calc(12px * var(--scale)); color: var(--sec); margin: 0 0 4px; min-width: 0; }
 .listchart .what b { font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.listchart .what .of { white-space: nowrap; }
+.listchart .what .of { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .listchart .key { width: 10px; height: 10px; flex: none; border-radius: 2px; background: var(--bar); }
-.listchart .shades { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.listchart .shades, .listchart .step { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .chart.listchart .shade { width: 10px; height: 10px; margin-left: 6px; }
 @media (max-height: 640px) { .listchart > svg, .listchart .end { display: none; } }
+/* Beside wide host details: the legend goes on more lines instead of under the details. */
+@container (max-width: 560px) { .listchart .end { display: none; } .listchart .shades { flex-wrap: wrap; } }

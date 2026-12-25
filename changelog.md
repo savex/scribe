@@ -204,6 +204,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 
 ### Fixed
+- A single host opened from a program's hosts has the way back too: the arrow (or Backspace) returns to
+  Programs with that host selected.
+- Desktop app: wide host details no longer cover the chart's legend in a small window; the legend goes
+  on more lines and the details take at most 65 % of the page.
 - macOS: connections that had no program get one. The root helper now captures through a `pktap`
   interface, where macOS names the program of each packet, so short DNS lookups and connections of
   apps on Apple's Network framework are no longer missed; the socket table stays as the fallback. A

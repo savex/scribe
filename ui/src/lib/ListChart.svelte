@@ -43,7 +43,7 @@
   <figcaption>
     <span class="end">24 h ago</span>
     <span class="shades">connections an hour:
-      {#each STEPS as from, i (from)}<svg class="shade" viewBox="0 0 10 10" aria-hidden="true"><rect class="s{i}" width="10" height="10" /></svg>{from}{i === STEPS.length - 1 ? "+" : ""}{/each}
+      {#each STEPS as from, i (from)}<span class="step"><svg class="shade" viewBox="0 0 10 10" aria-hidden="true"><rect class="s{i}" width="10" height="10" /></svg>{from}{i === STEPS.length - 1 ? "+" : ""}</span>{/each}
     </span>
     <span class="end">now</span>
   </figcaption>

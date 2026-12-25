@@ -304,6 +304,8 @@ export interface HostsPage {
   sort: string;
   filter: string;
   process: string | null;
+  /** Opened from a program or one of its hosts: Backspace goes back to Programs. */
+  back: boolean;
   search: string | null;
   editing: string | null;
   names: string;

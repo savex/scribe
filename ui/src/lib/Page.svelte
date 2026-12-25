@@ -193,9 +193,11 @@
       {#if page.domains}<span class="pill p-acc">by domain</span>{/if}
       {#if page.marked > 0}<span class="pill p-acc">{page.marked} marked</span>{/if}
       {#if page.following}<span class="pill p-acc">following {page.following}</span>{/if}
-      {#if page.process}
+      {#if page.back}
         <button type="button" tabindex="-1" class="back" aria-label="Back to Programs" title="Back to Programs (Backspace)"
           onmousedown={(e) => e.preventDefault()} onclick={() => onkey("Backspace")}>←</button>
+      {/if}
+      {#if page.process}
         <span class="chip" title={page.process}><span>program: {programName(page.process)}</span><button type="button" tabindex="-1"
           aria-label="Show every program's hosts" onmousedown={(e) => e.preventDefault()} onclick={() => actions.clearProcess()}>✕</button></span>
       {/if}

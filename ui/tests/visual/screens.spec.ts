@@ -37,6 +37,7 @@ test.describe("smallest window", () => {
 for (const [name, prefs] of [
   ["typical-900x600-125", { scale: 125, drawer: 340, wide: false }],
   ["host-drawer-wide", { scale: 100, drawer: 340, wide: true }],
+  ["host-drawer-900x600-wide", { scale: 100, drawer: 340, wide: true }],
 ] as const) {
   test(name, async ({ page }) => {
     if (name.includes("900x600")) await page.setViewportSize({ width: 900, height: 600 });

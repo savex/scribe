@@ -1141,6 +1141,8 @@ pub struct HostsPage {
     pub sort: String,
     pub filter: String,
     pub process: Option<String>,
+    /// Opened from a program or one of its hosts: Backspace goes back to Programs.
+    pub back: bool,
     pub search: Option<String>,
     /// The search being typed (`/`), shown instead of the footer.
     pub editing: Option<String>,

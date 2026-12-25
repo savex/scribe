@@ -76,7 +76,8 @@ export function dragDrawer(e: PointerEvent) {
   e.preventDefault();
   const grip = e.currentTarget as HTMLElement;
   const start = e.clientX;
-  const from = prefs.drawer;
+  // As drawn: a small window or the expanded form shows another width than the kept one.
+  const from = grip.parentElement?.getBoundingClientRect().width || prefs.drawer;
   grip.setPointerCapture?.(e.pointerId);
   const move = (m: PointerEvent) => {
     // The drawer is on the right: dragging left widens it.

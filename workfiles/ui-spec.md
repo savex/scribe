@@ -568,7 +568,8 @@ fixtures `programs-tree` and `hosts-domains`, a `scribe-ui-desktop` test against
   selected section (or the summary) every 1 s for the switch's window (`StartCapture`, needs
   `scribe-admin`); refused for an off section.
 - **Moving about (2026-12-24)**: Hosts with a program filter has a back arrow by it (key
-  Backspace, both UIs): Programs as it was left (`Ui::back_to_programs`). Programs and Alerts scroll
+  Backspace, both UIs): Programs as it was left (`Ui::back_to_programs`). A single host opened from
+  a program's tree has it too (`HostsPage.back`, 2026-12-25), and goes back to that host's row. Programs and Alerts scroll
   in `.list.scrolls` under a sticky header, and the selected row is scrolled to when the selection
   changes, not on a refresh. Hosts counts its rows by their drawn height.
 - **Program paths (desktop, host details)**: a row per program with its name; a click opens the

@@ -417,6 +417,7 @@
     "sort": "last seen",
     "filter": "all",
     "process": null,
+    "back": false,
     "search": "do",
     "editing": null,
     "names": "names",

@@ -442,6 +442,7 @@
     "sort": "connections",
     "filter": "all",
     "process": null,
+    "back": false,
     "search": null,
     "editing": null,
     "names": "names",

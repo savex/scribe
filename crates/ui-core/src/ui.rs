@@ -219,6 +219,12 @@ pub(crate) fn module_label(id: &str) -> String {
     }
 }
 
+/// A row of the Programs page: a program, or a host in its open tree.
+struct ProgramRow {
+    path: String,
+    host: Option<String>,
+}
+
 /// An interface's state.
 pub struct Ui {
     flavor: Flavor,
@@ -274,7 +280,10 @@ pub struct Ui {
     follow_program: Option<String>,
     /// The program whose hosts were shown when Backspace went back to Programs: the cursor
     /// stays on it when the list is read again, until the next key or click.
-    returned_to: Option<String>,
+    returned_to: Option<ProgramRow>,
+    /// The program and its host whose details were opened from Programs' tree: Backspace goes
+    /// back there for as long as Hosts stays open.
+    opened_from: Option<ProgramRow>,
     /// The active-only read came back full: more active hosts than [`ACTIVE_LIMIT`].
     active_cut: bool,
     /// The host list's order or filter changed and its first page hasn't come back yet: the
@@ -367,6 +376,7 @@ impl Ui {
             follow_host: None,
             follow_program: None,
             returned_to: None,
+            opened_from: None,
             active_cut: false,
             list_waiting: false,
             list_arrived: false,
@@ -498,6 +508,7 @@ impl Ui {
     pub fn go(&mut self, page: Page) -> Vec<Request> {
         let mut requests = self.leave_kperf(&page);
         self.page = page;
+        self.opened_from = None;
         self.detail = None;
         self.editing = None;
         if self.on_kperf() {
@@ -1273,9 +1284,7 @@ impl Ui {
             }
         }
         match key {
-            Key::Backspace if !self.model.hosts.query().process.is_empty() => {
-                self.back_to_programs()
-            }
+            Key::Backspace if self.can_go_back() => self.back_to_programs(),
             Key::Esc if self.detail.is_some() => {
                 self.detail = None;
                 self.model.host_hours = None;
@@ -1754,8 +1763,16 @@ impl Ui {
                 vec![]
             }
             Key::Enter if tree_host.is_some() => {
-                let name = tree_host.unwrap_or_default();
-                self.open_host(&name)
+                let host = tree_host.unwrap_or_default();
+                self.say(Message::info(format!(
+                    "{host} (Backspace: back to Programs)"
+                )));
+                let requests = self.open_host(&host);
+                self.opened_from = selected_path.map(|path| ProgramRow {
+                    path,
+                    host: Some(host),
+                });
+                requests
             }
             Key::Char('F') => {
                 self.tree_selected = None;
@@ -1813,25 +1830,36 @@ impl Ui {
         }
     }
 
-    /// From a program's hosts back to Programs, as it was left: the same row selected, the same
-    /// programs open. The program filter goes with it.
+    /// Whether Hosts was opened from a program or one of its hosts, so there is a way back.
+    fn can_go_back(&self) -> bool {
+        self.opened_from.is_some() || !self.model.hosts.query().process.is_empty()
+    }
+
+    /// From a program's hosts, or one of them, back to Programs, as it was left: the same row
+    /// selected, the same programs open. The program filter goes with it.
     fn back_to_programs(&mut self) -> Vec<Request> {
-        let path = self.model.hosts.query().process.clone();
+        let row = self.opened_from.take().unwrap_or_else(|| ProgramRow {
+            path: self.model.hosts.query().process.clone(),
+            host: None,
+        });
         let mut requests = self.go(Page::Programs);
         // The host list isn't shown: it is read again when it is opened.
         requests.extend(self.set_host_query(|q| q.process.clear()));
         self.list_waiting = false;
-        self.returned_to = Some(path);
+        self.returned_to = Some(row);
         self.returned_row();
         requests
     }
 
     fn returned_row(&mut self) {
-        let Some(path) = &self.returned_to else {
+        let Some(ProgramRow { path, host }) = &self.returned_to else {
             return;
         };
         if let Some(i) = self.program_list().iter().position(|p| p.path == *path) {
-            (self.program_selected, self.tree_selected) = (i, None);
+            let j = host
+                .as_ref()
+                .and_then(|name| self.tree_hosts(path).iter().position(|h| h.name == *name));
+            (self.program_selected, self.tree_selected) = (i, j);
         }
     }
 
@@ -3083,6 +3111,7 @@ impl Ui {
             sort: self.settings.sort.clone(),
             filter: self.settings.filter.clone(),
             process: (!q.process.is_empty()).then(|| q.process.clone()),
+            back: self.can_go_back(),
             search: (!q.name_contains.is_empty()).then(|| q.name_contains.clone()),
             editing: self.editing.clone(),
             names: self.settings.names.clone(),

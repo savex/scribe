@@ -265,4 +265,52 @@ fn backspace_goes_from_a_programs_hosts_back_to_programs_as_it_was() {
         panic!("still Hosts")
     };
     assert_eq!(hosts.process, None);
+    assert!(!hosts.back);
+}
+
+#[test]
+fn backspace_goes_from_a_host_opened_in_a_programs_tree_back_to_it() {
+    let clock = FakeClock::at_unix(SCENARIO_NOW);
+    let (mut ui, scenario) = started("typical", &clock, Access::Allowed);
+    let selected = |ui: &Ui| match ui.screen().page {
+        PageView::Programs(p) => p
+            .rows
+            .iter()
+            .flat_map(|r| r.tree.iter().map(move |h| (r, h)))
+            .find(|(_, h)| h.selected)
+            .map(|(r, h)| (r.path.clone(), h.name.clone())),
+        other => panic!("not Programs: {other:?}"),
+    };
+    let hosts = |ui: &Ui| match ui.screen().page {
+        PageView::Hosts(h) => h,
+        other => panic!("not Hosts: {other:?}"),
+    };
+    let reads = ui.go(Page::Programs);
+    serve(&mut ui, &scenario, reads);
+    // Open the first program's hosts, step into them, open one.
+    for key in [Key::Right, Key::Right] {
+        let reads = ui.key(key);
+        serve(&mut ui, &scenario, reads);
+    }
+    let before = selected(&ui).expect("a host in the tree is selected");
+    let reads = ui.key(Key::Enter);
+    serve(&mut ui, &scenario, reads);
+    let page = hosts(&ui);
+    assert!(page.back, "there is a way back");
+    assert_eq!(page.process, None);
+    assert_eq!(page.detail.unwrap().name, before.1);
+    // Closing the details keeps it.
+    let reads = ui.key(Key::Esc);
+    serve(&mut ui, &scenario, reads);
+    assert!(hosts(&ui).back);
+
+    let reads = ui.key(Key::Backspace);
+    assert_eq!(selected(&ui).as_ref(), Some(&before));
+    serve(&mut ui, &scenario, reads);
+    let after = selected(&ui);
+    assert_eq!(after, Some(before), "also when the list was read again");
+    // Hosts opened by itself has none.
+    let reads = ui.go(Page::Hosts);
+    serve(&mut ui, &scenario, reads);
+    assert!(!hosts(&ui).back);
 }

@@ -173,6 +173,32 @@ test("Programs from Hosts: the arrow by the program filter goes back", async ({ 
   await expect(page.getByRole("button", { name: "Back to Programs" })).toHaveCount(0);
 });
 
+test("a single host opened from Programs has the way back too", async ({ page }) => {
+  const screen = fixture("host-drawer") as { page: { back: boolean; process: string | null } };
+  expect(screen.page.process).toBeNull();
+  await open(page, "host-drawer", [{ call: "key:Backspace", then: "programs" }]);
+  await expect(page.getByRole("button", { name: "Back to Programs" })).toHaveCount(0);
+  await push(page, "from-tree", { ...screen, page: { ...screen.page, back: true } });
+  await page.getByRole("button", { name: "Back to Programs" }).click();
+  await expect(page.getByRole("region", { name: "Programs" })).toBeVisible();
+});
+
+for (const prefs of [{ scale: 100, drawer: 1000, wide: false }, { scale: 100, drawer: 340, wide: true }, { scale: 150, drawer: 1000, wide: false }]) {
+  test(`wide host details leave the chart's legend free: ${JSON.stringify(prefs)}`, async ({ page }) => {
+    await page.setViewportSize({ width: 900, height: 700 });
+    await page.addInitScript((p) => localStorage.setItem("scribe.prefs", JSON.stringify(p)), prefs);
+    await open(page, "host-drawer");
+    const drawer = (await page.locator("aside.drawer").boundingBox())!;
+    const pane = (await page.locator(".listpane").boundingBox())!;
+    expect(pane.width).toBeGreaterThan(150);
+    expect(drawer.x + drawer.width).toBeLessThanOrEqual(900);
+    for (const part of await page.locator(".listchart .step, .listchart .what").all()) {
+      const box = (await part.boundingBox())!;
+      expect(box.x + box.width).toBeLessThanOrEqual(pane.x + pane.width + 0.5);
+    }
+  });
+}
+
 /** Programs with 60 rows, row `selected` selected. */
 function manyPrograms(selected: number): unknown {
   const s = structuredClone(fixture("programs")) as { page: { rows: Record<string, unknown>[] } };
