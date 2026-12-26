@@ -173,6 +173,16 @@
     <CustomAction Id="RemoveStartAtLogin" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
                   Execute="deferred" Impersonate="yes" Return="ignore" />
 
+    <!-- The app open during an uninstall, Modify or upgrade would keep its exe in use: Windows then only
+         moves the file aside until the next restart, and the app goes on without scribed. Windows' own
+         "applications should be closed" question comes first and may fail to close it; if it is still
+         there, this one asks: Retry looks again, Ignore ends the app, Cancel (Abort in the dialogs
+         above) changes nothing. Silent (/qn): ended without asking.
+         No close message: the app answers it by hiding in the tray. -->
+    <util:CloseApplication Id="CloseDesktop" Target="scribe-desktop.exe" CloseMessage="no"
+                           PromptToContinue="yes" TerminateProcess="0" RebootPrompt="no"
+                           Description="The scribe desktop app is still running. Right-click its icon next to the clock and choose Quit scribe, then click Retry (closing its window only hides it). Ignore closes the app for you; Cancel or Abort changes nothing." />
+
     <CustomAction Id="NoWebView2"
                   Error="The scribe desktop app needs the Microsoft Edge WebView2 Runtime, which is not installed. Get the Evergreen Runtime from https://developer.microsoft.com/microsoft-edge/webview2/ and run this installer again (or install without the desktop app)." />
 <?endif?>
@@ -201,6 +211,10 @@
            ("0.0.0.0" is what a broken WebView2 install leaves behind). -->
       <Custom Action="NoWebView2" After="CostFinalize"
               Condition="(&amp;Desktop=3) AND (NOT WEBVIEW2MACHINE OR WEBVIEW2MACHINE=&quot;0.0.0.0&quot;) AND (NOT WEBVIEW2USER OR WEBVIEW2USER=&quot;0.0.0.0&quot;)" />
+      <!-- CloseDesktop: before anything is removed (WiX's own place for it is after RemoveFiles). Not
+           before RemoveExistingProducts, which must come first after InstallInitialize; in an
+           upgrade the old product's own check has run by then. -->
+      <Custom Action="override Wix4CloseApplications_$(sys.BUILDARCHSHORT)" After="RemoveExistingProducts" />
       <!-- The app is going (Modify or uninstall), not being replaced by an upgrade. -->
       <Custom Action="RemoveStartAtLogin" Before="RemoveFiles" Condition="(&amp;Desktop=2) AND NOT UPGRADINGPRODUCTCODE" />
 <?endif?>

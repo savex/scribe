@@ -169,5 +169,9 @@ in `scribe.toml` are named, not deleted; files you exported stay where you saved
 | Desktop app | `scribe-desktop` package: `sudo apt remove scribe-desktop` / `sudo dnf remove scribe-desktop`; macOS and Windows: removed with scribe | see [Desktop app](desktop.md#remove) |
 | Windows script | `scripts\install\windows.ps1 uninstall` | add `-Purge` |
 
+On Windows, quit the desktop app first: right-click its icon next to the clock and choose *Quit scribe*
+(closing the window only hides it). If it is still open, the uninstaller asks: *Retry* after you quit it,
+*Ignore* to have it closed, *Cancel* to keep scribe.
+
 More options (running scribed as root, a different install folder, a dry run) are in
 [`packaging/README.md`](../packaging/README.md).

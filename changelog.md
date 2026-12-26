@@ -210,6 +210,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 
 ### Fixed
+- Windows installer: with the desktop app still open, an uninstall, Modify or upgrade asks to quit it
+  (Retry, Ignore to have it closed, Cancel) instead of leaving it running without scribed and its file
+  behind until the next restart. Silent runs (`/qn`) close it without asking.
 - Desktop app: the Hosts table scrolls with the mouse wheel, trackpad and touch gestures and a scroll
   bar; only the keys moved it. It stays where it was scrolled to when new data comes in, until the
   selection moves.

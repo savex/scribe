@@ -52,6 +52,9 @@ prompt), a Start menu shortcut and the `scribe://` handler in `HKLM\Software\Cla
 the WebView2 Runtime the install stops with Microsoft's download page in the message; it never
 downloads anything. Upgrades keep the feature as it was.
 
+With the desktop app open, uninstall, Modify and upgrades ask to quit it (Retry / Ignore / Cancel);
+`/qn` closes it without asking.
+
 An MSI built with the desktop feature (the release MSI) has dialogs when it is opened by hand: a
 feature list (the app unticked) and, in Settings > Apps > *scribe* > *Modify*, *Change* (add or remove
 only the app; scribed keeps running), *Repair* and *Remove* (everything, the service too). `/qn` shows

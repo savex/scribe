@@ -706,6 +706,13 @@ stayed after its removal, no way back from a single host, the chart's legend und
 installer fixes were checked there with a test MSI; the two page fixes only on the Mac. Screenshots for the docs come from the UI
 tests (`ui/tests/visual/screens/`).
 
+Running app (2026-12-25): the uninstall in Settings > Apps left the open app running and its exe set
+aside until a restart: Windows' own files-in-use step can't close an app that hides in the tray. The MSI
+now has `util:CloseApplication` (`CloseDesktop`): Retry / Ignore (ended) / Cancel, silent runs end it;
+scheduled right after `RemoveExistingProducts`, since WiX's default place is after `RemoveFiles`.
+Checked on the PC with a stand-in package (every answer, silent uninstall and upgrade);
+`scripts/ci/msi-check.ps1` covers the silent ones with the real MSI.
+
 ## 9. Risks
 
 | Risk | Mitigation |

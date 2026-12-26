@@ -192,6 +192,7 @@ Full option table: `workfiles/specs.md` section 9.1.
 | Windows | config `<install dir>\scribe.toml` (next to `scribed.exe`); data `<install dir>\data\` | Decided |
 | Windows logs | file `<install dir>\logs\scribed.log` by default, or the Event Viewer when `log.output = "system"` | Decided |
 | Windows installer | MSI never overwrites or deletes `scribe.toml`, `data\`, `logs\`; grants the service write access to them | Proposed (phase 13) |
+| Windows installer, app open | `util:CloseApplication` on `scribe-desktop.exe`: asks to quit it (Retry / Ignore ends it / Cancel), `/qn` ends it; no close message (the app would hide in the tray); sequenced after `RemoveExistingProducts`, before `RemoveFiles` | Decided (2026-12-25) |
 | Log options | `level = "info"` (`SCRIBE_LOG` overrides), `format = "text"`, `rotate = "daily"`, `max_size = "50MiB"`, `keep = 14`, `output = "file"` (`file` \| `system` \| `both`) | Draft default |
 | Postgres `url` | connection string **without** password | Decided |
 | Postgres `credentials` | secret reference: `keychain:<service>/<account>`, `dpapi:<absolute file>`, `secret-service:<label>`, `file:<absolute path>`; parsed by the config check | Decided (implemented) |
