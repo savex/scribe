@@ -280,13 +280,35 @@ min_free_disk = "5%"      # stop growing the spool when free space falls below t
 [storage.hours]
 keep = "90d"
 
+# How long history stays. A sink's own `retention` replaces `default` for it. Host and program
+# totals and the baseline are not history and stay. "7d", "12h", "1y" or "forever".
+[storage.retention]
+default = "7d"            # connections, module records and metrics (30d in a file without this table)
+alerts = "90d"            # alerts and…
+audit = "1y"              # …audit records stay at least this long
+max_size = "500MiB"       # delete the oldest connections when a SQLite sink's data takes more; "" = no limit
+
+# History that stays longer than the rest: what matches every part given (program, host, port,
+# address, type, alerted, new) is kept `for` this long, also when max_size is reached. More rules
+# can be added with `scribe storage keep add` or in the desktop app's Settings.
+# [[storage.keep]]
+# type = "ssh"
+# for = "1y"
+# [[storage.keep]]
+# program = "/usr/bin/curl"   # the whole path, or only the file name
+# port = 8443
+# for = "forever"
+# [[storage.keep]]
+# alerted = true              # hosts an alert was raised for; new = true: hosts not on the baseline
+# for = "90d"
+
 [[storage.sinks]]
 name = "local-history"
 kind = "sqlite"
 path = "events.db"
 events = []               # [] = all kinds; or any of "flow", "alert", "audit", "metric",
                           # and module record kinds such as "url.request"
-retention = "30d"         # "" = keep forever
+# retention = "30d"       # instead of [storage.retention] default; "forever" keeps everything
 batch_max_events = 500    # write a batch when this many events are waiting…
 batch_max_wait = "1s"     # …or when the oldest has waited this long
 
@@ -311,7 +333,7 @@ batch_max_wait = "1s"     # …or when the oldest has waited this long
 # client_cert = "tls/laptop.pem"            # TLS client certificate (PEM chain)…
 # client_key = "keychain:scribe/postgres-key"   # …and its PEM private key, as a secret
 # events = ["flow", "alert", "audit", "heartbeat.beat"]
-# retention = ""
+# retention = "forever"
 
 
 # ─── Logging ─────────────────────────────────────────────────────────────────

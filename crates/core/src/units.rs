@@ -82,6 +82,28 @@ impl FromStr for HumanDuration {
     }
 }
 
+/// How long something is kept: a duration, `1y` (365 days), or `forever` (or nothing): `None`.
+pub fn parse_period(input: &str) -> Result<Option<HumanDuration>, UnitError> {
+    let s = input.trim();
+    if s.is_empty() || s == "forever" {
+        return Ok(None);
+    }
+    let days = s
+        .strip_suffix('y')
+        .map(|years| {
+            let years: u64 = years
+                .trim()
+                .parse()
+                .map_err(|_| UnitError::Duration(input.into()))?;
+            years
+                .checked_mul(365)
+                .map(|d| format!("{d}d"))
+                .ok_or_else(|| UnitError::Overflow(input.into()))
+        })
+        .transpose()?;
+    days.as_deref().unwrap_or(s).parse().map(Some)
+}
+
 impl fmt::Display for HumanDuration {
     /// The largest unit that divides the value exactly: 90 s is `90s`, 600 s is `10m`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

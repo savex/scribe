@@ -13,15 +13,6 @@ use scribe_storage_api::{
 };
 use serde_json::Value;
 
-/// Delete events and metric samples older than `cutoff` (epoch ms) in one transaction.
-pub(crate) fn delete_before(c: &mut Connection, cutoff: i64) -> rusqlite::Result<u64> {
-    let tx = c.transaction()?;
-    let events = tx.execute("DELETE FROM events WHERE ts < ?1", [cutoff])?;
-    let metrics = tx.execute("DELETE FROM metrics WHERE ts < ?1", [cutoff])?;
-    tx.commit()?;
-    Ok((events + metrics) as u64)
-}
-
 /// `machine` goes into every row (schema v5); `None` leaves it NULL.
 pub(crate) fn write_batch(
     c: &mut Connection,

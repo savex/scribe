@@ -456,6 +456,118 @@ pub fn interfaces(list: &pb::InterfaceList) -> String {
     out
 }
 
+/// A number of seconds as `7d`; 0 is `forever`.
+fn period(secs: u64) -> String {
+    match secs {
+        0 => "forever".into(),
+        s => scribe_core::HumanDuration::from_secs(s).to_string(),
+    }
+}
+
+/// `scribe storage status`.
+pub fn storage(info: &pb::StorageInfo) -> String {
+    let mut out = String::new();
+    for s in &info.sinks {
+        let _ = writeln!(out, "{} ({})", s.name, s.kind);
+        if s.file_bytes > 0 {
+            let limit = match s.max_size {
+                0 => "no limit".into(),
+                m => format!("at most {}", bytes(m)),
+            };
+            let _ = writeln!(
+                out,
+                "  size     {} in a file of {}; {limit}",
+                bytes(s.bytes),
+                bytes(s.file_bytes)
+            );
+        }
+        if !s.records.is_empty() {
+            let kinds: Vec<String> = s
+                .records
+                .iter()
+                .map(|r| format!("{} {}", r.kind, r.count))
+                .collect();
+            let _ = writeln!(out, "  records  {}", kinds.join(", "));
+        }
+        if let Some(ms) = s.oldest_ms {
+            let _ = writeln!(out, "  oldest   {}", scribe_core::time::rfc3339_ms(ms));
+        }
+        if s.deletes {
+            let _ = writeln!(
+                out,
+                "  kept     connections {}, alerts {}, audit log {}",
+                period(s.history_s),
+                period(s.alerts_s),
+                period(s.audit_s)
+            );
+        } else {
+            out.push_str("  kept     as long as the server keeps it\n");
+        }
+    }
+    out.push_str(&keep_rules(&info.keep));
+    out
+}
+
+pub fn keep_rules(rules: &[pb::KeepRule]) -> String {
+    if rules.is_empty() {
+        return "no keep rules\n".into();
+    }
+    let rows: Vec<Vec<String>> = rules
+        .iter()
+        .map(|r| {
+            vec![
+                if r.id == 0 {
+                    "scribe.toml".into()
+                } else {
+                    r.id.to_string()
+                },
+                period(r.for_s),
+                r.text.clone(),
+            ]
+        })
+        .collect();
+    table(&["RULE", "KEPT", "WHAT"], &rows)
+}
+
+/// What `scribe storage prune` deleted, or `plan`: would delete.
+pub fn pruned(reply: &pb::PruneHistoryReply, plan: bool) -> String {
+    let mut out = String::new();
+    for s in &reply.sinks {
+        let n: u64 = s.records.iter().map(|r| r.count).sum();
+        let kinds: Vec<String> = s
+            .records
+            .iter()
+            .map(|r| format!("{} {}", r.kind, r.count))
+            .collect();
+        let _ = write!(
+            out,
+            "{}: {} {}",
+            s.name,
+            if plan { "would delete" } else { "deleted" },
+            plural(n, "record", "records")
+        );
+        if n > 0 {
+            let _ = write!(out, " ({})", kinds.join(", "));
+        }
+        if s.kept > 0 {
+            let _ = write!(out, "; {} held by keep rules", s.kept);
+        }
+        if !plan && s.bytes_before > 0 {
+            let _ = write!(
+                out,
+                "; {} → {}",
+                bytes(s.bytes_before),
+                bytes(s.bytes_after)
+            );
+        }
+        if !s.note.is_empty() {
+            let _ = write!(out, "; {}", s.note);
+        }
+        out.push('\n');
+    }
+    out
+}
+
 pub fn modules(list: &pb::ModuleList) -> String {
     if list.items.is_empty() {
         return "no modules are built into this scribed\n".into();

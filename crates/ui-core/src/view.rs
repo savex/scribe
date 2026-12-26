@@ -1316,6 +1316,57 @@ pub struct HostDetail {
     pub chart: Option<Chart>,
     pub alerts: Vec<AlertRow>,
     pub hint: String,
+    /// This scribed has keep rules (the desktop's *Keep history* button).
+    pub can_keep: bool,
+    /// The rule that keeps exactly this host.
+    pub kept: Option<Kept>,
+}
+
+/// What a keep rule picks, as the desktop's rule editor sends it.
+pub use pb::RecordFilter;
+
+/// A keep rule for one host or program.
+#[derive(Debug, Clone, Serialize)]
+pub struct Kept {
+    /// 0: it stands in scribe.toml.
+    pub id: u64,
+    /// `forever`, `365d`.
+    pub time: String,
+}
+
+pub fn host_filter(name: &str) -> pb::RecordFilter {
+    pb::RecordFilter {
+        host: name.to_ascii_lowercase(),
+        ..Default::default()
+    }
+}
+
+pub fn program_filter(path: &str) -> pb::RecordFilter {
+    pb::RecordFilter {
+        program: path.to_owned(),
+        ..Default::default()
+    }
+}
+
+/// The rule with just this filter.
+pub fn kept(model: &Model, filter: &pb::RecordFilter) -> Option<Kept> {
+    let rules = &model.storage.as_ref()?.keep;
+    let rule = rules.iter().find(|r| r.filter.as_ref() == Some(filter))?;
+    Some(Kept {
+        id: rule.id,
+        time: period(rule.for_s),
+    })
+}
+
+/// Seconds as `7 days`; 0 is `forever`.
+pub fn period(secs: u64) -> String {
+    match (secs, secs / 86_400) {
+        (0, _) => "forever".into(),
+        (s, 365) if s % 86_400 == 0 => "1 year".into(),
+        (s, 1) if s % 86_400 == 0 => "1 day".into(),
+        (s, d) if d > 0 && s % 86_400 == 0 => format!("{d} days"),
+        (s, _) => scribe_core::HumanDuration::from_secs(s).to_string(),
+    }
 }
 
 /// Hourly connection counts over `window_hours` ending at the hour of `now_ms`, oldest first.
@@ -1757,6 +1808,9 @@ pub struct ProgramsPage {
     pub active_only: bool,
     /// The program the cursor follows (`F`).
     pub following: Option<String>,
+    /// As [`HostDetail`]'s, for the selected program.
+    pub can_keep: bool,
+    pub kept: Option<Kept>,
     pub rows: Vec<ProgramRow>,
     pub selected: Option<usize>,
     pub total: Option<u64>,
@@ -1931,6 +1985,139 @@ pub struct SettingsPage {
     pub edit_note: String,
     /// The editor while it is open.
     pub editor: Option<ConfigEditor>,
+    /// The history card; `None` until read, or with a scribed that has no `GetStorage`.
+    pub history: Option<HistoryCard>,
+}
+
+/// Settings' history card: sizes, periods, the cleanup dialog and the keep-rule editor.
+#[derive(Debug, Clone, Serialize)]
+pub struct HistoryCard {
+    pub rows: Vec<CardRow>,
+    pub rules: Vec<RuleRow>,
+    /// The types a rule can name: id and label.
+    pub types: Vec<(String, String)>,
+    pub cleanup: Option<CleanupView>,
+}
+
+/// A keep rule in the editor.
+#[derive(Debug, Clone, Serialize)]
+pub struct RuleRow {
+    /// 0: it stands in scribe.toml and is changed there.
+    pub id: u64,
+    pub text: String,
+    pub time: String,
+}
+
+/// A cleanup before its second yes.
+#[derive(Debug, Clone, Serialize)]
+pub struct CleanupView {
+    pub older_than_s: u64,
+    pub include_kept: bool,
+    /// Counted.
+    pub ready: bool,
+    /// There is something to delete.
+    pub any: bool,
+    pub text: String,
+}
+
+fn history_card(model: &Model) -> Option<HistoryCard> {
+    let info = model.storage.as_ref()?;
+    let row = |label: &str, value: String| CardRow {
+        label: label.into(),
+        value,
+        tone: String::new(),
+    };
+    let several = info.sinks.len() > 1;
+    let mut rows = Vec::new();
+    for s in &info.sinks {
+        let named = |label: &str| {
+            if several {
+                format!("{label} ({})", s.name)
+            } else {
+                label.to_owned()
+            }
+        };
+        if s.file_bytes > 0 {
+            let limit = match s.max_size {
+                0 => "no limit".into(),
+                m => format!("of {} at most", format::bytes(m)),
+            };
+            rows.push(row(
+                &named("Size"),
+                format!("{} · {limit}", format::bytes(s.bytes)),
+            ));
+        }
+        if !s.records.is_empty() {
+            let flows = s.records.iter().find(|r| r.kind == "flow");
+            let total: u64 = s.records.iter().map(|r| r.count).sum();
+            rows.push(row(
+                &named("Records"),
+                format!(
+                    "{} · {} connections",
+                    format::number(total),
+                    format::number(flows.map_or(0, |r| r.count))
+                ),
+            ));
+        }
+        rows.push(row(
+            &named("Kept"),
+            if s.deletes {
+                format!(
+                    "{} · alerts {} · audit log {}",
+                    period(s.history_s),
+                    period(s.alerts_s),
+                    period(s.audit_s)
+                )
+            } else {
+                "as long as the server keeps it".into()
+            },
+        ));
+    }
+    let cleanup = model.cleanup.as_ref().map(|(r, reply)| {
+        let total = reply.as_ref().map_or(0, crate::action::pruned_total);
+        let held: u64 = reply.iter().flat_map(|r| &r.sinks).map(|s| s.kept).sum();
+        let mut text = match reply {
+            None => "counting…".to_owned(),
+            Some(_) if total == 0 => "Nothing to delete".to_owned(),
+            Some(_) => format!(
+                "Deletes {} {} for good",
+                format::number(total),
+                if total == 1 { "record" } else { "records" }
+            ),
+        };
+        if held > 0 {
+            text += &format!("; keep rules hold {}", format::number(held));
+        }
+        for note in reply.iter().flat_map(|r| &r.sinks).map(|s| &s.note) {
+            if !note.is_empty() {
+                text += &format!("; {note}");
+            }
+        }
+        CleanupView {
+            older_than_s: r.older_than_s.unwrap_or(0),
+            include_kept: r.include_kept,
+            ready: reply.is_some(),
+            any: total > 0,
+            text,
+        }
+    });
+    Some(HistoryCard {
+        rows,
+        rules: info
+            .keep
+            .iter()
+            .map(|r| RuleRow {
+                id: r.id,
+                text: r.text.clone(),
+                time: period(r.for_s),
+            })
+            .collect(),
+        types: scribe_core::ConnType::ALL
+            .iter()
+            .map(|t| (t.id().to_owned(), t.label().to_owned()))
+            .collect(),
+        cleanup,
+    })
 }
 
 /// Settings' config editor (ui-spec 2.7).
@@ -2094,6 +2281,7 @@ pub fn settings_page(model: &Model, access: &Access, now_ms: i64) -> SettingsPag
             .map(|f| f.note.clone())
             .unwrap_or_default(),
         editor: None,
+        history: history_card(model),
     }
 }
 

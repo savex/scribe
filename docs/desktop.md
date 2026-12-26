@@ -116,6 +116,11 @@ Closing the window keeps the app in the tray; *Quit scribe* in the tray icon's m
   the state store, the sinks' connections, the log file, secrets) can't be changed here: stop
   scribed and edit the file itself (see [configuration.md](configuration.md#editing-the-file)). The
   card lists both.
+- **History** (in Settings) shows how much disk the history takes and how long it stays. *Clean up now…*
+  counts what is older than the time you pick and deletes it after a second click. *Keep longer* lists
+  the keep rules; *Add a rule…* makes one by program, host, address, port, type or kind of host. Rules
+  from scribe.toml are shown there but changed in the config. *Keep history* in a host's details, or for
+  the selected program on Programs, keeps just that one for good; click it again to stop.
 - **Start at login** (Settings, off by default) starts the app hidden in the tray when you log in.
 
 Changes (mode, hibernate, the capture adapters, the baseline, acknowledging alerts, saving the

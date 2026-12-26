@@ -900,7 +900,12 @@
         "total": "276"
       },
       "alerts": [],
-      "hint": "Esc back · b baseline · w window (24h)"
+      "hint": "Esc back · b baseline · w window (24h)",
+      "can_keep": true,
+      "kept": {
+        "id": 3,
+        "time": "forever"
+      }
     }
   },
   "banners": [],

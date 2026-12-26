@@ -7,8 +7,8 @@ use std::time::Duration;
 use scribe_core::Security;
 use scribe_storage_api::{
     AlertState, Baseline, BaselineEntry, BoxFuture, EventQuery, EventSink, Health, Host, HostDelta,
-    HostId, HostQuery, ModuleState, Page, ProcessHost, Result, SinkCaps, StateStore, StorageError,
-    StoreCaps, StoredEvent,
+    HostId, HostQuery, ModuleState, Page, ProcessHost, Prune, Pruned, Result, SinkCaps, SinkUsage,
+    StateStore, StorageError, StoreCaps, StoredEvent,
 };
 
 /// In-memory reference [`StateStore`]. Also proves the conformance suite itself is correct.
@@ -398,6 +398,9 @@ pub struct MemorySink {
 }
 
 impl MemorySink {
+    /// What [`EventSink::usage`] counts for a record.
+    pub const RECORD_BYTES: u64 = 100;
+
     pub fn events(&self) -> Vec<StoredEvent> {
         self.events.lock().unwrap().clone()
     }
@@ -519,13 +522,69 @@ impl EventSink for MemorySink {
         Box::pin(async { Health::Ok })
     }
 
-    fn delete_before(&self, cutoff: std::time::SystemTime) -> BoxFuture<'_, Result<u64>> {
+    fn prune<'a>(&'a self, p: &'a Prune) -> BoxFuture<'a, Result<Pruned>> {
         Box::pin(async move {
-            let mut events = self.events.lock().unwrap();
-            let before = events.len();
-            events.retain(|e| e.ts() >= cutoff);
-            Ok((before - events.len()) as u64)
+            let mut out = Pruned::default();
+            self.events.lock().unwrap().retain(|e| {
+                if !p.picks(e) {
+                    return true;
+                }
+                if p.keeps(e) {
+                    out.kept += 1;
+                    return true;
+                }
+                *out.removed.entry(e.kind().name().to_string()).or_default() += 1;
+                let link = match e {
+                    StoredEvent::Alert(a) => a.link.as_ref(),
+                    StoredEvent::Audit(a) => a.link.as_ref(),
+                    _ => None,
+                };
+                out.chained.extend(link.map(|l| l.seq));
+                p.dry_run
+            });
+            Ok(out)
         })
+    }
+
+    fn nth_oldest<'a>(
+        &'a self,
+        p: &'a Prune,
+        n: u64,
+    ) -> BoxFuture<'a, Result<Option<std::time::SystemTime>>> {
+        Box::pin(async move {
+            let mut times: Vec<_> = self
+                .events
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|e| p.picks(e) && !p.keeps(e))
+                .map(StoredEvent::ts)
+                .collect();
+            times.sort();
+            Ok(times.get(n as usize).or(times.last()).copied())
+        })
+    }
+
+    /// [`MemorySink::RECORD_BYTES`] for each record.
+    fn usage(&self) -> BoxFuture<'_, Result<SinkUsage>> {
+        Box::pin(async move {
+            let events = self.events.lock().unwrap();
+            let bytes = events.len() as u64 * Self::RECORD_BYTES;
+            let mut out = SinkUsage {
+                bytes,
+                file_bytes: bytes,
+                oldest: events.iter().map(StoredEvent::ts).min(),
+                ..SinkUsage::default()
+            };
+            for e in events.iter() {
+                *out.records.entry(e.kind().name().to_string()).or_default() += 1;
+            }
+            Ok(out)
+        })
+    }
+
+    fn compact(&self, _full: bool) -> BoxFuture<'_, Result<u64>> {
+        Box::pin(async { Ok(0) })
     }
 }
 
@@ -618,7 +677,23 @@ impl<S: EventSink> EventSink for FaultySink<S> {
         self.inner.health()
     }
 
-    fn delete_before(&self, cutoff: std::time::SystemTime) -> BoxFuture<'_, Result<u64>> {
-        self.inner.delete_before(cutoff)
+    fn prune<'a>(&'a self, p: &'a Prune) -> BoxFuture<'a, Result<Pruned>> {
+        self.inner.prune(p)
+    }
+
+    fn nth_oldest<'a>(
+        &'a self,
+        p: &'a Prune,
+        n: u64,
+    ) -> BoxFuture<'a, Result<Option<std::time::SystemTime>>> {
+        self.inner.nth_oldest(p, n)
+    }
+
+    fn usage(&self) -> BoxFuture<'_, Result<SinkUsage>> {
+        self.inner.usage()
+    }
+
+    fn compact(&self, full: bool) -> BoxFuture<'_, Result<u64>> {
+        self.inner.compact(full)
     }
 }

@@ -29,6 +29,12 @@
     configText: (text) => send(ipc.configText(text)),
     cancelConfig: () => send(ipc.cancelConfigEdit()),
     saveConfig: () => send(ipc.saveConfig()),
+    previewCleanup: (olderThanS, includeKept) => send(ipc.previewCleanup(olderThanS, includeKept)),
+    cleanUp: () => send(ipc.cleanUp()),
+    cancelCleanup: () => send(ipc.cancelCleanup()),
+    addKeepRule: (filter, forS) => send(ipc.addKeepRule(filter, forS)),
+    removeKeepRule: (id) => send(ipc.removeKeepRule(id)),
+    keepHistory: () => send(ipc.keepHistory()),
     setModule: (id, on) => send(ipc.setModule(id, on)),
     clearSearch: () => send(ipc.clearSearch()),
     clearProcess: () => send(ipc.clearProcess()),
@@ -43,7 +49,7 @@
     const onKey = (e: KeyboardEvent) => {
       // Typing in the config editor stays there.
       const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.isContentEditable)) return;
+      if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.tagName === "SELECT" || t.isContentEditable)) return;
       const name = scribeKey(e);
       if (name === null) return;
       e.preventDefault();

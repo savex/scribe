@@ -5,6 +5,7 @@
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use scribe_api::pb;
 use scribe_core::Clock;
 use scribe_test_support::mock_api::Scenario;
 use scribe_test_support::FakeClock;
@@ -25,7 +26,7 @@ const SCENARIO_NOW: u64 = 1_700_038_800;
 
 /// Each fixture: its file, its scenario, and what is done after connecting.
 #[allow(clippy::type_complexity)]
-const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 36] = [
+const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 37] = [
     // The screen the app starts on.
     ("typical", "typical", |_, _, _| {}),
     ("hosts", "typical", |ui, d, _| go(ui, d, Page::Hosts)),
@@ -37,6 +38,33 @@ const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 36] = [
     ("alerts", "typical", |ui, d, _| go(ui, d, Page::Alerts)),
     ("programs", "typical", |ui, d, _| go(ui, d, Page::Programs)),
     ("settings", "typical", |ui, d, _| go(ui, d, Page::Settings)),
+    // The cleanup dialog with its count.
+    ("settings-cleanup", "typical", |ui, d, _| {
+        go(ui, d, Page::Settings);
+        for request in ui.preview_cleanup(3 * 86_400, false) {
+            let Request::Act(Action::PreviewCleanup { request }) = request else {
+                panic!("{request:?}");
+            };
+            let reply = pb::PruneHistoryReply {
+                sinks: vec![pb::PrunedSink {
+                    name: "local".into(),
+                    records: vec![pb::KindCount {
+                        kind: "flow".into(),
+                        count: 86_503,
+                    }],
+                    kept: 12,
+                    ..Default::default()
+                }],
+            };
+            ui.event(Event::Done(Box::new(Outcome {
+                message: Message::info("clean up: counted"),
+                effect: Effect {
+                    preview: Some((request, reply)),
+                    ..Default::default()
+                },
+            })));
+        }
+    }),
     ("module-url", "typical", |ui, d, _| {
         go(ui, d, Page::Module("url".into()))
     }),
@@ -314,6 +342,7 @@ fn screen(scenario: &str, then: fn(&mut Ui, &Daemon, &FakeClock)) -> String {
         config: scenario.config.clone(),
         config_file: scenario.config_file.clone(),
         interfaces: scenario.interfaces.clone(),
+        storage: scenario.storage.clone(),
         host_hours: scenario.host_hours.clone(),
         process_hours: scenario.process_hours.clone(),
         live: scenario.live.clone(),

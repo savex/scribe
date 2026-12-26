@@ -21,7 +21,9 @@ use tokio_stream::StreamExt;
 use tonic::transport::Channel;
 
 use crate::action::{self, Action, Outcome};
-use crate::conn::{self, Backoff, ConnState, OpenError, CALL_TIMEOUT, CONTROL_TIMEOUT};
+use crate::conn::{
+    self, Backoff, ConnState, OpenError, CALL_TIMEOUT, CONTROL_TIMEOUT, LONG_TIMEOUT,
+};
 use crate::data::{Event, HostCounts, ALERTS_KEPT, HOST_COUNTS_EVERY};
 use crate::Message;
 
@@ -53,6 +55,8 @@ pub enum Request {
     },
     /// The capture adapters (`ListInterfaces`, the desktop's Settings).
     Interfaces,
+    /// The history's size, periods and keep rules (`GetStorage`, the desktop).
+    Storage,
     /// Read the status now (after a key that changes what it shows).
     Status,
     /// Poll at this interval from now on.
@@ -377,7 +381,18 @@ impl Driver {
         let auth = self.auth.clone();
         tokio::spawn(async move {
             let outcome = match elevation {
-                None => action::run(&action, &mut client).await,
+                None => {
+                    if action.is_long() {
+                        // The connection's own call limit is short.
+                        let check = ServerCheck::RootOrSelf;
+                        if let Ok(c) =
+                            scribe_api::transport::connect(&socket, check, LONG_TIMEOUT).await
+                        {
+                            client = c;
+                        }
+                    }
+                    action::run(&action, &mut client).await
+                }
                 // The matching scribe command, run elevated: the UAC prompt on Windows, and for
                 // writing scribe.toml pkexec (Linux) or the administrator prompt (macOS).
                 Some(Elevation::Uac) => crate::uac::run(&action, &socket).await,
@@ -386,14 +401,18 @@ impl Driver {
                     // macOS authorization is a bearer token while it lasts: it goes only to a
                     // scribed run by root, never to a server this user could run.
                     let carries_proof = by == Elevation::Authorization;
+                    let limit = if action.is_long() {
+                        LONG_TIMEOUT
+                    } else {
+                        CONTROL_TIMEOUT
+                    };
                     let check = if carries_proof {
                         ServerCheck::Root
                     } else {
                         ServerCheck::RootOrSelf
                     };
                     let mut client =
-                        match scribe_api::transport::connect(&socket, check, CONTROL_TIMEOUT).await
-                        {
+                        match scribe_api::transport::connect(&socket, check, limit).await {
                             Ok(c) => c,
                             Err(e) if carries_proof => {
                                 let message = Message::error(format!(
@@ -505,6 +524,14 @@ impl Driver {
                     // An older scribed has no ListInterfaces: Settings shows no adapters.
                     Err(e) if e.code() == tonic::Code::Unimplemented => true,
                     Err(e) => self.say_failed("capture adapters", &e),
+                }
+            }
+            Request::Storage => {
+                match timed(timeout, client.get_storage(pb::GetStorageRequest {})).await {
+                    Ok(info) => self.emit(Event::Storage(Box::new(info))),
+                    // An older scribed: no history card, no keep buttons.
+                    Err(e) if e.code() == tonic::Code::Unimplemented => true,
+                    Err(e) => self.say_failed("storage", &e),
                 }
             }
             Request::Captures(module) => {

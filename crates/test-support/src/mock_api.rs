@@ -65,6 +65,9 @@ pub struct Scenario {
     /// `ListInterfaces`' reply; `SetInterfaces` changes `chosen`, `source` and the `captured`
     /// marks. `interfaces` (an `InterfaceList`) in the file.
     pub interfaces: pb::InterfaceList,
+    /// `GetStorage`'s answer; keep rules can be edited, a cleanup deletes the first sink's
+    /// `flow` records whatever it asks for. `storage` in the file.
+    pub storage: pb::StorageInfo,
     /// Steps of made-up traffic taken ([`MockApiServer::step`]).
     pub steps: u64,
 }
@@ -256,6 +259,7 @@ impl Scenario {
             captures: section::<pb::CaptureList>(&doc, "captures")?.items,
             capture_series: doc["capture_series"].as_u64().unwrap_or(0),
             interfaces: section(&doc, "interfaces")?,
+            storage: section(&doc, "storage")?,
             steps: 0,
         })
     }
@@ -793,6 +797,61 @@ impl Scribe for MockApi {
         _: Request<pb::ListInterfacesRequest>,
     ) -> Reply<pb::InterfaceList> {
         Ok(Response::new(self.with(|s| s.interfaces.clone())))
+    }
+
+    async fn get_storage(&self, _: Request<pb::GetStorageRequest>) -> Reply<pb::StorageInfo> {
+        Ok(Response::new(self.with(|s| s.storage.clone())))
+    }
+
+    async fn prune_history(
+        &self,
+        r: Request<pb::PruneHistoryRequest>,
+    ) -> Reply<pb::PruneHistoryReply> {
+        let r = r.into_inner();
+        Ok(Response::new(self.with(|s| {
+            pb::PruneHistoryReply {
+                sinks: s
+                    .storage
+                    .sinks
+                    .iter_mut()
+                    .take(1)
+                    .map(|sink| {
+                        let flows: Vec<_> = sink
+                            .records
+                            .iter()
+                            .filter(|k| k.kind == "flow")
+                            .cloned()
+                            .collect();
+                        if !r.dry_run {
+                            sink.records.retain(|k| k.kind != "flow");
+                        }
+                        pb::PrunedSink {
+                            name: sink.name.clone(),
+                            records: flows,
+                            kept: if r.include_kept { 0 } else { 12 },
+                            bytes_before: sink.bytes,
+                            bytes_after: sink.bytes / 2,
+                            note: String::new(),
+                        }
+                    })
+                    .collect(),
+            }
+        })))
+    }
+
+    async fn edit_keep_rules(&self, r: Request<pb::EditKeepRulesRequest>) -> Reply<pb::KeepRules> {
+        let r = r.into_inner();
+        Ok(Response::new(self.with(|s| {
+            let keep = &mut s.storage.keep;
+            keep.retain(|k| k.id == 0 || !r.remove.contains(&k.id));
+            for mut rule in r.add {
+                rule.id = keep.iter().map(|k| k.id).max().unwrap_or(0) + 1;
+                rule.source = "added".into();
+                rule.text = "a rule".into();
+                keep.push(rule);
+            }
+            pb::KeepRules { keep: keep.clone() }
+        })))
     }
 
     async fn set_interfaces(

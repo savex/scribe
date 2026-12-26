@@ -48,6 +48,18 @@ for (const [name, prefs] of [
   });
 }
 
+for (const scheme of ["light", "dark"] as const) {
+  test(`history card: a counted cleanup and the rule form, ${scheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.setViewportSize({ width: 1200, height: 1700 });
+    await open(page, "settings-cleanup");
+    await page.getByRole("button", { name: "Add a rule…" }).click();
+    const card = page.locator(".card.history");
+    await page.mouse.move(0, 0);
+    await expect(card).toHaveScreenshot(`history-card-${scheme}.png`);
+  });
+}
+
 test("host details: a long program path, open", async ({ page }) => {
   await open(page, "host-drawer");
   const screen = fixture("host-drawer") as { page: { detail: { programs: string[] } } };

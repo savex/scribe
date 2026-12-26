@@ -66,8 +66,8 @@ What changes with an insert-only account:
 - A computer can't read, change or delete any history, not even its own, and rows naming another
   computer are refused. Someone who breaks into one computer can't cover their tracks in the
   central database.
-- scribed can't delete old rows there, so the sink's `retention` doesn't apply (scribed says so
-  at start). Delete old rows on the server instead; `roles.sql` shows a pg_cron job for it.
+- scribed can't delete old rows there, so `[storage.retention]`, keep rules and
+  `scribe storage prune` don't apply (scribed says so at start). Delete old rows on the server instead; `roles.sql` shows a pg_cron job for it.
 - `scribe` commands read history from the local sink.
 - A new scribed version that changes the tables needs the owner account once: upgrade one computer
   with the owner's password, or start scribed once with it, then switch back. If computers keep

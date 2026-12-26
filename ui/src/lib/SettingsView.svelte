@@ -2,8 +2,9 @@
   // Settings (ui-spec 5): the config scribed runs with (secrets as <set>), editable in place
   // (ui-spec 2.7: scribed checks every change as it is typed, the elevated scribe saves it), the
   // controls (each one an administrator's call: the OS asks, scribed audits it), the mode as a
-  // choice (the same countdown as Alt+L / Alt+C / Alt+A), the capture adapters, export, start at
+  // choice (the same countdown as Alt+L / Alt+C / Alt+A), the capture adapters, the history (HistoryCard), export, start at
   // login, the text size and About. Resets ask for a second click first.
+  import HistoryCard from "./HistoryCard.svelte";
   import { SCALES, prefs, setScale } from "./prefs.svelte";
   import type { Actions, AppInfo, SettingsPage } from "./types";
 
@@ -144,6 +145,7 @@
           <p class="note">{adapterNote ?? sourceText[page.interfaces_source] ?? ""}</p>
         {/if}
       </div>
+      {#if page.history}<HistoryCard card={page.history} {readOnly} {actions} />{/if}
       <div class="card">
         <h3>This app</h3>
         <div class="buttons">

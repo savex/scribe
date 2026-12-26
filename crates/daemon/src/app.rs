@@ -540,6 +540,9 @@ async fn reload(
     if plan.changed("daemon") {
         pipeline.set_max_hibernate(settings.config.daemon.max_hibernate.map(|d| d.get()));
     }
+    storage
+        .retention()
+        .set_policy(config::retention_policy(&settings.config));
     if plan.changed("log.level") {
         if let Err(e) = logging::set_level(settings.log.level.as_str()) {
             warn!("cannot change the log level: {e}");
@@ -711,6 +714,10 @@ pub async fn serve_full(
     }
     security::strict_modes(&settings).map_err(|e| anyhow::anyhow!("refusing to start: {e}"))?;
     let chain = Chain::open(&settings.data_dir).map_err(anyhow::Error::msg)?;
+    let removed = Arc::new(crate::chain::Removed::open(
+        &settings.data_dir,
+        chain.key().clone(),
+    ));
     let marker = settings.data_dir.join(RUNNING_MARKER);
     let unclean = std::fs::read_to_string(&marker).ok();
 
@@ -760,6 +767,11 @@ pub async fn serve_full(
             max_hosts: limits.cache_hosts,
             max_memory: limits.cache_memory,
         },
+        retention: config::retention_policy(&settings.config),
+        before_delete: Some({
+            let removed = removed.clone();
+            Arc::new(move |sink: &str, seqs: &[u64]| removed.note(sink, seqs))
+        }),
         ..RunOptions::default()
     }));
 
@@ -932,6 +944,7 @@ pub async fn serve_full(
                 authoriser: authoriser.clone(),
                 layout: Layout::of(&settings),
                 audit_key: writer.chain.key().clone(),
+                removed: removed.clone(),
             };
             let enabled = settings.config.modules.enabled.get_ref();
             #[allow(unused_mut)]

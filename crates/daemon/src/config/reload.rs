@@ -72,6 +72,11 @@ pub fn plan(running: &Settings, new: Settings) -> ReloadPlan {
         "sensor.interfaces",
         old.sensor.devices() != cfg.sensor.devices(),
     );
+    live(
+        "storage.retention",
+        old.storage.retention != cfg.storage.retention,
+    );
+    live("storage.keep", old.storage.keep != cfg.storage.keep);
     let mut restart = |key, changed: bool| {
         if changed {
             needs_restart.push(key);
@@ -123,6 +128,8 @@ pub fn plan(running: &Settings, new: Settings) -> ReloadPlan {
     settings.config.alerts = cfg.alerts.clone();
     settings.config.sensor.interface = cfg.sensor.interface.clone();
     settings.config.sensor.interfaces = cfg.sensor.interfaces.clone();
+    settings.config.storage.retention = cfg.storage.retention.clone();
+    settings.config.storage.keep = cfg.storage.keep.clone();
     settings.config.log.level = cfg.log.level;
     settings.log.level = new.log.level;
     // The running modules' settings: a module turned on starts, and one turned off stops, at

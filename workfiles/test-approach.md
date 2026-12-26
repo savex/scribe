@@ -166,7 +166,7 @@ The test runner loads the scenario, plays the events through the pipeline, and c
 | Property tests (`proptest`) | Random sequences of host updates: stored counters equal the sum of the updates; flags only turn on, never off. **Implemented** for SQLite (`counters.rs`) | every run |
 | Concurrency | Many tasks update the same host at once, including over two connections to one SQLite file; no lost updates, no `database is locked` within the busy timeout. **Implemented** (four threads, one file) | every run |
 | Failure injection | `FaultySink` / a broken connection / disk full: errors reported, no corruption, manager spools. **Implemented** (spool, disk-full and size limits, poison writes) | every run |
-| Storage manager | With `MemoryStore` + `FaultySink`: batching by size and time, a failing sink doesn't affect others, spool replays in order, retention removes old events. **Implemented:** registry, routing, batching, isolation, full queues, spool and replay, retention, outage buffer, host cache, SQLite end to end (paused Tokio time) | every run |
+| Storage manager | With `MemoryStore` + `FaultySink`: batching by size and time, a failing sink doesn't affect others, spool replays in order, retention removes old events, keep rules hold them. **Implemented:** registry, routing, batching, isolation, full queues, spool and replay, retention, outage buffer, host cache, SQLite end to end (paused Tokio time) | every run |
 | Volume | 10M events, 100k hosts: write rate, query time, database size | privileged stage / before release |
 
 **Adding a new storage backend:** it must pass the whole conformance suite before it can be registered in `Registry::with_builtin`.

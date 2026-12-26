@@ -466,10 +466,12 @@ pub fn health(snap: Option<&Snapshot>, view: &StorageView, layout: &Layout) -> p
 }
 
 /// What `VerifyAudit` reports for `events` (audit and alert records) and the last sealed sequence.
+/// `explained(from, to)`: scribed deleted those records itself, their time was over.
 pub fn audit_report(
     key: &ring::hmac::Key,
     events: &[StoredEvent],
     sealed_seq: u64,
+    explained: impl Fn(u64, u64) -> bool,
 ) -> pb::AuditReport {
     use crate::chain::{verify, ChainProblem};
     let seqs: Vec<u64> = events
@@ -489,13 +491,16 @@ pub fn audit_report(
     };
     let mut problems: Vec<pb::AuditProblem> = verify(key, events)
         .into_iter()
+        .filter(
+            |p| !matches!(p, ChainProblem::Gap { after, next } if explained(after + 1, next - 1)),
+        )
         .map(|p| match p {
             ChainProblem::Gap { after, next } => problem("gap", after, next),
             ChainProblem::Mismatch { seq } => problem("mismatch", seq, 0),
             ChainProblem::Unlinked => problem("unlinked", 0, 0),
         })
         .collect();
-    if sealed_seq > last_seq {
+    if sealed_seq > last_seq && !explained(last_seq + 1, sealed_seq) {
         problems.push(problem("missing_tail", last_seq, sealed_seq));
     }
     pb::AuditReport {
@@ -615,6 +620,8 @@ pub struct Api {
     pub layout: Layout,
     /// The audit chain key, for `VerifyAudit`.
     pub audit_key: ring::hmac::Key,
+    /// What scribed deleted itself, for `VerifyAudit`.
+    pub removed: Arc<crate::chain::Removed>,
 }
 
 type Reply<T> = Result<Response<T>, RpcStatus>;
@@ -1497,10 +1504,12 @@ impl Scribe for Api {
         self.storage.flush().await;
         let sealed_seq = self.snapshot().await?.sealed_seq;
         let mut events = Vec::new();
+        let kinds = [EventKind::Audit, EventKind::Alert];
+        let sink = self.storage.query_sink(&kinds).unwrap_or("").to_owned();
         let mut offset = 0;
         loop {
             let query = EventQuery {
-                kinds: vec![EventKind::Audit, EventKind::Alert],
+                kinds: kinds.to_vec(),
                 offset,
                 limit: Some(VERIFY_PAGE),
                 ..Default::default()
@@ -1521,6 +1530,7 @@ impl Scribe for Api {
             &self.audit_key,
             &events,
             sealed_seq,
+            |from, to| self.removed.explains(&sink, from, to),
         )))
     }
 
@@ -1627,6 +1637,167 @@ impl Scribe for Api {
                 })
                 .collect(),
             truncated,
+        }))
+    }
+
+    async fn get_storage(&self, request: Request<pb::GetStorageRequest>) -> Reply<pb::StorageInfo> {
+        self.policy.check(&request, Access::Read)?;
+        let sinks = self.storage.retention().info().await;
+        Ok(Response::new(pb::StorageInfo {
+            sinks: sinks
+                .into_iter()
+                .map(|s| {
+                    let usage = s.usage.unwrap_or_default();
+                    pb::HistorySink {
+                        name: s.name,
+                        kind: s.kind,
+                        deletes: s.deletes,
+                        bytes: usage.bytes,
+                        file_bytes: usage.file_bytes,
+                        records: counts(&usage.records),
+                        oldest_ms: usage.oldest.map(epoch_ms),
+                        history_s: seconds(s.periods.history),
+                        alerts_s: seconds(s.periods.alerts),
+                        audit_s: seconds(s.periods.audit),
+                        max_size: s.max_size.unwrap_or(0),
+                    }
+                })
+                .collect(),
+            keep: self.keep_rules().await?,
+        }))
+    }
+
+    async fn prune_history(
+        &self,
+        request: Request<pb::PruneHistoryRequest>,
+    ) -> Reply<pb::PruneHistoryReply> {
+        let dry_run = request.get_ref().dry_run;
+        let caller = if dry_run {
+            self.policy.check(&request, Access::Read)?;
+            String::new()
+        } else {
+            self.control(&request, "PruneHistory").await?
+        };
+        let r = request.into_inner();
+        let only = r.filter.map(filter_from).transpose()?;
+        if r.older_than_s.is_none() && r.max_size.is_none() && only.is_none() && !r.compact {
+            return Err(RpcStatus::invalid_argument(
+                "say what to delete: an age, a size, or which connections",
+            ));
+        }
+        let mut what: Vec<String> = Vec::new();
+        what.extend(only.as_ref().map(|f| f.describe()));
+        what.extend(
+            r.older_than_s
+                .filter(|s| *s > 0)
+                .map(|s| format!("older than {}", scribe_core::HumanDuration::from_secs(s))),
+        );
+        what.extend(
+            r.max_size
+                .map(|b| format!("down to {}", scribe_core::units::human_bytes(b))),
+        );
+        if r.include_kept {
+            what.push("keep rules ignored".into());
+        }
+        // Records still queued count too.
+        self.storage.flush().await;
+        let storage = self.storage.clone();
+        let cleanup = scribe_storage_manager::Cleanup {
+            older_than: r.older_than_s.map(Duration::from_secs),
+            max_size: r.max_size,
+            only,
+            include_kept: r.include_kept,
+            compact: r.compact,
+            dry_run,
+        };
+        // A task of its own: a client that goes away doesn't stop it halfway.
+        let done = tokio::spawn(async move { storage.retention().clean_up(&cleanup).await })
+            .await
+            .map_err(|e| RpcStatus::internal(format!("cleaning up: {e}")))?
+            .map_err(|e| storage_error("cleaning up", e))?;
+        if !dry_run {
+            let n: u64 = done.iter().map(|s| s.pruned.total()).sum();
+            let what = if what.is_empty() {
+                "space given back".to_owned()
+            } else {
+                what.join(", ")
+            };
+            self.audit(format!(
+                "history cleaned up by {caller}: {n} records deleted ({what})"
+            ))
+            .await;
+        }
+        Ok(Response::new(pb::PruneHistoryReply {
+            sinks: done
+                .into_iter()
+                .map(|s| pb::PrunedSink {
+                    name: s.name,
+                    records: counts(&s.pruned.removed),
+                    kept: s.pruned.kept,
+                    bytes_before: s.bytes_before,
+                    bytes_after: s.bytes_after,
+                    note: s.note.unwrap_or_default(),
+                })
+                .collect(),
+        }))
+    }
+
+    async fn edit_keep_rules(
+        &self,
+        request: Request<pb::EditKeepRulesRequest>,
+    ) -> Reply<pb::KeepRules> {
+        let caller = self.control(&request, "EditKeepRules").await?;
+        let r = request.into_inner();
+        let add = r
+            .add
+            .into_iter()
+            .map(|rule| {
+                Ok(scribe_storage_api::KeepRule {
+                    id: 0,
+                    filter: filter_from(rule.filter.unwrap_or_default())?,
+                    keep: (rule.for_s > 0).then(|| Duration::from_secs(rule.for_s)),
+                })
+            })
+            .collect::<Result<Vec<_>, RpcStatus>>()?;
+        let retention = self.storage.retention();
+        let before = retention
+            .added_rules()
+            .await
+            .map_err(|e| storage_error("keep rules", e))?;
+        if let Some(id) = r
+            .remove
+            .iter()
+            .find(|id| !before.iter().any(|b| b.id == **id))
+        {
+            return Err(RpcStatus::not_found(format!("no added keep rule {id}")));
+        }
+        let mut changes: Vec<String> = before
+            .iter()
+            .filter(|b| r.remove.contains(&b.id))
+            .map(|b| format!("no longer {}", b.filter.describe()))
+            .collect();
+        changes.extend(add.iter().map(|a| {
+            let time = a.keep.map_or("forever".to_owned(), |d| {
+                format!("for {}", scribe_core::HumanDuration::from_secs(d.as_secs()))
+            });
+            format!("{} {time}", a.filter.describe())
+        }));
+        retention
+            .edit_rules(add, &r.remove)
+            .await
+            .map_err(|e| match e {
+                StorageError::Config(m) => RpcStatus::invalid_argument(m),
+                e => storage_error("keep rules", e),
+            })?;
+        if !changes.is_empty() {
+            self.audit(format!(
+                "keep rules changed by {caller}: {}",
+                changes.join("; ")
+            ))
+            .await;
+        }
+        Ok(Response::new(pb::KeepRules {
+            keep: self.keep_rules().await?,
         }))
     }
 
@@ -1822,6 +1993,85 @@ impl Scribe for Api {
             .await?;
         Ok(Response::new(self.status_now().await?))
     }
+}
+
+/// Every kind of history, for `scribe storage` and the desktop app.
+impl Api {
+    async fn keep_rules(&self) -> Result<Vec<pb::KeepRule>, RpcStatus> {
+        let retention = self.storage.retention();
+        let added = retention
+            .added_rules()
+            .await
+            .map_err(|e| storage_error("keep rules", e))?;
+        let config = retention.policy().keep;
+        Ok(config
+            .iter()
+            .map(|r| rule_message(r, "config"))
+            .chain(added.iter().map(|r| rule_message(r, "added")))
+            .collect())
+    }
+
+    async fn audit(&self, message: String) {
+        info!("{message}");
+        let _ = tokio::time::timeout(LOOP_TIMEOUT, self.commands.send(Command::Audit { message }))
+            .await;
+    }
+}
+
+fn filter_from(f: pb::RecordFilter) -> Result<scribe_storage_api::RecordFilter, RpcStatus> {
+    let text = |s: String| Some(s).filter(|s| !s.is_empty());
+    let read = || {
+        scribe_storage_api::RecordFilter {
+            port: match f.port {
+                0 => None,
+                p => Some(u16::try_from(p).map_err(|_| "port must be between 1 and 65535")?),
+            },
+            address: text(f.address.trim().to_owned())
+                .map(|a| a.parse())
+                .transpose()?,
+            conn_type: scribe_api::conn_type(&f.conn_type)?,
+            program: text(f.program.clone()),
+            host: text(f.host.clone()),
+            alerted: f.alerted,
+            new_host: f.new_host,
+        }
+        .checked()
+    };
+    read().map_err(RpcStatus::invalid_argument)
+}
+
+/// A number of seconds; 0 = forever.
+fn seconds(d: Option<Duration>) -> u64 {
+    d.map_or(0, |d| d.as_secs())
+}
+
+fn rule_message(r: &scribe_storage_api::KeepRule, source: &str) -> pb::KeepRule {
+    let f = &r.filter;
+    pb::KeepRule {
+        id: r.id,
+        filter: Some(pb::RecordFilter {
+            program: f.program.clone().unwrap_or_default(),
+            host: f.host.clone().unwrap_or_default(),
+            port: f.port.unwrap_or(0).into(),
+            address: f.address.map(|a| a.to_string()).unwrap_or_default(),
+            conn_type: f.conn_type.map(|t| t.id().to_owned()).unwrap_or_default(),
+            alerted: f.alerted,
+            new_host: f.new_host,
+        }),
+        for_s: seconds(r.keep),
+        source: source.into(),
+        text: f.describe(),
+    }
+}
+
+fn counts(records: &std::collections::BTreeMap<String, u64>) -> Vec<pb::KindCount> {
+    records
+        .iter()
+        .map(|(kind, count)| pb::KindCount {
+            kind: kind.clone(),
+            count: *count,
+        })
+        .collect()
 }
 
 /// Module records read back from the event sinks, for module services ([`RecordReader`]).

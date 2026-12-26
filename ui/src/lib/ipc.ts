@@ -2,7 +2,7 @@
 // (ui/src-tauri/capabilities/main.json). The web view never sees scribed's socket.
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { AppInfo, Screen } from "./types";
+import type { AppInfo, RecordFilter, Screen } from "./types";
 
 export const screen = () => invoke<Screen>("screen");
 export const key = (name: string) => invoke<Screen>("key", { name });
@@ -20,6 +20,15 @@ export const filter = (id: string) => invoke<Screen>("filter", { id });
 export const control = (name: string) => invoke<Screen>("control", { name });
 /** The Settings choice of capture adapters by name; empty: every connected one. */
 export const setInterfaces = (names: string[]) => invoke<Screen>("set_interfaces", { names });
+/** Settings' cleanup: count what is older (seconds), delete what was counted, or leave it. */
+export const previewCleanup = (olderThanS: number, includeKept: boolean) => invoke<Screen>("preview_cleanup", { olderThanS, includeKept });
+export const cleanUp = () => invoke<Screen>("clean_up");
+export const cancelCleanup = () => invoke<Screen>("cancel_cleanup");
+/** Settings' keep rules; forS 0 keeps for good. */
+export const addKeepRule = (filter: RecordFilter, forS: number) => invoke<Screen>("add_keep_rule", { filter, forS });
+export const removeKeepRule = (id: number) => invoke<Screen>("remove_keep_rule", { id });
+/** Keep history of the open host or the selected program: on, or off again. */
+export const keepHistory = () => invoke<Screen>("keep_history");
 /** Settings' config editor: open, the text typed (scribed checks it), cancel, save (OS prompt). */
 export const editConfig = () => invoke<Screen>("edit_config");
 export const configText = (text: string) => invoke<Screen>("config_text", { text });

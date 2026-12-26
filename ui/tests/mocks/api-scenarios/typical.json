@@ -669,5 +669,64 @@
         }
       ]
     }
-  ]
+  ],
+  "storage": {
+    "sinks": [
+      {
+        "name": "local",
+        "kind": "sqlite",
+        "deletes": true,
+        "bytes": 98566144,
+        "file_bytes": 104857600,
+        "records": [
+          {
+            "kind": "alert",
+            "count": 4
+          },
+          {
+            "kind": "audit",
+            "count": 31
+          },
+          {
+            "kind": "flow",
+            "count": 86503
+          }
+        ],
+        "oldest_ms": 1699434000000,
+        "history_s": 604800,
+        "alerts_s": 7776000,
+        "audit_s": 31536000,
+        "max_size": 524288000
+      }
+    ],
+    "keep": [
+      {
+        "id": 0,
+        "filter": {
+          "conn_type": "ssh"
+        },
+        "for_s": 31536000,
+        "source": "config",
+        "text": "SSH connections"
+      },
+      {
+        "id": 2,
+        "filter": {
+          "program": "/usr/bin/curl"
+        },
+        "for_s": 0,
+        "source": "added",
+        "text": "connections of /usr/bin/curl"
+      },
+      {
+        "id": 3,
+        "filter": {
+          "host": "api.example.com"
+        },
+        "for_s": 0,
+        "source": "added",
+        "text": "connections to api.example.com"
+      }
+    ]
+  }
 }

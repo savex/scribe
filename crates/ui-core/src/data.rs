@@ -280,6 +280,8 @@ pub enum Event {
     ConfigCheck(String, pb::ConfigCheck),
     /// The capture adapters (`ListInterfaces`).
     Interfaces(pb::InterfaceList),
+    /// `GetStorage`.
+    Storage(Box<pb::StorageInfo>),
     Modules(pb::ModuleList),
     /// A frame of the module live view being followed (`WatchModule`, the kperf page).
     Frame(Box<pb::LiveFrame>),
@@ -387,6 +389,10 @@ pub struct Model {
     pub config_check: Option<(String, pb::ConfigCheck)>,
     /// The capture adapters and the choice; `None` until read (or an older scribed).
     pub interfaces: Option<pb::InterfaceList>,
+    /// The history's size, periods and keep rules; `None` until read (or an older scribed).
+    pub storage: Option<pb::StorageInfo>,
+    /// The cleanup being prepared: what was asked, and what it would delete once counted.
+    pub cleanup: Option<(pb::PruneHistoryRequest, Option<pb::PruneHistoryReply>)>,
     pub modules: Vec<pb::Module>,
     /// kperf's captures, the running one first (the kperf page).
     pub captures: Option<pb::CaptureList>,
@@ -421,6 +427,8 @@ impl Default for Model {
             config_file: None,
             config_check: None,
             interfaces: None,
+            storage: None,
+            cleanup: None,
             modules: Vec::new(),
             captures: None,
             quality: None,
@@ -550,6 +558,7 @@ impl Model {
             Event::ConfigFile(file) => self.config_file = Some(file),
             Event::ConfigCheck(text, check) => self.config_check = Some((text, check)),
             Event::Interfaces(list) => self.interfaces = Some(list),
+            Event::Storage(info) => self.storage = Some(*info),
             Event::Modules(list) => self.modules = list.items,
             Event::Captures(list) => self.captures = Some(list),
             Event::Quality(q) => self.quality = Some(*q),
@@ -573,6 +582,14 @@ impl Model {
                 }
                 if let Some(list) = effect.interfaces {
                     self.interfaces = Some(list);
+                }
+                if let Some((request, reply)) = effect.preview {
+                    // Only the one still shown: another choice may have been made since.
+                    if let Some((asked, answer)) = &mut self.cleanup {
+                        if *asked == request {
+                            *answer = Some(reply);
+                        }
+                    }
                 }
                 if let Some(status) = effect.status {
                     let at = self.status_at().unwrap_or(SystemTime::UNIX_EPOCH);

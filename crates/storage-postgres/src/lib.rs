@@ -9,6 +9,7 @@
 //! Schema lives in `migrations/`.
 
 mod conn;
+mod prune;
 mod sink;
 mod state;
 mod tls;
@@ -289,8 +290,11 @@ impl EventSink for PostgresSink {
         Box::pin(self.conn.migrate())
     }
 
-    fn delete_before(&self, cutoff: std::time::SystemTime) -> BoxFuture<'_, Result<u64>> {
-        Box::pin(self.conn.delete_before(cutoff))
+    fn prune<'a>(
+        &'a self,
+        prune: &'a scribe_storage_api::Prune,
+    ) -> BoxFuture<'a, Result<scribe_storage_api::Pruned>> {
+        Box::pin(self.conn.prune(prune.clone()))
     }
 
     fn write_batch<'a>(&'a self, batch: &'a [StoredEvent]) -> BoxFuture<'a, Result<()>> {

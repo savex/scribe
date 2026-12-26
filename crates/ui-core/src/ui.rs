@@ -792,15 +792,25 @@ impl Ui {
                 } else {
                     self.model.hosts.missing(self.host_first, self.rows)
                 };
-                requests.into_iter().map(Request::Hosts).collect()
+                requests
+                    .into_iter()
+                    .map(Request::Hosts)
+                    .chain(self.keep_reads())
+                    .collect()
             }
             (Page::Programs, _) if refresh || self.model.processes.is_none() => {
                 let mut requests = vec![Request::Processes(pb::ListProcessesRequest::default())];
+                requests.extend(self.keep_reads());
                 requests.extend(self.tree_reads());
                 requests
             }
             (Page::Settings, _) if refresh || self.model.interfaces.is_none() => {
-                vec![Request::Config, Request::ConfigFile, Request::Interfaces]
+                vec![
+                    Request::Config,
+                    Request::ConfigFile,
+                    Request::Interfaces,
+                    Request::Storage,
+                ]
             }
             (Page::Doctor, _) if refresh || self.model.interfaces.is_none() => {
                 vec![Request::Interfaces]
@@ -825,6 +835,12 @@ impl Ui {
             }
             _ => vec![],
         }
+    }
+
+    /// The keep rules behind the desktop's *Keep history* buttons, once per connection.
+    fn keep_reads(&self) -> Option<Request> {
+        let wanted = self.flavor == Flavor::Desktop && self.model.storage.is_none();
+        wanted.then_some(Request::Storage)
     }
 
     fn hours_request(&self, host: &str) -> Request {
@@ -854,6 +870,15 @@ impl Ui {
                 }
                 // A capture started or stopped: its list is read with the next status.
                 self.captures_read = None;
+                if outcome.effect.storage_changed {
+                    self.model.cleanup = None;
+                    requests.push(Request::Storage);
+                } else if matches!(self.model.cleanup, Some((_, None)))
+                    && outcome.message.level == crate::Level::Error
+                {
+                    // The count failed: its message says why.
+                    self.model.cleanup = None;
+                }
                 if outcome.effect.config_saved {
                     // scribe.toml was written: close the editor, read the file and config again.
                     self.config_edit = None;
@@ -2814,6 +2839,88 @@ impl Ui {
         self.act(Action::SetInterfaces { names })
     }
 
+    /// The desktop's cleanup dialog: counts what deleting everything older than `older_than_s`
+    /// would take; nothing is deleted before [`Ui::clean_up`].
+    pub fn preview_cleanup(&mut self, older_than_s: u64, include_kept: bool) -> Vec<Request> {
+        self.model.mark_dirty();
+        let request = pb::PruneHistoryRequest {
+            older_than_s: Some(older_than_s),
+            include_kept,
+            dry_run: true,
+            ..Default::default()
+        };
+        let requests = self.act(Action::PreviewCleanup {
+            request: request.clone(),
+        });
+        self.model.cleanup = (!requests.is_empty()).then_some((request, None));
+        requests
+    }
+
+    /// Deletes what the preview counted; without one there is nothing to do.
+    pub fn clean_up(&mut self) -> Vec<Request> {
+        self.model.mark_dirty();
+        match &self.model.cleanup {
+            Some((request, Some(_))) => {
+                let request = request.clone();
+                self.act(Action::CleanUp { request })
+            }
+            _ => vec![],
+        }
+    }
+
+    pub fn cancel_cleanup(&mut self) -> Vec<Request> {
+        self.model.mark_dirty();
+        self.model.cleanup = None;
+        vec![]
+    }
+
+    /// Settings' rule editor: keeps what `filter` picks `for_s` seconds (0: forever).
+    pub fn add_keep_rule(&mut self, filter: pb::RecordFilter, for_s: u64) -> Vec<Request> {
+        self.model.mark_dirty();
+        self.act(Action::KeepRules {
+            add: vec![pb::KeepRule {
+                filter: Some(filter),
+                for_s,
+                ..Default::default()
+            }],
+            remove: vec![],
+        })
+    }
+
+    pub fn remove_keep_rule(&mut self, id: u64) -> Vec<Request> {
+        self.model.mark_dirty();
+        self.act(Action::KeepRules {
+            add: vec![],
+            remove: vec![id],
+        })
+    }
+
+    /// The *Keep history* button of the open host or the selected program: keeps it for good, or
+    /// takes that rule away again.
+    pub fn keep_history(&mut self) -> Vec<Request> {
+        let (filter, kept) = match self.screen().page {
+            PageView::Hosts(p) => match p.detail {
+                Some(d) => (view::host_filter(&d.name), d.kept),
+                None => return vec![],
+            },
+            PageView::Programs(p) => match p.rows.into_iter().find(|r| r.selected) {
+                Some(r) => (view::program_filter(&r.path), p.kept),
+                None => return vec![],
+            },
+            _ => return vec![],
+        };
+        match kept {
+            Some(k) if k.id == 0 => {
+                self.say(Message::info(
+                    "kept by a rule in scribe.toml; edit it there",
+                ));
+                vec![]
+            }
+            Some(k) => self.remove_keep_rule(k.id),
+            None => self.add_keep_rule(filter, 0),
+        }
+    }
+
     /// A button of the desktop's Settings page or tray popover.
     pub fn control(&mut self, control: Control) -> Vec<Request> {
         self.model.mark_dirty();
@@ -3195,6 +3302,11 @@ impl Ui {
                     per_second: self.settings.per_second(),
                     active_only,
                     following: self.follow_program.clone(),
+                    can_keep: self.model.storage.is_some(),
+                    kept: rows
+                        .iter()
+                        .find(|r| r.selected)
+                        .and_then(|r| view::kept(&self.model, &view::program_filter(&r.path))),
                     selected: (!rows.is_empty()).then_some(cursor),
                     total: page.and_then(|p| p.total),
                     loading: page.is_none(),
@@ -3484,6 +3596,8 @@ impl Ui {
             .collect();
         let dash = || view::UNKNOWN.to_owned();
         view::HostDetail {
+            can_keep: self.model.storage.is_some(),
+            kept: view::kept(&self.model, &view::host_filter(name)),
             name: name.to_owned(),
             found: host.is_some(),
             conns: host.map_or_else(dash, |h| crate::format::number(h.conn_count)),

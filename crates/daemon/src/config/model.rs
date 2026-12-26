@@ -492,6 +492,10 @@ pub struct Storage {
     pub buffer: Buffer,
     pub spool: Spool,
     pub hours: Hours,
+    pub retention: Retention,
+    /// History that stays longer.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub keep: Vec<Spanned<Keep>>,
     pub sinks: Vec<Spanned<Sink>>,
 }
 
@@ -503,6 +507,8 @@ impl Default for Storage {
             buffer: Buffer::default(),
             spool: Spool::default(),
             hours: Hours::default(),
+            retention: Retention::default(),
+            keep: vec![],
             sinks: vec![Spanned::new(0..0, Sink::default())],
         }
     }
@@ -637,6 +643,148 @@ impl Default for Hours {
     }
 }
 
+/// How long something is kept: a duration, or `"forever"` (`""` means the same).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Period(pub Option<HumanDuration>);
+
+impl Period {
+    const fn days(n: u64) -> Self {
+        Self(Some(HumanDuration::from_secs(n * 86_400)))
+    }
+
+    pub fn get(self) -> Option<std::time::Duration> {
+        self.0.map(HumanDuration::get)
+    }
+}
+
+impl std::fmt::Display for Period {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            Some(d) => d.fmt(f),
+            None => f.write_str("forever"),
+        }
+    }
+}
+
+impl std::str::FromStr for Period {
+    type Err = scribe_core::units::UnitError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        scribe_core::units::parse_period(s).map(Self)
+    }
+}
+
+impl Serialize for Period {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl<'de> Deserialize<'de> for Period {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        String::deserialize(deserializer)?
+            .parse()
+            .map_err(|e| de::Error::custom(format!("{e}, \"1y\" or \"forever\"")))
+    }
+}
+
+/// `[storage.retention]`: how long history is kept and how large it may get.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Retention {
+    /// Connections, module records and metrics, for sinks without a `retention` of their own.
+    pub default: Period,
+    /// Alerts and audit records stay at least this long.
+    pub alerts: Period,
+    pub audit: Period,
+    /// The oldest history goes when an SQLite sink's data takes more than this; `""`: no limit.
+    #[serde(with = "optional_size")]
+    pub max_size: Option<SizeLimit>,
+}
+
+impl Default for Retention {
+    fn default() -> Self {
+        Self {
+            // The shipped scribe.toml says 7d: a file from before this table keeps its 30 days.
+            default: Period::days(30),
+            alerts: Period::days(90),
+            audit: Period::days(365),
+            max_size: None,
+        }
+    }
+}
+
+mod optional_size {
+    use super::*;
+
+    pub fn serialize<S: serde::Serializer>(
+        value: &Option<SizeLimit>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        match value {
+            Some(size) => serializer.collect_str(size),
+            None => serializer.serialize_str(""),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<SizeLimit>, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        match s.trim() {
+            "" => Ok(None),
+            s => s.parse().map(Some).map_err(de::Error::custom),
+        }
+    }
+}
+
+/// `[[storage.keep]]`: history that matches every part given stays for `for`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Keep {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub conn_type: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alerted: bool,
+    #[serde(default, rename = "new", skip_serializing_if = "std::ops::Not::not")]
+    pub new_host: bool,
+    #[serde(rename = "for")]
+    pub keep_for: Period,
+}
+
+impl Keep {
+    pub fn rule(&self) -> Result<scribe_storage_api::KeepRule, String> {
+        let filter = scribe_storage_api::RecordFilter {
+            program: self.program.clone(),
+            host: self.host.clone(),
+            port: self.port,
+            address: self.address.as_deref().map(str::parse).transpose()?,
+            conn_type: self
+                .conn_type
+                .as_deref()
+                .map(scribe_api::conn_type)
+                .transpose()?
+                .flatten(),
+            alerted: self.alerted,
+            new_host: self.new_host,
+        }
+        .checked()?;
+        Ok(scribe_storage_api::KeepRule {
+            id: 0,
+            filter,
+            keep: self.keep_for.get(),
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sink {
@@ -666,16 +814,13 @@ pub struct Sink {
     /// checked in `validate`. Empty means all kinds.
     #[serde(default)]
     pub events: Vec<Spanned<String>>,
-    #[serde(default = "default_retention", with = "optional_duration")]
-    pub retention: Option<HumanDuration>,
+    /// Instead of `[storage.retention] default`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retention: Option<Period>,
     #[serde(default = "default_batch_events")]
     pub batch_max_events: NonZeroU32,
     #[serde(default = "default_batch_wait")]
     pub batch_max_wait: HumanDuration,
-}
-
-fn default_retention() -> Option<HumanDuration> {
-    Some(HumanDuration::from_secs(30 * 86_400))
 }
 
 fn default_batch_events() -> NonZeroU32 {
@@ -699,7 +844,7 @@ impl Default for Sink {
             client_cert: None,
             client_key: None,
             events: vec![],
-            retention: default_retention(),
+            retention: None,
             batch_max_events: default_batch_events(),
             batch_max_wait: default_batch_wait(),
         }

@@ -11,6 +11,21 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- History has limits of its own (`[storage.retention]`): `default` for connections, module records and
+  metrics, `alerts` (90 days) and `audit` (1 year) for those, and `max_size`, over which the oldest
+  connections go first (SQLite). Space freed goes back to the disk. New installs keep 7 days and at
+  most 500 MiB. Changes apply on reload.
+- Keep rules (`[[storage.keep]]`): connections by program, host, port, address range, type, hosts that
+  raised an alert or hosts not on the baseline stay longer than the rest, or forever, also when
+  `max_size` is reached. `scribe storage keep add|rm` adds and removes rules without editing the config.
+- `scribe storage status` shows the history's size, records, periods and keep rules; `scribe storage
+  prune` deletes history now (`--older-than 3d`, `--max-size 200MiB`, `--program`, `--host`, `--port`,
+  `--address`, `--type`, `--alerted`, `--new`): it shows what would go and asks first. It never deletes
+  alerts or the audit log, nor what a keep rule holds unless told to; every cleanup and rule change is
+  written to the audit log.
+- Desktop app: a *History* card in Settings with the sizes, *Clean up now…* (counts first, then asks)
+  and a simple editor for keep rules; a *Keep history* button in the host details and on Programs.
+- API: `GetStorage`, `PruneHistory`, `EditKeepRules` (additive in API version 1).
 - Connections are labelled by type: HTTPS, HTTP, DNS, SSH, discovery, Apple device, mail, NTP, AirPlay,
   push, call, DHCP, VPN, files, remote desktop, database, BitTorrent, encrypted or other. The type comes
   from the connection's first bytes; when they don't show it, from the port, marked as a guess
@@ -167,6 +182,15 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- Alerts stay 90 days and the audit log a year, unless `[storage.retention]` says otherwise; they went
+  with the connections after 30 days before. A config without `[storage.retention]` keeps connections 30
+  days as before. **Linux packages** replace a scribe.toml that was never edited: those computers keep 7
+  days after the upgrade; set `[storage.retention] default = "30d"` before it to keep more.
+- `scribe audit verify` no longer reports records as missing that scribed deleted because their time was
+  over: it notes them first, signed, in `audit.removed` in the data folder.
+- `[[storage.sinks]] retention` replaces `[storage.retention] default` for one sink; `"forever"` means the
+  same as `""`, and `1y` is accepted.
+- `EventSink::delete_before` is now `prune`, with `usage`, `nth_oldest` and `compact` beside it.
 - Desktop app: the navigation no longer shows the number key of each page; the keys still work.
 - Docs: the desktop app's Windows hand checks are done.
 - macOS: uninstalling removes everything scribe made, without `--purge`: the config, history, logs, user

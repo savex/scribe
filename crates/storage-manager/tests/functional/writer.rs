@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use scribe_storage_api::{
-    AuditRecord, BackendOptions, BoxFuture, EventQuery, EventSink, Health, Page, Result, SinkCaps,
-    StateStore, StorageFactory, StoredEvent,
+    AuditRecord, BackendOptions, BoxFuture, EventQuery, EventSink, Health, Page, Prune, Pruned,
+    Result, SinkCaps, StateStore, StorageFactory, StoredEvent,
 };
 use scribe_storage_manager::{
     BackendConfig, Registry, RunOptions, SinkConfig, Storage, StorageConfig, StorageManager,
@@ -74,9 +74,9 @@ impl EventSink for Shared {
     fn health(&self) -> BoxFuture<'_, Health> {
         Box::pin(async { Health::Ok })
     }
-    fn delete_before(&self, cutoff: SystemTime) -> BoxFuture<'_, Result<u64>> {
-        self.0.cutoffs.lock().unwrap().push(cutoff);
-        Box::pin(async { Ok(0) })
+    fn prune<'a>(&'a self, prune: &'a Prune) -> BoxFuture<'a, Result<Pruned>> {
+        self.0.cutoffs.lock().unwrap().extend(prune.history);
+        Box::pin(async { Ok(Pruned::default()) })
     }
 }
 

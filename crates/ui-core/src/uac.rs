@@ -72,6 +72,30 @@ pub fn cli_args(action: &Action, socket: &Path) -> Result<Vec<String>, Message> 
             args.extend(names.iter().cloned());
             args
         }
+        Action::CleanUp { request: r } => {
+            let mut args = vec!["storage".into(), "prune".into(), "--yes".into()];
+            args.extend(r.older_than_s.map(|s| format!("--older-than={s}s")));
+            args.extend(r.max_size.map(|b| format!("--max-size={b}B")));
+            args.extend(r.filter.as_ref().map(filter_args).unwrap_or_default());
+            if r.include_kept {
+                args.push("--include-kept".into());
+            }
+            args
+        }
+        Action::KeepRules { add, remove } if add.is_empty() && !remove.is_empty() => {
+            let mut args = vec!["storage".into(), "keep".into(), "rm".into()];
+            args.extend(remove.iter().map(u64::to_string));
+            args
+        }
+        Action::KeepRules { add, remove } if add.len() == 1 && remove.is_empty() => {
+            let mut args = vec!["storage".into(), "keep".into(), "add".into()];
+            args.extend(add[0].filter.as_ref().map(filter_args).unwrap_or_default());
+            args.push(match add[0].for_s {
+                0 => "--for=forever".into(),
+                s => format!("--for={s}s"),
+            });
+            args
+        }
         Action::Hibernate { for_s } => {
             let mut args = vec!["daemon".into(), "hibernate".into()];
             if let Some(s) = for_s {
@@ -110,6 +134,8 @@ pub fn cli_args(action: &Action, socket: &Path) -> Result<Vec<String>, Message> 
             ))
         }
         Action::Export { .. }
+        | Action::PreviewCleanup { .. }
+        | Action::KeepRules { .. }
         | Action::StartCapture { .. }
         | Action::StopCapture
         | Action::SetModuleConfig { .. } => {
@@ -123,6 +149,31 @@ pub fn cli_args(action: &Action, socket: &Path) -> Result<Vec<String>, Message> 
     let mut all = vec!["--socket".to_owned(), socket.display().to_string()];
     all.append(&mut args);
     Ok(all)
+}
+
+/// `--name=value` in one argument, so a value can never be read as an option.
+fn filter_args(f: &scribe_api::pb::RecordFilter) -> Vec<String> {
+    let mut args = Vec::new();
+    for (name, value) in [
+        ("program", &f.program),
+        ("host", &f.host),
+        ("address", &f.address),
+        ("type", &f.conn_type),
+    ] {
+        if !value.is_empty() {
+            args.push(format!("--{name}={value}"));
+        }
+    }
+    if f.port > 0 {
+        args.push(format!("--port={}", f.port));
+    }
+    if f.alerted {
+        args.push("--alerted".into());
+    }
+    if f.new_host {
+        args.push("--new".into());
+    }
+    args
 }
 
 /// The CLI arguments that save an edited config written to `file`.
@@ -232,6 +283,7 @@ pub fn outcome(action: &Action, run: Run) -> Outcome {
                 effect.listed = hosts.iter().map(|h| (h.clone(), false)).collect()
             }
             Action::SaveConfig { .. } | Action::SetModule { .. } => effect.config_saved = true,
+            Action::CleanUp { .. } | Action::KeepRules { .. } => effect.storage_changed = true,
             _ => {}
         }
     }

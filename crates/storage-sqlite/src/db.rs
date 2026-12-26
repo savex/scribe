@@ -230,9 +230,13 @@ impl Db {
 fn open(path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(path)?;
     conn.busy_timeout(std::time::Duration::from_millis(BUSY_TIMEOUT_MS.into()))?;
+    // Counts for a new database only, and must come before anything is written: freed pages can
+    // go back to the disk (`prune::compact`).
+    conn.pragma_update(None, "auto_vacuum", 2)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
+    crate::prune::add_functions(&conn)?;
     Ok(conn)
 }
 

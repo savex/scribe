@@ -425,3 +425,111 @@ async fn config_edits_are_checked_written_in_place_and_reloaded() {
         "nothing written"
     );
 }
+
+/// Records of twenty and two hundred days ago written into a stopped scribed's history: what is
+/// past its time goes at the start, the audit check still passes, rules and cleanups work.
+#[tokio::test(flavor = "multi_thread")]
+async fn history_is_deleted_kept_and_cleaned_up() {
+    let retention = format!(
+        "{}\n[storage.retention]\ndefault = '7d'\nalerts = '30d'\naudit = '30d'\n\
+         [[storage.keep]]\nport = 22\nfor = 'forever'\n",
+        my_admin_group()
+    );
+    let daemon = Daemon::start_with("caution", &retention, crate::api::two_flows()).await;
+    let s = daemon.socket.clone();
+    crate::api::eventually(
+        || async { text(&scribe(&s, &["storage", "status"]).await.stdout) },
+        |t: &String| t.contains("flow 2") && t.contains("alert 1"),
+    )
+    .await;
+    // Counting is a read; deleting without a terminal needs --yes.
+    let plan = ok(
+        &scribe(&s, &["storage", "prune", "--program", "curl", "--dry-run"]).await,
+        0,
+    );
+    assert!(plan.contains("would delete 1 record (flow 1)"), "{plan}");
+    let out = scribe(&s, &["storage", "prune", "--program", "curl"]).await;
+    assert!(text(&out.stderr).contains("would delete 1 record (flow 1)"));
+    assert!(text(&out.stderr).contains("add --yes"), "{out:?}");
+    let nothing = scribe(&s, &["storage", "prune", "--yes"]).await;
+    assert!(text(&nothing.stderr).contains("say what to delete"));
+
+    let rules = ok(
+        &scribe(
+            &s,
+            &[
+                "storage",
+                "keep",
+                "add",
+                "--host",
+                "example.com",
+                "--for",
+                "1y",
+            ],
+        )
+        .await,
+        0,
+    );
+    assert!(
+        rules.contains("scribe.toml") && rules.contains("365d"),
+        "{rules}"
+    );
+    // The flows are from 2023: a year doesn't hold them; the same options again change the time.
+    let rules = ok(
+        &scribe(&s, &["storage", "keep", "add", "--host", "example.com"]).await,
+        0,
+    );
+    assert!(!rules.contains("365d"), "{rules}");
+    let held = ok(
+        &scribe(&s, &["storage", "prune", "--program", "curl", "--yes"]).await,
+        0,
+    );
+    assert!(
+        held.contains("deleted 0 records; 1 held by keep rules"),
+        "{held}"
+    );
+    ok(&scribe(&s, &["storage", "keep", "rm", "1"]).await, 0);
+    let missing = scribe(&s, &["storage", "keep", "rm", "1"]).await;
+    assert!(text(&missing.stderr).contains("no added keep rule 1"));
+    let gone = ok(
+        &scribe(&s, &["storage", "prune", "--program", "curl", "--yes"]).await,
+        0,
+    );
+    assert!(gone.contains("deleted 1 record (flow 1)"), "{gone}");
+    let dir = daemon.stop().await;
+    let audits = crate::api::audits(dir.path()).await;
+    assert!(
+        crate::api::has(&audits, "history cleaned up by"),
+        "{audits:?}"
+    );
+    assert!(
+        crate::api::has(&audits, "connections of curl"),
+        "{audits:?}"
+    );
+    assert!(
+        crate::api::has(&audits, "keep rules changed by"),
+        "{audits:?}"
+    );
+
+    {
+        // The first records are past their time now: the alert and the start's audit record too.
+        let db = rusqlite::Connection::open(dir.path().join("events.db")).unwrap();
+        let old = db
+            .execute(
+                "UPDATE events SET ts = ts - 200 * 86400000 WHERE id <= 3 OR kind = 'alert'",
+                [],
+            )
+            .unwrap();
+        assert!(old > 0);
+    }
+    let daemon = Daemon::start_in(dir, "caution", &retention, vec![]).await;
+    let s = daemon.socket.clone();
+    crate::api::eventually(
+        || async { text(&scribe(&s, &["storage", "status"]).await.stdout) },
+        |t: &String| !t.contains("alert 1"),
+    )
+    .await;
+    let report = ok(&scribe(&s, &["audit", "verify"]).await, 0);
+    assert!(report.starts_with("audit chain intact"), "{report}");
+    daemon.stop().await;
+}

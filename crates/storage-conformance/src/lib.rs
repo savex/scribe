@@ -17,8 +17,9 @@ use std::time::{Duration, SystemTime};
 
 use scribe_core::{FlowEvent, FlowKind, MetricSample, ModuleRecord, Protocol, Security};
 use scribe_storage_api::{
-    AlertState, AuditRecord, BaselineEntry, EntrySource, EventKind, EventQuery, EventSink,
-    HostDelta, HostQuery, HostSort, HoursOf, MetricQuery, StateStore, StoredEvent,
+    AlertRecord, AlertState, AuditRecord, BaselineEntry, ChainLink, EntrySource, EventKind,
+    EventQuery, EventSink, HostDelta, HostQuery, HostSort, HoursOf, KnownHosts, MetricQuery, Prune,
+    Pruned, RecordFilter, StateStore, StoredEvent,
 };
 use serde_json::json;
 
@@ -158,6 +159,8 @@ pub async fn event_sink_suite(sink: &dyn EventSink) {
 
     if !sink.capabilities().native_retention {
         retention_removes_old_events(sink).await;
+        filters_pick_what_they_say(sink).await;
+        keep_rules_hold_records(sink).await;
     }
 }
 
@@ -341,10 +344,11 @@ async fn retention_removes_old_events(sink: &dyn EventSink) {
         .len();
 
     let removed = sink
-        .delete_before(now() - Duration::from_secs(86_400))
+        .prune(&older_than(now() - Duration::from_secs(86_400)))
         .await
-        .expect("delete_before");
-    assert_eq!(removed, 2, "both old records are removed");
+        .expect("prune");
+    assert_eq!(removed.total(), 2, "both old records are removed");
+    assert_eq!(removed.removed.get("metric"), Some(&1), "by kind");
     let after = sink
         .query(&EventQuery::default())
         .await
@@ -355,6 +359,232 @@ async fn retention_removes_old_events(sink: &dyn EventSink) {
         after.iter().all(|e| e.ts() > old),
         "nothing older than the cutoff remains"
     );
+}
+
+/// Everything older than `t`, whatever its kind.
+fn older_than(t: SystemTime) -> Prune {
+    Prune {
+        history: Some(t),
+        alerts: Some(t),
+        audit: Some(t),
+        ..Prune::default()
+    }
+}
+
+/// Records of twenty days ago that differ in what filters look at.
+fn records_to_pick() -> Vec<StoredEvent> {
+    use scribe_core::{ConnType, FlowKind, TypeLabel};
+    let at = now() - Duration::from_secs(20 * 86_400);
+    let flow = |host: Option<&str>, ip: &str, port, program: Option<&str>, t: Option<ConnType>| {
+        StoredEvent::Flow(FlowEvent {
+            ts: at,
+            pid: None,
+            process_path: program.map(Into::into),
+            proto: Protocol::Tcp,
+            src: "192.0.2.10:50000".parse().unwrap(),
+            dst_ip: ip.parse().unwrap(),
+            dst_port: port,
+            hostname: host.map(Into::into),
+            security: Security::Tls,
+            conn_type: t.map(TypeLabel::guess),
+            bytes_out: 0,
+            ech: false,
+            notes: Default::default(),
+            kind: FlowKind::NewFlow,
+        })
+    };
+    let curl = Some("/usr/bin/curl");
+    let mut out = vec![
+        flow(
+            Some("pick.example.com"),
+            "192.0.2.7",
+            443,
+            curl,
+            Some(ConnType::Https),
+        ),
+        flow(Some("api.pick.example.com"), "192.0.2.8", 443, curl, None),
+        flow(
+            Some("notpick.example.com"),
+            "198.51.100.7",
+            22,
+            None,
+            Some(ConnType::Ssh),
+        ),
+        flow(
+            None,
+            "198.51.100.8",
+            22,
+            Some("/opt/my_tool/curl"),
+            Some(ConnType::Ssh),
+        ),
+        flow(None, "2001:db8::7", 8443, Some("C:\\Tools\\Curl"), None),
+        flow(
+            Some("odd.example.net"),
+            "203.0.113.9",
+            80,
+            Some("/opt/myXtool/wget"),
+            None,
+        ),
+    ];
+    out.push(StoredEvent::Alert(AlertRecord {
+        ts: at,
+        host: Some("pick.example.com".into()),
+        dst_ip: "192.0.2.7".parse().unwrap(),
+        dst_port: 443,
+        process_path: curl.map(Into::into),
+        score: 50,
+        reason: "raw_ip".into(),
+        notes: Default::default(),
+        conn_type: None,
+        link: Some(ChainLink {
+            seq: 41,
+            prev_hmac: "aa".into(),
+        }),
+    }));
+    out.push(StoredEvent::Module(ModuleRecord {
+        ts: at,
+        module: "url".into(),
+        kind: "url.request".into(),
+        schema: 1,
+        host: Some("pick.example.com".into()),
+        // Not an address: only connections and alerts are asked for theirs.
+        payload: serde_json::json!({"dst_ip": "none"}),
+    }));
+    let mut audit = audit_event("pick.example.com");
+    if let StoredEvent::Audit(a) = &mut audit {
+        a.ts = at;
+        a.link = Some(ChainLink {
+            seq: 42,
+            prev_hmac: "bb".into(),
+        });
+    }
+    out.push(audit);
+    out
+}
+
+/// A dry run counts for each filter what [`RecordFilter::matches`] picks, and removes nothing.
+async fn filters_pick_what_they_say(sink: &dyn EventSink) {
+    let records = records_to_pick();
+    sink.write_batch(&records).await.expect("write");
+    let program = |p: &str| RecordFilter {
+        program: Some(p.into()),
+        ..Default::default()
+    };
+    let host = |h: &str| RecordFilter {
+        host: Some(h.into()),
+        ..Default::default()
+    };
+    let address = |a: &str| RecordFilter {
+        address: Some(a.parse().expect("range")),
+        ..Default::default()
+    };
+    let filters = [
+        (program("/usr/bin/curl"), 3),
+        (program("curl"), 5),
+        (program("my_tool/curl"), 1),
+        (program("%"), 0),
+        (host("pick.example.com"), 4),
+        (host("example.com"), 5),
+        (host("198.51.100.8"), 1),
+        (
+            RecordFilter {
+                port: Some(22),
+                ..Default::default()
+            },
+            2,
+        ),
+        (address("192.0.2.0/24"), 3),
+        (address("2001:db8::/32"), 1),
+        (address("198.51.100.7"), 1),
+        (
+            RecordFilter {
+                conn_type: Some(scribe_core::ConnType::Ssh),
+                ..Default::default()
+            },
+            2,
+        ),
+        (
+            RecordFilter {
+                alerted: true,
+                ..Default::default()
+            },
+            2,
+        ),
+        (
+            RecordFilter {
+                new_host: true,
+                ..Default::default()
+            },
+            5,
+        ),
+        (
+            RecordFilter {
+                port: Some(443),
+                ..program("curl")
+            },
+            3,
+        ),
+    ];
+    let known = KnownHosts {
+        alerted: vec!["198.51.100.8".into(), "odd.example.net".into()],
+        baseline: vec!["pick.example.com".into()],
+    };
+    for (filter, want) in filters {
+        let prune = Prune {
+            only: Some(filter.clone()),
+            known: known.clone(),
+            dry_run: true,
+            ..older_than(now() - Duration::from_secs(15 * 86_400))
+        };
+        let by_reference = records.iter().filter(|e| prune.picks(e)).count() as u64;
+        assert_eq!(by_reference, want, "reference: {}", filter.describe());
+        let got = sink.prune(&prune).await.expect("dry run");
+        assert_eq!(got.total(), want, "{}: {got:?}", filter.describe());
+    }
+}
+
+/// Follows on [`filters_pick_what_they_say`]: rules hold records for their time, each kind has
+/// its own limit, and the oldest can be asked for.
+async fn keep_rules_hold_records(sink: &dyn EventSink) {
+    let day = Duration::from_secs(86_400);
+    let ssh = RecordFilter {
+        port: Some(22),
+        ..Default::default()
+    };
+    let curl = RecordFilter {
+        program: Some("/usr/bin/curl".into()),
+        ..Default::default()
+    };
+    let mut prune = Prune {
+        history: Some(now() - day * 15),
+        // For good; and for ten days only, which is over.
+        keep: vec![(ssh, None), (curl, Some(now() - day * 10))],
+        ..Prune::default()
+    };
+    if sink.usage().await.is_ok() {
+        let oldest = sink.nth_oldest(&prune, 1).await.expect("nth_oldest");
+        let age = now().duration_since(oldest.expect("one")).expect("past");
+        assert_eq!(age.as_secs() / 86_400, 20);
+    }
+    prune.dry_run = true;
+    let plan = sink.prune(&prune).await.expect("dry run");
+    prune.dry_run = false;
+    let done = sink.prune(&prune).await.expect("prune");
+    assert_eq!(plan, done, "a dry run says what happens");
+    assert_eq!(done.removed.get("flow"), Some(&4), "{done:?}");
+    assert_eq!(done.removed.get("url.request"), Some(&1), "{done:?}");
+    assert_eq!((done.total(), done.kept), (5, 2), "{done:?}");
+    assert!(done.chained.is_empty(), "alerts and audit stay");
+
+    let mut rest = sink
+        .prune(&older_than(now() - day * 15))
+        .await
+        .expect("prune the rest");
+    rest.chained.sort_unstable();
+    assert_eq!(rest.chained, [41, 42]);
+    assert_eq!(rest.total(), 4, "{rest:?}");
+    let empty = sink.prune(&Prune::default()).await.expect("no limits");
+    assert_eq!(empty, Pruned::default(), "without a time nothing goes");
 }
 
 async fn migrate_is_idempotent(store: &dyn StateStore) {

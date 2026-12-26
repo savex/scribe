@@ -10,7 +10,7 @@ use scribe_core::{HumanDuration, Mode, SizeLimit};
 use scribe_module_api::ConfigDoc;
 use scribe_policy::{PolicyConfig, Scores, ThreatFormat, UsualPorts};
 use scribe_storage_api::{BackendOptions, EventKind};
-use scribe_storage_manager::{BackendConfig, SinkConfig, StorageConfig};
+use scribe_storage_manager::{BackendConfig, RetentionPolicy, SinkConfig, StorageConfig};
 use toml::Spanned;
 
 use super::load::{ConfigError, Context, Source};
@@ -235,7 +235,10 @@ pub fn resolve(
                         .iter()
                         .filter_map(|e| EventKind::parse(e.get_ref()))
                         .collect(),
-                    retention: s.retention.map(|d| d.get()),
+                    retention: s
+                        .retention
+                        .unwrap_or(config.storage.retention.default)
+                        .get(),
                     batch_max_events: s.batch_max_events.get(),
                     batch_max_wait: s.batch_max_wait.get(),
                 }
@@ -598,6 +601,31 @@ const KPERF_DEMAND_BY_DEFAULT: [&str; 4] = ["sched", "cpu", "mem", "disk"];
 const KPERF_DEFAULT_TRACEPOINTS: u64 = 3;
 /// Bytes per metric row on SQLite, index included (kperf spec 7).
 const METRIC_ROW_BYTES: u64 = 60;
+/// `[storage.retention]`, `[[storage.keep]]` and the sinks' own `retention` (all checked).
+pub(crate) fn retention_policy(config: &Config) -> RetentionPolicy {
+    let storage = &config.storage;
+    RetentionPolicy {
+        history: storage
+            .sinks
+            .iter()
+            .map(|s| {
+                let s = s.get_ref();
+                let own = s.retention.unwrap_or(storage.retention.default);
+                (s.name.clone(), own.get())
+            })
+            .collect(),
+        alerts: storage.retention.alerts.get(),
+        audit: storage.retention.audit.get(),
+        max_size: storage.retention.max_size.map(|s| s.resolve(0)),
+        keep: storage
+            .keep
+            .iter()
+            .filter_map(|k| k.get_ref().rule().ok())
+            .collect(),
+        profile: config.profile.clone(),
+    }
+}
+
 /// Longest retention for metrics before `--check-config` suggests a separate sink.
 const KPERF_RETENTION_LIMIT: std::time::Duration = std::time::Duration::from_secs(30 * 86_400);
 
@@ -692,7 +720,7 @@ pub(crate) fn kperf_retention_warnings(config: &Config) -> Vec<String> {
         .map(|s| s.get_ref())
         .filter(|s| s.events.is_empty() || s.events.iter().any(|e| e.get_ref() == "metric"))
         .filter_map(|s| {
-            let kept = match s.retention {
+            let kept = match s.retention.unwrap_or(config.storage.retention.default).0 {
                 None => "forever".to_owned(),
                 Some(d) if d.get() > KPERF_RETENTION_LIMIT => format!("for {d}"),
                 Some(_) => return None,

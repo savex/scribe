@@ -338,6 +338,33 @@ impl Desktop {
         self.with_ui(|ui| ui.save_config())
     }
 
+    /// Settings' cleanup: count what is older than `older_than_s`, delete it, or leave it.
+    pub fn preview_cleanup(&self, older_than_s: u64, include_kept: bool) -> Screen {
+        self.with_ui(|ui| ui.preview_cleanup(older_than_s, include_kept))
+    }
+
+    pub fn clean_up(&self) -> Screen {
+        self.with_ui(|ui| ui.clean_up())
+    }
+
+    pub fn cancel_cleanup(&self) -> Screen {
+        self.with_ui(|ui| ui.cancel_cleanup())
+    }
+
+    /// Settings' keep-rule editor; `for_s` 0 keeps for good.
+    pub fn add_keep_rule(&self, filter: scribe_ui_core::view::RecordFilter, for_s: u64) -> Screen {
+        self.with_ui(|ui| ui.add_keep_rule(filter, for_s))
+    }
+
+    pub fn remove_keep_rule(&self, id: u64) -> Screen {
+        self.with_ui(|ui| ui.remove_keep_rule(id))
+    }
+
+    /// *Keep history* of the open host or the selected program.
+    pub fn keep_history(&self) -> Screen {
+        self.with_ui(|ui| ui.keep_history())
+    }
+
     /// A module's on/off switch (through the OS prompt; scribed restarts).
     pub fn set_module(&self, id: &str, on: bool) -> Screen {
         self.with_ui(|ui| ui.set_module(id, on))

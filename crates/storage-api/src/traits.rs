@@ -6,8 +6,8 @@ use std::time::{Duration, SystemTime};
 
 use crate::{
     AlertState, Baseline, BaselineEntry, EventQuery, Health, Host, HostDelta, HostHour, HostId,
-    HostQuery, HoursOf, MetricQuery, MetricSeries, ModuleState, Page, ProcessHost, Result,
-    SinkCaps, StorageError, StoreCaps, StoredEvent,
+    HostQuery, HoursOf, MetricQuery, MetricSeries, ModuleState, Page, ProcessHost, Prune, Pruned,
+    Result, SinkCaps, SinkUsage, StorageError, StoreCaps, StoredEvent,
 };
 use scribe_core::MetricSample;
 
@@ -146,10 +146,32 @@ pub trait EventSink: Send + Sync {
     fn flush(&self) -> BoxFuture<'_, Result<()>>;
     fn health(&self) -> BoxFuture<'_, Health>;
 
-    /// Delete events and metric samples older than `cutoff`; returns how many were removed. The
-    /// storage manager calls it for sinks without native retention (`SinkCaps::native_retention`).
-    fn delete_before(&self, _cutoff: SystemTime) -> BoxFuture<'_, Result<u64>> {
-        Box::pin(async { Err(StorageError::Unsupported("delete_before")) })
+    /// Delete (or, for a dry run, count) what `prune` picks and no keep rule holds. The storage
+    /// manager calls it for sinks without native retention (`SinkCaps::native_retention`).
+    /// Several computers in one database: only this computer's records, and those without one.
+    fn prune<'a>(&'a self, _prune: &'a Prune) -> BoxFuture<'a, Result<Pruned>> {
+        Box::pin(async { Err(StorageError::Unsupported("prune")) })
+    }
+
+    /// The time of the `n`th oldest (from 0) record `prune` would remove, or of the last one when
+    /// there are fewer; `None` when there is none. For size limits.
+    fn nth_oldest<'a>(
+        &'a self,
+        _prune: &'a Prune,
+        _n: u64,
+    ) -> BoxFuture<'a, Result<Option<SystemTime>>> {
+        Box::pin(async { Err(StorageError::Unsupported("nth_oldest")) })
+    }
+
+    /// How much is stored, for a database of this computer's own.
+    fn usage(&self) -> BoxFuture<'_, Result<SinkUsage>> {
+        Box::pin(async { Err(StorageError::Unsupported("usage")) })
+    }
+
+    /// Give space freed by deletions back to the disk; returns how many bytes. `full` also does
+    /// what takes long on a large database.
+    fn compact(&self, _full: bool) -> BoxFuture<'_, Result<u64>> {
+        Box::pin(async { Err(StorageError::Unsupported("compact")) })
     }
 }
 

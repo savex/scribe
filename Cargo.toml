@@ -47,7 +47,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 # Public suffix list, compiled in (scribe tui / desktop: hosts grouped by domain, ui-spec 2.6 item 9).
 psl = "2.1"
-rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled", "functions"] }
 toml = "1.2"
 # scribe.toml edited as text with its comments kept (scribe-api `config-file`, ui-spec 2.7).
 toml_edit = "0.25"

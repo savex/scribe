@@ -155,6 +155,27 @@ impl Scribe for Mock {
         unimplemented()
     }
 
+    async fn get_storage(
+        &self,
+        _: Request<scribe_api::pb::GetStorageRequest>,
+    ) -> Reply<scribe_api::pb::StorageInfo> {
+        unimplemented()
+    }
+
+    async fn prune_history(
+        &self,
+        _: Request<scribe_api::pb::PruneHistoryRequest>,
+    ) -> Reply<scribe_api::pb::PruneHistoryReply> {
+        unimplemented()
+    }
+
+    async fn edit_keep_rules(
+        &self,
+        _: Request<scribe_api::pb::EditKeepRulesRequest>,
+    ) -> Reply<scribe_api::pb::KeepRules> {
+        unimplemented()
+    }
+
     async fn set_interfaces(
         &self,
         _: Request<scribe_api::pb::SetInterfacesRequest>,

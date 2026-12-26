@@ -214,6 +214,121 @@
       "locked": [],
       "stale": false,
       "summary": "no changes yet"
+    },
+    "history": {
+      "rows": [
+        {
+          "label": "Size",
+          "value": "94.0M · of 500.0M at most",
+          "tone": ""
+        },
+        {
+          "label": "Records",
+          "value": "86,538 · 86,503 connections",
+          "tone": ""
+        },
+        {
+          "label": "Kept",
+          "value": "7 days · alerts 90 days · audit log 1 year",
+          "tone": ""
+        }
+      ],
+      "rules": [
+        {
+          "id": 0,
+          "text": "SSH connections",
+          "time": "1 year"
+        },
+        {
+          "id": 2,
+          "text": "connections of /usr/bin/curl",
+          "time": "forever"
+        },
+        {
+          "id": 3,
+          "text": "connections to api.example.com",
+          "time": "forever"
+        }
+      ],
+      "types": [
+        [
+          "https",
+          "HTTPS"
+        ],
+        [
+          "http",
+          "HTTP"
+        ],
+        [
+          "dns",
+          "DNS"
+        ],
+        [
+          "ssh",
+          "SSH"
+        ],
+        [
+          "discovery",
+          "Discovery"
+        ],
+        [
+          "apple_device",
+          "Apple device"
+        ],
+        [
+          "mail",
+          "Mail"
+        ],
+        [
+          "ntp",
+          "NTP"
+        ],
+        [
+          "airplay",
+          "AirPlay"
+        ],
+        [
+          "push",
+          "Push"
+        ],
+        [
+          "call",
+          "Call"
+        ],
+        [
+          "dhcp",
+          "DHCP"
+        ],
+        [
+          "vpn",
+          "VPN"
+        ],
+        [
+          "files",
+          "Files"
+        ],
+        [
+          "remote_desktop",
+          "Remote desktop"
+        ],
+        [
+          "database",
+          "Database"
+        ],
+        [
+          "bittorrent",
+          "BitTorrent"
+        ],
+        [
+          "encrypted",
+          "Encrypted"
+        ],
+        [
+          "other",
+          "Other"
+        ]
+      ],
+      "cleanup": null
     }
   },
   "banners": [],

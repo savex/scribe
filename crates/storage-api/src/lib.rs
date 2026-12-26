@@ -10,8 +10,10 @@
 pub mod codec;
 pub mod error;
 pub mod model;
+pub mod prune;
 pub mod traits;
 
 pub use error::{Result, StorageError};
 pub use model::*;
+pub use prune::*;
 pub use traits::*;

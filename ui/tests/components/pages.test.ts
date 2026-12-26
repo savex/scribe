@@ -10,6 +10,8 @@ import type { AppInfo, Screen } from "../../src/lib/types";
 import typical from "../mocks/view-models/typical.json";
 import drawer from "../mocks/view-models/host-drawer.json";
 import settings from "../mocks/view-models/settings.json";
+import cleanup from "../mocks/view-models/settings-cleanup.json";
+import programs from "../mocks/view-models/programs.json";
 import moduleUrl from "../mocks/view-models/module-url.json";
 import down from "../mocks/view-models/daemon-down.json";
 import hibernating from "../mocks/view-models/hibernating.json";
@@ -119,6 +121,43 @@ describe("Settings", () => {
     expect((screen.getByText("Every connected adapter") as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("counts what a cleanup deletes before it can be deleted", async () => {
+    const before = draw(as(settings));
+    await fireEvent.click(screen.getByText("Clean up now…"));
+    expect(before.actions.previewCleanup).toHaveBeenCalledWith(259_200, false);
+    expect(before.actions.cleanUp).not.toHaveBeenCalled();
+    document.body.innerHTML = "";
+    const h = draw(as(cleanup));
+    const box = screen.getByRole("group", { name: "Clean up" });
+    expect(box.textContent).toContain("Deletes 86,503 records for good; keep rules hold 12");
+    await fireEvent.change(within(box).getByRole("combobox"), { target: { value: String(7 * 86_400) } });
+    expect(h.actions.previewCleanup).toHaveBeenCalledWith(604_800, false);
+    await fireEvent.click(within(box).getByText("Delete"));
+    expect(h.actions.cleanUp).toHaveBeenCalled();
+  });
+
+  it("lists the keep rules, removes added ones and adds one from the form", async () => {
+    const h = draw(as(settings));
+    const list = screen.getByRole("list", { name: "Keep rules" });
+    expect(list.textContent).toContain("SSH connections");
+    expect(within(list).getAllByRole("button")).toHaveLength(2);
+    await fireEvent.click(within(list).getByRole("button", { name: /usr.bin.curl/ }));
+    expect(h.actions.removeKeepRule).toHaveBeenCalledWith(2);
+
+    await fireEvent.click(screen.getByText("Add a rule…"));
+    const form = screen.getByRole("form", { name: "New keep rule" });
+    const submit = within(form).getByText("Add") as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    await fireEvent.input(within(form).getByLabelText("Port"), { target: { value: "70000" } });
+    expect(submit.disabled).toBe(true);
+    await fireEvent.input(within(form).getByLabelText("Port"), { target: { value: "8443" } });
+    await fireEvent.input(within(form).getByLabelText("Program"), { target: { value: " curl " } });
+    await fireEvent.change(within(form).getByLabelText("Hosts"), { target: { value: "alerted" } });
+    await fireEvent.change(within(form).getByLabelText("Keep"), { target: { value: String(90 * 86_400) } });
+    await fireEvent.click(submit);
+    expect(h.actions.addKeepRule).toHaveBeenCalledWith({ program: "curl", port: 8443, alerted: true }, 7_776_000);
+  });
+
   it("can't change start at login before the app said how it is", () => {
     draw(as(settings), null);
     expect((screen.getByLabelText(/Start at login/) as HTMLInputElement).disabled).toBe(true);
@@ -151,5 +190,19 @@ describe("tray popover", () => {
     const d = tray(as(down));
     expect(d.el.textContent).toContain("not running");
     expect(within(d.el).queryByText("Pause 1 h")).toBeNull();
+  });
+});
+
+describe("Keep history", () => {
+  it("is a switch in the host details and above the programs", async () => {
+    const h = draw(as(drawer));
+    const kept = screen.getByRole("button", { name: /History kept forever/ });
+    expect(kept.getAttribute("aria-pressed")).toBe("true");
+    await fireEvent.click(kept);
+    expect(h.actions.keepHistory).toHaveBeenCalledTimes(1);
+    document.body.innerHTML = "";
+    const p = draw(as(programs));
+    await fireEvent.click(screen.getByRole("button", { name: "✓ History of curl kept forever" }));
+    expect(p.actions.keepHistory).toHaveBeenCalledTimes(1);
   });
 });

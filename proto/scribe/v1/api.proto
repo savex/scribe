@@ -67,6 +67,9 @@ service Scribe {
   // the desktop app's Capture settings). Empty when the sensor sees every adapter itself (eBPF).
   rpc ListInterfaces(ListInterfacesRequest) returns (InterfaceList);
 
+  // What the history takes, how long it is kept and what is kept longer (`scribe storage status`).
+  rpc GetStorage(GetStorageRequest) returns (StorageInfo);
+
   // Control calls.
   rpc AckAlert(AckAlertRequest) returns (AckAlertReply);
   // Silences an alert's host and program for a while instead of for good.
@@ -89,6 +92,12 @@ service Scribe {
   // edited. INVALID_ARGUMENT names an adapter that isn't there; FAILED_PRECONDITION when the
   // sensor has no adapters to choose.
   rpc SetInterfaces(SetInterfacesRequest) returns (InterfaceList);
+  // Deletes history now (`scribe storage prune`): by age, down to a size, or what a filter picks.
+  // Never alerts or the audit log; what a keep rule holds only with `include_kept`. A `dry_run`
+  // only counts and is a read call. INVALID_ARGUMENT when nothing says what to delete.
+  rpc PruneHistory(PruneHistoryRequest) returns (PruneHistoryReply);
+  // Adds and removes keep rules; those of scribe.toml change only there.
+  rpc EditKeepRules(EditKeepRulesRequest) returns (KeepRules);
 }
 
 // ------------------------------------------------------------------------------------------ status
@@ -695,3 +704,104 @@ message HibernateRequest {
 }
 
 message WakeupRequest {}
+
+// ----------------------------------------------------------------------------------------- storage
+
+message GetStorageRequest {}
+
+message StorageInfo {
+  repeated HistorySink sinks = 1;
+  repeated KeepRule keep = 2;
+}
+
+// A place history is written to.
+message HistorySink {
+  string name = 1;
+  // "sqlite" or "postgres".
+  string kind = 2;
+  // False when a server deletes old records itself.
+  bool deletes = 3;
+  // Bytes the data takes, and the file with space freed in it. 0 when unknown (a server).
+  uint64 bytes = 4;
+  uint64 file_bytes = 5;
+  repeated KindCount records = 6;
+  optional int64 oldest_ms = 7;
+  // Seconds each is kept; 0 = forever.
+  uint64 history_s = 8;
+  uint64 alerts_s = 9;
+  uint64 audit_s = 10;
+  // Bytes; 0 = no limit.
+  uint64 max_size = 11;
+}
+
+message KindCount {
+  // "flow", "alert", "audit", "metric" or a module's, such as "url.request".
+  string kind = 1;
+  uint64 count = 2;
+}
+
+// Which records: every part given must match.
+message RecordFilter {
+  // Whole path, or only the file name.
+  string program = 1;
+  // And everything below it.
+  string host = 2;
+  uint32 port = 3;
+  // An address or a range such as 192.0.2.0/24.
+  string address = 4;
+  // As in ListHostsRequest.
+  string conn_type = 5;
+  // Hosts an alert was raised for.
+  bool alerted = 6;
+  // Hosts not on the active profile's baseline.
+  bool new_host = 7;
+}
+
+message KeepRule {
+  // 0 for rules of scribe.toml.
+  uint64 id = 1;
+  RecordFilter filter = 2;
+  // Seconds; 0 = forever.
+  uint64 for_s = 3;
+  // "config" or "added".
+  string source = 4;
+  // The filter in words.
+  string text = 5;
+}
+
+message KeepRules {
+  repeated KeepRule keep = 1;
+}
+
+message EditKeepRulesRequest {
+  // `id`, `source` and `text` are ignored; a rule with the same filter gets the new time.
+  repeated KeepRule add = 1;
+  repeated uint64 remove = 2;
+}
+
+message PruneHistoryRequest {
+  // Seconds; absent with a filter: whatever its age.
+  optional uint64 older_than_s = 1;
+  // Then the oldest, until the data takes no more bytes than this.
+  optional uint64 max_size = 2;
+  RecordFilter filter = 3;
+  bool include_kept = 4;
+  // Give freed space back even if that rewrites a large database.
+  bool compact = 5;
+  bool dry_run = 6;
+}
+
+message PruneHistoryReply {
+  repeated PrunedSink sinks = 1;
+}
+
+message PrunedSink {
+  string name = 1;
+  repeated KindCount records = 2;
+  // Records a keep rule held.
+  uint64 kept = 3;
+  uint64 bytes_before = 4;
+  uint64 bytes_after = 5;
+  // Why nothing, or not all, was done.
+  string note = 6;
+}

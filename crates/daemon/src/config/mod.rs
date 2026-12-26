@@ -1,7 +1,8 @@
 //! scribed configuration: find, parse, check and resolve `scribe.toml` (config format version 1).
 //!
 //! Order of lookup: `--config`, then `SCRIBE_CONFIG`, then the OS default path; with no file,
-//! the built-in defaults, which equal `config/scribe.toml`.
+//! the built-in defaults, which equal `config/scribe.toml` but for how long history is kept (a file
+//! from before `[storage.retention]` keeps its 30 days).
 
 pub mod edit;
 mod load;
@@ -20,6 +21,7 @@ use scribe_storage_manager::Registry;
 
 pub use load::{discover, load, parse, validate, ConfigError, Context, Source};
 pub use model::*;
+pub(crate) use resolve::retention_policy;
 pub use resolve::{
     module_settings, redact, resolve, HostFacts, Limits, LogSettings, Settings, SystemFacts,
     ThreatOrigin, ThreatSource, REDACTED, SECRET_KEYS, THREAT_CACHE_DIR,

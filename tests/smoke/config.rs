@@ -14,7 +14,14 @@ fn shipped_file_equals_built_in_defaults() {
     };
     let parsed =
         parse(&text, &Source::File("scribe.toml".into()), &ctx).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(parsed, Config::default());
+    // New installs keep a week and at most 500 MiB; a file from before `[storage.retention]`
+    // keeps its 30 days.
+    let mut built_in = Config::default();
+    assert_eq!(built_in.storage.retention.default.to_string(), "30d");
+    assert_eq!(built_in.storage.retention.max_size, None);
+    built_in.storage.retention.default = "7d".parse().unwrap();
+    built_in.storage.retention.max_size = Some("500MiB".parse().unwrap());
+    assert_eq!(parsed, built_in);
 }
 
 #[test]

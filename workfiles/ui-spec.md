@@ -244,7 +244,7 @@ and fixtures use neutral facts (no app version, Linux commands) so they are the 
 | Programs | list, Enter → hosts of the program | same | `ListProcesses`, `ListHosts(process)` |
 | url, encdns, heartbeat | module pages | same | module services, `GetModule` |
 | kperf | sections beside the summary, live view, captures (kperf-spec 12) | same | `WatchModule` (views `summary` for the summary, section names for a section), `StartCapture`, `SetModuleConfig`; the summary's rows as `scribe kperf summary` prints them (kperf step 11, 2026-12-16) |
-| Settings | — | config with an in-place editor (2.7), text size, mode (radio buttons), hibernate, reset, capture adapters (a box each, or every connected one), export, about | `GetConfig`, `GetConfigFile`, `CheckConfig`, `ListInterfaces`, controls, `SetInterfaces`; saving through the elevated `scribe daemon config save` (2.7) |
+| Settings | — | config with an in-place editor (2.7), text size, mode (radio buttons), hibernate, reset, capture adapters (a box each, or every connected one), the history (sizes, *Clean up now…* with a count before the second yes, keep-rule editor; desktop only by the user's choice, the terminal has `scribe storage`), export, about | `GetStorage`, `PruneHistory`, `EditKeepRules`, `GetConfig`, `GetConfigFile`, `CheckConfig`, `ListInterfaces`, controls, `SetInterfaces`; saving through the elevated `scribe daemon config save` (2.7) |
 | States | daemon down, version mismatch, hibernating banner, first launch, module failed | same | mock scenarios |
 
 ## 6. Packaging

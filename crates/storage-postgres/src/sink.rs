@@ -16,8 +16,8 @@ use std::time::{Duration, SystemTime};
 use scribe_core::MetricSample;
 use scribe_storage_api::codec::{decode, encode, from_millis, to_millis, Row};
 use scribe_storage_api::{
-    EventKind, EventQuery, Health, MetricQuery, MetricSeries, Page, Result, StorageError,
-    StoredEvent, SCHEMA_VERSION,
+    EventKind, EventQuery, Health, MetricQuery, MetricSeries, Page, Prune, Pruned, Result,
+    StorageError, StoredEvent, SCHEMA_VERSION,
 };
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
@@ -26,7 +26,7 @@ use tokio_postgres::types::ToSql;
 use tokio_postgres::Client;
 
 use crate::conn::{describe, Settings};
-use crate::{KIND, MIGRATIONS};
+use crate::{prune, KIND, MIGRATIONS};
 
 /// Serialises scribed processes that migrate the same database.
 const MIGRATION_LOCK: i64 = 0x7363_7269_6265; // "scribe"
@@ -37,7 +37,7 @@ enum Request {
     Migrate(oneshot::Sender<Result<()>>),
     Write(Vec<StoredEvent>, oneshot::Sender<Result<()>>),
     Query(EventQuery, oneshot::Sender<Result<Page<StoredEvent>>>),
-    DeleteBefore(SystemTime, oneshot::Sender<Result<u64>>),
+    Prune(Box<Prune>, oneshot::Sender<Result<Pruned>>),
     Health(oneshot::Sender<Health>),
     /// Any other work on the connection (the state store's queries).
     Call(Job),
@@ -118,9 +118,9 @@ impl Worker {
                 };
                 let _ = reply.send(result);
             }
-            Request::DeleteBefore(cutoff, reply) => {
+            Request::Prune(prune, reply) => {
                 let result = match self.catch_up().await {
-                    Ok(()) => self.delete_before(cutoff).await,
+                    Ok(()) => self.prune(&prune).await,
                     Err(e) => Err(e),
                 };
                 let _ = reply.send(result);
@@ -387,31 +387,22 @@ impl Worker {
         })
     }
 
-    async fn delete_before(&mut self, cutoff: SystemTime) -> Result<u64> {
+    async fn prune(&mut self, p: &Prune) -> Result<Pruned> {
         if !self.rights.delete() {
             // An insert-only account: the server deletes old rows (roles.sql).
-            return Ok(0);
+            return Ok(Pruned::default());
         }
-        let cutoff = from_millis(to_millis(cutoff));
+        let machine = self.settings.machine.clone();
         let client = self.client().await?;
-        let removed = client
-            .query_one(
-                "WITH e AS (DELETE FROM events WHERE ts < $1 RETURNING 1),
-                      m AS (DELETE FROM metrics WHERE ts < $1 RETURNING 1)
-                 SELECT (SELECT count(*) FROM e) + (SELECT count(*) FROM m)",
-                &[&cutoff],
-            )
-            .await;
-        let removed: i64 = match removed {
-            Ok(row) => row.get(0),
+        match prune::prune(&client, p, machine).await {
+            Ok(pruned) => Ok(pruned),
             // Learnt here when `migrate` couldn't reach the database at start.
             Err(e) if e.code() == Some(&SqlState::INSUFFICIENT_PRIVILEGE) => {
                 self.rights.delete.store(false, Ordering::Relaxed);
-                return Ok(0);
+                Ok(Pruned::default())
             }
-            Err(e) => return Err(backend("retention", e)),
-        };
-        Ok(removed as u64)
+            Err(e) => Err(backend("deleting history", e)),
+        }
     }
 }
 
@@ -498,9 +489,12 @@ impl Connection {
             .await
     }
 
-    pub async fn delete_before(&self, cutoff: SystemTime) -> Result<u64> {
-        self.ask(|tx| Request::DeleteBefore(cutoff, tx), Err(Self::stopped()))
-            .await
+    pub async fn prune(&self, prune: Prune) -> Result<Pruned> {
+        self.ask(
+            |tx| Request::Prune(Box::new(prune), tx),
+            Err(Self::stopped()),
+        )
+        .await
     }
 
     /// Run `f` with the connection on the worker thread.

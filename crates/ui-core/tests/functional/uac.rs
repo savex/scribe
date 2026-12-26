@@ -63,6 +63,39 @@ fn each_control_action_is_one_cli_command_for_the_same_socket() {
         }),
         "daemon reset --counters --config"
     );
+    let filter = scribe_api::pb::RecordFilter {
+        program: "--yes".into(),
+        port: 8443,
+        alerted: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        args(Action::CleanUp {
+            request: scribe_api::pb::PruneHistoryRequest {
+                older_than_s: Some(86_400),
+                filter: Some(filter.clone()),
+                include_kept: true,
+                ..Default::default()
+            }
+        }),
+        "storage prune --yes --older-than=86400s --program=--yes --port=8443 --alerted --include-kept"
+    );
+    let add = Action::KeepRules {
+        add: vec![scribe_api::pb::KeepRule {
+            filter: Some(filter),
+            ..Default::default()
+        }],
+        remove: vec![],
+    };
+    assert_eq!(
+        args(add),
+        "storage keep add --program=--yes --port=8443 --alerted --for=forever"
+    );
+    let remove = Action::KeepRules {
+        add: vec![],
+        remove: vec![3],
+    };
+    assert_eq!(args(remove), "storage keep rm 3");
     let full = cli_args(&Action::Wakeup, socket).unwrap();
     assert_eq!(
         full[..2],

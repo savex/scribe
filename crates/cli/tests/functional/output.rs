@@ -707,3 +707,59 @@ fn interfaces_show_what_is_captured_and_why() {
         "this sensor sees every adapter itself; there are none to choose\n"
     );
 }
+
+#[test]
+fn storage_shows_sizes_periods_and_rules() {
+    let count = |kind: &str, count| pb::KindCount {
+        kind: kind.into(),
+        count,
+    };
+    let info = pb::StorageInfo {
+        sinks: vec![pb::HistorySink {
+            name: "local-history".into(),
+            kind: "sqlite".into(),
+            deletes: true,
+            bytes: 94 << 20,
+            file_bytes: 100 << 20,
+            records: vec![count("audit", 31), count("flow", 86_503)],
+            oldest_ms: Some(1_700_000_000_000),
+            history_s: 7 * 86_400,
+            alerts_s: 90 * 86_400,
+            audit_s: 0,
+            max_size: 500 << 20,
+        }],
+        keep: vec![pb::KeepRule {
+            id: 2,
+            text: "connections of curl".into(),
+            ..Default::default()
+        }],
+    };
+    let out = output::storage(&info);
+    for part in [
+        "94.0 MiB in a file of 100.0 MiB; at most 500.0 MiB",
+        "audit 31, flow 86503",
+        "2023-11-14T22:13:20",
+        "connections 7d, alerts 90d, audit log forever",
+        "2     forever  connections of curl",
+    ] {
+        assert!(out.contains(part), "{part}: {out}");
+    }
+    let reply = pb::PruneHistoryReply {
+        sinks: vec![pb::PrunedSink {
+            name: "local-history".into(),
+            records: vec![count("flow", 1)],
+            kept: 2,
+            bytes_before: 2 << 20,
+            bytes_after: 1 << 20,
+            note: String::new(),
+        }],
+    };
+    assert_eq!(
+        output::pruned(&reply, true),
+        "local-history: would delete 1 record (flow 1); 2 held by keep rules\n"
+    );
+    assert_eq!(
+        output::pruned(&reply, false),
+        "local-history: deleted 1 record (flow 1); 2 held by keep rules; 2.0 MiB → 1.0 MiB\n"
+    );
+}

@@ -1,8 +1,8 @@
 //! Owns the configured storage backends.
 //!
 //! [`StorageManager`] builds the backends from config; [`StorageManager::start`] turns it into a
-//! running [`Storage`] with one writer task per sink (batching by size and time, retention for
-//! sinks without their own, an on-disk spool with ordered replay while a sink is down). The state
+//! running [`Storage`] with one writer task per sink (batching by size and time, an on-disk spool with ordered replay while a sink is down) and [`Retention`], which deletes old
+//! history. The state
 //! store sits behind a host and baseline cache and an in-memory outage buffer; `health` sums it
 //! all up.
 
@@ -10,6 +10,7 @@ mod batch;
 mod cache;
 pub mod config;
 pub mod registry;
+mod retention;
 mod run;
 mod spool;
 mod state;
@@ -23,6 +24,9 @@ pub use batch::{BatchStatus, BatchedState, HostBatch};
 pub use cache::{CacheLimits, CacheStatus, CachedState};
 pub use config::{BackendConfig, SinkConfig, StorageConfig};
 pub use registry::Registry;
+pub use retention::{
+    BeforeDelete, CleanedSink, Cleanup, Periods, Retention, RetentionPolicy, SinkInfo, MAX_RULES,
+};
 pub use run::{RunOptions, Storage, StorageHealth};
 pub use spool::{FreeSpace, SpoolOptions};
 pub use state::{BufferLimits, BufferedState, StateStatus};

@@ -5,6 +5,7 @@
 //! in WAL mode, on a worker thread of its own, so async callers never block on SQLite.
 
 mod db;
+mod prune;
 mod sink;
 mod state;
 
@@ -20,7 +21,8 @@ use crate::db::Db;
 use scribe_storage_api::{
     required_option, AlertState, BackendOptions, Baseline, BaselineEntry, BoxFuture, EventQuery,
     EventSink, Health, Host, HostDelta, HostHour, HostId, HostQuery, HoursOf, ModuleState, Page,
-    ProcessHost, Result, SinkCaps, StateStore, StorageFactory, StoreCaps, StoredEvent,
+    ProcessHost, Prune, Pruned, Result, SinkCaps, SinkUsage, StateStore, StorageFactory, StoreCaps,
+    StoredEvent,
 };
 
 pub const KIND: &str = "sqlite";
@@ -327,9 +329,26 @@ impl EventSink for SqliteSink {
         )
     }
 
-    fn delete_before(&self, cutoff: std::time::SystemTime) -> BoxFuture<'_, Result<u64>> {
-        let cutoff = scribe_storage_api::codec::to_millis(cutoff);
-        Box::pin(self.db.with(move |c| sink::delete_before(c, cutoff)))
+    fn prune<'a>(&'a self, prune: &'a Prune) -> BoxFuture<'a, Result<Pruned>> {
+        let prune = prune.clone();
+        Box::pin(self.db.with(move |c| prune::prune(c, &prune)))
+    }
+
+    fn nth_oldest<'a>(
+        &'a self,
+        prune: &'a Prune,
+        n: u64,
+    ) -> BoxFuture<'a, Result<Option<SystemTime>>> {
+        let prune = prune.clone();
+        Box::pin(self.db.with(move |c| prune::nth_oldest(c, &prune, n)))
+    }
+
+    fn usage(&self) -> BoxFuture<'_, Result<SinkUsage>> {
+        Box::pin(self.db.with(|c| prune::usage(c)))
+    }
+
+    fn compact(&self, full: bool) -> BoxFuture<'_, Result<u64>> {
+        Box::pin(self.db.with(move |c| prune::compact(c, full)))
     }
 
     /// Every batch is committed when `write_batch` returns, so there is nothing to flush.

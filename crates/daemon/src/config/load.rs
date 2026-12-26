@@ -7,6 +7,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use scribe_core::platform::Os;
+use scribe_core::SizeLimit;
 use scribe_module_api::{ConfigDoc, ModuleError};
 use scribe_storage_api::EventKind;
 
@@ -326,6 +327,28 @@ pub fn validate(
 
     check_backend(config.storage.state.get_ref(), "[storage.state]", ctx)
         .map_err(|m| at(config.storage.state.span(), m))?;
+
+    const SMALLEST: u64 = 10 << 20;
+    match config.storage.retention.max_size {
+        Some(SizeLimit::Percent(_)) => {
+            return Err(at(
+                0..0,
+                "[storage.retention] max_size must be an absolute size such as \"500MiB\", not a percentage".into(),
+            ));
+        }
+        Some(SizeLimit::Bytes(b)) if b < SMALLEST => {
+            return Err(at(
+                0..0,
+                "[storage.retention] max_size must be at least 10MiB".into(),
+            ));
+        }
+        _ => {}
+    }
+    for keep in &config.storage.keep {
+        keep.get_ref()
+            .rule()
+            .map_err(|m| at(keep.span(), format!("[[storage.keep]]: {m}")))?;
+    }
 
     let mut names = HashSet::new();
     for sink in &config.storage.sinks {

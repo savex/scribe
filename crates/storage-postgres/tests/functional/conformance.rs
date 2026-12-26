@@ -256,7 +256,12 @@ fn an_insert_only_role_writes_its_own_rows_and_nothing_else() {
     assert!(!caps.queryable && caps.native_retention, "{caps:?}");
     block_on(sink.write_batch(&[event("own")])).unwrap();
     assert_eq!(
-        block_on(sink.delete_before(std::time::SystemTime::now())).unwrap(),
+        block_on(sink.prune(&scribe_storage_api::Prune {
+            audit: Some(std::time::SystemTime::now()),
+            ..Default::default()
+        }))
+        .unwrap()
+        .total(),
         0
     );
     assert!(matches!(

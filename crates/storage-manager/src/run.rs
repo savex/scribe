@@ -10,6 +10,7 @@ use tokio::task::JoinHandle;
 
 use crate::batch::{BatchStatus, BatchedState, HostBatch};
 use crate::cache::{CacheLimits, CacheStatus, CachedState};
+use crate::retention::{BeforeDelete, Retention, RetentionPolicy};
 use crate::spool::{Spool, SpoolBudget, SpoolOptions};
 use crate::state::{BufferLimits, BufferedState, StateStatus};
 use crate::writer::{batch_limit, Command, Inbox, SinkCounters, SinkStatus, Writer};
@@ -23,8 +24,12 @@ pub struct RunOptions {
     /// `publish` calls each sink's inbox holds, while its writer is busy, before `publish` drops
     /// (and counts) events for it.
     pub queue_capacity: usize,
-    /// How often retention runs for sinks without native retention.
+    /// How often old history is deleted, for sinks without native retention.
     pub retention_every: Duration,
+    /// How long history is kept, how large it may get and what always stays.
+    pub retention: RetentionPolicy,
+    /// Told which alert and audit records are about to be deleted.
+    pub before_delete: Option<BeforeDelete>,
     /// Where failed batches wait for replay; `None` drops them (and counts the drops).
     pub spool: Option<SpoolOptions>,
     /// First retry after a failed write; doubled after each failure up to `retry_max`.
@@ -44,6 +49,8 @@ impl Default for RunOptions {
             clock: Arc::new(SystemClock),
             queue_capacity: 1024,
             retention_every: Duration::from_secs(3600),
+            retention: RetentionPolicy::default(),
+            before_delete: None,
             spool: None,
             retry_min: Duration::from_secs(1),
             retry_max: Duration::from_secs(60),
@@ -72,6 +79,8 @@ pub struct Storage {
     sinks: Vec<SinkHandle>,
     replay: JoinHandle<()>,
     batch_timer: JoinHandle<()>,
+    retention: Arc<Retention>,
+    retention_timer: JoinHandle<()>,
 }
 
 impl StorageManager {
@@ -92,8 +101,6 @@ impl StorageManager {
                     config: config.clone(),
                     sink: sink.clone(),
                     counters: counters.clone(),
-                    clock: options.clock.clone(),
-                    retention_every: options.retention_every,
                     spool: budget.as_ref().and_then(|b| {
                         Spool::open(b.clone(), &config.name)
                             .map_err(|e| {
@@ -126,7 +133,30 @@ impl StorageManager {
             options.retry_max,
         ));
         let batch_timer = tokio::spawn(flush_host_batches(batched.clone()));
+        let sinks: Vec<SinkHandle> = sinks;
+        let retention = Arc::new(Retention::new(
+            sinks
+                .iter()
+                .map(|s| (s.config.clone(), s.sink.clone(), s.counters.clone()))
+                .collect(),
+            state.clone(),
+            options.clock,
+            options.retention,
+            options.before_delete,
+        ));
+        let retention_timer = {
+            let retention = retention.clone();
+            let every = options.retention_every;
+            tokio::spawn(async move {
+                loop {
+                    retention.run().await;
+                    tokio::time::sleep(every).await;
+                }
+            })
+        };
         Storage {
+            retention,
+            retention_timer,
             state,
             batched,
             buffered,
@@ -288,6 +318,19 @@ impl Storage {
             .await
     }
 
+    /// The name of the sink [`Self::query`] reads `kinds` from.
+    pub fn query_sink(&self, kinds: &[scribe_storage_api::EventKind]) -> Option<&str> {
+        self.sinks
+            .iter()
+            .find(|s| s.sink.capabilities().queryable && kinds.iter().all(|k| s.config.accepts(k)))
+            .map(|s| s.config.name.as_str())
+    }
+
+    /// Deleting old history: its policy, the keep rules, cleaning up on demand.
+    pub fn retention(&self) -> &Retention {
+        &self.retention
+    }
+
     pub fn sink_status(&self) -> Vec<SinkStatus> {
         self.sinks
             .iter()
@@ -300,6 +343,7 @@ impl Storage {
     /// is lost (and was counted as buffered).
     pub async fn shutdown(self) {
         self.batch_timer.abort();
+        self.retention_timer.abort();
         self.batched.flush().await;
         self.replay.abort();
         self.buffered.replay().await;

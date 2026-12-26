@@ -2,9 +2,11 @@
 //! Alerts, the "Loading …" notice of a page just opened, and the Settings choice of capture
 //! adapters.
 
+use scribe_api::pb;
 use scribe_test_support::FakeClock;
 use scribe_ui_core::access::Access;
 use scribe_ui_core::action::Action;
+use scribe_ui_core::data::Event;
 use scribe_ui_core::driver::Request;
 use scribe_ui_core::ui::{Key, Page, Ui};
 use scribe_ui_core::view::{FilterButton, PageView, Tone};
@@ -189,4 +191,99 @@ fn settings_lists_the_capture_adapters_and_sends_a_choice() {
         ui.screen().status_bar.text,
         "capture adapters: nothing to change"
     );
+}
+
+/// The desktop's history card, cleanup dialog, keep-rule editor and *Keep history* button.
+#[test]
+fn the_desktop_cleans_up_only_what_it_counted_and_edits_keep_rules() {
+    use scribe_ui_core::action::{Effect, Outcome};
+    use scribe_ui_core::Message;
+    let act = |requests: Vec<Request>| match requests.as_slice() {
+        [Request::Act(a)] => a.clone(),
+        other => panic!("{other:?}"),
+    };
+    let done = |effect: Effect| {
+        Event::Done(Box::new(Outcome {
+            message: Message::ok("done"),
+            effect,
+        }))
+    };
+    let clock = FakeClock::at_unix(SCENARIO_NOW);
+    let (mut ui, _) = started("typical", &clock, Access::Allowed);
+    assert!(
+        ui.preview_cleanup(86_400, false).is_empty(),
+        "an older scribed"
+    );
+    ui.event(Event::Storage(Box::new(pb::StorageInfo {
+        sinks: vec![pb::HistorySink {
+            name: "local".into(),
+            deletes: true,
+            bytes: 1 << 20,
+            file_bytes: 2 << 20,
+            history_s: 604_800,
+            ..Default::default()
+        }],
+        keep: vec![],
+    })));
+    assert!(ui.clean_up().is_empty(), "nothing counted yet");
+    let Action::PreviewCleanup { request: first } = act(ui.preview_cleanup(86_400, false)) else {
+        panic!("a preview")
+    };
+    let Action::PreviewCleanup { request: second } = act(ui.preview_cleanup(172_800, true)) else {
+        panic!("a preview")
+    };
+    let reply = |n| pb::PruneHistoryReply {
+        sinks: vec![pb::PrunedSink {
+            records: vec![pb::KindCount {
+                kind: "flow".into(),
+                count: n,
+            }],
+            ..Default::default()
+        }],
+    };
+    // The answer to the choice before doesn't count for the one shown.
+    ui.event(done(Effect {
+        preview: Some((first, reply(5))),
+        ..Default::default()
+    }));
+    assert!(ui.clean_up().is_empty());
+    ui.event(done(Effect {
+        preview: Some((second.clone(), reply(9))),
+        ..Default::default()
+    }));
+    assert_eq!(act(ui.clean_up()), Action::CleanUp { request: second });
+    let reads = ui.event(done(Effect {
+        storage_changed: true,
+        ..Default::default()
+    }));
+    assert!(reads.contains(&Request::Storage));
+    assert!(ui.clean_up().is_empty(), "once");
+
+    // *Keep history* of the open host: a rule for good, then its removal.
+    ui.open_host("api.example.com");
+    let Action::KeepRules { add, .. } = act(ui.keep_history()) else {
+        panic!("a rule")
+    };
+    let filter = add[0].filter.clone().unwrap();
+    assert_eq!((filter.host.as_str(), add[0].for_s), ("api.example.com", 0));
+    let with = |id| {
+        Event::Storage(Box::new(pb::StorageInfo {
+            sinks: vec![],
+            keep: vec![pb::KeepRule {
+                id,
+                filter: Some(filter.clone()),
+                ..Default::default()
+            }],
+        }))
+    };
+    ui.event(with(7));
+    assert_eq!(
+        act(ui.keep_history()),
+        Action::KeepRules {
+            add: vec![],
+            remove: vec![7]
+        }
+    );
+    ui.event(with(0));
+    assert!(ui.keep_history().is_empty(), "scribe.toml's own rule");
 }

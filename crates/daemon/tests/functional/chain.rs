@@ -193,3 +193,37 @@ fn folders_scribed_creates_are_0750_whatever_the_umask() {
         assert_eq!(mode, 0o750, "{} mode {mode:o}", path.display());
     }
 }
+
+#[test]
+fn what_scribed_deleted_itself_is_told_from_tampering() {
+    use scribe_daemon::api::audit_report;
+    use scribe_daemon::chain::{Removed, REMOVED_FILE};
+    let dir = scribe_test_support::tempdir().unwrap();
+    let (chain, events) = sealed(dir.path());
+    let removed = Removed::open(dir.path(), chain.key().clone());
+    removed.note("local", &[3, 1]).unwrap();
+    removed.note("local", &[2]).unwrap();
+    assert!(removed.explains("local", 1, 3));
+    assert!(!removed.explains("local", 1, 4) && !removed.explains("other", 1, 1));
+
+    let problems = |removed: &Removed, kept: &[StoredEvent]| {
+        audit_report(chain.key(), kept, chain.seq(), |a, b| {
+            removed.explains("local", a, b)
+        })
+        .problems
+        .len()
+    };
+    assert_eq!(problems(&removed, &events[3..]), 0, "1 to 3 are noted");
+    assert_eq!(problems(&removed, &events[..3]), 1, "4 is not");
+    let hole = [events[0].clone(), events[3].clone()];
+    assert_eq!(problems(&removed, &hole), 0);
+
+    // Kept across restarts; edited by hand it explains nothing.
+    let again = Removed::open(dir.path(), chain.key().clone());
+    assert_eq!(problems(&again, &hole), 0);
+    let path = dir.path().join(REMOVED_FILE);
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("[1,3]", "[1,4]")).unwrap();
+    let forged = Removed::open(dir.path(), chain.key().clone());
+    assert_eq!(problems(&forged, &hole), 1);
+}

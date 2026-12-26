@@ -24,6 +24,9 @@ pub const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 /// its polkit prompt, so scribed's answer arrives first.
 pub const CONTROL_TIMEOUT: Duration = Duration::from_secs(40);
 
+/// Counting or deleting history in a large database.
+pub const LONG_TIMEOUT: Duration = Duration::from_secs(600);
+
 /// The waits between attempts: each failure moves one step on, success starts again.
 #[derive(Debug, Clone)]
 pub struct Backoff {

@@ -26,7 +26,8 @@ when it connects. How much of a plain web address is kept is set by `[modules.ur
 |---|---|---|
 | Known hosts, totals per host and program, alert state | `state.db` in the data folder | until you delete them |
 | Hourly counts per host | `state.db` | 90 days (`[storage.hours] keep`) |
-| Every connection, alert and change | `events.db` in the data folder | 30 days (`retention` of the sink) |
+| Every connection | `events.db` in the data folder | 7 days, at most 500 MiB (`[storage.retention]`; 30 days without a size limit in a config from before that table), longer where a keep rule says so |
+| Alerts and changes made to scribed | `events.db` in the data folder | 90 days and 1 year (`[storage.retention] alerts`, `audit`) |
 | History waiting for a database that is away | `spool/` in the data folder | until sent, or dropped when full |
 | Logs | the log folder | 14 files (`[log] keep`) |
 
@@ -50,8 +51,11 @@ scribe has no telemetry and doesn't check for updates.
 
 - **Forget one host's alerts:** acknowledge them (`sudo scribe alerts ack <id>`).
 - **Remove a host from the known list:** `sudo scribe baseline rm example.com`.
-- **Keep less:** lower `retention` on the sink and `[storage.hours] keep`. Older data is deleted
+- **Keep less:** lower `[storage.retention] default` and `[storage.hours] keep`. Older data is deleted
   within the hour.
+- **Delete connections now:** `sudo scribe storage prune --older-than 1d`, or those of one program or
+  host (`--program curl`, `--host example.com`). It shows what goes and asks first. The totals per
+  host and program in `state.db` stay.
 - **Delete everything:** stop scribed, delete `state.db`, `events.db` and `spool/` in the data folder,
   and start it again. It starts learning from scratch. `scribe audit verify` will then report the
   deleted records as missing; that is expected.

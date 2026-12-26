@@ -10,7 +10,7 @@
 
   // `docked`: beside the host list (the desktop), where it can be widened by its left edge or
   // expanded over most of the page; both are kept across restarts.
-  let { d, onkey, docked = false }: { d: HostDetail; onkey: (k: string) => void; docked?: boolean } = $props();
+  let { d, onkey, onkeep, docked = false }: { d: HostDetail; onkey: (k: string) => void; onkeep?: () => void; docked?: boolean } = $props();
   const press = (e: MouseEvent, k: string) => {
     e.preventDefault();
     onkey(k);
@@ -71,6 +71,10 @@
       <button type="button" tabindex="-1" onmousedown={(e) => e.preventDefault()} onclick={(e) => press(e, "b")}>Add to baseline <kbd>b</kbd></button>
     {/if}
     <button type="button" tabindex="-1" onmousedown={(e) => e.preventDefault()} onclick={(e) => press(e, "w")}>Chart window <kbd>w</kbd></button>
+    {#if d.can_keep && onkeep}
+      <button type="button" tabindex="-1" aria-pressed={d.kept !== null} disabled={d.kept?.id === 0} onmousedown={(e) => e.preventDefault()} onclick={onkeep}
+        title={d.kept?.id === 0 ? "Kept by a rule in scribe.toml" : d.kept ? "Click to stop keeping it" : "Keep this host's connections when older history is deleted"}>{d.kept ? `✓ History kept ${d.kept.time}` : "Keep history"}</button>
+    {/if}
   </div>
   <p class="foot">{d.hint}</p>
 </aside>

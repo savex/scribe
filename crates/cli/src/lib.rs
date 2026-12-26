@@ -131,6 +131,11 @@ pub enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// The history scribed keeps: its size, how long it stays, keep rules, and cleaning it up
+    Storage {
+        #[command(subcommand)]
+        command: StorageCommand,
+    },
     /// Modules built into scribed: id, version, enabled, state, health, drops; `enable` / `disable`
     /// turn one on or off in scribe.toml and restart scribed (as root or Administrator)
     Modules {
@@ -239,6 +244,111 @@ pub enum AlertsAction {
     },
     /// Open an acknowledged or muted alert again
     Unack { id: u64 },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum StorageCommand {
+    /// Size, number of records, how long they stay, and the keep rules
+    Status {
+        /// Print JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Delete connections and module records now: older than a time, down to a size, or those of
+    /// a program, host, port, address or type. Shows what goes and asks first. Never deletes
+    /// alerts, the audit log, or (without --include-kept) what a keep rule holds
+    Prune {
+        /// Older than this, e.g. 3d or 12h; with none, of any age (when something else is given)
+        #[arg(long, value_name = "DURATION", value_parser = parse_age)]
+        older_than: Option<Duration>,
+        /// Then the oldest until the data takes at most this much, e.g. 200MiB
+        #[arg(long, value_name = "SIZE", value_parser = parse_size)]
+        max_size: Option<u64>,
+        #[command(flatten)]
+        filter: FilterArgs,
+        /// Also what keep rules hold
+        #[arg(long)]
+        include_kept: bool,
+        /// Give freed space back to the disk even if that rewrites a large database
+        #[arg(long)]
+        compact: bool,
+        /// Only show what would go
+        #[arg(long)]
+        dry_run: bool,
+        /// Don't ask
+        #[arg(long)]
+        yes: bool,
+        /// Print JSON (with --dry-run or --yes)
+        #[arg(long)]
+        json: bool,
+    },
+    /// Keep some connections longer than the rest
+    Keep {
+        #[command(subcommand)]
+        action: KeepAction,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
+pub enum KeepAction {
+    /// Keep what matches every option given; the same options again change the time
+    Add {
+        #[command(flatten)]
+        filter: FilterArgs,
+        /// How long, e.g. 90d, 1y or forever
+        #[arg(long = "for", value_name = "DURATION", default_value = "forever", value_parser = parse_keep)]
+        for_: KeepFor,
+    },
+    /// Remove rules by the number `scribe storage status` shows
+    #[command(alias = "remove")]
+    Rm {
+        #[arg(required = true)]
+        ids: Vec<u64>,
+    },
+}
+
+/// `None`: forever.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeepFor(pub Option<Duration>);
+
+/// Which connections; all parts given must match.
+#[derive(Debug, Clone, Default, PartialEq, Eq, clap::Args)]
+pub struct FilterArgs {
+    /// A program: its whole path or only its file name
+    #[arg(long, value_name = "PATH")]
+    pub program: Option<String>,
+    /// A host and everything below it
+    #[arg(long)]
+    pub host: Option<String>,
+    #[arg(long, value_parser = clap::value_parser!(u16).range(1..))]
+    pub port: Option<u16>,
+    /// An address or range, e.g. 192.0.2.0/24
+    #[arg(long, value_name = "RANGE")]
+    pub address: Option<String>,
+    /// Labelled with this type, e.g. ssh (see `scribe hosts --type`)
+    #[arg(long = "type", value_name = "TYPE", value_parser = clap::builder::PossibleValuesParser::new(scribe_api::conn_type_ids()))]
+    pub conn_type: Option<String>,
+    /// Hosts an alert was raised for
+    #[arg(long)]
+    pub alerted: bool,
+    /// Hosts not on the baseline
+    #[arg(long = "new")]
+    pub new_host: bool,
+}
+
+impl FilterArgs {
+    /// `None` when no option was given.
+    pub fn filter(&self) -> Option<scribe_api::pb::RecordFilter> {
+        (*self != Self::default()).then(|| scribe_api::pb::RecordFilter {
+            program: self.program.clone().unwrap_or_default(),
+            host: self.host.clone().unwrap_or_default(),
+            port: self.port.unwrap_or(0).into(),
+            address: self.address.clone().unwrap_or_default(),
+            conn_type: self.conn_type.clone().unwrap_or_default(),
+            alerted: self.alerted,
+            new_host: self.new_host,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
@@ -501,6 +611,28 @@ fn parse_duration(s: &str) -> Result<Duration, String> {
         .map_err(|e| e.to_string())
 }
 
+/// As [`parse_duration`], with `1y` too.
+fn parse_age(s: &str) -> Result<Duration, String> {
+    match parse_keep(s)? {
+        KeepFor(Some(d)) => Ok(d),
+        KeepFor(None) => Err("give a time such as 3d".into()),
+    }
+}
+
+fn parse_keep(s: &str) -> Result<KeepFor, String> {
+    scribe_core::units::parse_period(s)
+        .map(|d| KeepFor(d.map(Duration::from)))
+        .map_err(|e| e.to_string())
+}
+
+fn parse_size(s: &str) -> Result<u64, String> {
+    match s.parse::<scribe_core::SizeLimit>() {
+        Ok(size) if !size.is_percent() => Ok(size.resolve(0)),
+        Ok(_) => Err("give a size such as 200MiB".into()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 impl Command {
     /// The command as a user would type it, for messages.
     pub fn describe(&self) -> String {
@@ -549,6 +681,19 @@ impl Command {
                 action: Some(ModulesAction::Disable { id }),
                 ..
             } => format!("modules disable {id}"),
+            Command::Storage { command } => match command {
+                StorageCommand::Status { .. } => "storage status".into(),
+                StorageCommand::Prune { .. } => "storage prune".into(),
+                StorageCommand::Keep {
+                    action: KeepAction::Add { .. },
+                } => "storage keep add".into(),
+                StorageCommand::Keep {
+                    action: KeepAction::Rm { ids },
+                } => {
+                    let ids: Vec<String> = ids.iter().map(u64::to_string).collect();
+                    format!("storage keep rm {}", ids.join(" "))
+                }
+            },
             Command::Interfaces { action: None, .. } => "interfaces".into(),
             Command::Interfaces {
                 action: Some(InterfacesAction::Set { auto: true, .. }),

@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 
 use scribe_ui_desktop::scribe_ui_core::access;
 use scribe_ui_desktop::scribe_ui_core::driver::Options;
-use scribe_ui_desktop::scribe_ui_core::view::Screen;
+use scribe_ui_desktop::scribe_ui_core::view::{RecordFilter, Screen};
 use scribe_ui_desktop::{
     desktop_access, navigation_allowed, prefs, Desktop, Push, Shown, ADMIN_GROUP, VERSION,
 };
@@ -103,6 +103,39 @@ fn filter(app: State<'_, App>, id: String) -> Screen {
 #[tauri::command]
 fn set_interfaces(app: State<'_, App>, names: Vec<String>) -> Screen {
     app.desktop.set_interfaces(names)
+}
+
+/// Settings' cleanup: count what is older, delete what was counted, or leave it.
+#[tauri::command]
+fn preview_cleanup(app: State<'_, App>, older_than_s: u64, include_kept: bool) -> Screen {
+    app.desktop.preview_cleanup(older_than_s, include_kept)
+}
+
+#[tauri::command]
+fn clean_up(app: State<'_, App>) -> Screen {
+    app.desktop.clean_up()
+}
+
+#[tauri::command]
+fn cancel_cleanup(app: State<'_, App>) -> Screen {
+    app.desktop.cancel_cleanup()
+}
+
+/// Settings' keep-rule editor (`for_s` 0: for good).
+#[tauri::command]
+fn add_keep_rule(app: State<'_, App>, filter: RecordFilter, for_s: u64) -> Screen {
+    app.desktop.add_keep_rule(filter, for_s)
+}
+
+#[tauri::command]
+fn remove_keep_rule(app: State<'_, App>, id: u64) -> Screen {
+    app.desktop.remove_keep_rule(id)
+}
+
+/// *Keep history* of the open host or the selected program.
+#[tauri::command]
+fn keep_history(app: State<'_, App>) -> Screen {
+    app.desktop.keep_history()
 }
 
 /// Settings' config editor: open it on the file scribed gave (secrets as `<set>`).
@@ -382,6 +415,12 @@ fn main() {
             filter,
             control,
             set_interfaces,
+            preview_cleanup,
+            clean_up,
+            cancel_cleanup,
+            add_keep_rule,
+            remove_keep_rule,
+            keep_history,
             edit_config,
             config_text,
             cancel_config_edit,

@@ -1,11 +1,10 @@
-//! One writer task per event sink: batches events by size and time, writes them, and applies
-//! retention for sinks that can't do it themselves (specs 7.1, FR-17, FR-19).
+//! One writer task per event sink: batches events by size and time and writes them (specs 7.1,
+//! FR-17). Old ones are deleted by `retention.rs`.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use scribe_core::Clock;
 use scribe_storage_api::{EventSink, StoredEvent};
 use tokio::sync::{mpsc, oneshot, Notify};
 use tokio::time::{sleep_until, Instant};
@@ -158,7 +157,7 @@ impl SinkCounters {
         }
     }
 
-    fn add(c: &AtomicU64, n: usize) {
+    pub(crate) fn add(c: &AtomicU64, n: usize) {
         c.fetch_add(n as u64, Ordering::Relaxed);
     }
 }
@@ -167,8 +166,6 @@ pub(crate) struct Writer {
     pub(crate) config: SinkConfig,
     pub(crate) sink: Arc<dyn EventSink>,
     pub(crate) counters: Arc<SinkCounters>,
-    pub(crate) clock: Arc<dyn Clock>,
-    pub(crate) retention_every: Duration,
     pub(crate) spool: Option<Spool>,
     pub(crate) retry_min: Duration,
     pub(crate) retry_max: Duration,
@@ -185,11 +182,6 @@ impl Writer {
     pub(crate) async fn run(mut self, mut rx: mpsc::Receiver<Command>) {
         let limit = batch_limit(&self.config, self.sink.as_ref());
         let wait = self.config.batch_max_wait;
-        let retention = self
-            .config
-            .retention
-            .filter(|_| !self.sink.capabilities().native_retention);
-        let mut next_retention = Instant::now();
         let mut pending: Vec<StoredEvent> = Vec::new();
         let mut deadline: Option<Instant> = None;
         let mut backoff = self.retry_min;
@@ -211,12 +203,6 @@ impl Writer {
             let retry_timer = async {
                 match retry_at {
                     Some(at) => sleep_until(at).await,
-                    None => std::future::pending().await,
-                }
-            };
-            let retention_timer = async {
-                match retention {
-                    Some(_) => sleep_until(next_retention).await,
                     None => std::future::pending().await,
                 }
             };
@@ -264,12 +250,6 @@ impl Writer {
                 }
                 _ = retry_timer => {
                     self.retry(limit, &mut retry_at, &mut backoff).await;
-                }
-                _ = retention_timer => {
-                    if let Some(keep) = retention {
-                        self.apply_retention(keep).await;
-                    }
-                    next_retention = Instant::now() + self.retention_every;
                 }
             }
         }
@@ -402,13 +382,5 @@ impl Writer {
             .map_or((0, 0), |s| (s.events(), s.bytes()));
         self.counters.spool_events.store(events, Ordering::Relaxed);
         self.counters.spool_bytes.store(bytes, Ordering::Relaxed);
-    }
-
-    async fn apply_retention(&self, keep: Duration) {
-        let cutoff = self.clock.now() - keep;
-        match self.sink.delete_before(cutoff).await {
-            Ok(n) => SinkCounters::add(&self.counters.retention_deleted, n as usize),
-            Err(e) => tracing::warn!(sink = self.config.name, "retention failed: {e}"),
-        }
     }
 }

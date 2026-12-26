@@ -258,11 +258,13 @@ Grouped by area. Rows that cover many existing tests list the test names in the 
 | FUN-S06 | `counters_are_sums` (proptest, 24 cases) | Random update sequences: counters equal the sums, seen times min / max, flags only turn on | Temp dir | 0.1 s | Exists |
 | FUN-S07 | `many_writers_on_one_file_lose_nothing` | Four threads with their own connections to one file: no lost updates | Temp dir | 0.1 s | Exists |
 | FUN-S08 | `sqlite_in_memory_*_conforms` | Both suites on an in-memory database | In memory | 20 ms | Exists |
-| FUN-S09 | conformance `retention_removes_old_events` | The `EventSink` retention call (SQLite now, Postgres in phase 12) | Temp dir | 20 ms | Exists |
+| FUN-S09 | conformance `retention_removes_old_events` | `EventSink::prune` by kind; with `filters_pick_what_they_say` (each filter as `RecordFilter::matches`) and `keep_rules_hold_records` (SQLite, Postgres) | Temp dir | 20 ms | Exists |
 | FUN-S10 | `postgres_*_conforms`, `computers_sharing_a_database_keep_their_state_apart`, `a_state_role_sees_only_its_own_state` | Postgres passes both suites; state per computer (schema v6) | Own schema | 0.5 s | Exists (needs `SCRIBE_TEST_POSTGRES_URL`) |
 | FUN-S11 | `settings::*` (5) in `scribe-storage-postgres`; daemon `spots_plaintext_to_remote_servers` and config errors | TLS forced for remote servers (`prefer` too), `sslmode=disable` refused off loopback, loopback without TLS, schema names, credentials from a secret reference and never printed, an unreachable server reported down | In memory | < 10 ms | Exists (`ca` / client certificates later) |
 | FUN-SM01 | `manager.rs` registry and routing tests (9) | Registry kinds and roles, routing by kind, errors | In memory | < 10 ms | Exists |
 | FUN-SM02 | `writer.rs` (6) | Batching by size and time, slow sink isolated, full queue drops, hourly retention, shutdown (paused Tokio time) | In memory | < 10 ms | Exists |
+| FUN-SM02a | `retention.rs` (8) | Periods per kind, chain note before deletion, keep rules from config and added, size limit and shrinking file, cleanup on demand | Temp dir | 0.5 s | Exists |
+| INT-12a | `history_is_deleted_kept_and_cleaned_up` | `scribe storage` against a daemon; the audit check passes after retention | Temp dir | 1.5 s | Exists |
 | FUN-SM03 | `a_slow_sink_does_not_hold_up_others` | A slow sink doesn't delay other sinks | In memory | < 10 ms | Exists |
 | FUN-SM04 | `spool.rs` (8) | Spool, ordered replay, back-off, size and disk limits, restart, shared budget | Temp dir | 50 ms | Exists |
 | FUN-SM05 | `state.rs` (7) | Outage buffer: order, count and memory limits, links by name, poison writes, health | In memory | < 10 ms | Exists |

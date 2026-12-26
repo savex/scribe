@@ -225,6 +225,8 @@
     "per_second": false,
     "active_only": false,
     "following": null,
+    "can_keep": true,
+    "kept": null,
     "rows": [
       {
         "index": 0,

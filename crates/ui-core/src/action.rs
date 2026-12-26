@@ -68,6 +68,18 @@ pub enum Action {
     SetInterfaces {
         names: Vec<String>,
     },
+    /// Counts what `PruneHistory` would delete (a read call); the cleanup dialog's preview.
+    PreviewCleanup {
+        request: pb::PruneHistoryRequest,
+    },
+    /// Deletes history now.
+    CleanUp {
+        request: pb::PruneHistoryRequest,
+    },
+    KeepRules {
+        add: Vec<pb::KeepRule>,
+        remove: Vec<u64>,
+    },
     /// scribe.toml edited in Settings (ui-spec 2.7): `text` with secrets as `<set>`, made from
     /// the file whose fingerprint is `fingerprint`. Saved by the elevated `scribe daemon config
     /// save`, which reloads or restarts scribed.
@@ -92,13 +104,18 @@ pub enum Action {
 impl Action {
     /// Whether scribed treats it as a control call (admin group, audited).
     pub fn is_control(&self) -> bool {
-        !matches!(self, Action::Export { .. })
+        !matches!(self, Action::Export { .. } | Action::PreviewCleanup { .. })
     }
 
     /// Whether it writes scribe.toml: always done by the elevated `scribe` (the OS prompt), never
     /// over the socket, since scribed can't write its own config.
     pub fn needs_root(&self) -> bool {
         matches!(self, Action::SaveConfig { .. } | Action::SetModule { .. })
+    }
+
+    /// Whether it may take longer than a call usually may.
+    pub fn is_long(&self) -> bool {
+        matches!(self, Action::CleanUp { .. } | Action::PreviewCleanup { .. })
     }
 
     /// Its name in messages.
@@ -121,6 +138,8 @@ impl Action {
             Action::SetModule { on: true, .. } => "turn module on",
             Action::SetModule { on: false, .. } => "turn module off",
             Action::SetInterfaces { .. } => "capture adapters",
+            Action::PreviewCleanup { .. } | Action::CleanUp { .. } => "clean up",
+            Action::KeepRules { .. } => "keep history",
         }
     }
 }
@@ -141,6 +160,10 @@ pub struct Effect {
     pub status: Option<pb::Status>,
     /// The adapters as scribed has them after `SetInterfaces`.
     pub interfaces: Option<pb::InterfaceList>,
+    /// What a cleanup would delete.
+    pub preview: Option<(pb::PruneHistoryRequest, pb::PruneHistoryReply)>,
+    /// History was deleted or keep rules changed: read `GetStorage` again.
+    pub storage_changed: bool,
     /// scribe.toml was written: close the editor and read the file again.
     pub config_saved: bool,
 }
@@ -159,6 +182,24 @@ impl Outcome {
             effect: Effect::default(),
         }
     }
+}
+
+/// Records a cleanup deleted, or would.
+pub fn pruned_total(reply: &pb::PruneHistoryReply) -> u64 {
+    reply
+        .sinks
+        .iter()
+        .flat_map(|s| &s.records)
+        .map(|r| r.count)
+        .sum()
+}
+
+fn records(n: u64) -> String {
+    format!(
+        "{} {}",
+        crate::format::number(n),
+        if n == 1 { "record" } else { "records" }
+    )
 }
 
 /// Acknowledged, not only muted for a while.
@@ -267,6 +308,13 @@ pub fn check(action: &Action, model: &Model, access: &Access) -> Result<(), Mess
                 None => Ok(()),
             },
         },
+        Action::PreviewCleanup { .. } | Action::CleanUp { .. } | Action::KeepRules { .. }
+            if model.storage.is_none() =>
+        {
+            Err(Message::warn(format!(
+                "{name}: this scribed can't (older than the app)"
+            )))
+        }
         Action::SetModuleConfig { module, key, .. } => Err(Message::warn(format!(
             "{module} {key}: this scribed has no call to change module settings yet (SetModuleConfig)"
         ))),
@@ -562,6 +610,70 @@ async fn run_inner(
                 )),
                 effect: Effect {
                     interfaces: Some(list),
+                    ..Default::default()
+                },
+            }
+        }
+        Action::PreviewCleanup { request: r } => {
+            let r = pb::PruneHistoryRequest {
+                dry_run: true,
+                ..r.clone()
+            };
+            let reply = client.prune_history(request(r.clone(), None)).await?;
+            let reply = reply.into_inner();
+            Outcome {
+                message: Message::info(format!(
+                    "clean up: would delete {}",
+                    records(pruned_total(&reply))
+                )),
+                effect: Effect {
+                    preview: Some((r, reply)),
+                    ..Default::default()
+                },
+            }
+        }
+        Action::CleanUp { request: r } => {
+            let r = pb::PruneHistoryRequest {
+                dry_run: false,
+                ..r.clone()
+            };
+            let reply = client.prune_history(request(r, proof)).await?.into_inner();
+            let mut text = format!("deleted {}", records(pruned_total(&reply)));
+            for note in reply
+                .sinks
+                .iter()
+                .map(|s| &s.note)
+                .filter(|n| !n.is_empty())
+            {
+                text += &format!("; {note}");
+            }
+            Outcome {
+                message: Message::ok(format!("{text} (PruneHistory, audited)")),
+                effect: Effect {
+                    storage_changed: true,
+                    ..Default::default()
+                },
+            }
+        }
+        Action::KeepRules { add, remove } => {
+            client
+                .edit_keep_rules(request(
+                    pb::EditKeepRulesRequest {
+                        add: add.clone(),
+                        remove: remove.clone(),
+                    },
+                    proof,
+                ))
+                .await?;
+            let text = if add.is_empty() {
+                "keep rule removed"
+            } else {
+                "keep rule added"
+            };
+            Outcome {
+                message: Message::ok(format!("{text} (EditKeepRules, audited)")),
+                effect: Effect {
+                    storage_changed: true,
                     ..Default::default()
                 },
             }

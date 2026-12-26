@@ -410,17 +410,71 @@ scribed keeps two kinds of data:
   or `kind = "postgres"` with the options below, for servers that share one database (each
   computer's state stays apart, under its `machine`).
 - **history**: every connection and event, in one or more **sinks**. `[[storage.sinks]]`, by default
-  SQLite file `events.db`, kept 30 days.
+  SQLite file `events.db`, kept 7 days.
 
 | Section | What it controls |
 |---|---|
 | `[storage.cache]` | How many hosts are kept in memory for speed (`max_hosts`, `max_memory`). |
 | `[storage.buffer]` | How many writes wait in memory while the state database is away. |
 | `[storage.spool]` | How much history waits on disk while a sink is away (`max_size`), and the free disk to leave (`min_free_disk`). |
+| `[storage.retention]` | How long history stays and how large it may get (below). |
 | `[storage.hours]` | How long hourly counts per host are kept (`keep`, `90d`). |
 
 Each sink has a `name`, a `kind` (`sqlite` or `postgres`), which `events` it takes (`[]` = all),
-`retention` (how long to keep, `""` = forever), and how it batches writes.
+`retention` (instead of `[storage.retention] default`), and how it batches writes.
+
+### How long history stays: `[storage.retention]`
+
+| Option | New installs | Without the table | What it does |
+|---|---|---|---|
+| `default` | `7d` | `30d` | How long connections, module records and metrics stay. |
+| `alerts` | `90d` | `90d` | Alerts stay at least this long (longer if `default` is longer). |
+| `audit` | `1y` | `1y` | The same for the audit log. |
+| `max_size` | `500MiB` | `""` (no limit) | When a SQLite sink's data takes more, the oldest connections go until it takes a tenth less than this. At least `10MiB`. |
+
+Times are `12h`, `7d`, `1y` or `forever`. scribed deletes what is over its time every hour, and gives the
+space back to the disk. Totals per host and program, hourly counts and the baseline are not history: they
+stay. Changes apply on reload.
+
+A database made by an older scribed is rewritten once so that it can shrink; one over 512 MiB only with
+`sudo scribe storage prune --compact`, since that takes a while and needs as much free disk again.
+
+### Keeping some of it longer: `[[storage.keep]]`
+
+```toml
+[[storage.keep]]
+type = "ssh"
+for = "1y"
+
+[[storage.keep]]
+program = "/usr/bin/curl"
+port = 8443
+for = "forever"
+```
+
+| Option | Picks |
+|---|---|
+| `program` | A program: its whole path, or only its file name |
+| `host` | A host and everything below it |
+| `port` | The port connected to |
+| `address` | An address or a range such as `192.0.2.0/24` |
+| `type` | A connection type, as `scribe hosts --type` names it. Only connections recorded since scribe labels types have one |
+| `alerted = true` | Hosts an alert was raised for |
+| `new = true` | Hosts not on the baseline of the active profile |
+| `for` | How long they stay |
+
+Everything given in one rule must match; one matching rule is enough. A rule only ever keeps longer.
+`max_size` doesn't delete what a rule holds; scribed warns in its log when that alone takes more than
+the limit. Rules can also be added without editing the file, with `sudo scribe storage keep add --type ssh
+--for 1y`, or in the desktop app (*Settings > History*, *Keep history* on a host or program); scribed keeps
+those in its state database.
+
+### Deleting history now
+
+`scribe storage status` shows the size, the records and the rules. `sudo scribe storage prune
+--older-than 3d` shows what would go and asks; add `--program`, `--host`, `--port`, `--address`, `--type`,
+`--alerted` or `--new` to choose, `--max-size 200MiB` to shrink to a size, `--dry-run` to only look.
+Alerts and the audit log are never deleted this way.
 
 A **Postgres sink** sends history from many computers to one central database. It always uses an
 encrypted, checked connection to another machine. The password never goes in the config file:

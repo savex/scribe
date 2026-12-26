@@ -277,6 +277,10 @@ export interface HostDetail {
   chart: Chart | null;
   alerts: AlertRow[];
   hint: string;
+  /** This scribed has keep rules. */
+  can_keep: boolean;
+  /** The rule keeping exactly this host. */
+  kept: Kept | null;
 }
 
 export interface Kpi {
@@ -493,6 +497,35 @@ export interface SettingsPage {
   edit_note: string;
   /** The editor while it is open. */
   editor: ConfigEditor | null;
+  /** The history card; null until read or with an older scribed. */
+  history: HistoryCard | null;
+}
+
+/** Settings' history card: sizes, periods, keep rules and the cleanup being prepared. */
+export interface HistoryCard {
+  rows: CardRow[];
+  /** id 0: the rule stands in scribe.toml. */
+  rules: { id: number; text: string; time: string }[];
+  /** The types a rule can name: id and label. */
+  types: [string, string][];
+  cleanup: { older_than_s: number; include_kept: boolean; ready: boolean; any: boolean; text: string } | null;
+}
+
+/** What a keep rule picks; every part given must match. */
+export interface RecordFilter {
+  program?: string;
+  host?: string;
+  port?: number;
+  address?: string;
+  conn_type?: string;
+  alerted?: boolean;
+  new_host?: boolean;
+}
+
+/** The rule keeping one host's or program's history. */
+export interface Kept {
+  id: number;
+  time: string;
 }
 
 /** Settings' config editor (ui-spec 2.7). */
@@ -572,6 +605,9 @@ export type PageView =
       per_second: boolean;
       active_only: boolean;
       following: string | null;
+  /** As the host details', for the selected program. */
+  can_keep: boolean;
+  kept: Kept | null;
       rows: ProgramRow[];
       selected: number | null;
       total: number | null;
@@ -620,6 +656,12 @@ export interface Actions {
   configText(text: string): void;
   cancelConfig(): void;
   saveConfig(): void;
+  previewCleanup(olderThanS: number, includeKept: boolean): void;
+  cleanUp(): void;
+  cancelCleanup(): void;
+  addKeepRule(filter: RecordFilter, forS: number): void;
+  removeKeepRule(id: number): void;
+  keepHistory(): void;
   setModule(id: string, on: boolean): void;
   clearSearch(): void;
   clearProcess(): void;

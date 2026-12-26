@@ -11,8 +11,10 @@ use tokio_stream::StreamExt;
 use crate::client::{call_failure, connect, Failure, CALL_TIMEOUT};
 use crate::{
     output, AlertsAction, AuditCommand, BaselineAction, Command, ConfigAction, DaemonCommand,
-    KperfCommand, MetricsCommand, ModulesAction, StatusArgs,
+    KeepAction, KperfCommand, MetricsCommand, ModulesAction, StatusArgs, StorageCommand,
 };
+use scribe_api::pb::scribe_client::ScribeClient;
+use tonic::transport::Channel;
 
 type Outcome = Result<ExitCode, Failure>;
 
@@ -789,6 +791,7 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
                 output::interfaces(&list)
             });
         }
+        Command::Storage { command } => return storage(socket, &mut client, command).await,
         Command::Modules {
             action: Some(action),
             ..
@@ -829,6 +832,119 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
         }
         | Command::Version => {
             unreachable!("dispatched by run")
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Counting and deleting in a large database takes its time.
+const PRUNE_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// `scribe storage …`.
+async fn storage(
+    socket: &Path,
+    client: &mut ScribeClient<Channel>,
+    command: &StorageCommand,
+) -> Result<ExitCode, Failure> {
+    match command {
+        StorageCommand::Status { json: as_json } => {
+            let info = client
+                .get_storage(pb::GetStorageRequest {})
+                .await
+                .map_err(call_failure)?
+                .into_inner();
+            print(&if *as_json {
+                json(&info)? + "\n"
+            } else {
+                output::storage(&info)
+            });
+        }
+        StorageCommand::Prune {
+            older_than,
+            max_size,
+            filter,
+            include_kept,
+            compact,
+            dry_run,
+            yes,
+            json: as_json,
+        } => {
+            let request = |dry_run| pb::PruneHistoryRequest {
+                older_than_s: older_than.map(|d| d.as_secs()),
+                max_size: *max_size,
+                filter: filter.filter(),
+                include_kept: *include_kept,
+                compact: *compact,
+                dry_run,
+            };
+            let mut client = connect(socket, PRUNE_TIMEOUT).await?;
+            if !*yes || *dry_run {
+                let plan = client
+                    .prune_history(request(true))
+                    .await
+                    .map_err(call_failure)?
+                    .into_inner();
+                if *dry_run {
+                    print(&if *as_json {
+                        json(&plan)? + "\n"
+                    } else {
+                        output::pruned(&plan, true)
+                    });
+                    return Ok(ExitCode::SUCCESS);
+                }
+                eprint!("{}", output::pruned(&plan, true));
+                let any = plan.sinks.iter().any(|s| !s.records.is_empty());
+                if !any && !*compact {
+                    return Ok(ExitCode::SUCCESS);
+                }
+                if !(std::io::stdin().is_terminal() && std::io::stderr().is_terminal()) {
+                    return Err(Failure::new("add --yes to delete without being asked"));
+                }
+                eprint!("Delete this for good? [y/N] ");
+                let mut answer = String::new();
+                let _ = std::io::stdin().read_line(&mut answer);
+                if !matches!(answer.trim(), "y" | "Y" | "yes") {
+                    eprintln!("nothing deleted");
+                    return Ok(ExitCode::from(1));
+                }
+            }
+            let done = client
+                .prune_history(request(false))
+                .await
+                .map_err(call_failure)?
+                .into_inner();
+            print(&if *as_json {
+                json(&done)? + "\n"
+            } else {
+                output::pruned(&done, false)
+            });
+        }
+        StorageCommand::Keep { action } => {
+            let request = match action {
+                KeepAction::Add { filter, for_ } => pb::EditKeepRulesRequest {
+                    add: vec![pb::KeepRule {
+                        filter: Some(filter.filter().ok_or_else(|| {
+                            Failure::new(
+                                "say what to keep: --program, --host, --port, --address, --type, \
+                                 --alerted or --new",
+                            )
+                        })?),
+                        for_s: for_.0.map_or(0, |d| d.as_secs()),
+                        ..Default::default()
+                    }],
+                    remove: vec![],
+                },
+                KeepAction::Rm { ids } => pb::EditKeepRulesRequest {
+                    add: vec![],
+                    remove: ids.clone(),
+                },
+            };
+            let rules = client
+                .edit_keep_rules(request)
+                .await
+                .map_err(call_failure)?
+                .into_inner();
+            print(&output::keep_rules(&rules.keep));
         }
     }
     Ok(ExitCode::SUCCESS)

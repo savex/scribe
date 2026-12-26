@@ -4,6 +4,7 @@
 mod batch;
 mod cache;
 mod manager;
+mod retention;
 mod spool;
 mod state;
 mod writer;

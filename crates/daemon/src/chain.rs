@@ -10,6 +10,7 @@
 //! or edited slot is ignored and the other one, one batch older at most, is used. The older
 //! one-line format is still read and replaced on the first save.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -211,4 +212,82 @@ pub fn verify(key: &hmac::Key, events: &[StoredEvent]) -> Vec<ChainProblem> {
         }
     }
     problems
+}
+
+/// Which alert and audit records scribed itself deleted (their time was over), by sink, so that
+/// [`verify`]'s gaps can be told from tampering. Kept in `audit.removed` in `data_dir` with a
+/// check keyed with the chain key; a file that doesn't match its check explains nothing.
+pub struct Removed {
+    key: hmac::Key,
+    path: PathBuf,
+    /// Sequence ranges, both ends included, in order and apart.
+    sinks: std::sync::Mutex<BTreeMap<String, Vec<(u64, u64)>>>,
+}
+
+pub const REMOVED_FILE: &str = "audit.removed";
+
+impl Removed {
+    pub fn open(data_dir: &Path, key: hmac::Key) -> Self {
+        let path = data_dir.join(REMOVED_FILE);
+        let sinks = match fs::read_to_string(&path) {
+            Ok(text) => Self::read(&key, &text).unwrap_or_else(|| {
+                tracing::warn!(
+                    "{} was changed or damaged: `scribe audit verify` will report gaps",
+                    path.display()
+                );
+                BTreeMap::new()
+            }),
+            Err(_) => BTreeMap::new(),
+        };
+        Self {
+            key,
+            path,
+            sinks: std::sync::Mutex::new(sinks),
+        }
+    }
+
+    fn check(key: &hmac::Key, body: &str) -> String {
+        hex(hmac::sign(key, format!("{REMOVED_FILE} {body}").as_bytes()).as_ref())
+    }
+
+    /// The first line is the check, the second the ranges as JSON.
+    fn read(key: &hmac::Key, text: &str) -> Option<BTreeMap<String, Vec<(u64, u64)>>> {
+        let (check, body) = text.split_once('\n')?;
+        let body = body.trim_end();
+        if Self::check(key, body) != check {
+            return None;
+        }
+        serde_json::from_str(body).ok()
+    }
+
+    /// Notes records about to be deleted; saved before this returns.
+    pub fn note(&self, sink: &str, seqs: &[u64]) -> io::Result<()> {
+        let mut sinks = self.sinks.lock().unwrap_or_else(|e| e.into_inner());
+        let mut next = sinks.clone();
+        let ranges = next.entry(sink.to_owned()).or_default();
+        ranges.extend(seqs.iter().map(|s| (*s, *s)));
+        ranges.sort_unstable();
+        let mut merged: Vec<(u64, u64)> = Vec::new();
+        for (from, to) in ranges.drain(..) {
+            match merged.last_mut() {
+                Some(last) if from <= last.1.saturating_add(1) => last.1 = last.1.max(to),
+                _ => merged.push((from, to)),
+            }
+        }
+        *ranges = merged;
+        let body = serde_json::to_string(&next)?;
+        let tmp = self.path.with_extension("removed.tmp");
+        fs::write(&tmp, format!("{}\n{body}\n", Self::check(&self.key, &body)))?;
+        fs::rename(&tmp, &self.path)?;
+        *sinks = next;
+        Ok(())
+    }
+
+    /// scribed deleted every record from `from` to `to` in `sink`.
+    pub fn explains(&self, sink: &str, from: u64, to: u64) -> bool {
+        let sinks = self.sinks.lock().unwrap_or_else(|e| e.into_inner());
+        sinks
+            .get(sink)
+            .is_some_and(|r| r.iter().any(|(a, b)| *a <= from && to <= *b))
+    }
 }

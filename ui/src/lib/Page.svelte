@@ -54,6 +54,9 @@
     sorted: null,
     numeric: false,
   }));
+  // The selected program, for Keep history.
+  const chosen = $derived(page.page === "programs" ? page.rows.find((r) => r.selected) : undefined);
+
   // Beside the host details the names give way, so the last 24 hours keep their newest cells.
   const columnWidth = (table: string, id: string) =>
     page.page === "hosts" && page.detail !== null && id === "name" ? Math.min(150, width(table, id)) : width(table, id);
@@ -307,7 +310,7 @@
     </div>
     <p class="foot">{page.footer}</p>
     </div>
-    {#if page.detail}<HostDrawer d={page.detail} {onkey} docked />{/if}
+    {#if page.detail}<HostDrawer d={page.detail} {onkey} onkeep={() => actions.keepHistory()} docked />{/if}
   {:else if page.page === "alerts"}
     <div class="listpane">
     <h2>Alerts<span class="pill p-err">{page.open} open</span><span class="pill p-mut">{page.acknowledged} acked</span>{#if page.marked > 0}<span class="pill p-acc">{page.marked} marked</span>{/if}</h2>
@@ -359,7 +362,14 @@
       <button type="button" tabindex="-1" class="back" aria-label="Back to Alerts" title="Back to Alerts (Backspace)"
         onmousedown={(e) => e.preventDefault()} onclick={() => onkey("Backspace")}>←</button>
     {/if}{#if page.total !== null}<span class="pill p-mut">{page.total}</span>{/if}{#if page.active_only}<span class="pill p-acc">active</span>{/if}{#if page.following}<span class="pill p-acc">following</span>{/if}</h2>
-    {@render filters(page.filters, "Programs")}
+    <div class="listbar">
+      {@render filters(page.filters, "Programs")}
+      {#if page.can_keep}
+        <button type="button" tabindex="-1" aria-pressed={page.kept !== null} disabled={!chosen || page.kept?.id === 0} onmousedown={(e) => e.preventDefault()}
+          onclick={() => actions.keepHistory()}
+          title={page.kept?.id === 0 ? "Kept by a rule in scribe.toml" : page.kept ? "Click to stop keeping it" : `Keep the connections of ${chosen?.path ?? "the selected program"} when older history is deleted`}>{page.kept && chosen ? `✓ History of ${chosen.name} kept ${page.kept.time}` : chosen ? `Keep history of ${chosen.name}` : "Keep history"}</button>
+      {/if}
+    </div>
     {#if page.day && page.rows.length > 0}<ListChart chart={page.chart} />{/if}
     {#if page.loading}
       <p class="empty">loading…</p>

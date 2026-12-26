@@ -60,6 +60,7 @@ fn daemon(scenario: &Scenario) -> Daemon {
         config: scenario.config.clone(),
         config_file: scenario.config_file.clone(),
         interfaces: scenario.interfaces.clone(),
+        storage: scenario.storage.clone(),
         host_hours: scenario.host_hours.clone(),
         process_hours: scenario.process_hours.clone(),
         live: scenario.live.clone(),

@@ -338,3 +338,20 @@ td.trend.opens svg.strip { width: calc(100% - 26px * var(--scale)); }
 /* Too narrow for all of Hosts: the type (also in the host's details) makes room for the 24 h strip. */
 @container (max-width: 800px) { table.typed :is(col, th, td):nth-child(3) { display: none; } }
 @container (max-width: 560px) { .listchart .end { display: none; } .listchart .shades { flex-wrap: wrap; } }
+
+/* Settings' history card: cleanup and keep rules. */
+.history h4 { margin: 14px 0 4px; }
+.cleanup { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin-top: 10px; font-size: calc(13px * var(--scale)); }
+.cleanup .check { margin: 8px 0 0; }
+ul.rules { list-style: none; padding: 0; margin: 0; }
+ul.rules li { display: flex; align-items: center; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--border); font-size: calc(13px * var(--scale)); }
+ul.rules .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ul.rules .c-mut { white-space: nowrap; }
+form.rule { display: grid; gap: 6px; margin-top: 8px; font-size: calc(13px * var(--scale)); }
+form.rule label { display: grid; grid-template-columns: 72px 1fr; align-items: center; gap: 8px; }
+.history input[type="text"], .history select { font: inherit; color: var(--text); background: var(--win); border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; min-width: 0; }
+.history input[aria-invalid="true"] { border-color: var(--err); }
+.history input:focus-visible, .history select:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.listbar { display: flex; align-items: center; gap: 10px; flex: none; margin: 0 0 8px; }
+.listbar .filters { margin: 0; align-self: center; }
+.listbar > button { margin: 0; align-self: center; font-size: calc(12px * var(--scale)); padding: 3px 12px; }

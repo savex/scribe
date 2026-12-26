@@ -295,6 +295,11 @@ fn rejects_bad_input() {
         &["scribe", "hosts", "--hourly", "a.example", "--filter", "x"],
         &["scribe", "interfaces", "set"],
         &["scribe", "interfaces", "set", "--auto", "en0"],
+        &["scribe", "storage", "prune", "--older-than", "forever"],
+        &["scribe", "storage", "prune", "--max-size", "5%"],
+        &["scribe", "storage", "prune", "--type", "shh"],
+        &["scribe", "storage", "keep", "add", "--port", "0"],
+        &["scribe", "storage", "keep", "rm"],
     ] {
         assert!(Cli::try_parse_from(args).is_err(), "{args:?}");
     }
@@ -310,6 +315,9 @@ fn describes_commands_as_typed() {
         vec!["export"],
         vec!["daemon", "hibernate"],
         vec!["interfaces"],
+        vec!["storage", "status"],
+        vec!["storage", "prune"],
+        vec!["storage", "keep", "rm", "2", "3"],
         vec!["interfaces", "set", "en0", "en1"],
         vec!["interfaces", "set", "--auto"],
     ] {

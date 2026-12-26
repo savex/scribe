@@ -348,7 +348,7 @@ mod functional {
         );
         assert_eq!(c.storage.state.get_ref().kind, StorageKind::Sqlite);
         assert_eq!(c.storage.sinks[1].get_ref().kind, StorageKind::Postgres);
-        assert_eq!(c.storage.sinks[0].get_ref().retention, None);
+        assert_eq!(c.storage.sinks[0].get_ref().retention, Some(Period(None)));
         let events: Vec<_> = c.storage.sinks[1]
             .get_ref()
             .events
@@ -575,6 +575,66 @@ mod functional {
         assert_eq!(sink.batch_max_events, 10);
         assert_eq!(sink.batch_max_wait.as_secs(), 5);
         assert!(sink.accepts(&EventKind::Alert) && !sink.accepts(&EventKind::Flow));
+    }
+
+    #[test]
+    fn retention_and_keep_rules_are_read_and_checked() {
+        let s = resolve_text(
+            "[storage.retention]\ndefault = \"7d\"\nalerts = \"90d\"\naudit = \"1y\"\nmax_size = \"500MiB\"\n\
+             [[storage.keep]]\ntype = \"ssh\"\nfor = \"1y\"\n\
+             [[storage.keep]]\nprogram = \"/usr/bin/curl\"\nport = 8443\nfor = \"forever\"\n\
+             [[storage.keep]]\nalerted = true\nfor = \"90d\"\n\
+             [[storage.sinks]]\nname = \"a\"\npath = \"a.db\"\n\
+             [[storage.sinks]]\nname = \"b\"\npath = \"b.db\"\nretention = \"forever\"\n\
+             [[storage.sinks]]\nname = \"c\"\npath = \"c.db\"\nretention = \"\"\n",
+        );
+        let day = std::time::Duration::from_secs(86_400);
+        let p = super::super::retention_policy(&s.config);
+        assert_eq!(p.history["a"], Some(day * 7));
+        assert_eq!((p.history["b"], p.history["c"]), (None, None));
+        assert_eq!((p.alerts, p.audit), (Some(day * 90), Some(day * 365)));
+        assert_eq!(p.max_size, Some(500 << 20));
+        let rules: Vec<_> = p
+            .keep
+            .iter()
+            .map(|r| (r.filter.describe(), r.keep))
+            .collect();
+        assert_eq!(
+            rules,
+            [
+                ("SSH connections".to_owned(), Some(day * 365)),
+                ("connections of /usr/bin/curl on port 8443".into(), None),
+                (
+                    "connections with hosts that raised an alert".into(),
+                    Some(day * 90)
+                ),
+            ]
+        );
+        // The text scribed shows (`GetConfig`) reads back the same.
+        assert!(s.effective_toml().contains("for = \"forever\""));
+
+        let old = super::super::retention_policy(&resolve_text("").config);
+        assert!(old.history.values().all(|h| *h == Some(day * 30)));
+        assert_eq!(old.max_size, None);
+
+        for (text, part) in [
+            ("[storage.retention]\nmax_size = \"5%\"\n", "absolute size"),
+            (
+                "[storage.retention]\nmax_size = \"1MiB\"\n",
+                "at least 10MiB",
+            ),
+            ("[storage.retention]\ndefault = \"soon\"\n", "forever"),
+            ("[[storage.keep]]\nfor = \"1y\"\n", "name at least one"),
+            ("[[storage.keep]]\nport = 22\n", "for"),
+            ("[[storage.keep]]\ntype = \"shh\"\nfor = \"1y\"\n", "shh"),
+            (
+                "[[storage.keep]]\naddress = \"192.0.2.0/99\"\nfor = \"1y\"\n",
+                "192.0.2.0/99",
+            ),
+        ] {
+            let err = parse(text, &file(), &ctx()).unwrap_err().to_string();
+            assert!(err.contains(part), "{text}: {err}");
+        }
     }
 
     #[test]

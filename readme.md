@@ -156,6 +156,8 @@ scribe hosts --only new --sort last_seen   # hosts not on the baseline, newest f
 scribe hosts --type ssh             # hosts reached over SSH (SSH? = a guess from the port)
 scribe programs                     # programs by connections, with their new hosts
 scribe mode caution                 # switch mode
+scribe storage status               # the history: size, how long it stays, keep rules
+scribe storage prune --older-than 3d   # delete older connections now (shows what goes, then asks)
 scribe interfaces                   # the network adapters capture uses; `set en0 en1` or `set --auto`
 scribe alerts                       # list alerts, with the URL for plaintext requests
 scribe alerts ack 12                # stop an alert from repeating

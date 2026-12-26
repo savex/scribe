@@ -28,6 +28,8 @@ pub struct Daemon {
     pub config_file: pb::ConfigFile,
     /// `ListInterfaces`' answer.
     pub interfaces: pb::InterfaceList,
+    /// `GetStorage`'s answer.
+    pub storage: pb::StorageInfo,
     /// Hourly counters per host: what an empty host (every host added up, the Overview) is
     /// answered from. A named host's chart is made up (one connection more each hour back), as
     /// the TUI's expected screens were drawn with.
@@ -141,6 +143,7 @@ impl Daemon {
                     ui.event(Event::ConfigCheck(toml, check))
                 }
                 Request::Interfaces => ui.event(Event::Interfaces(self.interfaces.clone())),
+                Request::Storage => ui.event(Event::Storage(Box::new(self.storage.clone()))),
                 Request::Watch(Some(w)) => {
                     let mut more = Vec::new();
                     for frame in self.frames(&w) {

@@ -246,6 +246,11 @@
     "per_second": false,
     "active_only": false,
     "following": null,
+    "can_keep": true,
+    "kept": {
+      "id": 2,
+      "time": "forever"
+    },
     "rows": [
       {
         "index": 0,
