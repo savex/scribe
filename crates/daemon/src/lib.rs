@@ -9,6 +9,7 @@ pub mod elevation;
 #[cfg(unix)]
 pub mod helper;
 pub mod interfaces;
+pub mod label_history;
 pub mod logging;
 pub mod modules;
 pub mod pipeline;

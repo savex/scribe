@@ -206,3 +206,31 @@ fn the_v5_snapshot_reads_back() {
         .unwrap();
     assert_eq!(metric.as_deref(), Some("laptop.example.com"));
 }
+
+#[test]
+fn the_v9_snapshot_reads_back_and_older_hosts_have_no_types() {
+    use scribe_core::ConnType;
+    use scribe_storage_api::{Host, HostQuery};
+    let dir = scribe_test_support::tempdir().unwrap();
+    let s = store(&snapshot(9, dir.path()));
+    block_on(s.migrate()).unwrap();
+    let counts: Vec<(String, i64)> = rusqlite_open(&dir.path().join("v9.db"))
+        .prepare("SELECT conn_type, conn_count FROM host_types WHERE host = 'typed.example.com' ORDER BY 1")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(counts, [("https".to_owned(), 5), ("ssh".to_owned(), 2)]);
+    let old = dir.path().join("old");
+    std::fs::create_dir(&old).unwrap();
+    let s = store(&snapshot(8, &old));
+    block_on(s.migrate()).unwrap();
+    let hosts: Vec<Host> = block_on(s.list_hosts(&HostQuery::default())).unwrap().items;
+    assert!(!hosts.is_empty() && hosts.iter().all(|h| h.types.is_empty()));
+    let ssh = HostQuery {
+        conn_type: Some(ConnType::Ssh),
+        ..Default::default()
+    };
+    assert!(block_on(s.list_hosts(&ssh)).unwrap().items.is_empty());
+}

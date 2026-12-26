@@ -24,6 +24,7 @@ fn flow() -> FlowEvent {
         hostname: Some("plain.example.com".into()),
         ech: true,
         notes,
+        conn_type: None,
         security: Security::Plaintext,
         bytes_out: 96,
         kind: FlowKind::Payload,
@@ -80,6 +81,7 @@ fn every_kind_round_trips() {
     assert!(f.ech, "ech round-trips");
 
     let alert = AlertRecord {
+        conn_type: None,
         ts: ts(),
         host: None,
         dst_ip: "198.51.100.7".parse().unwrap(),

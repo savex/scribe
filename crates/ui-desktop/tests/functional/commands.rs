@@ -466,21 +466,21 @@ async fn the_live_view_shows_the_mocks_traffic_and_a_header_click_sorts() {
         .await;
     let summary = live.summary.as_ref().unwrap();
     assert!(summary.flows.new_trend_values.len() > 1);
-    assert_eq!(hosts(&live).columns[1].label, "conns/s");
+    assert_eq!(hosts(&live).columns[2].label, "conns/s");
 
     // A click on the conns header sorts by connections, most first; again, fewest first.
     let screen = s.desktop.sort("connections");
-    let conns = &hosts(&screen).columns[1];
+    let conns = &hosts(&screen).columns[2];
     assert_eq!(
         (conns.label.as_str(), conns.sorted.as_deref()),
         ("conns/s▼", Some("desc"))
     );
     let screen = s.desktop.sort("connections");
-    assert_eq!(hosts(&screen).columns[1].sorted.as_deref(), Some("asc"));
+    assert_eq!(hosts(&screen).columns[2].sorted.as_deref(), Some("asc"));
     assert!(s.desktop.settings().reverse);
     let screen = s.desktop.sort("security");
     assert_eq!(
-        hosts(&screen).columns[1].sorted.as_deref(),
+        hosts(&screen).columns[2].sorted.as_deref(),
         Some("asc"),
         "not a sort value: nothing changes"
     );

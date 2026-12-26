@@ -343,6 +343,7 @@ impl Ui {
         model.hosts.set_query(HostQuery {
             sort: settings.host_sort().into(),
             filter: settings.host_filter().into(),
+            conn_type: settings.host_type().into(),
             reverse: settings.reverse,
             active: settings.active_only(),
             domains: settings.domains(),
@@ -1590,6 +1591,7 @@ impl Ui {
     /// The read of a program's hosts for its tree.
     fn tree_request(&self, path: &str) -> pb::ListHostsRequest {
         pb::ListHostsRequest {
+            conn_type: String::new(),
             name_contains: String::new(),
             offset: 0,
             limit: TREE_HOSTS,
@@ -2261,9 +2263,10 @@ impl Ui {
     /// The sort or the active-only switch changed: the host list is read again in the new
     /// order, the program list re-sorted; the selection follows its row when `F` is on.
     fn list_order_changed(&mut self) -> Vec<Request> {
-        let (sort, filter, reverse, active, domains) = (
+        let (sort, filter, conn_type, reverse, active, domains) = (
             self.settings.host_sort().to_owned(),
             self.settings.host_filter().to_owned(),
+            self.settings.host_type().to_owned(),
             self.settings.reverse,
             self.settings.active_only(),
             self.settings.domains(),
@@ -2272,6 +2275,7 @@ impl Ui {
         let mut requests = self.set_host_query(|q| {
             q.sort = sort;
             q.filter = filter;
+            q.conn_type = conn_type;
             q.reverse = reverse;
             q.active = active;
             q.domains = domains;
@@ -2432,6 +2436,18 @@ impl Ui {
             "hosts:new" => ("all", Some("new")),
             "hosts:flagged" => ("all", Some("alerted")),
             "hosts:all" => ("all", Some("all")),
+            _ if id.starts_with("hosts:type:") => {
+                let value = &id["hosts:type:".len()..];
+                if !SwitchKey::Type.values().contains(&value) {
+                    return vec![];
+                }
+                self.switches.cancel(SwitchKey::Type);
+                if self.current(SwitchKey::Type) == value {
+                    return vec![];
+                }
+                self.settings.set(SwitchKey::Type, value);
+                return self.view_changed(SwitchKey::Type);
+            }
             "programs:active" => ("active", None),
             "programs:all" => ("all", None),
             _ => return vec![],
@@ -2606,7 +2622,11 @@ impl Ui {
                 self.quality_read = None;
                 self.page_reads(false)
             }
-            SwitchKey::Sort | SwitchKey::Filter | SwitchKey::Active | SwitchKey::Group => {
+            SwitchKey::Sort
+            | SwitchKey::Filter
+            | SwitchKey::Type
+            | SwitchKey::Active
+            | SwitchKey::Group => {
                 if key == SwitchKey::Active {
                     self.program_selected = 0;
                     self.tree_selected = None;
@@ -3321,6 +3341,10 @@ impl Ui {
             Some(0) if q.active => {
                 Some("no host active since the last refresh (x to show all)".to_owned())
             }
+            Some(0) if !q.conn_type.is_empty() => Some(format!(
+                "no hosts with type \"{}\" match (t to change)",
+                scribe_api::type_text(&q.conn_type, false)
+            )),
             Some(0)
                 if q.filter != "all" || !q.process.is_empty() || !q.name_contains.is_empty() =>
             {
@@ -3345,6 +3369,12 @@ impl Ui {
                 self.settings.filter
             )
         };
+        if !q.conn_type.is_empty() {
+            footer = format!(
+                "only {} (t) · {footer}",
+                scribe_api::type_text(&q.conn_type, false)
+            );
+        }
         if q.active {
             footer = format!(
                 "active since the last refresh{} (x) · {footer}",
@@ -3395,6 +3425,7 @@ impl Ui {
             day,
             chart,
             filters: view::host_filters(q.active, &self.settings.filter),
+            types: view::host_types(&self.settings.conn_type),
             columns,
             per_second: self.settings.per_second(),
             active_only: q.active,
@@ -3458,6 +3489,18 @@ impl Ui {
             conns: host.map_or_else(dash, |h| crate::format::number(h.conn_count)),
             requests: host.map_or_else(dash, |h| crate::format::number(h.req_count)),
             sent: host.map_or_else(dash, |h| crate::format::bytes(h.bytes_out)),
+            types: host.map_or_else(Vec::new, |h| {
+                h.types
+                    .iter()
+                    .map(|t| {
+                        format!(
+                            "{} {}",
+                            scribe_api::type_text(&t.conn_type, t.sure_count == 0),
+                            crate::format::number(t.conn_count)
+                        )
+                    })
+                    .collect()
+            }),
             security: host.map_or_else(dash, view::security),
             on_list: host.is_some_and(|h| h.on_list),
             unresolved: host.is_some_and(|h| h.unresolved),

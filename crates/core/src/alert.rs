@@ -1,7 +1,7 @@
 use std::net::IpAddr;
 use std::time::SystemTime;
 
-use crate::Notes;
+use crate::{Notes, TypeLabel};
 
 /// An alert raised by the policy engine.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +15,8 @@ pub struct Alert {
     pub reason: String,
     /// The flow's module notes (e.g. the URL), so an alert shows what was requested.
     pub notes: Notes,
+    /// The connection's type, when the alert is about one.
+    pub conn_type: Option<TypeLabel>,
 }
 
 /// Destination for alerts: log, webhook (`scribe-alerts`); OS notifications come from the

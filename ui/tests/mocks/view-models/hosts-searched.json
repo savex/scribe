@@ -196,11 +196,140 @@
         "keys": "x f"
       }
     ],
+    "types": [
+      {
+        "id": "hosts:type:all",
+        "label": "Any type",
+        "on": true,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:https",
+        "label": "HTTPS",
+        "on": false,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:http",
+        "label": "HTTP",
+        "on": false,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:dns",
+        "label": "DNS",
+        "on": false,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:ssh",
+        "label": "SSH",
+        "on": false,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:discovery",
+        "label": "Discovery",
+        "on": false,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:apple_device",
+        "label": "Apple device",
+        "on": false,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:mail",
+        "label": "Mail",
+        "on": false,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:ntp",
+        "label": "NTP",
+        "on": false,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:airplay",
+        "label": "AirPlay",
+        "on": false,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:push",
+        "label": "Push",
+        "on": false,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:call",
+        "label": "Call",
+        "on": false,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:dhcp",
+        "label": "DHCP",
+        "on": false,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:vpn",
+        "label": "VPN",
+        "on": false,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:files",
+        "label": "Files",
+        "on": false,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:remote_desktop",
+        "label": "Remote desktop",
+        "on": false,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:database",
+        "label": "Database",
+        "on": false,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:bittorrent",
+        "label": "BitTorrent",
+        "on": false,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:encrypted",
+        "label": "Encrypted",
+        "on": false,
+        "keys": "t"
+      },
+      {
+        "id": "hosts:type:other",
+        "label": "Other",
+        "on": false,
+        "keys": "t"
+      }
+    ],
     "columns": [
       {
         "id": "name",
         "label": "host",
         "sort": "name",
+        "sorted": null,
+        "numeric": false
+      },
+      {
+        "id": "type",
+        "label": "type",
+        "sort": null,
         "sorted": null,
         "numeric": false
       },
@@ -319,6 +448,7 @@
         "active": false,
         "marked": false,
         "last": "1m",
+        "types": "HTTPS?",
         "security": "tls",
         "flags": [
           "new"
@@ -397,6 +527,7 @@
         "active": false,
         "marked": false,
         "last": "5m",
+        "types": "HTTPS",
         "security": "tls",
         "flags": [
           "new"

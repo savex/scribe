@@ -763,6 +763,11 @@ pub async fn serve_full(
         ..RunOptions::default()
     }));
 
+    {
+        let storage = storage.clone();
+        tokio::spawn(async move { crate::label_history::run(&storage, started_at).await });
+    }
+
     let mut host = ModuleHost::new(
         modules::instantiate(
             &modules::builtin(),

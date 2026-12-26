@@ -180,6 +180,7 @@ fn routes_events_to_subscribed_sinks_only() {
     let flow_event =
         StoredEvent::Flow(flow("192.0.2.10:443").host("api.example.com").tls().build());
     let alert_event = StoredEvent::Alert(scribe_storage_api::AlertRecord {
+        conn_type: None,
         ts: std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
         host: None,
         dst_ip: "198.51.100.7".parse().unwrap(),

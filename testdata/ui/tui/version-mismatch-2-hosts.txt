@@ -6,7 +6,7 @@
 
 
 
- host                                  conns     sent  last▼ security  last 24 h    flags
+ host              type                conns     sent  last▼ security  last 24 h    flags
   loading…
 
 

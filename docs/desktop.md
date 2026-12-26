@@ -93,6 +93,10 @@ Closing the window keeps the app in the tray; *Quit scribe* in the tray icon's m
   trackpad or the scroll bar; the arrow keys bring the selected row back in sight. Columns keep their width while
   the numbers change; drag a column header's right edge to resize it, double-click there for the
   default width. A page that is still waiting for scribed says *Loading …* at the top.
+- **Types**: the *Type* column on Hosts says what the connections are for (HTTPS, DNS, SSH, mail …),
+  most common first; the picker beside the filter buttons lists the hosts of one type (`t`). A `?`
+  marks a guess from the port, when the content didn't show it. The host's details count each type.
+  In a narrow window the column is left out, and the details still show it.
 - **Alerts**: click the circle in front of alerts to mark them (or Space), then *Acknowledge*; with
   none marked it acknowledges the selected one. *Mute…* silences the host and program for an hour, a
   day or a week instead of for good. Cmd+Z (Ctrl+Z on Windows and Linux) or `u` takes the last

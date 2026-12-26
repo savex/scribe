@@ -62,6 +62,7 @@ impl Daemon {
         hosts.retain(|h| {
             h.name.contains(&r.name_contains)
                 && (r.process.is_empty() || h.processes.contains(&r.process))
+                && (r.conn_type.is_empty() || h.types.iter().any(|t| t.conn_type == r.conn_type))
                 && match r.filter.as_str() {
                     "new" => !h.on_list,
                     "plaintext" => h.plaintext_seen,

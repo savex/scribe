@@ -252,7 +252,17 @@
           aria-label="Clear the search" onmousedown={(e) => e.preventDefault()} onclick={() => actions.clearSearch()}>✕</button></span>
       {/if}
     </h2>
-    {@render filters(page.filters, "Hosts")}
+    <div class="filterrow">
+      {@render filters(page.filters, "Hosts")}
+      <select class="typepick" class:on={!page.types[0]?.on} aria-label="Type" title="Key: t" tabindex="-1" value={page.types.find((t) => t.on)?.id}
+        onchange={(e) => {
+          onfilter(e.currentTarget.value);
+          // The keyboard goes back to the list.
+          e.currentTarget.blur();
+        }}>
+        {#each page.types as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
+      </select>
+    </div>
     {#if page.day && page.rows.length > 0}<ListChart chart={page.chart} />{/if}
     <div class="list window" bind:this={list} bind:clientHeight={listHeight} {onscroll}>
       {#if page.empty}
@@ -261,7 +271,7 @@
         <p class="empty">no host list yet</p>
       {:else}
         <div bind:this={sizer}><div class="pin">
-        <table class="fixed">
+        <table class="fixed" class:typed={page.columns[1]?.id === "type"}>
           {@render head(page.columns, "hosts")}
           <tbody>
             {#each page.rows as row, i (page.first + i)}
@@ -274,6 +284,7 @@
                   {#if page.column_set !== "traffic"}
                     {@render cells(page.columns, row.cells)}
                   {:else}
+                  <td title={row.types}>{row.types}</td>
                   <td class="num">{page.per_second ? row.conns_rate : row.conns}</td>
                   <td class="num">{page.per_second ? row.sent_rate : row.sent}</td>
                   <td>{row.last}</td>

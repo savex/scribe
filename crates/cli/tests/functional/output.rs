@@ -243,6 +243,8 @@ fn hosts_show_counters_flags_and_processes() {
 fn alerts_carry_their_notes_below() {
     let page = pb::AlertPage {
         items: vec![pb::Alert {
+            conn_type: None,
+            type_guessed: false,
             id: 2,
             ts_ms: T0,
             host: None,

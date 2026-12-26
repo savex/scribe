@@ -27,6 +27,8 @@ pub struct ViewSettings {
     pub window: String,
     pub sort: String,
     pub filter: String,
+    /// `all` or a connection type's id (`dns`).
+    pub conn_type: String,
     pub names: String,
     /// `totals` or `per second` (ui-spec 2.6 item 1).
     pub rates: String,
@@ -50,6 +52,7 @@ impl Default for ViewSettings {
             window: "24h".into(),
             sort: "last seen".into(),
             filter: "all".into(),
+            conn_type: "all".into(),
             names: "names".into(),
             rates: "totals".into(),
             active: "all".into(),
@@ -70,6 +73,7 @@ impl ViewSettings {
             SwitchKey::Window,
             SwitchKey::Sort,
             SwitchKey::Filter,
+            SwitchKey::Type,
             SwitchKey::Names,
             SwitchKey::Freeze,
             SwitchKey::Rates,
@@ -92,6 +96,7 @@ impl ViewSettings {
             SwitchKey::Window => &self.window,
             SwitchKey::Sort => &self.sort,
             SwitchKey::Filter => &self.filter,
+            SwitchKey::Type => &self.conn_type,
             SwitchKey::Names => &self.names,
             SwitchKey::Freeze => &self.freeze,
             SwitchKey::Rates => &self.rates,
@@ -109,6 +114,7 @@ impl ViewSettings {
             SwitchKey::Window => &mut self.window,
             SwitchKey::Sort => &mut self.sort,
             SwitchKey::Filter => &mut self.filter,
+            SwitchKey::Type => &mut self.conn_type,
             SwitchKey::Names => &mut self.names,
             SwitchKey::Freeze => &mut self.freeze,
             SwitchKey::Rates => &mut self.rates,
@@ -169,6 +175,14 @@ impl ViewSettings {
             "sent" => "sent",
             "name" => "name",
             _ => "last_seen",
+        }
+    }
+
+    /// `ListHostsRequest.conn_type` for the type switch.
+    pub fn host_type(&self) -> &str {
+        match self.conn_type.as_str() {
+            "all" => "",
+            id => id,
         }
     }
 

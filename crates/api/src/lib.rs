@@ -28,7 +28,8 @@ pub mod unix;
 pub mod windows;
 
 pub use convert::{
-    choice, mode_from_api, mode_to_api, process_page, HOST_FILTERS, HOST_SORTS, PROCESS_SORTS,
+    choice, conn_type, conn_type_ids, mode_from_api, mode_to_api, process_page, type_text,
+    types_text, HOST_FILTERS, HOST_SORTS, PROCESS_SORTS,
 };
 
 /// Version of the protocol; clients compare it with `Status.api_version` to detect a mismatch.

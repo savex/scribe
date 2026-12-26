@@ -10,11 +10,12 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use scribe_core::Security;
+use scribe_core::{ConnType, Security};
 use scribe_storage_api::codec::{from_millis, to_millis};
 use scribe_storage_api::{
-    hour_of, AlertState, Baseline, BaselineEntry, EntrySource, Host, HostDelta, HostHour, HostId,
-    HostQuery, HostSort, HoursOf, ModuleState, Page, ProcessHost, Result, StorageError,
+    add_types, hour_of, AlertState, Baseline, BaselineEntry, EntrySource, Host, HostDelta,
+    HostHour, HostId, HostQuery, HostSort, HoursOf, ModuleState, Page, ProcessHost, Result,
+    StorageError, TypeCount,
 };
 use tokio_postgres::{Client, Row};
 
@@ -37,7 +38,10 @@ fn ms(t: SystemTime) -> SystemTime {
 /// Longest IP link kept: far beyond any DNS answer, well within Postgres's time range.
 const MAX_TTL: Duration = Duration::from_secs(100 * 365 * 24 * 3600);
 
-const HOST_COLUMNS: &str = "id, name, first_seen, last_seen, conn_count, req_count, bytes_out, tls_seen, plaintext_seen, unresolved";
+const HOST_COLUMNS: &str = "id, name, first_seen, last_seen, conn_count, req_count, bytes_out, tls_seen, plaintext_seen, unresolved,
+    ARRAY(SELECT t.conn_type FROM host_types t WHERE t.machine = hosts.machine AND t.host = hosts.name ORDER BY t.conn_type),
+    ARRAY(SELECT t.conn_count FROM host_types t WHERE t.machine = hosts.machine AND t.host = hosts.name ORDER BY t.conn_type),
+    ARRAY(SELECT t.sure_count FROM host_types t WHERE t.machine = hosts.machine AND t.host = hosts.name ORDER BY t.conn_type)";
 
 fn host(r: &Row) -> Host {
     Host {
@@ -51,15 +55,42 @@ fn host(r: &Row) -> Host {
         tls_seen: r.get(7),
         plaintext_seen: r.get(8),
         unresolved: r.get(9),
+        types: read_types(
+            &r.get::<_, Vec<String>>(10),
+            &r.get::<_, Vec<i64>>(11),
+            &r.get::<_, Vec<i64>>(12),
+        ),
     }
 }
 
-/// Host counters, the hour's bucket and, when the delta names a process, its process + host
+/// The three columns of `host_types`, in the same order; types a newer version stored are left out.
+fn read_types(ids: &[String], conns: &[i64], sure: &[i64]) -> Vec<TypeCount> {
+    let mut types = Vec::new();
+    for ((id, conns), sure) in ids.iter().zip(conns).zip(sure) {
+        if let Some(conn_type) = ConnType::from_id(id) {
+            let count = TypeCount {
+                conn_type,
+                conns: uint(*conns),
+                sure: uint(*sure),
+            };
+            add_types(&mut types, &[count]);
+        }
+    }
+    types
+}
+
+/// Host counters, its connections by type, the hour's bucket and, when the delta names a process, its process + host
 /// counters and its own bucket: one statement, so all or nothing is stored.
 pub async fn upsert_host(c: Arc<Client>, m: String, d: HostDelta) -> Result<HostId> {
     let seen = ms(d.seen_at);
     let hour = hour_of(d.seen_at);
     let counted = d.connections + d.requests + d.bytes_out > 0;
+    // One row per type: the statement can't change a row twice.
+    let mut types = Vec::new();
+    add_types(&mut types, &d.types);
+    let type_ids: Vec<&str> = types.iter().map(|t| t.conn_type.id()).collect();
+    let type_conns: Vec<i64> = types.iter().map(|t| int(t.conns)).collect();
+    let type_sure: Vec<i64> = types.iter().map(|t| int(t.sure)).collect();
     let row = c
         .query_one(
             "WITH h AS (
@@ -76,6 +107,12 @@ pub async fn upsert_host(c: Arc<Client>, m: String, d: HostDelta) -> Result<Host
                      plaintext_seen = hosts.plaintext_seen OR excluded.plaintext_seen,
                      unresolved     = hosts.unresolved OR excluded.unresolved
                  RETURNING id
+             ), ht AS (
+                 INSERT INTO host_types (machine, host, conn_type, conn_count, sure_count)
+                 SELECT $1, $2, t.* FROM unnest($13::text[], $14::bigint[], $15::bigint[]) AS t
+                 ON CONFLICT (machine, host, conn_type) DO UPDATE SET
+                     conn_count = host_types.conn_count + excluded.conn_count,
+                     sure_count = host_types.sure_count + excluded.sure_count
              ), hh AS (
                  INSERT INTO host_hours (machine, host, hour, conn_count, req_count, bytes_out)
                  SELECT $1, $2, $10, $4, $5, $6 WHERE $11
@@ -115,6 +152,9 @@ pub async fn upsert_host(c: Arc<Client>, m: String, d: HostDelta) -> Result<Host
                 &hour,
                 &counted,
                 &d.process,
+                &type_ids,
+                &type_conns,
+                &type_sure,
             ],
         )
         .await
@@ -197,6 +237,13 @@ fn host_filter(m: String, q: &HostQuery) -> (String, Vec<Param>) {
         values.push(Box::new(process.clone()));
         clauses.push(format!(
             "EXISTS (SELECT 1 FROM process_hosts p WHERE p.machine = $1 AND p.process = ${} AND p.host = hosts.name)",
+            values.len()
+        ));
+    }
+    if let Some(conn_type) = q.conn_type {
+        values.push(Box::new(conn_type.id()));
+        clauses.push(format!(
+            "EXISTS (SELECT 1 FROM host_types t WHERE t.machine = $1 AND t.host = hosts.name AND t.conn_type = ${})",
             values.len()
         ));
     }

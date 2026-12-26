@@ -77,15 +77,15 @@ CREATE POLICY scribe_reader_select ON events FOR SELECT TO scribe_reader USING (
 DROP POLICY IF EXISTS scribe_reader_select ON metrics;
 CREATE POLICY scribe_reader_select ON metrics FOR SELECT TO scribe_reader USING (true);
 
--- The state store (schema v7): each computer's own rows only.
+-- The state store (schema v9): each computer's own rows only.
 GRANT SELECT, INSERT, UPDATE, DELETE
     ON hosts, host_ips, baseline_entries, alert_state, module_state, process_hosts, host_hours,
-       process_hours
+       process_hours, host_types
     TO scribe_state;
 GRANT USAGE ON SEQUENCE hosts_id_seq TO scribe_state;
 GRANT SELECT
     ON hosts, host_ips, baseline_entries, alert_state, module_state, process_hosts, host_hours,
-       process_hours
+       process_hours, host_types
     TO scribe_reader;
 
 DO $$
@@ -94,7 +94,7 @@ DECLARE
 BEGIN
     FOREACH t IN ARRAY ARRAY['hosts', 'host_ips', 'baseline_entries', 'alert_state',
                              'module_state', 'process_hosts', 'host_hours',
-                             'process_hours'] LOOP
+                             'process_hours', 'host_types'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
         EXECUTE format('DROP POLICY IF EXISTS scribe_state_own ON %I', t);
         EXECUTE format('CREATE POLICY scribe_state_own ON %I TO scribe_state

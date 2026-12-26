@@ -15,6 +15,7 @@ pub fn alert(host: &str, at: SystemTime) -> Alert {
     let mut notes = Notes::new();
     notes.insert("url", "http://example.com/a?q=<redacted>".into());
     Alert {
+        conn_type: Default::default(),
         ts: at,
         host: Some(host.to_owned()),
         dst_ip: IpAddr::from([203, 0, 113, 9]),

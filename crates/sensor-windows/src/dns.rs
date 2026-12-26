@@ -89,6 +89,7 @@ pub fn observation(q: &DnsQuery, ts: SystemTime) -> Option<Observation> {
         hostname: None,
         ech: false,
         notes: Notes::new(),
+        conn_type: None,
         security: Security::Unknown,
         bytes_out: 0,
         kind: FlowKind::DnsResponse,

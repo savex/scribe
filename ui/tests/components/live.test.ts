@@ -41,7 +41,7 @@ describe("host list, live", () => {
     draw(as(hostsLive));
     const page = screen.getByRole("region", { name: "Hosts" });
     const table = within(page).getByRole("table");
-    expect(headers(table)).toEqual(["", "Host", "Conns/s▼", "Sent/s", "Last", "Security", "Trend", "Flags"]);
+    expect(headers(table)).toEqual(["", "Host", "Type", "Conns/s▼", "Sent/s", "Last", "Security", "Trend", "Flags"]);
     expect(table.querySelector('th[aria-sort="descending"]')?.textContent).toContain("Conns/s");
     const api = within(table).getByText("api.example.com").closest("tr")!;
     expect(api.textContent).toContain("1.5");
@@ -78,7 +78,7 @@ describe("host list, live", () => {
   it("shows totals before the d switch, with the default sort's arrow on Last", () => {
     draw(as(hosts));
     const table = within(screen.getByRole("region", { name: "Hosts" })).getByRole("table");
-    expect(headers(table)).toEqual(["", "Host", "Conns", "Sent", "Last▼", "Security", "Last 24 h", "Flags"]);
+    expect(headers(table)).toEqual(["", "Host", "Type", "Conns", "Sent", "Last▼", "Security", "Last 24 h", "Flags"]);
     expect(within(table).getByText("1,532")).toBeTruthy();
     // Each row's last 24 hours, a cell an hour; the chart above has the selected row's part.
     const api = within(table).getByText("api.example.com").closest("tr")!;
@@ -133,6 +133,19 @@ describe("summary", () => {
     // The central sink's spool grew since the last poll: an error.
     const central = within(summary).getByText(/central postgres degraded/);
     expect(central.className).toContain("c-err");
+  });
+});
+
+describe("connection types", () => {
+  it("shows each host's types and sends the picked type like a filter button", async () => {
+    const h = draw(as(hosts));
+    const page = screen.getByRole("region", { name: "Hosts" });
+    const row = within(page).getByText("plain.example.com").closest("tr")!;
+    expect(row.textContent).toContain("HTTP, HTTPS");
+    const pick = within(page).getByRole("combobox", { name: "Type" }) as HTMLSelectElement;
+    expect(pick.selectedOptions[0].textContent).toBe("Any type");
+    await fireEvent.change(pick, { target: { value: "hosts:type:dns" } });
+    expect(h.onfilter).toHaveBeenCalledWith("hosts:type:dns");
   });
 });
 

@@ -14,7 +14,9 @@ use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use scribe_core::{FlowEvent, FlowKind, MetricSample, ModuleRecord, Notes, Protocol, Security};
+use scribe_core::{
+    ConnType, FlowEvent, FlowKind, MetricSample, ModuleRecord, Notes, Protocol, Security, TypeLabel,
+};
 use serde_json::{json, Value};
 
 use crate::{AlertRecord, AuditRecord, ChainLink, StorageError, StoredEvent, SCHEMA_VERSION};
@@ -54,20 +56,23 @@ pub fn encode(event: &StoredEvent) -> Row {
             module: None,
             host: f.hostname.clone(),
             schema: SCHEMA_VERSION,
-            payload: json!({
-                "pid": f.pid,
-                "process_path": f.process_path,
-                "proto": protocol_name(f.proto),
-                "src": f.src.to_string(),
-                "dst_ip": f.dst_ip.to_string(),
-                "dst_port": f.dst_port,
-                "hostname": f.hostname,
-                "ech": f.ech,
-                "notes": f.notes,
-                "security": security_name(f.security),
-                "bytes_out": f.bytes_out,
-                "kind": flow_kind_name(f.kind),
-            }),
+            payload: with_type(
+                json!({
+                    "pid": f.pid,
+                    "process_path": f.process_path,
+                    "proto": protocol_name(f.proto),
+                    "src": f.src.to_string(),
+                    "dst_ip": f.dst_ip.to_string(),
+                    "dst_port": f.dst_port,
+                    "hostname": f.hostname,
+                    "ech": f.ech,
+                    "notes": f.notes,
+                    "security": security_name(f.security),
+                    "bytes_out": f.bytes_out,
+                    "kind": flow_kind_name(f.kind),
+                }),
+                f.conn_type,
+            ),
         },
         StoredEvent::Alert(a) => Row {
             ts: a.ts,
@@ -76,14 +81,17 @@ pub fn encode(event: &StoredEvent) -> Row {
             host: a.host.clone(),
             schema: SCHEMA_VERSION,
             payload: with_link(
-                json!({
-                    "dst_ip": a.dst_ip.to_string(),
-                    "dst_port": a.dst_port,
-                    "process_path": a.process_path,
-                    "score": a.score,
-                    "reason": a.reason,
-                    "notes": a.notes,
-                }),
+                with_type(
+                    json!({
+                        "dst_ip": a.dst_ip.to_string(),
+                        "dst_port": a.dst_port,
+                        "process_path": a.process_path,
+                        "score": a.score,
+                        "reason": a.reason,
+                        "notes": a.notes,
+                    }),
+                    a.conn_type,
+                ),
                 a.link.as_ref(),
             ),
         },
@@ -175,6 +183,7 @@ pub fn decode(row: Row) -> Result<StoredEvent, StorageError> {
                     Some("unknown") | None => Security::Unknown,
                     Some(other) => return Err(bad(&format!("unknown security `{other}`"))),
                 },
+                conn_type: read_type(p),
                 bytes_out: p.get("bytes_out").and_then(Value::as_u64).unwrap_or(0),
                 kind,
             }))
@@ -196,6 +205,7 @@ pub fn decode(row: Row) -> Result<StoredEvent, StorageError> {
                 .cloned()
                 .and_then(|v| serde_json::from_value(v).ok())
                 .unwrap_or_default(),
+            conn_type: read_type(p),
             link: read_link(p),
         })),
         "audit" => Ok(StoredEvent::Audit(AuditRecord {
@@ -275,6 +285,29 @@ fn read_link(p: &Value) -> Option<ChainLink> {
     Some(ChainLink {
         seq: p.get("seq")?.as_u64()?,
         prev_hmac: p.get("prev_hmac")?.as_str()?.to_owned(),
+    })
+}
+
+/// The connection's type as `conn_type`, with `type_guessed` for a guess. Without one nothing is
+/// added, so records from before schema v9 keep the bytes their HMAC covers.
+fn with_type(mut payload: Value, label: Option<TypeLabel>) -> Value {
+    if let (Some(map), Some(label)) = (payload.as_object_mut(), label) {
+        map.insert("conn_type".into(), json!(label.conn_type.id()));
+        if label.guessed {
+            map.insert("type_guessed".into(), json!(true));
+        }
+    }
+    payload
+}
+
+/// A type this version doesn't know reads as none.
+fn read_type(payload: &Value) -> Option<TypeLabel> {
+    Some(TypeLabel {
+        conn_type: ConnType::from_id(payload.get("conn_type")?.as_str()?)?,
+        guessed: payload
+            .get("type_guessed")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
     })
 }
 

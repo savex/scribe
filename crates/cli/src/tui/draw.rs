@@ -853,12 +853,17 @@ fn keys_page(p: &KeysPage, look: Look, width: usize, height: usize) -> Vec<Line<
     lines
 }
 
-/// Host list columns: name, conns, sent, last, security, then trend and flags on terminals of
+/// The type column's width, and the terminal width it needs beside the traffic columns.
+const TYPE_W: usize = 17;
+const TYPE_FROM: usize = 80;
+
+/// Host list columns: name, type (from [`TYPE_FROM`] columns), conns, sent, last, security, then trend and flags on terminals of
 /// [`NARROW`] columns or more (ui-spec 3). Returns the name's width and whether the wide columns
 /// fit.
 fn host_columns(width: usize, trend_w: usize) -> (usize, bool) {
     let wide = width >= NARROW as usize;
-    let fixed = 1 + 9 + 9 + 2 + 6 + 10 + if wide { trend_w + 1 + 16 } else { 0 };
+    let type_w = if width >= TYPE_FROM { TYPE_W } else { 0 };
+    let fixed = 1 + type_w + 9 + 9 + 2 + 6 + 10 + if wide { trend_w + 1 + 16 } else { 0 };
     (width.saturating_sub(fixed).clamp(12, 50), wide)
 }
 
@@ -892,11 +897,18 @@ fn hosts_page(
     }
     let trend_w = trend_width(p.day, width);
     let (name_w, wide) = host_columns(width, trend_w);
+    let type_w = if width >= TYPE_FROM { TYPE_W } else { 0 };
+    // A space on both sides, so long names and types never touch.
+    let type_cell = |text: &str| match type_w {
+        0 => String::new(),
+        w => format!(" {} ", pad(text, w - 2)),
+    };
     areas.list_rows = list_room(height) as u64;
     let col = |id: &str| label(&p.columns, id).to_owned();
     let mut header = format!(
-        " {}{}{}  {}{}",
+        " {}{}{}{}  {}{}",
         pad(&col("name"), name_w),
+        type_cell(&col("type")),
         lpad(&col("conns"), 9),
         lpad(&col("sent"), 9),
         pad(&col("last"), 6),
@@ -928,8 +940,9 @@ fn hosts_page(
             (&r.conns, &r.sent)
         };
         let text = format!(
-            "{}{}{}  {}",
+            "{}{}{}{}  {}",
             pad(&tree_name(r), name_w),
+            type_cell(&r.types),
             lpad(conns, 9),
             lpad(sent, 9),
             pad(&r.last, 6)
@@ -1014,6 +1027,7 @@ fn hosts_footer(p: &HostsPage, look: Look, width: usize) -> Line<'static> {
 /// a number (right-aligned).
 fn set_column(id: &str) -> (usize, bool) {
     match id {
+        "type" => (TYPE_W, false),
         "security" => (10, false),
         "ech" => (5, false),
         "score" => (6, true),
@@ -1193,6 +1207,17 @@ fn host_detail(p: &HostDetail, look: Look, width: usize) -> Vec<Line<'static>> {
         field("last seen"),
         look.span(&p.last_seen, Style::default()),
     ]));
+    if !p.types.is_empty() {
+        let text = p.types.join(" · ");
+        lines.push(Line::from(vec![
+            Span::raw(" "),
+            field("types"),
+            look.span(
+                format::truncate(&text, width.saturating_sub(8)),
+                Style::default(),
+            ),
+        ]));
+    }
     lines.push(Line::default());
     lines.push(Line::from(look.span(" programs", look.dim())));
     if p.programs.is_empty() {

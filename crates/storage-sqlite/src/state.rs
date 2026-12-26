@@ -5,11 +5,11 @@ use std::net::IpAddr;
 use std::time::{Duration, SystemTime};
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
-use scribe_core::Security;
+use scribe_core::{ConnType, Security};
 use scribe_storage_api::codec::{from_millis, to_millis};
 use scribe_storage_api::{
-    hour_of, AlertState, Baseline, BaselineEntry, EntrySource, Host, HostDelta, HostHour, HostId,
-    HostQuery, HostSort, HoursOf, ModuleState, Page, ProcessHost,
+    add_types, hour_of, AlertState, Baseline, BaselineEntry, EntrySource, Host, HostDelta,
+    HostHour, HostId, HostQuery, HostSort, HoursOf, ModuleState, Page, ProcessHost, TypeCount,
 };
 
 /// SQLite integers are signed; counters beyond `i64::MAX` saturate.
@@ -21,7 +21,9 @@ fn uint(n: i64) -> u64 {
     u64::try_from(n).unwrap_or(0)
 }
 
-const HOST_COLUMNS: &str = "id, name, first_seen, last_seen, conn_count, req_count, bytes_out, tls_seen, plaintext_seen, unresolved";
+const HOST_COLUMNS: &str = "id, name, first_seen, last_seen, conn_count, req_count, bytes_out, tls_seen, plaintext_seen, unresolved,
+    (SELECT json_group_array(json_array(t.conn_type, t.conn_count, t.sure_count))
+     FROM host_types t WHERE t.host = hosts.name)";
 
 fn host(r: &Row<'_>) -> rusqlite::Result<Host> {
     Ok(Host {
@@ -35,10 +37,28 @@ fn host(r: &Row<'_>) -> rusqlite::Result<Host> {
         tls_seen: r.get(7)?,
         plaintext_seen: r.get(8)?,
         unresolved: r.get(9)?,
+        types: read_types(&r.get::<_, String>(10)?),
     })
 }
 
-/// Host counters, the hour's bucket and, when the delta names a process, its process + host
+/// `[["https",12,12],["dns",3,0]]`; types a newer version stored are left out.
+fn read_types(json: &str) -> Vec<TypeCount> {
+    let rows: Vec<(String, i64, i64)> = serde_json::from_str(json).unwrap_or_default();
+    let mut types = Vec::new();
+    for (id, conns, sure) in rows {
+        if let Some(conn_type) = ConnType::from_id(&id) {
+            let count = TypeCount {
+                conn_type,
+                conns: uint(conns),
+                sure: uint(sure),
+            };
+            add_types(&mut types, &[count]);
+        }
+    }
+    types
+}
+
+/// Host counters, its connections by type, the hour's bucket and, when the delta names a process, its process + host
 /// counters and its own bucket.
 /// The caller runs it inside a transaction.
 pub(crate) fn upsert_host(c: &Connection, d: &HostDelta) -> rusqlite::Result<HostId> {
@@ -70,6 +90,16 @@ pub(crate) fn upsert_host(c: &Connection, d: &HostDelta) -> rusqlite::Result<Hos
         ],
         |r| r.get(0),
     )?;
+    for t in &d.types {
+        c.prepare_cached(
+            "INSERT INTO host_types (host, conn_type, conn_count, sure_count)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (host, conn_type) DO UPDATE SET
+                 conn_count = conn_count + excluded.conn_count,
+                 sure_count = sure_count + excluded.sure_count",
+        )?
+        .execute(params![d.name, t.conn_type.id(), int(t.conns), int(t.sure)])?;
+    }
     let counted = d.connections + d.requests + d.bytes_out > 0;
     if counted {
         c.prepare_cached(
@@ -274,6 +304,13 @@ fn host_filter(q: &HostQuery) -> (String, Vec<rusqlite::types::Value>) {
                 .into(),
         );
         values.push(Value::Text(process.clone()));
+    }
+    if let Some(conn_type) = q.conn_type {
+        clauses.push(
+            "EXISTS (SELECT 1 FROM host_types t WHERE t.host = hosts.name AND t.conn_type = ?)"
+                .into(),
+        );
+        values.push(Value::Text(conn_type.id().into()));
     }
     if let Some(names) = &q.names {
         clauses.push("name IN (SELECT value FROM json_each(?))".into());

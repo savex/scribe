@@ -153,6 +153,7 @@ scribe tui                          # full-screen view: hosts, alerts, programs,
 scribe hosts                        # hosts seen, with counters and flags
 scribe hosts --hourly example.com   # one host's traffic per hour
 scribe hosts --only new --sort last_seen   # hosts not on the baseline, newest first
+scribe hosts --type ssh             # hosts reached over SSH (SSH? = a guess from the port)
 scribe programs                     # programs by connections, with their new hosts
 scribe mode caution                 # switch mode
 scribe interfaces                   # the network adapters capture uses; `set en0 en1` or `set --auto`
@@ -247,12 +248,12 @@ Sensor: linux-ebpf ok  Mods: url
 Store:  state sqlite ok · local-history sqlite ok · central postgres degraded (spooling: 1,204 event
  1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
 ────────────────────────────────────────────────────────────────────────────────────────────────────
- host                                    conns     sent  last▼ security  trend      flags
- api.example.com                         1,532     7.0M  0s    tls
- 198.51.100.7                                4      64B  30s   plain                new unres alert
- an-extremely-long-subdomain-name-th…        1     517B  1m    tls                  new
- docs.example.com                            1     517B  5m    tls                  new
- plain.example.com                          12      20K  50m   tls·plain            alert
+ host              type                conns     sent  last▼ security  last 24 h    flags
+ api.example.com   HTTPS               1,532     7.0M  0s    tls       ······▒▒▒▓▓█
+ 198.51.100.7      Other                   4      64B  30s   plain     ···········░ new unres alert
+ an-extremely-lon… HTTPS?                  1     517B  1m    tls       ···········░ new
+ docs.example.com  HTTPS                   1     517B  5m    tls       ···········░ new
+ plain.example.com HTTP, HTTPS            12      20K  50m   tls·plain ··········░░ alert
  5 hosts · sorted by last seen (s < > r) · filter all (f) · Enter details · b baseline · / search
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ! sink_spooling: central: spooling 1,204 events               connected · /var/run/scribe/api.sock

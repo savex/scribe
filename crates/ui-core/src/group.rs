@@ -131,6 +131,17 @@ pub fn sum(domain: &str, members: &[pb::Host]) -> pb::Host {
         .collect();
     processes.sort();
     processes.dedup();
+    let mut types: Vec<pb::HostType> = Vec::new();
+    for t in members.iter().flat_map(|h| &h.types) {
+        match types.iter_mut().find(|sum| sum.conn_type == t.conn_type) {
+            Some(sum) => {
+                sum.conn_count += t.conn_count;
+                sum.sure_count += t.sure_count;
+            }
+            None => types.push(t.clone()),
+        }
+    }
+    types.sort_by_key(|t| std::cmp::Reverse(t.conn_count));
     pb::Host {
         name: domain.to_owned(),
         on_list: members.iter().all(|h| h.on_list),
@@ -144,6 +155,7 @@ pub fn sum(domain: &str, members: &[pb::Host]) -> pb::Host {
         processes,
         unresolved: members.iter().any(|h| h.unresolved),
         ech: members.iter().all(|h| h.ech),
+        types,
     }
 }
 

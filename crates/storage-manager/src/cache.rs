@@ -14,8 +14,8 @@ use std::time::{Duration, SystemTime};
 
 use scribe_core::Security;
 use scribe_storage_api::{
-    AlertState, Baseline, BaselineEntry, BoxFuture, Health, Host, HostDelta, HostHour, HostId,
-    HostQuery, HoursOf, ModuleState, Page, ProcessHost, Result, StateStore, StoreCaps,
+    add_types, AlertState, Baseline, BaselineEntry, BoxFuture, Health, Host, HostDelta, HostHour,
+    HostId, HostQuery, HoursOf, ModuleState, Page, ProcessHost, Result, StateStore, StoreCaps,
 };
 use serde_json::Value;
 
@@ -110,6 +110,7 @@ fn apply(host: &mut Host, d: &HostDelta) {
     host.tls_seen |= d.security == Security::Tls;
     host.plaintext_seen |= d.security == Security::Plaintext;
     host.unresolved |= d.unresolved;
+    add_types(&mut host.types, &d.types);
 }
 
 /// A [`StateStore`] with the host and baseline cache in front.

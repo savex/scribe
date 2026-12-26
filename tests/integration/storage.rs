@@ -110,6 +110,7 @@ async fn host_updates_reach_sqlite_on_flush_and_shutdown() {
         manager.start(RunOptions::default())
     };
     let delta = |name: &str| HostDelta {
+        types: vec![],
         name: name.into(),
         seen_at: std::time::SystemTime::now(),
         connections: 1,
@@ -175,6 +176,7 @@ async fn the_running_storage_writes_through_to_sqlite() {
     storage
         .state()
         .upsert_host(&HostDelta {
+            types: vec![],
             name: "api.example.com".into(),
             seen_at: flow.ts,
             connections: 1,
@@ -276,6 +278,7 @@ async fn the_postgres_state_store_keeps_each_computer_apart() {
     a.migrate().await.unwrap();
     b.migrate().await.unwrap();
     let delta = |connections| HostDelta {
+        types: vec![],
         name: "api.example.com".into(),
         seen_at: std::time::SystemTime::now(),
         connections,
@@ -295,4 +298,58 @@ async fn the_postgres_state_store_keeps_each_computer_apart() {
     }
     assert_eq!(counts, [3, 3]);
     assert_eq!(a.state().health().await, Health::Ok);
+}
+
+/// Connections stored before schema v9 get a guessed type once; those that have one are counted
+/// by the pipeline already.
+#[test]
+fn past_connections_are_labelled_once() {
+    use scribe_core::{ConnType, FlowKind, TypeLabel};
+    use std::time::Duration;
+    let dir = scribe_test_support::tempdir().unwrap();
+    let config = StorageConfig::sqlite_default(dir.path().join("scribe.db").to_str().unwrap());
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async {
+        let manager = StorageManager::from_config(&Registry::with_builtin(), &config).unwrap();
+        manager.migrate().await.unwrap();
+        let past = |to: &str, kind| {
+            let mut f = flow(to).build();
+            f.kind = kind;
+            f
+        };
+        let mut labelled = past("192.0.2.9:22", FlowKind::NewFlow);
+        labelled.conn_type = Some(TypeLabel::sure(ConnType::Ssh));
+        let events: Vec<_> = [
+            past("192.0.2.7:22", FlowKind::NewFlow),
+            past("192.0.2.7:22", FlowKind::NewFlow),
+            past("192.0.2.7:22", FlowKind::Payload),
+            labelled,
+        ]
+        .into_iter()
+        .map(StoredEvent::Flow)
+        .collect();
+        let now = events[0].ts() + Duration::from_secs(60);
+        manager.publish(&events).await.unwrap();
+        let storage = manager.start(RunOptions::default());
+        for _ in 0..2 {
+            scribe_daemon::label_history::run(&storage, now).await;
+        }
+        let host = storage
+            .state()
+            .get_host("192.0.2.7")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(host.types.len(), 1);
+        let ssh = host.types[0];
+        assert_eq!((ssh.conn_type, ssh.conns, ssh.sure), (ConnType::Ssh, 2, 0));
+        assert_eq!(host.conn_count, 0, "only types are added");
+        assert!(storage
+            .state()
+            .get_host("192.0.2.9")
+            .await
+            .unwrap()
+            .is_none());
+        storage.shutdown().await;
+    });
 }

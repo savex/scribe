@@ -1,6 +1,6 @@
 //! Conversions between protocol strings and core types, and the names list calls accept.
 
-use scribe_core::Mode;
+use scribe_core::{ConnType, Mode, TypeLabel};
 
 use crate::pb;
 
@@ -18,6 +18,45 @@ pub fn mode_from_api(name: &str) -> Result<Mode, String> {
 pub const HOST_SORTS: [&str; 4] = ["name", "last_seen", "connections", "sent"];
 /// `ListHostsRequest.filter` values; the first is the default (empty).
 pub const HOST_FILTERS: [&str; 5] = ["all", "new", "plaintext", "unresolved", "alerted"];
+/// `ListHostsRequest.conn_type`: the type it names, `None` when empty.
+pub fn conn_type(id: &str) -> Result<Option<ConnType>, String> {
+    if id.is_empty() {
+        return Ok(None);
+    }
+    ConnType::from_id(id).map(Some).ok_or_else(|| {
+        let ids: Vec<&str> = ConnType::ALL.iter().map(|t| t.id()).collect();
+        format!("type \"{id}\" is not one of {}", ids.join(", "))
+    })
+}
+
+/// Every type's id, for clients that offer a choice.
+pub fn conn_type_ids() -> [&'static str; ConnType::ALL.len()] {
+    ConnType::ALL.map(ConnType::id)
+}
+
+/// A connection type as clients show it: `SSH`, `SSH?` for a guess; an id this version doesn't
+/// know as it came.
+pub fn type_text(id: &str, guessed: bool) -> String {
+    match ConnType::from_id(id) {
+        Some(conn_type) => TypeLabel { conn_type, guessed }.text(),
+        None => id.to_owned(),
+    }
+}
+
+/// A host's types, most connections first, at most `max` of them: `DNS, HTTP? +1`.
+pub fn types_text(types: &[pb::HostType], max: usize) -> String {
+    let mut text = types
+        .iter()
+        .take(max)
+        .map(|t| type_text(&t.conn_type, t.sure_count == 0))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if types.len() > max {
+        text.push_str(&format!(" +{}", types.len() - max));
+    }
+    text
+}
+
 /// `ListProcessesRequest.sort` values; the first is the default (empty).
 pub const PROCESS_SORTS: [&str; 6] = [
     "connections",

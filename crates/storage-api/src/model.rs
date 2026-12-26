@@ -3,13 +3,14 @@ use std::fmt;
 use std::net::IpAddr;
 use std::time::SystemTime;
 
-use scribe_core::{FlowEvent, MetricSample, ModuleRecord, Security};
+use scribe_core::{ConnType, FlowEvent, MetricSample, ModuleRecord, Security, TypeLabel};
 
 /// Version of the stored record layout. Bump on incompatible changes.
 /// 2: module records, metric samples and module state (specs 10.3).
 /// 5: the recording computer in `machine` (backend option `machine`; specs 10.3.3).
+/// 9: connections by type per host (`host_types`), the type in flow and alert records.
 /// 6: the Postgres state store keeps each computer's state apart (`machine` in every state table).
-pub const SCHEMA_VERSION: u32 = 8;
+pub const SCHEMA_VERSION: u32 = 9;
 
 pub type HostId = i64;
 
@@ -27,6 +28,50 @@ pub struct Host {
     /// The real name is unknown: the host is an IP, or only an ECH outer name was seen (FR-7).
     /// Only ever turns on.
     pub unresolved: bool,
+    /// Its connections by type, most first (schema v9).
+    pub types: Vec<TypeCount>,
+}
+
+/// How many connections were of one type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TypeCount {
+    pub conn_type: ConnType,
+    pub conns: u64,
+    /// Of these, the ones whose content showed the type; the others are guesses (port, program).
+    pub sure: u64,
+}
+
+impl TypeCount {
+    /// One connection of this type.
+    pub fn one(label: TypeLabel) -> Self {
+        Self {
+            conn_type: label.conn_type,
+            conns: 1,
+            sure: u64::from(!label.guessed),
+        }
+    }
+
+    /// The type, a guess while no connection's content showed it.
+    pub fn label(&self) -> TypeLabel {
+        TypeLabel {
+            conn_type: self.conn_type,
+            guessed: self.sure == 0,
+        }
+    }
+}
+
+/// Adds `more` to `counts`, most connections first, ties in [`ConnType`] order.
+pub fn add_types(counts: &mut Vec<TypeCount>, more: &[TypeCount]) {
+    for t in more {
+        match counts.iter_mut().find(|c| c.conn_type == t.conn_type) {
+            Some(c) => {
+                c.conns += t.conns;
+                c.sure += t.sure;
+            }
+            None => counts.push(*t),
+        }
+    }
+    counts.sort_by_key(|c| (std::cmp::Reverse(c.conns), c.conn_type));
 }
 
 /// Counter increments for one host. Backends must apply these as deltas
@@ -43,6 +88,9 @@ pub struct HostDelta {
     pub unresolved: bool,
     /// The process that made the flow: the same deltas also count per process + host (FR-9).
     pub process: Option<String>,
+    /// Connections by type to add. Counted apart from `connections`, so labels can be added to
+    /// connections counted before (schema v9).
+    pub types: Vec<TypeCount>,
 }
 
 /// Counters for one process + host pair (FR-9).
@@ -115,19 +163,24 @@ pub struct HostQuery {
     pub not_in_baseline: Option<String>,
     /// Only hosts this process path reached (its per-process counters).
     pub process: Option<String>,
+    /// Only hosts with a connection of this type.
+    pub conn_type: Option<ConnType>,
     /// Only hosts with one of these names.
     pub names: Option<Vec<String>>,
 }
 
 impl HostQuery {
     /// Whether `host` passes the filters that need nothing but the host itself (name, plaintext,
-    /// unresolved, names); backends check the baseline and process conditions themselves.
+    /// unresolved, type, names); backends check the baseline and process conditions themselves.
     pub fn matches(&self, host: &Host) -> bool {
         self.name_contains
             .as_deref()
             .is_none_or(|s| host.name.contains(s))
             && (!self.plaintext || host.plaintext_seen)
             && (!self.unresolved || host.unresolved)
+            && self
+                .conn_type
+                .is_none_or(|t| host.types.iter().any(|c| c.conn_type == t))
             && self
                 .names
                 .as_ref()
@@ -214,6 +267,8 @@ pub struct AlertRecord {
     pub reason: String,
     /// The flow's module notes (e.g. the URL); empty in older rows.
     pub notes: scribe_core::Notes,
+    /// The connection's type; `None` in rows before schema v9.
+    pub conn_type: Option<TypeLabel>,
     /// Place in the tamper-evident chain (NFR-18); `None` before the daemon sealed it.
     pub link: Option<ChainLink>,
 }
@@ -238,6 +293,7 @@ impl From<&scribe_core::Alert> for AlertRecord {
             score: a.score,
             reason: a.reason.clone(),
             notes: a.notes.clone(),
+            conn_type: a.conn_type,
             link: None,
         }
     }

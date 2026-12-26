@@ -152,6 +152,7 @@ export interface HostRow {
   active: boolean;
   marked: boolean;
   last: string;
+  types: string;
   security: string;
   flags: string[];
   plaintext: boolean;
@@ -266,6 +267,7 @@ export interface HostDetail {
   conns: string;
   requests: string;
   sent: string;
+  types: string[];
   security: string;
   on_list: boolean;
   unresolved: boolean;
@@ -318,6 +320,7 @@ export interface HostsPage {
   /** The trend column holds 24-hour strips, not the last refreshes' trend. */
   day: boolean;
   chart: ListChart | null;
+  types: FilterButton[];
   filters: FilterButton[];
   columns: Column[];
   per_second: boolean;

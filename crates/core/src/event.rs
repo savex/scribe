@@ -1,7 +1,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, SystemTime};
 
-use crate::Notes;
+use crate::{Notes, TypeLabel};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Protocol {
@@ -52,6 +52,9 @@ pub struct FlowEvent {
     /// Values attached by modules, keyed by module id (the URL module writes `url`).
     pub notes: Notes,
     pub security: Security,
+    /// What the connection is for; set on `NewFlow` by enrichment, `None` before it and in
+    /// records older than schema v9.
+    pub conn_type: Option<TypeLabel>,
     pub bytes_out: u64,
     pub kind: FlowKind,
 }

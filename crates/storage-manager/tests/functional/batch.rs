@@ -105,6 +105,7 @@ fn at(secs: u64) -> SystemTime {
 
 fn delta(name: &str, secs: u64, conns: u64, bytes: u64) -> HostDelta {
     HostDelta {
+        types: vec![],
         name: name.into(),
         seen_at: at(secs),
         connections: conns,

@@ -24,8 +24,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use scribe_core::Security;
 use scribe_storage_api::{
-    AlertState, Baseline, BaselineEntry, BoxFuture, Health, Host, HostDelta, HostHour, HostId,
-    HostQuery, HoursOf, ModuleState, Page, ProcessHost, Result, StateStore, StoreCaps,
+    add_types, AlertState, Baseline, BaselineEntry, BoxFuture, Health, Host, HostDelta, HostHour,
+    HostId, HostQuery, HoursOf, ModuleState, Page, ProcessHost, Result, StateStore, StoreCaps,
+    TypeCount,
 };
 use serde_json::Value;
 use tokio::time::Instant;
@@ -72,13 +73,14 @@ struct Key {
     unresolved: bool,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Sums {
     first: SystemTime,
     last: SystemTime,
     connections: u64,
     requests: u64,
     bytes_out: u64,
+    types: Vec<TypeCount>,
 }
 
 #[derive(Default)]
@@ -108,6 +110,7 @@ impl Pending {
                 s.connections += d.connections;
                 s.requests += d.requests;
                 s.bytes_out += d.bytes_out;
+                add_types(&mut s.types, &d.types);
             }
             None => {
                 self.index.insert(key.clone(), self.entries.len());
@@ -119,6 +122,7 @@ impl Pending {
                         connections: d.connections,
                         requests: d.requests,
                         bytes_out: d.bytes_out,
+                        types: d.types.clone(),
                     },
                 ));
             }
@@ -132,7 +136,7 @@ impl Pending {
         self.since = None;
         let mut out = Vec::with_capacity(self.entries.len());
         for (k, s) in self.entries.drain(..) {
-            let delta = |seen_at, connections, requests, bytes_out| HostDelta {
+            let delta = |seen_at, connections, requests, bytes_out, types| HostDelta {
                 name: k.name.clone(),
                 seen_at,
                 connections,
@@ -141,11 +145,18 @@ impl Pending {
                 security: k.security,
                 unresolved: k.unresolved,
                 process: k.process.clone(),
+                types,
             };
             if s.first < s.last {
-                out.push(delta(s.first, 0, 0, 0));
+                out.push(delta(s.first, 0, 0, 0, vec![]));
             }
-            out.push(delta(s.last, s.connections, s.requests, s.bytes_out));
+            out.push(delta(
+                s.last,
+                s.connections,
+                s.requests,
+                s.bytes_out,
+                s.types,
+            ));
         }
         out
     }

@@ -34,6 +34,8 @@ pub struct HostQuery {
     pub sort: String,
     /// `ListHostsRequest.filter` name (`all`, `new`, …).
     pub filter: String,
+    /// `ListHostsRequest.conn_type`; empty for all.
+    pub conn_type: String,
     /// Only hosts of this program (Programs page, Enter).
     pub process: String,
     /// The search (`/`).
@@ -60,6 +62,7 @@ impl HostQuery {
                 sort: self.sort.clone(),
                 filter: self.filter.clone(),
                 process: self.process.clone(),
+                conn_type: self.conn_type.clone(),
             };
         }
         if self.active {
@@ -70,6 +73,7 @@ impl HostQuery {
                 sort: "last_seen".into(),
                 filter: self.filter.clone(),
                 process: self.process.clone(),
+                conn_type: self.conn_type.clone(),
             };
         }
         pb::ListHostsRequest {
@@ -79,6 +83,7 @@ impl HostQuery {
             sort: self.sort.clone(),
             filter: self.filter.clone(),
             process: self.process.clone(),
+            conn_type: self.conn_type.clone(),
         }
     }
 

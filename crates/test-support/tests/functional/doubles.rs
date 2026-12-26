@@ -97,6 +97,7 @@ fn faulty_sink_fails_then_recovers() {
 fn recording_alert_sink_keeps_alerts() {
     let sink = RecordingAlertSink::default();
     sink.notify(&Alert {
+        conn_type: Default::default(),
         ts: FakeClock::default().now(),
         host: None,
         dst_ip: IpAddr::from([198, 51, 100, 7]),

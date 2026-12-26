@@ -9,6 +9,7 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres degraded 
 
  connections 4   requests 0   sent 64B   security plain   baseline no (b to add)   unresolved
  first seen 2m   last seen 30s
+ types Other 4
 
  programs
    /opt/agent/bin/agent
@@ -20,7 +21,6 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres degraded 
  ! 2     2m    198.51.100.7              raw_ip        80      /opt/agent/bin/agent
 
  Esc back · b baseline · w window (24h)
-
 
 
 

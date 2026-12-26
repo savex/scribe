@@ -5,12 +5,12 @@ Sensor: linux-ebpf ok  Mods: url
 Store:  state sqlite ok · local-history sqlite ok · central postgres degraded (spooling: 1,204 event
  1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 EncDNS·off  7 Beat·off  8 Kperf·off  9 Doctor
 ────────────────────────────────────────────────────────────────────────────────────────────────────
- host                                  conns/s   sent/s  last▼ security  trend      flags
- an-extremely-long-subdomain-name-th…      0.5    14K/s  0s    tls       ▁█▁█▁█▁█   new
- api.example.com                           2.0     3K/s  0s    tls       ▁▅▁█▁▄▁▇
- docs.example.com                          2.5     8K/s  0s    tls       ▁▄▁▅▁▇▁█   new
- 198.51.100.7                              0.0     0B/s  2s    plain     █▁▅▁▂▁▇▁   new unres alert
- plain.example.com                         0.0     0B/s  2s    tls·plain ▅▁▄▁▂▁█▁   alert
+ host                type              conns/s   sent/s  last▼ security  trend      flags
+ an-extremely-long-… HTTPS?                0.5    14K/s  0s    tls       ▁█▁█▁█▁█   new
+ api.example.com     HTTPS                 2.0     3K/s  0s    tls       ▁▅▁█▁▄▁▇
+ docs.example.com    HTTPS                 2.5     8K/s  0s    tls       ▁▄▁▅▁▇▁█   new
+ 198.51.100.7        Other                 0.0     0B/s  2s    plain     █▁▅▁▂▁▇▁   new unres alert
+ plain.example.com   HTTP, HTTPS           0.0     0B/s  2s    tls·plain ▅▁▄▁▂▁█▁   alert
 
 
 

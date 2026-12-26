@@ -1190,6 +1190,7 @@ fn event(ts: SystemTime, proto: Protocol, src: SocketAddr, dst: SocketAddr) -> F
         hostname: None,
         ech: false,
         notes: Notes::new(),
+        conn_type: None,
         security: Security::Unknown,
         bytes_out: 0,
         kind: FlowKind::NewFlow,

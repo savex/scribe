@@ -271,6 +271,12 @@
           "code": false
         },
         {
+          "label": "Type",
+          "value": "Other",
+          "ts_ms": null,
+          "code": false
+        },
+        {
           "label": "On the baseline",
           "value": "no",
           "ts_ms": null,

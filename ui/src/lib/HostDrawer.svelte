@@ -45,6 +45,9 @@
     <dt><span {...tip(HOST["First seen"], "First seen")}>First seen</span></dt><dd>{d.first_seen}</dd>
     <dt><span {...tip(HOST["Last seen"], "Last seen")}>Last seen</span></dt><dd>{d.last_seen}</dd>
   </dl>
+  {#if d.types.length > 0}
+    <p class="types" aria-label="Types">{#each d.types as t (t)}<span class="pill p-mut">{t}</span>{/each}</p>
+  {/if}
   <div class="card">
     <h3>Connections per hour</h3>
     {#if d.chart}

@@ -73,6 +73,7 @@ the next value, Enter to apply now, Esc to cancel.
 | `w` | chart window | 1h / 24h / 7d |
 | `s` | sort | last seen / connections / sent / name |
 | `f` | host filter (on Alerts: open / acknowledged / all, at once) | all / new / plaintext / unresolved / alerted |
+| `t` | only hosts with connections of one type | all / https / http / dns / ssh / … |
 | `n` | names | host names / addresses |
 | `z` | freeze | live / frozen (stop redrawing to read) |
 | `d` | counters | totals / per second |

@@ -17,11 +17,11 @@ Store:  state sqlite ok · local-history
  Host                    no name seen
  Address                 198.51.100.7
  Port                    8443
+ Type                    Other
  On the baseline         no
  Program                 /opt/agent/bin
                          /agent
  Alert number            2
-
 
 
  streamed live · D details · a acknowle…

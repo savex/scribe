@@ -5,6 +5,7 @@
 
 use std::time::{Duration, SystemTime};
 
+use scribe_core::ConnType;
 use serde::Serialize;
 
 /// How long a switch counts down before it applies.
@@ -20,6 +21,8 @@ pub enum SwitchKey {
     Window,
     Sort,
     Filter,
+    /// Only hosts with a connection of this type.
+    Type,
     Names,
     Freeze,
     /// Totals or per-second rates in the lists (ui-spec 2.6 item 1).
@@ -43,13 +46,14 @@ pub enum SwitchKind {
 }
 
 impl SwitchKey {
-    pub const ALL: [SwitchKey; 14] = [
+    pub const ALL: [SwitchKey; 15] = [
         SwitchKey::Mode,
         SwitchKey::Hibernate,
         SwitchKey::Refresh,
         SwitchKey::Window,
         SwitchKey::Sort,
         SwitchKey::Filter,
+        SwitchKey::Type,
         SwitchKey::Names,
         SwitchKey::Freeze,
         SwitchKey::Rates,
@@ -69,6 +73,7 @@ impl SwitchKey {
             SwitchKey::Window => 'w',
             SwitchKey::Sort => 's',
             SwitchKey::Filter => 'f',
+            SwitchKey::Type => 't',
             SwitchKey::Names => 'n',
             SwitchKey::Freeze => 'z',
             SwitchKey::Rates => 'd',
@@ -93,6 +98,7 @@ impl SwitchKey {
             SwitchKey::Window => "window",
             SwitchKey::Sort => "sort",
             SwitchKey::Filter => "filter",
+            SwitchKey::Type => "type",
             SwitchKey::Names => "names",
             SwitchKey::Freeze => "freeze",
             SwitchKey::Rates => "counters",
@@ -114,6 +120,7 @@ impl SwitchKey {
             SwitchKey::Window => &["1h", "24h", "7d"],
             SwitchKey::Sort => &["last seen", "connections", "sent", "name"],
             SwitchKey::Filter => &["all", "new", "plaintext", "unresolved", "alerted"],
+            SwitchKey::Type => &TYPES,
             SwitchKey::Names => &["names", "addresses"],
             SwitchKey::Freeze => &["live", "frozen"],
             SwitchKey::Rates => &["totals", "per second"],
@@ -146,6 +153,7 @@ impl SwitchKey {
             SwitchKey::Window => "chart window",
             SwitchKey::Sort => "host and program order · < > step · r reverses",
             SwitchKey::Filter => "host filter",
+            SwitchKey::Type => "only hosts with connections of one type",
             SwitchKey::Names => "host names or addresses",
             SwitchKey::Freeze => "stop redrawing to read",
             SwitchKey::Rates => "conns and sent as totals or per second since the last refresh",
@@ -165,6 +173,17 @@ impl SwitchKey {
 }
 
 const HIBERNATE: [&str; 4] = ["off", "15m", "1h", "4h"];
+
+/// `all`, then every connection type's id.
+pub const TYPES: [&str; ConnType::ALL.len() + 1] = {
+    let mut values = ["all"; ConnType::ALL.len() + 1];
+    let mut i = 0;
+    while i < ConnType::ALL.len() {
+        values[i + 1] = ConnType::ALL[i].id();
+        i += 1;
+    }
+    values
+};
 
 /// The column sets of the host and program lists (ui-spec 2.6 item 10).
 pub const COLUMN_SETS: [&str; 3] = ["traffic", "security", "quality"];

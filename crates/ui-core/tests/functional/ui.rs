@@ -457,7 +457,7 @@ fn pages_by_number_keys_and_quit() {
     let PageView::Keys(keys) = ui.screen().page else {
         panic!()
     };
-    assert_eq!(keys.switches.len(), 14);
+    assert_eq!(keys.switches.len(), 15);
     assert_eq!(keys.switches[0].current, "caution");
     assert!(
         !keys.keys.iter().any(|(k, _)| k == "q"),

@@ -598,6 +598,7 @@
             "active": true,
             "marked": false,
             "last": "0s",
+            "types": "HTTPS",
             "security": "tls",
             "flags": [],
             "plaintext": false,
@@ -674,6 +675,7 @@
             "active": false,
             "marked": false,
             "last": "5m",
+            "types": "HTTPS",
             "security": "tls",
             "flags": [
               "new"

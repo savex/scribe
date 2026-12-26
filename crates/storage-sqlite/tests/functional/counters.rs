@@ -64,6 +64,7 @@ proptest! {
         for (h, at, conn, req, bytes, sec) in updates {
             let name = names[h];
             block_on(s.upsert_host(&HostDelta {
+types: vec![],
                 name: name.into(),
                 seen_at: UNIX_EPOCH + Duration::from_secs(at),
                 connections: conn,
@@ -112,6 +113,7 @@ fn many_writers_on_one_file_lose_nothing() {
                 let s = store_at(&path);
                 for i in 0..100 {
                     block_on(s.upsert_host(&HostDelta {
+                        types: vec![],
                         name: "api.example.com".into(),
                         seen_at: UNIX_EPOCH + Duration::from_secs(i),
                         connections: 1,

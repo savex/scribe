@@ -11,6 +11,7 @@ export const MARK = 24;
 
 const DEFAULTS: Record<string, number> = {
   name: 215,
+  type: 124,
   conns: 76,
   sent: 70,
   last: 66,

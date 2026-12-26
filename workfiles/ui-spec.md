@@ -61,6 +61,7 @@ together.
 | `w` | chart window | 1h / 24h / 7d | view |
 | `s` | host sort | last seen / connections / sent / name | view |
 | `f` | host filter | all / new / plaintext / unresolved / alerted | view |
+| `t` | connection type (2026-12-25) | all / one type (`https`, `dns`, `ssh`, …); the desktop has a picker beside the filter buttons | view |
 | `n` | names | names / addresses | view |
 | `z` | freeze | live / frozen | view |
 | `o` | kperf section mode | off / demand / log | control (kperf, phase 15) |

@@ -191,10 +191,21 @@ test("hosts: the chart above the list has the selected row's part", async ({ pag
   await expect(hosts.locator("tbody tr").first().locator("svg.strip rect")).toHaveCount(24);
 });
 
+test("hosts: the type column makes room for the 24 h strip in a narrow window", async ({ page }) => {
+  await open(page, "hosts");
+  const list = page.getByRole("region", { name: "Hosts" });
+  const type = list.getByRole("columnheader", { name: "Type" });
+  await page.setViewportSize({ width: 1200, height: 760 });
+  await expect(type).toBeVisible();
+  await page.setViewportSize({ width: 900, height: 600 });
+  await expect(type).toBeHidden();
+  await expect(list.locator("td.trend").first()).toBeInViewport({ ratio: 1 });
+});
+
 test("the column sets draw the cells scribe-ui-core gives", async ({ page }) => {
   await open(page, "hosts-security");
   const heads = page.getByRole("region", { name: "Hosts" }).locator("thead th");
-  await expect(heads).toHaveText(["", "Host", "Security", "Ech", "Score", "Flags", "Last▼"]);
+  await expect(heads).toHaveText(["", "Host", "Type", "Security", "Ech", "Score", "Flags", "Last▼"]);
   await push(page, "programs-quality");
   const curl = page.getByRole("region", { name: "Programs" }).locator("tbody tr", { hasText: "curl" });
   await expect(curl.locator("td")).toHaveText(["", "▸curl", "1", "21 ms", "19 ms", "1", "0s"]);

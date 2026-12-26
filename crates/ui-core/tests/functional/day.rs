@@ -486,6 +486,8 @@ fn an_alerts_details_hold_every_field_and_note() {
     use scribe_ui_core::view::alert_detail;
     let at = SCENARIO_NOW as i64 * 1_000;
     let alert = pb::Alert {
+        conn_type: Some("https".into()),
+        type_guessed: true,
         id: 7,
         ts_ms: at - 7_200_000,
         host: Some("api.example.com".into()),
@@ -522,6 +524,7 @@ fn an_alerts_details_hold_every_field_and_note() {
             "Host=api.example.com",
             "Address=2001:db8::7",
             "Port=8443",
+            "Type=HTTPS? (a guess from the port)",
             "On the baseline=no",
             "Program=/usr/bin/curl",
             "Same host and program=2 alerts listed, the first 1d ago",
@@ -562,4 +565,38 @@ fn an_alerts_details_hold_every_field_and_note() {
         .facts
         .iter()
         .any(|f| f.label == "daemon: caller" && f.value == "alice"));
+}
+
+#[test]
+fn hosts_show_their_types_and_the_picker_lists_only_one() {
+    let (mut ui, scenario, _) = on(Page::Hosts);
+    let types = |ui: &Ui| -> Vec<(String, String)> {
+        hosts(ui)
+            .rows
+            .into_iter()
+            .flatten()
+            .map(|r| (r.name, r.types))
+            .collect()
+    };
+    let all = types(&ui);
+    let of = |name: &str| all.iter().find(|(n, _)| n == name).map(|(_, t)| t.as_str());
+    assert_eq!(of("plain.example.com"), Some("HTTP, HTTPS"));
+    assert!(all.iter().any(|(_, t)| t == "HTTPS?"), "a guess is marked");
+
+    let reads = ui.filter("hosts:type:http");
+    serve(&mut ui, &scenario, reads);
+    let shown = types(&ui);
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].0, "plain.example.com");
+    let page = hosts(&ui);
+    assert!(page.types.iter().any(|t| t.on && t.label == "HTTP"));
+    assert!(page.footer.contains("only HTTP (t)"), "{}", page.footer);
+
+    let reads = ui.filter("hosts:type:mail");
+    serve(&mut ui, &scenario, reads);
+    assert!(hosts(&ui).empty.unwrap().contains("Mail"));
+    assert!(ui.filter("hosts:type:nonsense").is_empty());
+    let reads = ui.filter("hosts:type:all");
+    serve(&mut ui, &scenario, reads);
+    assert_eq!(types(&ui).len(), all.len());
 }

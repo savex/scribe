@@ -80,6 +80,7 @@ impl StateStore for MemoryStore {
                         tls_seen: false,
                         plaintext_seen: false,
                         unresolved: false,
+                        types: vec![],
                     });
                     hosts.len() - 1
                 }
@@ -94,6 +95,7 @@ impl StateStore for MemoryStore {
             h.tls_seen |= d.security == Security::Tls;
             h.plaintext_seen |= d.security == Security::Plaintext;
             h.unresolved |= d.unresolved;
+            scribe_storage_api::add_types(&mut h.types, &d.types);
             let id = h.id;
             drop(hosts);
             if d.connections + d.requests + d.bytes_out > 0 {

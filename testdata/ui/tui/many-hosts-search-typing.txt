@@ -10,19 +10,19 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres degraded 
                                        ▃ ▇ █ █ █
                          ▃ ▄ ▂ ▂ ▂ ▃ ▇ █ █ █ █ █
  24 h ago                                    now   an hour: · 0  ░ 1+  ▒ 10+  ▓ 100+  █ 300+
- host                                  conns     sent  last▼ security  last 24 h    flags
- host-1.load.example.com               5,675       0B  10h   tls       ············
- host-10.load.example.com              3,558       0B  10h   tls       ············
- host-100.load.example.com            29,642       0B  10h   tls       ············
- host-1000.load.example.com           75,114       0B  10h   tls       ············
- host-10000.load.example.com              73       0B  10h   tls       ············
- host-1001.load.example.com            7,681       0B  10h   tls       ············
- host-1002.load.example.com           44,707       0B  10h   tls       ············
- host-1003.load.example.com           63,413       0B  10h   tls       ············
- host-1004.load.example.com           13,744       0B  10h   tls       ············
- host-1005.load.example.com           74,045       0B  10h   tls       ············
- host-1006.load.example.com           57,359       0B  10h   tls       ············
- host-1007.load.example.com           11,145       0B  10h   tls       ············
+ host              type                conns     sent  last▼ security  last 24 h    flags
+ host-1.load.exam… HTTPS               5,675       0B  10h   tls       ············
+ host-10.load.exa… HTTPS               3,558       0B  10h   tls       ············
+ host-100.load.ex… HTTPS              29,642       0B  10h   tls       ············
+ host-1000.load.e… HTTPS              75,114       0B  10h   tls       ············
+ host-10000.load.… HTTPS                  73       0B  10h   tls       ············
+ host-1001.load.e… HTTPS               7,681       0B  10h   tls       ············
+ host-1002.load.e… HTTPS              44,707       0B  10h   tls       ············
+ host-1003.load.e… HTTPS              63,413       0B  10h   tls       ············
+ host-1004.load.e… HTTPS              13,744       0B  10h   tls       ············
+ host-1005.load.e… HTTPS              74,045       0B  10h   tls       ············
+ host-1006.load.e… HTTPS              57,359       0B  10h   tls       ············
+ host-1007.load.e… HTTPS              11,145       0B  10h   tls       ············
 
  search: cdn▏  Enter apply · Esc cancel
 ────────────────────────────────────────────────────────────────────────────────────────────────────

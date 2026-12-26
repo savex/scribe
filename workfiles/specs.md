@@ -312,7 +312,7 @@ outputs; the CLI and UI read and control everything through the local API.
 | Storage API | `crates/storage-api` | `StateStore`, `EventSink`, `StorageFactory`, data model, errors | core | Implemented (interfaces) |
 | Storage manager | `crates/storage-manager` | Backend registry, routing to sinks; later host cache, batching, spool, retention | storage-api, backends | Implemented (registry, writer tasks, spool, outage buffer, host cache, health)
 | SQLite backend | `crates/storage-sqlite` | Default state store and event sink | storage-api | Implemented (schemas v1–v2, both conformance suites)
-| PostgreSQL backend | `crates/storage-postgres` | Optional state store and event sink | storage-api | Implemented (phase 12; schema v8) |
+| PostgreSQL backend | `crates/storage-postgres` | Optional state store and event sink | storage-api | Implemented (phase 12; schema v9) |
 | Policy engine | `crates/policy` (`scribe-policy`), no I/O | Modes, scoring rules, threat lists, dedupe, learn time limit | core | Implemented (phase 4) |
 | Alert outputs | `crates/alerts` (`scribe-alerts`) | Dispatcher (queue and rate limit per output), log, webhook; OS notifications come from the `scribe notify` agent in the user's session | core, net, secrets | Implemented (phase 11) |
 | Local API | `crates/api` (`scribe-api`, features `server` / `client`) + `proto/scribe/v1/api.proto` | gRPC service and client | core, storage-api | Planned |
@@ -713,6 +713,7 @@ These keys come from section 12.1.1 (the module keys landed in phase 0b and are 
 | `hosts` | name, first / last seen, connection / request / byte counters, TLS and plaintext flags |
 | `host_ips` | IP addresses per host with expiry (from DNS TTLs) |
 | `baseline_entries` | profile, host, source (`learned` / `manual`), added at |
+| `host_types` | host, connection type: connections, of them sure (schema v9) |
 | `alert_state` | dedupe key (host + process), last alerted, acknowledged, muted until (schema v8) |
 | `events` | flow / alert / audit records with timestamp, host, schema version and JSON payload |
 | `schema_migrations` | applied migration versions |
@@ -761,6 +762,16 @@ Migration `0007_process_hours.sql`; snapshots `sqlite/v7.db`, `postgres/v7_seed.
 **Muted alerts (schema v8, 2026-12-25).** `alert_state.muted_until` (Unix ms, null = not muted) keeps
 a host + program silent until that time; `acknowledged` stays false, so the key alerts again after it.
 Migration `0008_alert_mute.sql`; snapshots `sqlite/v8.db`, `postgres/v8_seed.sql`.
+
+**Connection types (schema v9, 2026-12-25).** Every new connection gets a type (`scribe_core::ConnType`)
+in enrichment (`scribe_enrich::classify`): from the ALPN names or the client's first bytes when they show
+it, else a guess from the port, else from a few programs with changing ports. Bytes that speak against
+the port's type (readable data on 443, something else than SSH on 22) give `other`. Inside TLS only the
+protocol is known, not what the program does. `host_types (host, conn_type)` counts connections and how
+many of them were sure; flow and alert records carry `conn_type` and `type_guessed`. ETW without Npcap
+sees no bytes, so there every type is a guess. Once after the upgrade `scribed` reads the stored flows
+without a type, 90 days back, and adds their types as guesses (`label_history`).
+Migration `0009_host_types.sql`; snapshots `sqlite/v9.db`, `postgres/v9_seed.sql`.
 
 ### 10.3.3 Schema v5: the recording computer (implemented in phase 12)
 

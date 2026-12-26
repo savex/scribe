@@ -3,6 +3,8 @@
 //! HTTP `Host` header, then a name the sensor already reported (macOS gives one), then the DNS cache
 //! for the destination IP.
 //!
+//! A new connection also gets its type ([`crate::conn_type`]).
+//!
 //! A UDP observation whose first bytes are a client Initial that carries the whole ClientHello
 //! becomes a QUIC flow. ClientHellos spread over several Initials need per-flow state: the
 //! pipeline (phase 5) keeps a [`crate::InitialReassembler`] per flow and calls [`Enricher::apply_hello`].
@@ -15,8 +17,9 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use scribe_core::{Clock, FlowEvent, Observation, Protocol, Security};
+use scribe_core::{Clock, FlowEvent, FlowKind, Observation, Protocol, Security};
 
+use crate::conn_type::classify;
 use crate::dns::{parse_response, DnsCache};
 use crate::http::host_header;
 use crate::quic::client_hello_from_initial;
@@ -62,6 +65,9 @@ impl Enricher {
         event.proto = Protocol::Quic;
         event.security = Security::Quic;
         event.ech |= hello.ech;
+        if event.kind == FlowKind::NewFlow {
+            event.conn_type = Some(classify(event, None, &hello.alpn));
+        }
         if hello.sni.is_some() {
             event.hostname = hello.sni;
         }
@@ -70,6 +76,7 @@ impl Enricher {
     /// Complete the observation's event in place.
     pub fn enrich(&self, obs: &mut Observation) {
         let event = &mut obs.event;
+        let mut alpn = Vec::new();
         if let (Some(head), Protocol::Udp | Protocol::Quic) = (obs.head.as_deref(), event.proto) {
             if let Some(hello) = client_hello_from_initial(head) {
                 Self::apply_hello(event, hello);
@@ -90,6 +97,7 @@ impl Enricher {
             let named = match event.security {
                 Security::Tls => parse_client_hello(head).ok().and_then(|h| {
                     event.ech |= h.ech;
+                    alpn = h.alpn;
                     h.sni
                 }),
                 Security::Plaintext => host_header(head),
@@ -98,6 +106,10 @@ impl Enricher {
             if named.is_some() {
                 event.hostname = named;
             }
+        }
+        // A ClientHello in a QUIC Initial already said it.
+        if event.kind == FlowKind::NewFlow && event.conn_type.is_none() {
+            event.conn_type = Some(classify(event, obs.head.as_deref(), &alpn));
         }
         if event.hostname.is_none() {
             event.hostname = self.dns.lookup(&event.dst_ip).map(str::to_owned);

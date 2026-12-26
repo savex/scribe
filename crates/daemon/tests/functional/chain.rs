@@ -15,6 +15,7 @@ fn audit(n: u64, message: &str) -> StoredEvent {
 
 fn alert(n: u64) -> StoredEvent {
     StoredEvent::Alert(AlertRecord {
+        conn_type: None,
         ts: UNIX_EPOCH + Duration::from_secs(1_700_000_000 + n),
         host: Some("docs.example.com".into()),
         dst_ip: "192.0.2.12".parse().unwrap(),

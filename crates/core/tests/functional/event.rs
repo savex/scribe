@@ -16,6 +16,7 @@ fn event(hostname: Option<&str>, ech: bool) -> FlowEvent {
         hostname: hostname.map(str::to_owned),
         ech,
         notes: Notes::new(),
+        conn_type: None,
         security: Security::Tls,
         bytes_out: 0,
         kind: FlowKind::NewFlow,

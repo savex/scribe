@@ -154,6 +154,10 @@ table.fixed th { position: relative; overflow: hidden; text-overflow: ellipsis; 
 .grip { position: absolute; top: 0; right: 0; width: 6px; height: 100%; cursor: col-resize; touch-action: none; }
 .grip:hover, .grip:active { background: var(--accent); opacity: 0.4; }
 .filters { display: inline-flex; align-self: flex-start; flex: none; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; margin: 0 0 8px; }
+.filterrow { display: flex; align-items: flex-start; gap: 8px; }
+.typepick { font: inherit; font-size: calc(12px * var(--scale)); color: var(--sec); background: transparent; border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
+.typepick.on { color: var(--text); background: var(--win); font-weight: 600; }
+.types { display: flex; flex-wrap: wrap; gap: 4px; }
 .filters button { border: 0; border-radius: 0; padding: 3px 12px; font-size: calc(12px * var(--scale)); background: transparent; color: var(--sec); }
 .filters button + button { border-left: 1px solid var(--border); }
 .filters button.on { background: var(--win); color: var(--text); font-weight: 600; }
@@ -331,4 +335,6 @@ td.trend.opens svg.strip { width: calc(100% - 26px * var(--scale)); }
 .chart.listchart .shade { width: 10px; height: 10px; margin-left: 6px; }
 @media (max-height: 640px) { .listchart > svg, .listchart .end { display: none; } }
 /* Beside wide host details: the legend goes on more lines instead of under the details. */
+/* Too narrow for all of Hosts: the type (also in the host's details) makes room for the 24 h strip. */
+@container (max-width: 800px) { table.typed :is(col, th, td):nth-child(3) { display: none; } }
 @container (max-width: 560px) { .listchart .end { display: none; } .listchart .shades { flex-wrap: wrap; } }

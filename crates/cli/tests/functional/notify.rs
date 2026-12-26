@@ -17,6 +17,8 @@ const WAIT: Duration = Duration::from_secs(10);
 
 fn alert(id: u64, reason: &str, score: u32) -> pb::Alert {
     pb::Alert {
+        conn_type: None,
+        type_guessed: false,
         id,
         ts_ms: 1_800_000_000_000 + id as i64,
         host: Some(format!("h{id}.example.com")),

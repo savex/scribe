@@ -21,6 +21,7 @@ fn store(dir: &Path) -> SqliteStore {
 
 fn delta(name: &str, at_secs: u64) -> HostDelta {
     HostDelta {
+        types: vec![],
         name: name.into(),
         seen_at: UNIX_EPOCH + Duration::from_secs(at_secs),
         connections: 1,

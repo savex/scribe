@@ -84,7 +84,14 @@
         "unresolved": false,
         "ech": false,
         "first_seen_ms": 1700000000000,
-        "last_seen_ms": 1700038800000
+        "last_seen_ms": 1700038800000,
+        "types": [
+          {
+            "conn_type": "https",
+            "conn_count": 1532,
+            "sure_count": 1500
+          }
+        ]
       },
       {
         "name": "plain.example.com",
@@ -100,7 +107,19 @@
         "unresolved": false,
         "ech": false,
         "first_seen_ms": 1700000001000,
-        "last_seen_ms": 1700035800000
+        "last_seen_ms": 1700035800000,
+        "types": [
+          {
+            "conn_type": "http",
+            "conn_count": 11,
+            "sure_count": 11
+          },
+          {
+            "conn_type": "https",
+            "conn_count": 1,
+            "sure_count": 1
+          }
+        ]
       },
       {
         "name": "docs.example.com",
@@ -116,7 +135,14 @@
         "unresolved": false,
         "ech": false,
         "first_seen_ms": 1700038500000,
-        "last_seen_ms": 1700038500000
+        "last_seen_ms": 1700038500000,
+        "types": [
+          {
+            "conn_type": "https",
+            "conn_count": 1,
+            "sure_count": 1
+          }
+        ]
       },
       {
         "name": "198.51.100.7",
@@ -132,7 +158,14 @@
         ],
         "ech": false,
         "first_seen_ms": 1700038680000,
-        "last_seen_ms": 1700038770000
+        "last_seen_ms": 1700038770000,
+        "types": [
+          {
+            "conn_type": "other",
+            "conn_count": 4,
+            "sure_count": 4
+          }
+        ]
       },
       {
         "name": "an-extremely-long-subdomain-name-that-tests-truncation.region-1.service.example.net",
@@ -148,7 +181,14 @@
         "unresolved": false,
         "ech": false,
         "first_seen_ms": 1700038740000,
-        "last_seen_ms": 1700038740000
+        "last_seen_ms": 1700038740000,
+        "types": [
+          {
+            "conn_type": "https",
+            "conn_count": 1,
+            "sure_count": 0
+          }
+        ]
       }
     ]
   },
@@ -163,7 +203,8 @@
         "reason": "raw_ip",
         "acknowledged": false,
         "notes": {},
-        "ts_ms": 1700038680000
+        "ts_ms": 1700038680000,
+        "conn_type": "other"
       },
       {
         "id": 1,
@@ -176,7 +217,8 @@
         "notes": {
           "url": "http://plain.example.com/debian/dists/stable/InRelease?id=<redacted>"
         },
-        "ts_ms": 1700035800000
+        "ts_ms": 1700035800000,
+        "conn_type": "http"
       }
     ]
   },

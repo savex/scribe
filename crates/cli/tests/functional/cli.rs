@@ -19,6 +19,7 @@ fn parses_every_command() {
     assert_eq!(
         parse(&["hosts", "--filter", "example", "--json"]),
         Command::Hosts {
+            conn_type: None,
             filter: Some("example".into()),
             hourly: None,
             quality: false,
@@ -32,6 +33,7 @@ fn parses_every_command() {
     assert_eq!(
         parse(&["hosts", "--hourly", "api.example.com", "--since", "7d"]),
         Command::Hosts {
+            conn_type: None,
             filter: None,
             hourly: Some("api.example.com".into()),
             quality: false,
@@ -45,6 +47,7 @@ fn parses_every_command() {
     assert_eq!(
         parse(&["hosts", "--quality"]),
         Command::Hosts {
+            conn_type: None,
             filter: None,
             hourly: None,
             quality: true,
@@ -66,6 +69,7 @@ fn parses_every_command() {
             "/usr/bin/curl"
         ]),
         Command::Hosts {
+            conn_type: None,
             filter: None,
             hourly: None,
             quality: false,

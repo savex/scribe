@@ -6,6 +6,7 @@ export const COLUMNS: Record<string, string> = {
   name: "The host as its name was seen (TLS, HTTP or DNS), else its address.",
   program: "The program that opened the connections.",
   hosts: "How many different hosts the program connected to.",
+  type: "What the connections are for, most common first. A ? marks a guess from the port, when the content did not show it.",
   conns: "Connections since recording started; per second while rates are shown.",
   sent: "Bytes sent since recording started; per second while rates are shown.",
   new: "Hosts of this program that are not on the baseline.",

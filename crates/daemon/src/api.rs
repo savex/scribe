@@ -522,6 +522,15 @@ fn host_message(h: &Host, listed: &HashSet<String>, processes: &[String]) -> pb:
         unresolved: h.unresolved,
         // ECH is reported per flow; the host record doesn't keep it yet.
         ech: false,
+        types: h
+            .types
+            .iter()
+            .map(|t| pb::HostType {
+                conn_type: t.conn_type.id().into(),
+                conn_count: t.conns,
+                sure_count: t.sure,
+            })
+            .collect(),
     }
 }
 
@@ -562,6 +571,8 @@ pub fn alert_message(a: &AlertRecord, acknowledged: bool) -> pb::Alert {
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect(),
         muted_until_ms: None,
+        conn_type: a.conn_type.map(|t| t.conn_type.id().into()),
+        type_guessed: a.conn_type.is_some_and(|t| t.guessed),
     }
 }
 
@@ -875,6 +886,7 @@ fn record_to_alert(a: &AlertRecord) -> scribe_core::Alert {
         score: a.score,
         reason: a.reason.clone(),
         notes: a.notes.clone(),
+        conn_type: a.conn_type,
     }
 }
 
@@ -899,6 +911,7 @@ impl Scribe for Api {
             .map_err(RpcStatus::invalid_argument)?;
         let filter = scribe_api::choice("filter", &r.filter, &scribe_api::HOST_FILTERS)
             .map_err(RpcStatus::invalid_argument)?;
+        let conn_type = scribe_api::conn_type(&r.conn_type).map_err(RpcStatus::invalid_argument)?;
         let profile = self.snapshot().await?.status.profile;
         let mut query = HostQuery {
             name_contains: (!r.name_contains.is_empty()).then(|| r.name_contains.clone()),
@@ -911,6 +924,7 @@ impl Scribe for Api {
                 _ => HostSort::Name,
             },
             process: (!r.process.is_empty()).then(|| r.process.clone()),
+            conn_type,
             ..Default::default()
         };
         match filter {

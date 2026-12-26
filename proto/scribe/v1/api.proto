@@ -207,6 +207,8 @@ message ListHostsRequest {
   string filter = 5;
   // Only hosts this program (process path, exactly) reached; empty for all.
   string process = 6;
+  // Only hosts with a connection of this type (HostType.conn_type); empty for all.
+  string conn_type = 7;
 }
 
 message HostPage {
@@ -228,6 +230,18 @@ message Host {
   repeated string processes = 10;
   bool unresolved = 11;
   bool ech = 12;
+  // Its connections by type, most first; empty from a scribed older than schema v9.
+  repeated HostType types = 13;
+}
+
+message HostType {
+  // "https", "http", "dns", "ssh", "discovery", "apple_device", "mail", "ntp", "airplay", "push",
+  // "call", "dhcp", "vpn", "files", "remote_desktop", "database", "bittorrent", "encrypted",
+  // "other"; more may follow.
+  string conn_type = 1;
+  uint64 conn_count = 2;
+  // Of these, the ones whose content showed the type; the others are guesses from the port.
+  uint64 sure_count = 3;
 }
 
 message ListProcessesRequest {
@@ -320,6 +334,10 @@ message Alert {
   map<string, string> notes = 9;
   // Muted until then (MuteAlert); `acknowledged` is true as long as it lasts.
   optional int64 muted_until_ms = 10;
+  // The connection's type (HostType.conn_type); absent in older alerts and scribed's own.
+  optional string conn_type = 11;
+  // The type is a guess from the port.
+  bool type_guessed = 12;
 }
 
 message WatchAlertsRequest {}

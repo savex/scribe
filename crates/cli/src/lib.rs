@@ -68,6 +68,10 @@ pub enum Command {
         /// Only hosts this program reached (its path, as `scribe programs` shows it)
         #[arg(long, value_name = "PATH", conflicts_with = "hourly")]
         process: Option<String>,
+        /// Only hosts with a connection of this type, e.g. dns, ssh or http
+        #[arg(long = "type", value_name = "TYPE", conflicts_with = "hourly",
+              value_parser = clap::builder::PossibleValuesParser::new(scribe_api::conn_type_ids()))]
+        conn_type: Option<String>,
         /// Print JSON
         #[arg(long)]
         json: bool,

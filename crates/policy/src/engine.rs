@@ -175,6 +175,7 @@ pub fn alert_from_key(key: &str, last_alerted: SystemTime) -> Alert {
         score: 0,
         reason: String::new(),
         notes: Default::default(),
+        conn_type: None,
     }
 }
 
@@ -530,6 +531,7 @@ impl Policy {
             score: u32::from(score),
             reason,
             notes: event.notes.clone(),
+            conn_type: event.conn_type,
         };
         self.raised.insert(
             key,

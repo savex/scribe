@@ -10,12 +10,12 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres degraded 
                                        ▃ ▇ █ █ █
                          ▃ ▄ ▂ ▂ ▂ ▃ ▇ █ █ █ ▁ █
  24 h ago                                    now   an hour: · 0  ░ 1+  ▒ 10+  ▓ 100+  █ 300+
- host                                  conns     sent  last▼ security  last 24 h    flags
- an-extremely-long-subdomain-name-…        5      69K  0s    tls       ···········░ new
- api.example.com                       1,546     7.0M  0s    tls       ······▒▒▒▓▓█
- docs.example.com                         15      42K  0s    tls       ···········░ new
- 198.51.100.7                             17      44K  2s    plain     ···········░ new unres alert
- plain.example.com                        23      42K  2s    tls·plain ··········░░ alert
+ host              type                conns     sent  last▼ security  last 24 h    flags
+ an-extremely-lon… HTTPS?                  5      69K  0s    tls       ···········░ new
+ api.example.com   HTTPS               1,546     7.0M  0s    tls       ······▒▒▒▓▓█
+ docs.example.com  HTTPS                  15      42K  0s    tls       ···········░ new
+ 198.51.100.7      Other                  17      44K  2s    plain     ···········░ new unres alert
+ plain.example.com HTTP, HTTPS            23      42K  2s    tls·plain ··········░░ alert
 
 
 

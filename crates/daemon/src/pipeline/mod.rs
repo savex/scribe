@@ -309,6 +309,7 @@ impl Pipeline {
             score: 100,
             reason: "hibernated".into(),
             notes,
+            conn_type: None,
         };
         self.counters.alerts += 1;
         w.events.push(StoredEvent::Alert(AlertRecord::from(&alert)));
@@ -685,6 +686,12 @@ impl Pipeline {
                 security: event.security,
                 unresolved: event.unresolved(),
                 process: event.process_path.clone(),
+                types: event
+                    .conn_type
+                    .filter(|_| event.kind == FlowKind::NewFlow)
+                    .map(scribe_storage_api::TypeCount::one)
+                    .into_iter()
+                    .collect(),
             });
         }
         if event.kind != FlowKind::Close {

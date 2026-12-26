@@ -405,6 +405,12 @@ erDiagram
         text source "learned | manual"
         ms added_at
     }
+    host_types {
+        text host PK
+        text conn_type PK "https, dns, ssh, ..."
+        int conn_count
+        int sure_count "content showed it"
+    }
     alert_state {
         text key PK "host|process"
         ms last_alerted

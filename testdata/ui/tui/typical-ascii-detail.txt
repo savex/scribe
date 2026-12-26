@@ -9,6 +9,7 @@ Store:  state sqlite ok . local-history sqlite ok . central postgres degraded (s
 
  connections 1,532   requests 0   sent 7.0M   security tls   baseline yes
  first seen 10h   last seen 0s
+ types HTTPS 1,532
 
  programs
    /usr/bin/curl
@@ -18,7 +19,6 @@ Store:  state sqlite ok . local-history sqlite ok . central postgres degraded (s
    ##***++++===---::::...._
 
  Esc back . b baseline . w window (24h)
-
 
 
 

@@ -11,6 +11,17 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Connections are labelled by type: HTTPS, HTTP, DNS, SSH, discovery, Apple device, mail, NTP, AirPlay,
+  push, call, DHCP, VPN, files, remote desktop, database, BitTorrent, encrypted or other. The type comes
+  from the connection's first bytes; when they don't show it, from the port, marked as a guess
+  (`SSH?`). Hosts has a *type* column and a type filter (`t`, a picker in the desktop app), host details
+  count connections per type, alert details name the alert's type; `scribe hosts` shows `TYPE` and takes
+  `--type dns`. API: `Host.types`, `ListHostsRequest.conn_type`, `Alert.conn_type`.
+- After the upgrade scribed labels the connections in the stored history once (up to 90 days back), all
+  as guesses.
+- Schema version 9 (`host_types`). A database opened by this version can't be opened by an older scribe.
+  Computers that keep their state in Postgres with a `scribe_state` account need
+  `packaging/postgres/roles.sql` run again.
 - Desktop app, Alerts: an empty circle in front of each alert marks it with a click, and an
   *Acknowledge* button acts on the marked alerts, or on the selected one.
 - Alerts can be muted for a while: silent for that host and program until the time is over, then they

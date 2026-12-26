@@ -10,6 +10,7 @@ use scribe_test_support::MemoryStore;
 
 fn delta(name: &str, secs: u64, security: Security) -> HostDelta {
     HostDelta {
+        types: vec![],
         name: name.into(),
         seen_at: SystemTime::UNIX_EPOCH + Duration::from_secs(secs),
         connections: 1,

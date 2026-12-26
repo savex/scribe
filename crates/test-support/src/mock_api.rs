@@ -156,6 +156,11 @@ fn generated_hosts(spec: &Value) -> Vec<pb::Host> {
                 tls_seen: true,
                 first_seen_ms: 1_700_000_000_000,
                 last_seen_ms: 1_700_000_000_000,
+                types: vec![pb::HostType {
+                    conn_type: "https".into(),
+                    conn_count: min + r % (max - min + 1).max(1),
+                    sure_count: 1,
+                }],
                 ..Default::default()
             }
         })
@@ -181,6 +186,9 @@ impl Scenario {
             let conns = 1 + (step + i) % 4;
             let bytes = conns * 517 * (1 + i % 3);
             h.conn_count += conns;
+            if let Some(t) = h.types.first_mut() {
+                t.conn_count += conns;
+            }
             h.bytes_out += bytes;
             h.last_seen_ms = now_ms;
             flows += conns;
@@ -381,6 +389,7 @@ impl Scribe for MockApi {
             .map_err(RpcStatus::invalid_argument)?;
         let filter = scribe_api::choice("filter", &r.filter, &scribe_api::HOST_FILTERS)
             .map_err(RpcStatus::invalid_argument)?;
+        scribe_api::conn_type(&r.conn_type).map_err(RpcStatus::invalid_argument)?;
         Ok(Response::new(self.with(|s| {
             let alerted = |h: &pb::Host| {
                 s.alerts.iter().any(|a| {
@@ -395,6 +404,8 @@ impl Scribe for MockApi {
                 .filter(|h| {
                     h.name.contains(&r.name_contains)
                         && (r.process.is_empty() || h.processes.contains(&r.process))
+                        && (r.conn_type.is_empty()
+                            || h.types.iter().any(|t| t.conn_type == r.conn_type))
                         && match filter {
                             "new" => !h.on_list,
                             "plaintext" => h.plaintext_seen,

@@ -244,6 +244,7 @@
         "active": false,
         "marked": false,
         "last": "0s",
+        "types": "HTTPS",
         "security": "tls",
         "flags": [],
         "plaintext": false,
@@ -270,6 +271,7 @@
         "active": false,
         "marked": false,
         "last": "50m",
+        "types": "HTTP, HTTPS",
         "security": "tls·plain",
         "flags": [
           "alert"
@@ -298,6 +300,7 @@
         "active": false,
         "marked": false,
         "last": "30s",
+        "types": "Other",
         "security": "plain",
         "flags": [
           "new",
@@ -328,6 +331,7 @@
         "active": false,
         "marked": false,
         "last": "1m",
+        "types": "HTTPS?",
         "security": "tls",
         "flags": [
           "new"
@@ -356,6 +360,7 @@
         "active": false,
         "marked": false,
         "last": "5m",
+        "types": "HTTPS",
         "security": "tls",
         "flags": [
           "new"

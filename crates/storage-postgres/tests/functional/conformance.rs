@@ -57,6 +57,7 @@ fn computers_sharing_a_database_keep_their_state_apart() {
     block_on(b.migrate()).unwrap();
     let at = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     let delta = |conns| HostDelta {
+        types: vec![],
         name: "api.example.com".into(),
         seen_at: at,
         connections: conns,

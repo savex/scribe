@@ -83,9 +83,9 @@ describe("column sets", () => {
     draw(as(hostsSecurity));
     const table = within(screen.getByRole("region", { name: "Hosts" })).getByRole("table");
     const heads = [...table.querySelectorAll("thead th")].map((th) => th.textContent?.trim()).slice(1);
-    expect(heads.map((h) => h?.replace(/[▲▼]/g, ""))).toEqual(["Host", "Security", "Ech", "Score", "Flags", "Last"]);
+    expect(heads.map((h) => h?.replace(/[▲▼]/g, ""))).toEqual(["Host", "Type", "Security", "Ech", "Score", "Flags", "Last"]);
     const plain = [...table.querySelectorAll("tbody tr")].find((r) => r.textContent?.includes("198.51.100.7"));
-    expect(plain && cellTexts(plain).slice(1, 5)).toEqual(["198.51.100.7", "plain", "—", "80"]);
+    expect(plain && cellTexts(plain).slice(1, 6)).toEqual(["198.51.100.7", "Other", "plain", "—", "80"]);
   });
 
   it("draws the quality columns of Programs, an open program's hosts too", () => {

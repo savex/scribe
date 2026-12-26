@@ -116,6 +116,7 @@ impl StateStore for Switchable {
 
 fn delta(name: &str, bytes: u64) -> HostDelta {
     HostDelta {
+        types: vec![],
         name: name.into(),
         seen_at: SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000),
         connections: 1,

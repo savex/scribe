@@ -142,6 +142,7 @@ pub fn flow(dst: &str) -> FlowBuilder {
             hostname: None,
             ech: false,
             notes: Notes::new(),
+            conn_type: None,
             security: Security::Unknown,
             bytes_out: 0,
             kind: FlowKind::NewFlow,

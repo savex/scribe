@@ -396,6 +396,7 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
             sort,
             only,
             process,
+            conn_type,
             json: as_json,
             ..
         } => {
@@ -405,6 +406,7 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
                     sort: sort.clone().unwrap_or_default(),
                     filter: only.clone().unwrap_or_default(),
                     process: process.clone().unwrap_or_default(),
+                    conn_type: conn_type.clone().unwrap_or_default(),
                     ..Default::default()
                 })
                 .await

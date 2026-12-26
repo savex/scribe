@@ -621,7 +621,10 @@ fn the_security_columns_show_score_and_flags() {
     let p = hosts(&ui);
     assert_eq!(p.column_set, ColumnSet::Security);
     let ids: Vec<&str> = p.columns.iter().map(|c| c.id.as_str()).collect();
-    assert_eq!(ids, ["name", "security", "ech", "score", "flags", "last"]);
+    assert_eq!(
+        ids,
+        ["name", "type", "security", "ech", "score", "flags", "last"]
+    );
     let plain = p
         .rows
         .iter()
@@ -630,9 +633,9 @@ fn the_security_columns_show_score_and_flags() {
         .unwrap();
     // The cells follow the name column.
     assert_eq!(plain.cells.len(), ids.len() - 1);
-    assert_eq!(plain.cells[0], "plain");
-    assert_eq!(plain.cells[2], "80", "the alert held for the host");
-    assert!(plain.cells[3].contains("alert"), "{:?}", plain.cells);
+    assert_eq!(plain.cells[..2], ["Other", "plain"]);
+    assert_eq!(plain.cells[3], "80", "the alert held for the host");
+    assert!(plain.cells[4].contains("alert"), "{:?}", plain.cells);
     assert!(p.footer.contains("security columns"), "{}", p.footer);
 }
 

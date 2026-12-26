@@ -242,14 +242,14 @@ fn host_and_program_rows_show_rates_once_read_twice_and_d_switches_to_them() {
         ("5.0", "2K/s")
     );
     assert!(!page.per_second);
-    assert_eq!(page.columns[1].label, "conns");
+    assert_eq!(page.columns[2].label, "conns");
 
     s.switch('d', 1);
     let page = s.hosts();
     assert!(page.per_second);
     assert_eq!(s.ui.settings().rates, "per second");
-    assert_eq!(page.columns[1].label, "conns/s");
-    assert_eq!(page.columns[2].label, "sent/s");
+    assert_eq!(page.columns[2].label, "conns/s");
+    assert_eq!(page.columns[3].label, "sent/s");
 
     s.go(Page::Programs);
     s.bump_program("/usr/bin/curl", 6, 0);
@@ -464,7 +464,7 @@ fn a_header_click_sorts_by_its_column_and_again_reverses() {
     s.serve(requests);
     assert!(s.ui.settings().reverse);
     assert_eq!(s.names()[0], "198.51.100.7", "fewest bytes first");
-    assert_eq!(s.hosts().columns[2].label, "sent▲");
+    assert_eq!(s.hosts().columns[3].label, "sent▲");
     let requests = s.ui.sort_by("sideways");
     assert!(requests.is_empty(), "not a sort value");
     assert!(s.ui.settings().reverse);

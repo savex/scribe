@@ -5,6 +5,7 @@
 use std::time::SystemTime;
 
 use scribe_api::pb;
+use scribe_core::ConnType;
 use serde::Serialize;
 
 use crate::access::Access;
@@ -796,7 +797,7 @@ pub struct RowLive {
 /// a sortable one (desktop) sorts by it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Column {
-    /// `name`, `conns`, `sent`, `last`, `security`, `trend`, `flags` (hosts); `program`,
+    /// `name`, `type`, `conns`, `sent`, `last`, `security`, `trend`, `flags` (hosts); `program`,
     /// `hosts`, `conns`, `sent`, `new`, `last`, `trend` (programs).
     pub id: String,
     /// The header text, with `▼` / `▲` on the sorted column.
@@ -858,9 +859,11 @@ pub fn host_columns(settings: &ViewSettings, day: bool) -> Vec<Column> {
         true,
     );
     let last = ("last", "last", Some("last seen"), false);
+    let conn_type = ("type", "type", None, false);
     let spec: Vec<(&str, &str, Option<&str>, bool)> = match settings.column_set() {
         ColumnSet::Traffic => vec![
             name,
+            conn_type,
             conns,
             (
                 "sent",
@@ -875,6 +878,7 @@ pub fn host_columns(settings: &ViewSettings, day: bool) -> Vec<Column> {
         ],
         ColumnSet::Security => vec![
             name,
+            conn_type,
             ("security", "security", None, false),
             ("ech", "ech", None, false),
             ("score", "score", None, true),
@@ -976,6 +980,7 @@ pub fn host_cells(
         .iter()
         .skip(1)
         .map(|c| match c.id.as_str() {
+            "type" => row.types.clone(),
             "security" => row.security.clone(),
             "ech" => if h.ech { "ech" } else { UNKNOWN }.into(),
             "score" => score_text(hosts_score(model, members)),
@@ -1107,6 +1112,8 @@ pub struct HostRow {
     /// Marked (Space) for `b` / `B` (2.6 item 7).
     pub marked: bool,
     pub last: String,
+    /// Its connections' types, most first: `DNS, HTTP? +1` (`?`: a guess), or `—`.
+    pub types: String,
     /// `tls`, `plain`, `tls·plain`, `tls·ech`, or `—`.
     pub security: String,
     /// `new`, `unres`, `alert` as they apply.
@@ -1129,6 +1136,8 @@ pub struct HostRow {
 pub struct HostsPage {
     /// The filter buttons above the list: active, new, flagged, all.
     pub filters: Vec<FilterButton>,
+    /// The type picker beside them: `hosts:type:all`, then one per type.
+    pub types: Vec<FilterButton>,
     /// The header (2.6 item 4).
     pub columns: Vec<Column>,
     /// Rate columns instead of totals (`d`).
@@ -1168,6 +1177,15 @@ pub struct HostsPage {
     /// The open host's details (desktop: a drawer beside the list; the TUI shows
     /// [`PageView::HostDetail`] instead).
     pub detail: Option<Box<HostDetail>>,
+}
+
+/// A host's types, at most `max` by name.
+pub fn types(h: &pb::Host, max: usize) -> String {
+    if h.types.is_empty() {
+        UNKNOWN.into()
+    } else {
+        scribe_api::types_text(&h.types, max)
+    }
 }
 
 pub fn security(h: &pb::Host) -> String {
@@ -1222,6 +1240,7 @@ pub fn host_row(
         active: live.active,
         marked: live.marked,
         last: age_ms(now_ms, h.last_seen_ms),
+        types: types(h, 2),
         security: security(h),
         flags,
         plaintext: h.plaintext_seen,
@@ -1285,6 +1304,8 @@ pub struct HostDetail {
     pub conns: String,
     pub requests: String,
     pub sent: String,
+    /// Every type with its connections: `DNS 1,204`, `HTTP? 3`.
+    pub types: Vec<String>,
     pub security: String,
     pub on_list: bool,
     pub unresolved: bool,
@@ -1403,6 +1424,16 @@ pub fn host_filters(active: bool, filter: &str) -> Vec<FilterButton> {
         ),
         FilterButton::new("hosts:all", "All", !active && filter == "all", "x f"),
     ]
+}
+
+/// The host list's type picker from the `t` switch (`all` or a type's id).
+pub fn host_types(current: &str) -> Vec<FilterButton> {
+    let one = |id: &str, label: &str| {
+        FilterButton::new(&format!("hosts:type:{id}"), label, id == current, "t")
+    };
+    std::iter::once(one("all", "Any type"))
+        .chain(ConnType::ALL.iter().map(|t| one(t.id(), t.label())))
+        .collect()
 }
 
 /// The program list's buttons from the `x` switch.
@@ -1596,6 +1627,13 @@ pub fn alert_detail(
         let ip = ip.trim_start_matches('[').trim_end_matches(']');
         facts.push(code("Address", ip.to_owned()));
         facts.push(fact("Port", port.to_owned()));
+        if let Some(id) = &a.conn_type {
+            let mut text = scribe_api::type_text(id, a.type_guessed);
+            if a.type_guessed {
+                text.push_str(" (a guess from the port)");
+            }
+            facts.push(fact("Type", text));
+        }
         if let Some(on_list) = on_list {
             let text = if on_list { "yes" } else { "no" };
             facts.push(fact("On the baseline", text.into()));

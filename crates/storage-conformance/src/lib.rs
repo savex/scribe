@@ -50,6 +50,7 @@ pub async fn state_store_suite(store: &dyn StateStore) {
     security_flags_accumulate(store).await;
     unresolved_flag_is_sticky(store).await;
     process_counters_follow_deltas(store).await;
+    connections_count_by_type(store).await;
     hourly_buckets_add_up(store).await;
     hours_of_several_rows(store).await;
     batched_deltas_match_single_ones(store).await;
@@ -548,6 +549,7 @@ async fn list_hosts_sorts_and_filters(store: &dyn StateStore) {
     for (name, conns, bytes, ago, security, unresolved, process) in hosts {
         store
             .upsert_host(&HostDelta {
+                types: vec![],
                 name: name.into(),
                 seen_at: at(ago),
                 connections: conns,
@@ -815,6 +817,61 @@ async fn module_state_round_trip(store: &dyn StateStore) {
     );
 }
 
+/// Types add up per host, most connections first, whether single or batched; a host lists under
+/// each of its types; types can be added without counting a connection.
+async fn connections_count_by_type(store: &dyn StateStore) {
+    use scribe_core::{ConnType, TypeLabel};
+    use scribe_storage_api::TypeCount;
+    let with = |name: &str, conns: u64, types: &[TypeCount]| HostDelta {
+        types: types.to_vec(),
+        ..delta(name, conns, 0, 0)
+    };
+    let ssh_guess = TypeCount::one(TypeLabel::guess(ConnType::Ssh));
+    let dns = TypeCount::one(TypeLabel::sure(ConnType::Dns));
+    let dns_guess = TypeCount::one(TypeLabel::guess(ConnType::Dns));
+    store
+        .upsert_host(&with("typed.example", 1, &[ssh_guess]))
+        .await
+        .expect("one");
+    store
+        .upsert_hosts(&[
+            with("typed.example", 1, &[dns]),
+            with("typed.example", 0, &[dns_guess]),
+            with("untyped.example", 1, &[]),
+        ])
+        .await
+        .expect("batch");
+    let host = store
+        .get_host("typed.example")
+        .await
+        .expect("get")
+        .expect("host exists");
+    let types: Vec<(ConnType, u64, u64)> = host
+        .types
+        .iter()
+        .map(|t| (t.conn_type, t.conns, t.sure))
+        .collect();
+    assert_eq!(types, [(ConnType::Dns, 2, 1), (ConnType::Ssh, 1, 0)]);
+    assert_eq!(host.conn_count, 2, "types don't count connections");
+    for (conn_type, want) in [
+        (ConnType::Ssh, vec!["typed.example"]),
+        (ConnType::Dns, vec!["typed.example"]),
+        (ConnType::Mail, vec![]),
+    ] {
+        let page = store
+            .list_hosts(&HostQuery {
+                conn_type: Some(conn_type),
+                name_contains: Some("typed.example".into()),
+                ..Default::default()
+            })
+            .await
+            .expect("list");
+        let names: Vec<&str> = page.items.iter().map(|h| h.name.as_str()).collect();
+        assert_eq!(names, want, "{conn_type:?}");
+        assert_eq!(page.total, Some(want.len() as u64));
+    }
+}
+
 async fn hourly_buckets_add_up(store: &dyn StateStore) {
     use std::time::Duration;
     // A fixed day, so the test never straddles an hour boundary by accident.
@@ -1057,6 +1114,7 @@ fn now() -> SystemTime {
 
 fn delta(name: &str, connections: u64, requests: u64, bytes_out: u64) -> HostDelta {
     HostDelta {
+        types: vec![],
         name: name.into(),
         seen_at: now(),
         connections,
@@ -1080,6 +1138,7 @@ fn flow_event(host: &str) -> StoredEvent {
         hostname: Some(host.into()),
         ech: false,
         notes: Default::default(),
+        conn_type: None,
         security: Security::Tls,
         bytes_out: 512,
         kind: FlowKind::NewFlow,
