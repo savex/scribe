@@ -714,8 +714,8 @@ pub fn keys_page(
             "acknowledge the alert / mute it for a while / undo either".into(),
         ),
         (
-            "Enter p A".into(),
-            "on Alerts: show the host / the program / mark all shown".into(),
+            "D Enter p A".into(),
+            "on Alerts: details / show the host / the program / mark all shown".into(),
         ),
         (
             "b / B".into(),
@@ -1478,6 +1478,180 @@ pub struct AlertsPage {
     pub footer: String,
     /// `M` was pressed: for how long to mute, by key; empty otherwise.
     pub muting: Vec<MuteChoice>,
+    /// The selected alert's details, while they are open (`D`).
+    pub detail: Option<Box<AlertDetail>>,
+}
+
+/// Everything known about one alert (`D` on Alerts), as labelled facts in reading order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AlertDetail {
+    pub id: u64,
+    /// The host or address; `scribed` for its own alerts.
+    pub title: String,
+    pub reason: String,
+    /// The reason in words, and what it means.
+    pub reason_title: String,
+    pub reason_text: String,
+    /// `open`, `acknowledged` or `muted`.
+    pub state: String,
+    pub facts: Vec<AlertFact>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AlertFact {
+    pub label: String,
+    /// Times are in UTC here; a front end that knows the time zone can show `ts_ms`.
+    pub value: String,
+    pub ts_ms: Option<i64>,
+    /// A path, an address or a URL: fixed-width, wrapped anywhere.
+    pub code: bool,
+}
+
+/// A reason in words, and what it means. A module's own reasons keep their name.
+pub fn alert_reason(reason: &str) -> (String, String) {
+    let (title, text) = match reason {
+        "unlisted_host" => ("New host", "This host is not on the baseline."),
+        "plaintext" => (
+            "Unencrypted connection",
+            "Anyone on the way can read what was sent.",
+        ),
+        "raw_ip" => (
+            "Connection to a bare IP address",
+            "No host name was seen for this address.",
+        ),
+        "unusual_port" => (
+            "Unusual port",
+            "The port is not one of the usual ones (usual_ports in the config).",
+        ),
+        "high_entropy" => (
+            "Random-looking host name",
+            "The name looks made up by a program, not chosen by a person.",
+        ),
+        "new_tld" => (
+            "New top-level domain",
+            "No host with this ending was seen before.",
+        ),
+        "new_process" => (
+            "New program",
+            "This program had not made network connections before.",
+        ),
+        "threat_list" => (
+            "Host on a threat list",
+            "The host or its address is in one of the configured threat lists.",
+        ),
+        "hibernated" => (
+            "scribed was paused",
+            "While it hibernates, nothing is recorded.",
+        ),
+        other => return (other.to_owned(), "Reported by a module.".into()),
+    };
+    (title.into(), text.into())
+}
+
+/// `2026-12-22 18:04:58 UTC`.
+fn utc(ms: i64) -> String {
+    let text = scribe_core::time::rfc3339_ms(ms);
+    let seconds = text.get(..19).unwrap_or(&text);
+    format!("{} UTC", seconds.replace('T', " "))
+}
+
+/// The details of `a`. `same` are the alerts loaded for the same host and program, itself
+/// included; `on_list` is whether its host is on the baseline, where known.
+pub fn alert_detail(
+    a: &pb::Alert,
+    same: &[&pb::Alert],
+    on_list: Option<bool>,
+    now_ms: i64,
+) -> AlertDetail {
+    let fact = |label: &str, value: String| AlertFact {
+        label: label.into(),
+        value,
+        ts_ms: None,
+        code: false,
+    };
+    let code = |label: &str, value: String| AlertFact {
+        code: true,
+        ..fact(label, value)
+    };
+    let time = |label: &str, ms: i64| AlertFact {
+        ts_ms: Some(ms),
+        ..fact(label, utc(ms))
+    };
+    let mut facts = vec![
+        time("Raised", a.ts_ms),
+        fact("Age", age_ms(now_ms, a.ts_ms)),
+    ];
+    if let Some(until) = a.muted_until_ms {
+        facts.push(time("Muted until", until));
+    }
+    facts.push(fact("Score", format!("{} of 100", a.score)));
+    // scribed's own alerts are about no connection: destination 0.0.0.0:0.
+    let (ip, port) = a.dst.rsplit_once(':').unwrap_or((a.dst.as_str(), "0"));
+    let own = port == "0" && a.host.is_none();
+    if !own {
+        facts.push(match &a.host {
+            Some(host) => code("Host", host.clone()),
+            None => fact("Host", "no name seen".into()),
+        });
+        let ip = ip.trim_start_matches('[').trim_end_matches(']');
+        facts.push(code("Address", ip.to_owned()));
+        facts.push(fact("Port", port.to_owned()));
+        if let Some(on_list) = on_list {
+            let text = if on_list { "yes" } else { "no" };
+            facts.push(fact("On the baseline", text.into()));
+        }
+        facts.push(match &a.process_path {
+            Some(path) => code("Program", path.clone()),
+            None => fact("Program", "not known".into()),
+        });
+        if let (Some(first), true) = (same.iter().map(|s| s.ts_ms).min(), same.len() > 1) {
+            facts.push(fact(
+                "Same host and program",
+                format!(
+                    "{} alerts listed, the first {} ago",
+                    same.len(),
+                    age_ms(now_ms, first)
+                ),
+            ));
+        }
+    }
+    let mut notes: Vec<_> = a.notes.iter().collect();
+    notes.sort();
+    for (module, note) in notes {
+        // Notes are JSON where a module has more to say than one text.
+        match serde_json::from_str::<serde_json::Value>(note) {
+            Ok(serde_json::Value::Object(fields)) => {
+                for (name, value) in fields {
+                    if !value.is_null() {
+                        let value = value.as_str().map_or(value.to_string(), str::to_owned);
+                        facts.push(code(&format!("{module}: {name}"), value));
+                    }
+                }
+            }
+            Ok(serde_json::Value::String(text)) => facts.push(code(module, text)),
+            _ => facts.push(code(module, note.clone())),
+        }
+    }
+    facts.push(fact("Alert number", a.id.to_string()));
+    let (reason_title, reason_text) = alert_reason(&a.reason);
+    AlertDetail {
+        id: a.id,
+        title: if own {
+            "scribed".into()
+        } else {
+            alert_host(a).to_owned()
+        },
+        reason: a.reason.clone(),
+        reason_title,
+        reason_text,
+        state: match (a.acknowledged, a.muted_until_ms) {
+            (_, Some(_)) => "muted",
+            (true, None) => "acknowledged",
+            (false, None) => "open",
+        }
+        .into(),
+        facts,
+    }
 }
 
 /// One answer to "mute for how long?".

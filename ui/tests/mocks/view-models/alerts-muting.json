@@ -224,7 +224,7 @@
     "total": 2,
     "marked": 0,
     "empty": null,
-    "footer": "streamed live · a acknowledge · M mute · u undo · b add host to baseline · Enter host · p program · Space A mark",
+    "footer": "streamed live · D details · a acknowledge · M mute · u undo · b add host to baseline · Enter host · p program · Space A mark",
     "muting": [
       {
         "key": "1",
@@ -238,7 +238,8 @@
         "key": "3",
         "label": "1 week"
       }
-    ]
+    ],
+    "detail": null
   },
   "banners": [],
   "status_bar": {

@@ -1,0 +1,30 @@
+scribe 0.1.0 - 09:00:00 up 1d 0:00, ● ru
+Flows:  18,342 total, 2.4 new/s, 0.0 pay
+Hosts:  5 total, 3 new, 2 plaintext, 1 u
+Sensor: linux-ebpf ok  Mods: url
+Store:  state sqlite ok · local-history
+ 1 Keys  2 Hosts  3 Alerts  4 Programs
+────────────────────────────────────────
+ 198.51.100.7  open   Esc back · j k oth
+
+ Connection to a bare IP address (raw_ip
+ No host name was seen for this address.
+
+ Raised                  2023-11-15 08:
+                         58:00 UTC
+ Age                     2m
+ Score                   80 of 100
+ Host                    no name seen
+ Address                 198.51.100.7
+ Port                    8443
+ On the baseline         no
+ Program                 /opt/agent/bin
+                         /agent
+ Alert number            2
+
+
+
+ streamed live · D details · a acknowle…
+────────────────────────────────────────
+ ! sink_spooling: central: s… connected
+1Keys   2Hosts  3Alerts 4Procs  5Url

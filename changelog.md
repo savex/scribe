@@ -21,6 +21,10 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   `UnackAlert`.
 - Alerts: `Enter` shows the alert's host, `p` its program and `A` marks all alerts listed; Backspace
   goes back to Alerts. The desktop app has buttons for these and for *Add to baseline*.
+- Alerts: *Details* (or `D`, in the terminal UI too) shows everything known about the selected alert:
+  the reason in words, score, exact time, address and port, the whole program path, module notes, how
+  long it is muted, whether the host is on the baseline and how often the same host and program
+  alerted. The desktop app can copy it all as text.
 - Schema version 8 (`alert_state.muted_until`). A database opened by this version can't be opened by
   an older scribe.
 - Desktop app, host details: programs are listed by name; a click opens the whole path under the

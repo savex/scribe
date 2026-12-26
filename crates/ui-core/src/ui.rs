@@ -301,6 +301,8 @@ pub struct Ui {
     choosing_mode: bool,
     /// `M` on Alerts asked how long to mute these alerts.
     muting: Vec<u64>,
+    /// Alerts shows the selected alert's details (`D`).
+    alert_details: bool,
     /// The alerts last acknowledged or muted here, which `u` opens again.
     undo: Vec<u64>,
     /// The page opened from an alert (its host or program): Backspace there goes back to Alerts.
@@ -394,6 +396,7 @@ impl Ui {
             choosing_mode: false,
             muting: vec![],
             undo: vec![],
+            alert_details: false,
             from_alert: None,
             loading: None,
             kperf: Kperf::default(),
@@ -1859,6 +1862,23 @@ impl Ui {
         requests
     }
 
+    fn alert_detail(&self, a: &pb::Alert, now_ms: i64) -> view::AlertDetail {
+        let host = crate::data::alert_host(a);
+        let same: Vec<&pb::Alert> = self
+            .model
+            .alerts
+            .iter()
+            .filter(|o| crate::data::alert_host(o) == host && o.process_path == a.process_path)
+            .collect();
+        // Only a host loaded for another page is known here; no call for it.
+        let on_list = (0..self.model.hosts.total().unwrap_or(0))
+            .filter_map(|i| self.model.hosts.get(i))
+            .chain(self.model.busiest.iter().flatten())
+            .find(|h| h.name == host)
+            .map(|h| h.on_list);
+        view::alert_detail(a, &same, on_list, now_ms)
+    }
+
     /// The details of alert `id`'s host.
     fn show_host_of(&mut self, id: u64) -> Vec<Request> {
         let Some(host) = action::alert_hosts(&self.model, id).pop() else {
@@ -1948,6 +1968,14 @@ impl Ui {
                 vec![]
             }
             Key::Char('u') => self.undo_silence(id),
+            Key::Char('D') => {
+                self.alert_details = !self.alert_details && id.is_some();
+                vec![]
+            }
+            Key::Esc if self.alert_details => {
+                self.alert_details = false;
+                vec![]
+            }
             Key::Char('A') => {
                 self.mark_all_alerts();
                 vec![]
@@ -2981,7 +3009,13 @@ impl Ui {
                     })
                     .collect();
                 let open = self.model.alerts.iter().filter(|a| !a.acknowledged).count() as u64;
+                let detail = rows
+                    .get(selected)
+                    .filter(|_| self.alert_details)
+                    .and_then(|r| self.model.alert(r.id))
+                    .map(|a| Box::new(self.alert_detail(a, data_ms)));
                 PageView::Alerts(view::AlertsPage {
+                    detail,
                     filters: view::alert_filters(self.alert_show),
                     selected: (!rows.is_empty()).then_some(selected),
                     empty: rows.is_empty().then(|| match self.alert_show {
@@ -2994,7 +3028,7 @@ impl Ui {
                     total: self.model.alerts_total,
                     marked: self.marked_alerts.len() as u64,
                     footer: if self.marked_alerts.is_empty() {
-                        "streamed live · a acknowledge · M mute · u undo · b add host to baseline · Enter host · p program · Space A mark"
+                        "streamed live · D details · a acknowledge · M mute · u undo · b add host to baseline · Enter host · p program · Space A mark"
                             .into()
                     } else {
                         format!(

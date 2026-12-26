@@ -96,7 +96,8 @@ Closing the window keeps the app in the tray; *Quit scribe* in the tray icon's m
 - **Alerts**: click the circle in front of alerts to mark them (or Space), then *Acknowledge*; with
   none marked it acknowledges the selected one. *Mute…* silences the host and program for an hour, a
   day or a week instead of for good. Cmd+Z (Ctrl+Z on Windows and Linux) or `u` takes the last
-  acknowledgement or mute back; on a selected silent alert it opens that one. *Add to baseline*,
+  acknowledgement or mute back; on a selected silent alert it opens that one. *Details* opens a
+  panel with everything known about the selected alert, and *Copy* there takes it as text. *Add to baseline*,
   *Show host*, *Show program* and *Mark all* do what they say; the arrow by the title goes back to
   Alerts.
 - **Settings** shows the config as scribed reads it (secrets as `<set>`), and has the mode (learn,

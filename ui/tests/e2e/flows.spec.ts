@@ -111,6 +111,20 @@ test("alerts: Mute asks for how long, Cmd or Ctrl+Z takes it back", async ({ pag
   expect(await calls(page)).toEqual(["key:M", "key:2", "key:u", "key:b", "key:Enter", "key:p", "key:A"]);
 });
 
+test("alerts: Details shows everything about the selected alert", async ({ page }) => {
+  await open(page, "alerts", [
+    { call: "key:D", then: "alerts-detail" },
+    { call: "key:Escape", then: "alerts" },
+  ]);
+  await page.getByRole("button", { name: "Details" }).click();
+  const drawer = page.getByRole("complementary", { name: "Alert 2" });
+  for (const text of ["Connection to a bare IP address.", "Address", "198.51.100.7", "Port", "Score", "/opt/agent/bin/agent"]) {
+    await expect(drawer.getByText(text, { exact: true }).first()).toBeVisible();
+  }
+  await drawer.getByRole("button", { name: "Close" }).click();
+  await expect(drawer).toHaveCount(0);
+});
+
 test("marked alerts ask one confirmation with Yes / No buttons", async ({ page }) => {
   await open(page, "alerts", [
     { call: "key: ", then: "alerts" },

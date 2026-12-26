@@ -3,6 +3,7 @@
   // and Settings (ui-spec 5). Everything comes from the view models; clicks send keys, rows or
   // the app's own buttons.
   import Overview from "./Overview.svelte";
+  import AlertDrawer from "./AlertDrawer.svelte";
   import HostDrawer from "./HostDrawer.svelte";
   import ModuleView from "./ModuleView.svelte";
   import KperfView from "./KperfView.svelte";
@@ -229,7 +230,7 @@
 {:else if page.page === "doctor"}
   <DoctorView {page} />
 {:else}
-<section class="page" class:with-drawer={page.page === "hosts" && page.detail !== null} aria-label={titles[page.page]}>
+<section class="page" class:with-drawer={(page.page === "hosts" || page.page === "alerts") && page.detail !== null} aria-label={titles[page.page]}>
   {#if page.page === "hosts"}
     <div class="listpane">
     <h2>
@@ -297,6 +298,7 @@
     </div>
     {#if page.detail}<HostDrawer d={page.detail} {onkey} docked />{/if}
   {:else if page.page === "alerts"}
+    <div class="listpane">
     <h2>Alerts<span class="pill p-err">{page.open} open</span><span class="pill p-mut">{page.acknowledged} acked</span>{#if page.marked > 0}<span class="pill p-acc">{page.marked} marked</span>{/if}</h2>
     <div class="listbar">
       {@render filters(page.filters, "Alerts")}
@@ -310,6 +312,7 @@
         {@render act(page.marked > 0 ? `Acknowledge ${page.marked} marked` : "Acknowledge", "a", !canAcknowledge)}
         {@render act("Mute…", "M", !canAcknowledge)}
         {@render act("Add to baseline", "b", page.rows.length === 0)}
+        {@render act(page.detail ? "Hide details" : "Details", "D", page.rows.length === 0)}
         {@render act("Show host", "Enter", page.rows.length === 0)}
         {@render act("Show program", "p", page.rows.length === 0)}
         {@render act(allMarked ? "Unmark all" : "Mark all", "A", page.rows.length === 0)}
@@ -338,6 +341,8 @@
       </div>
     {/if}
     <p class="foot">{page.footer}</p>
+    </div>
+    {#if page.detail}<AlertDrawer d={page.detail} {onkey} />{/if}
   {:else if page.page === "programs"}
     <h2>Programs{#if page.back}
       <button type="button" tabindex="-1" class="back" aria-label="Back to Alerts" title="Back to Alerts (Backspace)"

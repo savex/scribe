@@ -12,9 +12,9 @@ use scribe_ui_core::format::{self, Severity};
 use scribe_ui_core::kperf::{GroupKind, KperfGroup, KperfItem, KperfPage};
 use scribe_ui_core::settings::ColumnSet;
 use scribe_ui_core::view::{
-    AlertRow, AlertsPage, Banner, Column, HostDetail, HostRow, HostsPage, KeysPage, ListChart,
-    ModulePage, OverviewPage, PageView, ProgramRow, ProgramsPage, Screen, SettingsPage, StatusBar,
-    Summary, Tone,
+    AlertDetail, AlertRow, AlertsPage, Banner, Column, HostDetail, HostRow, HostsPage, KeysPage,
+    ListChart, ModulePage, OverviewPage, PageView, ProgramRow, ProgramsPage, Screen, SettingsPage,
+    StatusBar, Summary, Tone,
 };
 
 /// Terminals narrower than this lose the flags column (ui-spec 3).
@@ -1272,6 +1272,53 @@ fn scroll(selected: usize, room: usize) -> usize {
     (selected + 1).saturating_sub(room)
 }
 
+/// `text` in pieces of at most `width` characters.
+fn wrapped(text: &str, width: usize) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    chars
+        .chunks(width.max(1))
+        .map(|c| c.iter().collect())
+        .collect()
+}
+
+fn alert_detail(d: &AlertDetail, look: Look, width: usize) -> Vec<Line<'static>> {
+    const LABEL: usize = 24;
+    let state = match d.state.as_str() {
+        "open" => look.error(),
+        _ => look.dim(),
+    };
+    let mut lines = vec![
+        Line::from(vec![
+            look.span(
+                format!(" {}  ", d.title),
+                look.accent().add_modifier(Modifier::BOLD),
+            ),
+            look.span(d.state.clone(), state),
+            look.span("   Esc back · j k other alerts", look.dim()),
+        ]),
+        Line::default(),
+        Line::from(look.span(
+            format!(" {} ({})", d.reason_title, d.reason),
+            Style::default(),
+        )),
+        Line::from(look.span(format!(" {}", d.reason_text), look.dim())),
+        Line::default(),
+    ];
+    for f in &d.facts {
+        for (i, part) in wrapped(&f.value, width.saturating_sub(LABEL + 2))
+            .into_iter()
+            .enumerate()
+        {
+            let label = if i == 0 { f.label.as_str() } else { "" };
+            lines.push(Line::from(vec![
+                look.span(format!(" {}", pad(label, LABEL)), look.dim()),
+                look.span(part, Style::default()),
+            ]));
+        }
+    }
+    lines
+}
+
 fn alerts_page(
     p: &AlertsPage,
     look: Look,
@@ -1280,6 +1327,10 @@ fn alerts_page(
     top: u16,
     areas: &mut Areas,
 ) -> Vec<Line<'static>> {
+    if let Some(d) = &p.detail {
+        let footer = footer_line(&p.footer, width, look);
+        return with_footer(alert_detail(d, look, width), footer, height);
+    }
     let header = format!(
         "   {}{}{}{}{}process",
         pad("id", 6),

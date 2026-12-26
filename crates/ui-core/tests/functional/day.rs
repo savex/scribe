@@ -460,3 +460,106 @@ fn mark_all_marks_the_alerts_shown_and_takes_the_marks_away() {
     ui.key(Key::Char('A'));
     assert_eq!(alerts(&ui).marked, 0);
 }
+
+#[test]
+fn an_alerts_details_follow_the_selection_until_closed() {
+    let (mut ui, _scenario, _clock) = on_alerts();
+    ui.filter("alerts:all");
+    assert!(alerts(&ui).detail.is_none());
+    ui.key(Key::Char('D'));
+    for key in [Key::Home, Key::End] {
+        ui.key(key);
+        let p = alerts(&ui);
+        let row = p.rows.iter().find(|r| r.selected).unwrap();
+        assert_eq!(p.detail.unwrap().id, row.id);
+    }
+    ui.key(Key::Esc);
+    assert!(alerts(&ui).detail.is_none());
+    ui.key(Key::Char('D'));
+    ui.key(Key::Char('D'));
+    assert!(alerts(&ui).detail.is_none());
+}
+
+#[test]
+fn an_alerts_details_hold_every_field_and_note() {
+    use scribe_api::pb;
+    use scribe_ui_core::view::alert_detail;
+    let at = SCENARIO_NOW as i64 * 1_000;
+    let alert = pb::Alert {
+        id: 7,
+        ts_ms: at - 7_200_000,
+        host: Some("api.example.com".into()),
+        dst: "[2001:db8::7]:8443".into(),
+        process_path: Some("/usr/bin/curl".into()),
+        score: 80,
+        reason: "unusual_port".into(),
+        acknowledged: true,
+        muted_until_ms: Some(at + 60_000),
+        notes: [
+            ("url", r#""https://api.example.com/x""#),
+            ("encdns", r#"{"kind":"doh","port":443,"none":null}"#),
+            ("plain", "not json"),
+        ]
+        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        .into(),
+    };
+    let older = pb::Alert {
+        ts_ms: at - 86_400_000,
+        ..alert.clone()
+    };
+    let d = alert_detail(&alert, &[&alert, &older], Some(false), at);
+    let text: Vec<String> = d
+        .facts
+        .iter()
+        .filter(|f| f.ts_ms.is_none())
+        .map(|f| format!("{}={}", f.label, f.value))
+        .collect();
+    assert_eq!(
+        text,
+        [
+            "Age=2h",
+            "Score=80 of 100",
+            "Host=api.example.com",
+            "Address=2001:db8::7",
+            "Port=8443",
+            "On the baseline=no",
+            "Program=/usr/bin/curl",
+            "Same host and program=2 alerts listed, the first 1d ago",
+            "encdns: kind=doh",
+            "encdns: port=443",
+            "plain=not json",
+            "url=https://api.example.com/x",
+            "Alert number=7",
+        ]
+    );
+    let times: Vec<_> = d.facts.iter().filter(|f| f.ts_ms.is_some()).collect();
+    assert_eq!(
+        (times[0].label.as_str(), times[0].ts_ms),
+        ("Raised", Some(alert.ts_ms))
+    );
+    assert!(times[0].value.ends_with(" UTC") && times[1].label == "Muted until");
+    assert_eq!(
+        (d.state.as_str(), d.reason_title.as_str()),
+        ("muted", "Unusual port")
+    );
+
+    // scribed's own alert names no host, port or program.
+    let own = pb::Alert {
+        host: None,
+        dst: "0.0.0.0:0".into(),
+        process_path: None,
+        reason: "hibernated".into(),
+        notes: [("daemon".to_owned(), r#"{"caller":"alice"}"#.to_owned())].into(),
+        ..alert
+    };
+    let d = alert_detail(&own, &[&own], None, at);
+    assert_eq!(d.title, "scribed");
+    assert!(d
+        .facts
+        .iter()
+        .all(|f| f.label != "Port" && f.label != "Program"));
+    assert!(d
+        .facts
+        .iter()
+        .any(|f| f.label == "daemon: caller" && f.value == "alice"));
+}

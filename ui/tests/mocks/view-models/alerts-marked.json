@@ -225,7 +225,8 @@
     "marked": 2,
     "empty": null,
     "footer": "2 marked: a acknowledge · M mute · b add their hosts to the baseline · U unmark",
-    "muting": []
+    "muting": [],
+    "detail": null
   },
   "banners": [],
   "status_bar": {

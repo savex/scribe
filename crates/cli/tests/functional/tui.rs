@@ -422,6 +422,16 @@ fn tree_screens() -> Vec<(String, String)> {
         tree.key(Key::Right);
         out.push((file.into(), tree.text()));
     }
+    // An alert's details; a long path wraps in a narrow terminal.
+    for (file, width) in [
+        ("typical-alert-detail.txt", 100),
+        ("typical-alert-detail-narrow-40x30.txt", 40),
+    ] {
+        let mut detail = Shot::sized("typical", width, 30);
+        detail.key(Key::Char('3'));
+        detail.key(Key::Char('D'));
+        out.push((file.into(), detail.text()));
+    }
     for (file, width, height, ascii) in [
         ("typical-domains.txt", 100, 30, false),
         ("typical-domains-narrow-72x30.txt", 72, 30, false),

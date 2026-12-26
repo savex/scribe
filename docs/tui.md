@@ -52,6 +52,7 @@ Page 1 (`?` or F1) lists every key, and the switches with their values.
 | `a` | acknowledge the selected alert |
 | `M`, then `1` `2` `3` | on Alerts: mute the alert for an hour, a day or a week |
 | `u` | on Alerts: undo the last acknowledgement or mute, or open the selected silent alert again |
+| `D` | on Alerts: everything known about the selected alert (`D` or Esc closes it) |
 | `Enter`, `p` | on Alerts: show the alert's host / its program (Backspace goes back) |
 | `A` | on Alerts: mark all listed, or none |
 | `b` / `B` | add the host to the baseline / remove it |

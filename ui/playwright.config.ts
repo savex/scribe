@@ -22,6 +22,9 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${PORT}`,
     ...devices["Desktop Chrome"],
     viewport: { width: 1200, height: 760 },
+    // Times are shown in the computer's zone.
+    timezoneId: "UTC",
+    locale: "en-US",
     trace: "retain-on-failure",
   },
   projects: [{ name: "chromium" }],

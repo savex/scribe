@@ -183,6 +183,26 @@ export interface AlertRow {
   muted: string | null;
 }
 
+/** Everything known about one alert, in reading order. */
+export interface AlertDetail {
+  id: number;
+  title: string;
+  reason: string;
+  reason_title: string;
+  reason_text: string;
+  state: "open" | "acknowledged" | "muted";
+  facts: AlertFact[];
+}
+
+export interface AlertFact {
+  label: string;
+  /** Times are in UTC here; `ts_ms` has the moment. */
+  value: string;
+  ts_ms: number | null;
+  /** A path, an address or a URL. */
+  code: boolean;
+}
+
 /** One answer to "mute for how long?", by the key it stands for. */
 export interface MuteChoice {
   key: string;
@@ -533,6 +553,8 @@ export type PageView =
       footer: string;
       /** The mute question is open: its answers. */
       muting: MuteChoice[];
+      /** The selected alert's details, while they are open. */
+      detail: AlertDetail | null;
     }
   | {
       page: "programs";

@@ -25,7 +25,7 @@ const SCENARIO_NOW: u64 = 1_700_038_800;
 
 /// Each fixture: its file, its scenario, and what is done after connecting.
 #[allow(clippy::type_complexity)]
-const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 35] = [
+const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 36] = [
     // The screen the app starts on.
     ("typical", "typical", |_, _, _| {}),
     ("hosts", "typical", |ui, d, _| go(ui, d, Page::Hosts)),
@@ -226,6 +226,10 @@ const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 35] = [
             },
         })));
         d.serve(ui, reads, clock.now());
+    }),
+    ("alerts-detail", "typical", |ui, d, clock| {
+        go(ui, d, Page::Alerts);
+        keys(ui, d, clock, &[Key::Char('D')]);
     }),
     // `M` asked how long; then the alert muted for a day, in the list of silent ones.
     ("alerts-muting", "typical", |ui, d, clock| {

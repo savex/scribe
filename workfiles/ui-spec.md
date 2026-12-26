@@ -584,6 +584,11 @@ fixtures `programs-tree` and `hosts-domains`, a `scribe-ui-desktop` test against
   Alerts), `A` mark all listed. The desktop has buttons for all but undo, and shows the choices in
   place of the buttons (`AlertsPage.muting`). `StatusBar.choice`: a question Enter can't answer, so
   no *Yes* button (mode, mute).
+- **Alert details (2026-12-25)**: `D` or *Details* (`AlertsPage.detail`, built by
+  `view::alert_detail` from what is loaded, no extra call). A panel beside the list in the desktop,
+  in place of the list in the terminal; it follows the selection, Esc closes it. Facts are labelled
+  values, so both draw what comes; notes that are JSON objects become a fact per field. Times: UTC
+  from the core, the computer's own zone in the desktop.
 - **Scrolling Hosts (desktop, 2026-12-25)**: the page still has only the rows on screen. They are
   pinned in a box as tall as the whole list (`.list.window`); scrolling it asks for the row on top
   (`Ui::scroll_hosts`, one call at a time, then the latest place). The selection stays and may be
