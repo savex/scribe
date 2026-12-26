@@ -228,6 +228,8 @@ default (section 6.3). `--json` prints the API messages with their protocol fiel
 | `scribe mode <learn\|caution\|alert>` | Switch mode; prints `mode: <old> -> <new>` | Implemented (phase 10) |
 | `scribe alerts [--json]` | List alerts (id = chain sequence), with their notes (e.g. the URL) below each | Implemented (phase 10) |
 | `scribe alerts ack <id>` | Acknowledge an alert; acknowledging twice says so and exits `0` | Implemented (phase 10) |
+| `scribe alerts mute <id> --for <duration>` | Silence the alert's host + program for one minute to one year | Implemented (2026-12-25) |
+| `scribe alerts unack <id>` | Open an acknowledged or muted alert again | Implemented (2026-12-25) |
 | `scribe baseline [--json]` | List the active profile's baseline | Implemented (phase 10) |
 | `scribe baseline add\|rm <host>…` | Edit the active profile's baseline (`remove` alias); prints added / removed / unchanged | Implemented (phase 10) |
 | `scribe export [-o <file>]` | Hosts and baseline as one JSON document, to stdout or a file the CLI creates `0600` as the caller | Implemented (phase 10) |
@@ -310,7 +312,7 @@ outputs; the CLI and UI read and control everything through the local API.
 | Storage API | `crates/storage-api` | `StateStore`, `EventSink`, `StorageFactory`, data model, errors | core | Implemented (interfaces) |
 | Storage manager | `crates/storage-manager` | Backend registry, routing to sinks; later host cache, batching, spool, retention | storage-api, backends | Implemented (registry, writer tasks, spool, outage buffer, host cache, health)
 | SQLite backend | `crates/storage-sqlite` | Default state store and event sink | storage-api | Implemented (schemas v1–v2, both conformance suites)
-| PostgreSQL backend | `crates/storage-postgres` | Optional state store and event sink | storage-api | Implemented (phase 12; schema v7) |
+| PostgreSQL backend | `crates/storage-postgres` | Optional state store and event sink | storage-api | Implemented (phase 12; schema v8) |
 | Policy engine | `crates/policy` (`scribe-policy`), no I/O | Modes, scoring rules, threat lists, dedupe, learn time limit | core | Implemented (phase 4) |
 | Alert outputs | `crates/alerts` (`scribe-alerts`) | Dispatcher (queue and rate limit per output), log, webhook; OS notifications come from the `scribe notify` agent in the user's session | core, net, secrets | Implemented (phase 11) |
 | Local API | `crates/api` (`scribe-api`, features `server` / `client`) + `proto/scribe/v1/api.proto` | gRPC service and client | core, storage-api | Planned |
@@ -546,7 +548,7 @@ any ──(SIGTERM, Ctrl-C, service stop)──▶ stopping ──▶ stopped
   the pause. A second `hibernate` sets a new end (still capped) with an audit event and no new alert. The
   `hibernated` alert has no host and the destination `0.0.0.0:0`; its `daemon` note carries the caller and the
   planned end. At start `scribed` restores the stored alert state (`StateStore::alert_states`): acknowledged
-  keys stay silent, and keys alerted inside the dedupe window aren't alerted again (phase 10).
+  keys stay silent, muted ones until their time, and keys alerted inside the dedupe window aren't alerted again (phase 10).
 - **Restart:** hibernation doesn't survive a restart; `scribed` always starts in `running` (Proposed;
   the alternative of persisting it in the state store is open question 9).
 - **Stops and crashes:** a daemon stop, a crash found at the next start, and gaps in the audit sequence are
@@ -711,7 +713,7 @@ These keys come from section 12.1.1 (the module keys landed in phase 0b and are 
 | `hosts` | name, first / last seen, connection / request / byte counters, TLS and plaintext flags |
 | `host_ips` | IP addresses per host with expiry (from DNS TTLs) |
 | `baseline_entries` | profile, host, source (`learned` / `manual`), added at |
-| `alert_state` | dedupe key (host + process), last alerted, acknowledged |
+| `alert_state` | dedupe key (host + process), last alerted, acknowledged, muted until (schema v8) |
 | `events` | flow / alert / audit records with timestamp, host, schema version and JSON payload |
 | `schema_migrations` | applied migration versions |
 
@@ -755,6 +757,10 @@ program, counted in the same transaction and pruned together with `host_hours`; 
 for hours before the upgrade. `StateStore::rows_hours(of, names, since)` reads the hours of many
 hosts or programs at once (API `ListRowHours`, at most 2,000 names) for the lists' 24-hour strips.
 Migration `0007_process_hours.sql`; snapshots `sqlite/v7.db`, `postgres/v7_seed.sql`.
+
+**Muted alerts (schema v8, 2026-12-25).** `alert_state.muted_until` (Unix ms, null = not muted) keeps
+a host + program silent until that time; `acknowledged` stays false, so the key alerts again after it.
+Migration `0008_alert_mute.sql`; snapshots `sqlite/v8.db`, `postgres/v8_seed.sql`.
 
 ### 10.3.3 Schema v5: the recording computer (implemented in phase 12)
 

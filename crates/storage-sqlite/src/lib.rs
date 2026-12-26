@@ -35,6 +35,7 @@ pub const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0005_machine.sql"),
     include_str!("../migrations/0006_state_machine.sql"),
     include_str!("../migrations/0007_process_hours.sql"),
+    include_str!("../migrations/0008_alert_mute.sql"),
 ];
 
 pub struct SqliteFactory;

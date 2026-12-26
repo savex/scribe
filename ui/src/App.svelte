@@ -33,6 +33,7 @@
     clearSearch: () => send(ipc.clearSearch()),
     clearProcess: () => send(ipc.clearProcess()),
     openTab: (index) => send(ipc.openTab(index)),
+    markAlert: (id) => send(ipc.markAlert(id)),
   };
 
   onMount(() => {

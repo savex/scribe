@@ -97,6 +97,7 @@
   "status_bar": {
     "pending": [],
     "confirm": null,
+    "choice": false,
     "message": null,
     "critical": [],
     "connection": "can't reach scribed · retry in 2s",

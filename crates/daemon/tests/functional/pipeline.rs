@@ -461,6 +461,26 @@ fn acknowledging_writes_the_state_once() {
 }
 
 #[test]
+fn muting_and_taking_it_back_write_the_state() {
+    use scribe_daemon::pipeline::Silence;
+    let (mut p, clock) = pipeline(Mode::Caution, &[]);
+    let raised = p.process(new_flow(flow("198.51.100.7:8443").observe()));
+    let alert = raised.alerts[0].clone();
+    let until = scribe_core::Clock::now(&clock) + Duration::from_secs(3600);
+    let (changed, w) = p.silence(7, &alert, None, Silence::Until(until), "root (uid 0)");
+    let state = w.alert_states[0].clone();
+    assert!(changed && !state.acknowledged && state.muted_until == Some(until));
+    assert!(audits(&w)[0].contains("muted for 3600 s by root"));
+    let (changed, w) = p.silence(7, &alert, Some(state), Silence::Off, "root (uid 0)");
+    assert!(changed && w.alert_states[0].muted_until.is_none());
+    assert!(audits(&w)[0].contains("reopened by root"));
+    let state = w.alert_states[0].clone();
+    let (changed, w) = p.silence(7, &alert, Some(state), Silence::Off, "root (uid 0)");
+    assert!(!changed && w.alert_states.is_empty());
+    assert!(audits(&w)[0].ends_with("(was open already)"));
+}
+
+#[test]
 fn learn_mode_set_while_hibernating_counts_from_wakeup() {
     let clock = FakeClock::default();
     let dyn_clock: Arc<dyn scribe_core::Clock> = Arc::new(clock.clone());

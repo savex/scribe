@@ -162,6 +162,7 @@
   ],
   "page": {
     "page": "programs",
+    "back": false,
     "filters": [
       {
         "id": "programs:active",
@@ -455,6 +456,7 @@
   "status_bar": {
     "pending": [],
     "confirm": null,
+    "choice": false,
     "message": {
       "level": "ok",
       "text": "columns: traffic → quality (host and program columns: traffic, security, or quality (kperf's last hour))"

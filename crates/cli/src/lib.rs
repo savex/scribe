@@ -226,6 +226,15 @@ pub enum InterfacesAction {
 pub enum AlertsAction {
     /// Acknowledge an alert so it stops repeating
     Ack { id: u64 },
+    /// Silence an alert's host and program for a while; it can alert again after that
+    Mute {
+        id: u64,
+        /// How long, e.g. 1h, 1d or 7d (one minute to one year)
+        #[arg(long = "for", value_name = "DURATION", value_parser = parse_duration)]
+        for_: Duration,
+    },
+    /// Open an acknowledged or muted alert again
+    Unack { id: u64 },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
@@ -509,6 +518,14 @@ impl Command {
                 action: Some(AlertsAction::Ack { id }),
                 ..
             } => format!("alerts ack {id}"),
+            Command::Alerts {
+                action: Some(AlertsAction::Mute { id, .. }),
+                ..
+            } => format!("alerts mute {id}"),
+            Command::Alerts {
+                action: Some(AlertsAction::Unack { id }),
+                ..
+            } => format!("alerts unack {id}"),
             Command::Baseline { action: None, .. } => "baseline".into(),
             Command::Baseline {
                 action: Some(BaselineAction::Add { hosts }),

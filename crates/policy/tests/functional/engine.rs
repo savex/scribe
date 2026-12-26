@@ -232,6 +232,50 @@ fn acknowledged_alerts_stay_silent() {
 }
 
 #[test]
+fn muted_alerts_are_silent_until_the_time_and_can_be_taken_back() {
+    let (mut p, clock) = policy(Mode::Alert, &[]);
+    let curl = || tls("192.0.2.12:443", "docs.example.com").process(100, "/usr/bin/curl");
+    let alert = p.decide(&curl().build(), &[]).alert.unwrap();
+    let day = Duration::from_secs(86_400);
+    p.mute(&alert, scribe_core::Clock::now(&clock) + day);
+    clock.advance(day - Duration::from_secs(1));
+    assert!(reason(&mut p, curl()).is_none(), "muted");
+    clock.advance(Duration::from_secs(1));
+    assert!(reason(&mut p, curl()).is_some(), "the mute is over");
+
+    // Taken back: it alerts again once its dedupe window has ended.
+    for silence in [Policy::acknowledge, |p: &mut Policy, a: &_| {
+        p.mute(
+            a,
+            std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(u32::MAX.into()),
+        )
+    }] {
+        silence(&mut p, &alert);
+        clock.advance(day);
+        assert!(reason(&mut p, curl()).is_none());
+        p.unsilence(&alert);
+        assert!(reason(&mut p, curl()).is_some());
+    }
+}
+
+#[test]
+fn restored_mutes_last_until_their_time() {
+    use scribe_policy::alert_from_key;
+    let (mut p, clock) = policy(Mode::Alert, &[]);
+    let now = scribe_core::Clock::now(&clock);
+    let old = now - Duration::from_secs(86_400);
+    p.restore_muted(
+        alert_from_key("docs.example.com|/usr/bin/curl", old),
+        false,
+        Some(now + Duration::from_secs(3600)),
+    );
+    let curl = || tls("192.0.2.12:443", "docs.example.com").process(100, "/usr/bin/curl");
+    assert!(reason(&mut p, curl()).is_none());
+    clock.advance(Duration::from_secs(3601));
+    assert!(reason(&mut p, curl()).is_some());
+}
+
+#[test]
 fn a_repeat_with_new_notes_updates_the_earlier_alert() {
     let (mut p, clock) = policy(Mode::Caution, &["plain.example.com"]);
     let first = p

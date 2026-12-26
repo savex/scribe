@@ -8,7 +8,7 @@
 //! | Unlisted host, non-ordinary | record, add to baseline | alert (top signal) | alert `unlisted_host` |
 //!
 //! A flow without a name is keyed by its destination IP. Alerts are deduplicated per host +
-//! process: one per `dedupe_window`, none once acknowledged. A repeat inside the window that
+//! process: one per `dedupe_window`, none once acknowledged or while muted. A repeat inside the window that
 //! brings new notes (the URL of a later request) adds them to the earlier alert. Unacknowledged
 //! keys whose window has ended are dropped every half window, so memory follows the alerts of the
 //! last window and a half rather than every host + process ever alerted.
@@ -105,6 +105,13 @@ pub struct Decision {
 struct Raised {
     alert: Alert,
     acknowledged: bool,
+    muted_until: Option<SystemTime>,
+}
+
+impl Raised {
+    fn silent(&self, now: SystemTime) -> bool {
+        self.acknowledged || self.muted_until.is_some_and(|until| until > now)
+    }
 }
 
 pub struct Policy {
@@ -304,20 +311,50 @@ impl Policy {
     /// Restore what was stored before a restart (specs 8.5): an acknowledged key stays silent; an
     /// unacknowledged one is deduplicated until its window ends. A key raised since start wins.
     pub fn restore_alert(&mut self, alert: Alert, acknowledged: bool) {
+        self.restore_muted(alert, acknowledged, None);
+    }
+
+    /// [`Policy::restore_alert`] for a key that may be muted until a time.
+    pub fn restore_muted(
+        &mut self,
+        alert: Alert,
+        acknowledged: bool,
+        muted_until: Option<SystemTime>,
+    ) {
         self.raised.entry(alert_key(&alert)).or_insert(Raised {
             alert,
             acknowledged,
+            muted_until,
         });
     }
 
     /// Silence alerts for this alert's host + process for good.
     pub fn acknowledge(&mut self, alert: &Alert) {
-        let key = alert_key(alert);
-        let raised = self.raised.entry(key).or_insert_with(|| Raised {
-            alert: alert.clone(),
-            acknowledged: false,
-        });
-        raised.acknowledged = true;
+        self.silence(alert, true, None);
+    }
+
+    /// Silence alerts for this alert's host + process until `until`, instead of for good.
+    pub fn mute(&mut self, alert: &Alert, until: SystemTime) {
+        self.silence(alert, false, Some(until));
+    }
+
+    /// Take back [`Policy::acknowledge`] and [`Policy::mute`]: the key alerts again, once its
+    /// dedupe window has ended.
+    pub fn unsilence(&mut self, alert: &Alert) {
+        self.silence(alert, false, None);
+    }
+
+    fn silence(&mut self, alert: &Alert, acknowledged: bool, muted_until: Option<SystemTime>) {
+        let raised = self
+            .raised
+            .entry(alert_key(alert))
+            .or_insert_with(|| Raised {
+                alert: alert.clone(),
+                acknowledged: false,
+                muted_until: None,
+            });
+        raised.acknowledged = acknowledged;
+        raised.muted_until = muted_until;
     }
 
     /// How many host + process keys the dedupe state holds (raised in their window, or acknowledged).
@@ -333,7 +370,7 @@ impl Policy {
         }
         let window = self.config.dedupe_window;
         self.raised.retain(|_, r| {
-            r.acknowledged || now.duration_since(r.alert.ts).unwrap_or(Duration::ZERO) < window
+            r.silent(now) || now.duration_since(r.alert.ts).unwrap_or(Duration::ZERO) < window
         });
         self.raised.shrink_to(self.raised.len() * 2);
         self.next_prune = now + (window / 2).max(MIN_PRUNE_INTERVAL);
@@ -466,7 +503,7 @@ impl Policy {
     ) {
         let key = key(host, event.process_path.as_deref());
         if let Some(raised) = self.raised.get_mut(&key) {
-            if raised.acknowledged {
+            if raised.silent(now) {
                 return;
             }
             let age = now
@@ -499,6 +536,7 @@ impl Policy {
             Raised {
                 alert: alert.clone(),
                 acknowledged: false,
+                muted_until: None,
             },
         );
         decision.alert = Some(alert);

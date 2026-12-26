@@ -25,6 +25,7 @@ fn alert(id: u64, reason: &str, score: u32) -> pb::Alert {
         score,
         reason: reason.into(),
         acknowledged: false,
+        muted_until_ms: None,
         notes: [("url".to_owned(), format!("http://h{id}.example.com/"))].into(),
     }
 }

@@ -22,7 +22,9 @@
       {bar.text}
     {/if}
   </span>
-  {#if bar.confirm}
+  {#if bar.confirm && bar.choice}
+    <button type="button" tabindex="-1" onmousedown={(e) => e.preventDefault()} onclick={() => onkey("Escape")}>Cancel esc</button>
+  {:else if bar.confirm}
     <button type="button" tabindex="-1" onmousedown={(e) => e.preventDefault()} onclick={() => onkey("Enter")}>Yes ⏎</button>
     <button type="button" tabindex="-1" onmousedown={(e) => e.preventDefault()} onclick={() => onkey("Escape")}>No esc</button>
   {:else if bar.pending.length > 0}

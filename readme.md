@@ -158,6 +158,7 @@ scribe mode caution                 # switch mode
 scribe interfaces                   # the network adapters capture uses; `set en0 en1` or `set --auto`
 scribe alerts                       # list alerts, with the URL for plaintext requests
 scribe alerts ack 12                # stop an alert from repeating
+scribe alerts mute 12 --for 1d      # the same for a day only; `alerts unack 12` takes either back
 scribe alerts --watch               # new alerts as they happen
 scribe notify                       # desktop notifications (see packaging/README.md for login)
 scribe baseline add example.com     # mark a host as known

@@ -498,6 +498,7 @@
     "filter": "new",
     "process": null,
     "back": false,
+    "back_to": "Programs",
     "search": null,
     "editing": null,
     "names": "names",
@@ -567,6 +568,7 @@
   "status_bar": {
     "pending": [],
     "confirm": null,
+    "choice": false,
     "message": {
       "level": "ok",
       "text": "filter: all → new (host filter)"

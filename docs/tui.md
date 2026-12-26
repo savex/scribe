@@ -50,6 +50,10 @@ Page 1 (`?` or F1) lists every key, and the switches with their values.
 | `m`, then `l` `c` `a` | choose the mode: learn, caution, alert (Esc keeps it); counts down like a switch |
 | Alt+L, Alt+C, Alt+A | the same in one go (Option on a Mac; in a terminal, Option has to send Esc+, as in iTerm2's or Terminal's "Use Option as Meta key") |
 | `a` | acknowledge the selected alert |
+| `M`, then `1` `2` `3` | on Alerts: mute the alert for an hour, a day or a week |
+| `u` | on Alerts: undo the last acknowledgement or mute, or open the selected silent alert again |
+| `Enter`, `p` | on Alerts: show the alert's host / its program (Backspace goes back) |
+| `A` | on Alerts: mark all listed, or none |
 | `b` / `B` | add the host to the baseline / remove it |
 | Space, `U` | mark rows (then `a`, `b` or `B` act on all of them after one confirmation) / clear the marks |
 | `<` `>`, `r` | sort by the column before / after, reverse the order |

@@ -27,7 +27,7 @@ use tokio_stream::Stream;
 use tonic::{Request, Response, Status as RpcStatus};
 use tracing::{info, warn};
 
-use crate::app::Command;
+use crate::app::{Command, SilenceFor};
 use crate::config::{self, Settings};
 use crate::modules::{CaptureError, CaptureInfo, LiveError, RunState};
 use crate::pipeline::{DaemonState, Status};
@@ -561,8 +561,13 @@ pub fn alert_message(a: &AlertRecord, acknowledged: bool) -> pb::Alert {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect(),
+        muted_until_ms: None,
     }
 }
+
+/// How long `MuteAlert` may silence an alert: one minute to one year.
+const MUTE_MIN_S: u64 = 60;
+const MUTE_MAX_S: u64 = 366 * 86_400;
 
 fn entry_message(e: &scribe_storage_api::BaselineEntry) -> pb::BaselineEntry {
     pb::BaselineEntry {
@@ -610,6 +615,32 @@ impl Api {
         self.ask(LOOP_TIMEOUT, |reply| Command::Describe { reply })
             .await
             .map(|snap| *snap)
+    }
+
+    /// Silences the host + process of alert `id`, or takes that back.
+    async fn silence(
+        &self,
+        id: u64,
+        how: SilenceFor,
+        caller: String,
+    ) -> Result<(bool, Option<SystemTime>), RpcStatus> {
+        let record = self.find_alert(id).await?;
+        let alert = record_to_alert(&record);
+        let key = scribe_policy::alert_key(&alert);
+        let state = match self.storage.state().get_alert_state(&key).await {
+            Ok(s) => s,
+            Err(StorageError::NotImplemented(_)) => None,
+            Err(e) => return Err(storage_error("alert state", e)),
+        };
+        self.ask(CONTROL_TIMEOUT, |reply| Command::Silence {
+            id,
+            alert,
+            state,
+            how,
+            caller,
+            reply,
+        })
+        .await
     }
 
     /// Sends a command to the main loop and waits up to `limit` for its answer.
@@ -1121,7 +1152,8 @@ impl Scribe for Api {
             .query(&query)
             .await
             .map_err(|e| storage_error("alerts", e))?;
-        let mut acked: HashMap<String, bool> = HashMap::new();
+        // Per key: silent, and until when if only for a while.
+        let mut silent: HashMap<String, (bool, Option<SystemTime>)> = HashMap::new();
         let mut items = Vec::new();
         for event in &page.items {
             let StoredEvent::Alert(a) = event else {
@@ -1132,18 +1164,26 @@ impl Scribe for Api {
                 a.dst_ip,
                 a.process_path.as_deref(),
             );
-            let ack = match acked.get(&key) {
+            let (ack, until) = match silent.get(&key) {
                 Some(v) => *v,
                 None => {
-                    let v = matches!(
-                        self.storage.state().get_alert_state(&key).await,
-                        Ok(Some(s)) if s.acknowledged
-                    );
-                    acked.insert(key, v);
+                    let v = match self.storage.state().get_alert_state(&key).await {
+                        Ok(Some(s)) if s.acknowledged => (true, None),
+                        // scribed's own clock says whether a mute is over.
+                        Ok(Some(s)) if s.muted_until.is_some() => {
+                            let muted = s.silent(self.snapshot().await?.now);
+                            (muted, s.muted_until.filter(|_| muted))
+                        }
+                        _ => (false, None),
+                    };
+                    silent.insert(key, v);
                     v
                 }
             };
-            items.push(alert_message(a, ack));
+            items.push(pb::Alert {
+                muted_until_ms: until.map(epoch_ms),
+                ..alert_message(a, ack)
+            });
         }
         Ok(Response::new(pb::AlertPage {
             items,
@@ -1578,25 +1618,39 @@ impl Scribe for Api {
 
     async fn ack_alert(&self, request: Request<pb::AckAlertRequest>) -> Reply<pb::AckAlertReply> {
         let caller = self.control(&request, "AckAlert").await?;
-        let id = request.into_inner().id;
-        let record = self.find_alert(id).await?;
-        let alert = record_to_alert(&record);
-        let key = scribe_policy::alert_key(&alert);
-        let state = match self.storage.state().get_alert_state(&key).await {
-            Ok(s) => s,
-            Err(StorageError::NotImplemented(_)) => None,
-            Err(e) => return Err(storage_error("alert state", e)),
-        };
-        let changed = self
-            .ask(CONTROL_TIMEOUT, |reply| Command::Acknowledge {
-                id,
-                alert,
-                state,
-                caller,
-                reply,
-            })
+        let (changed, _) = self
+            .silence(request.into_inner().id, SilenceFor::Good, caller)
             .await?;
         Ok(Response::new(pb::AckAlertReply { changed }))
+    }
+
+    async fn mute_alert(
+        &self,
+        request: Request<pb::MuteAlertRequest>,
+    ) -> Reply<pb::MuteAlertReply> {
+        let caller = self.control(&request, "MuteAlert").await?;
+        let r = request.into_inner();
+        if !(MUTE_MIN_S..=MUTE_MAX_S).contains(&r.for_s) {
+            return Err(RpcStatus::invalid_argument(
+                "an alert is muted for one minute to one year",
+            ));
+        }
+        let how = SilenceFor::Time(Duration::from_secs(r.for_s));
+        let (_, until) = self.silence(r.id, how, caller).await?;
+        Ok(Response::new(pb::MuteAlertReply {
+            muted_until_ms: until.map_or(0, epoch_ms),
+        }))
+    }
+
+    async fn unack_alert(
+        &self,
+        request: Request<pb::UnackAlertRequest>,
+    ) -> Reply<pb::UnackAlertReply> {
+        let caller = self.control(&request, "UnackAlert").await?;
+        let (changed, _) = self
+            .silence(request.into_inner().id, SilenceFor::Nothing, caller)
+            .await?;
+        Ok(Response::new(pb::UnackAlertReply { changed }))
     }
 
     async fn set_interfaces(

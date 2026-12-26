@@ -443,6 +443,7 @@
     "filter": "all",
     "process": null,
     "back": false,
+    "back_to": "Programs",
     "search": null,
     "editing": null,
     "names": "names",
@@ -456,6 +457,7 @@
   "status_bar": {
     "pending": [],
     "confirm": null,
+    "choice": false,
     "message": {
       "level": "info",
       "text": "following plain.example.com (F: stop)"

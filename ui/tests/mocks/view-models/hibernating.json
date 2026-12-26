@@ -360,7 +360,8 @@
         "process": "—",
         "note": null,
         "selected": false,
-        "marked": false
+        "marked": false,
+        "muted": null
       },
       {
         "id": 2,
@@ -372,7 +373,8 @@
         "process": "/opt/agent/bin/agent",
         "note": null,
         "selected": false,
-        "marked": false
+        "marked": false,
+        "muted": null
       },
       {
         "id": 1,
@@ -384,7 +386,8 @@
         "process": "/usr/bin/apt",
         "note": "http://plain.example.com/debian/dists/stable/InRelease?id=<redacted>",
         "selected": false,
-        "marked": false
+        "marked": false,
+        "muted": null
       }
     ],
     "daemon": [
@@ -441,6 +444,7 @@
   "status_bar": {
     "pending": [],
     "confirm": null,
+    "choice": false,
     "message": null,
     "critical": [
       "hibernating: hibernating until 10:00 UTC"

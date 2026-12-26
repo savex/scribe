@@ -251,6 +251,7 @@ fn alerts_carry_their_notes_below() {
             score: 80,
             reason: "raw_ip".into(),
             acknowledged: false,
+            muted_until_ms: None,
             notes: HashMap::from([("url".to_owned(), "http://198.51.100.7:8443/x".to_owned())]),
         }],
         total: Some(1),

@@ -24,6 +24,15 @@ pub enum Action {
     Acknowledge {
         id: u64,
     },
+    /// Silent for a while instead of for good.
+    Mute {
+        id: u64,
+        for_s: u64,
+    },
+    /// Takes an acknowledgement or a mute back.
+    Reopen {
+        id: u64,
+    },
     BaselineAdd {
         hosts: Vec<String>,
     },
@@ -96,6 +105,8 @@ impl Action {
     pub fn name(&self) -> &'static str {
         match self {
             Action::Acknowledge { .. } => "acknowledge",
+            Action::Mute { .. } => "mute",
+            Action::Reopen { .. } => "undo",
             Action::BaselineAdd { .. } => "baseline add",
             Action::BaselineRemove { .. } => "baseline remove",
             Action::SetMode { .. } => "mode",
@@ -120,6 +131,10 @@ pub struct Effect {
     /// scribed refused a control call: refuse the next ones up front, with this reason.
     pub refused: Option<String>,
     pub acknowledged: Option<u64>,
+    /// An alert muted, and for how many seconds from now.
+    pub muted: Option<(u64, u64)>,
+    /// An alert open again.
+    pub reopened: Option<u64>,
     /// Hosts now on (`true`) or off the baseline.
     pub listed: Vec<(String, bool)>,
     /// The status scribed answered with (hibernate, wake up, reset).
@@ -146,6 +161,11 @@ impl Outcome {
     }
 }
 
+/// Acknowledged, not only muted for a while.
+pub fn for_good(a: &pb::Alert) -> bool {
+    a.acknowledged && a.muted_until_ms.is_none()
+}
+
 /// Refuses up front what can't work: `Err` holds the status-bar message.
 pub fn check(action: &Action, model: &Model, access: &Access) -> Result<(), Message> {
     let name = action.name();
@@ -161,8 +181,13 @@ pub fn check(action: &Action, model: &Model, access: &Access) -> Result<(), Mess
     let status = model.status();
     let hibernating = status.is_some_and(|s| s.run_state == "hibernating");
     match action {
-        Action::Acknowledge { id } => match model.alert(*id) {
-            Some(a) if a.acknowledged => Err(Message::info(format!(
+        Action::Reopen { id } => match model.alert(*id) {
+            Some(a) if !a.acknowledged => Err(Message::info(format!("alert {id} is open"))),
+            Some(_) => Ok(()),
+            None => Err(Message::warn(format!("no alert {id}"))),
+        },
+        Action::Acknowledge { id } | Action::Mute { id, .. } => match model.alert(*id) {
+            Some(a) if for_good(a) => Err(Message::info(format!(
                 "alert {id} is already acknowledged"
             ))),
             Some(_) => Ok(()),
@@ -421,6 +446,40 @@ async fn run_inner(
                 },
                 effect: Effect {
                     acknowledged: Some(*id),
+                    ..Default::default()
+                },
+            }
+        }
+        Action::Mute { id, for_s } => {
+            let r = pb::MuteAlertRequest {
+                id: *id,
+                for_s: *for_s,
+            };
+            client.mute_alert(request(r, proof)).await?;
+            Outcome {
+                message: Message::ok(format!(
+                    "muted alert {id} for {} (MuteAlert, audited)",
+                    crate::format::age(*for_s)
+                )),
+                effect: Effect {
+                    muted: Some((*id, *for_s)),
+                    ..Default::default()
+                },
+            }
+        }
+        Action::Reopen { id } => {
+            let reply = client
+                .unack_alert(request(pb::UnackAlertRequest { id: *id }, proof))
+                .await?
+                .into_inner();
+            Outcome {
+                message: if reply.changed {
+                    Message::ok(format!("alert {id} is open again (UnackAlert, audited)"))
+                } else {
+                    Message::info(format!("alert {id} was open already"))
+                },
+                effect: Effect {
+                    reopened: Some(*id),
                     ..Default::default()
                 },
             }

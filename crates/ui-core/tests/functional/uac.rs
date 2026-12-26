@@ -13,6 +13,12 @@ fn each_control_action_is_one_cli_command_for_the_same_socket() {
     let socket = Path::new(r"\\.\pipe\scribe");
     let args = |a: Action| cli_args(&a, socket).unwrap()[2..].join(" ");
     assert_eq!(args(Action::Acknowledge { id: 42 }), "alerts ack 42");
+    let mute = Action::Mute {
+        id: 42,
+        for_s: 3600,
+    };
+    assert_eq!(args(mute), "alerts mute 42 --for 3600s");
+    assert_eq!(args(Action::Reopen { id: 42 }), "alerts unack 42");
     assert_eq!(
         args(Action::BaselineAdd {
             hosts: vec!["a.example.com".into(), "-x.example.com".into()]

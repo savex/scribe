@@ -381,7 +381,8 @@
         "process": "/opt/agent/bin/agent",
         "note": null,
         "selected": false,
-        "marked": false
+        "marked": false,
+        "muted": null
       },
       {
         "id": 1,
@@ -393,7 +394,8 @@
         "process": "/usr/bin/apt",
         "note": "http://plain.example.com/debian/dists/stable/InRelease?id=<redacted>",
         "selected": false,
-        "marked": false
+        "marked": false,
+        "muted": null
       }
     ],
     "daemon": [
@@ -444,6 +446,7 @@
   "status_bar": {
     "pending": [],
     "confirm": null,
+    "choice": false,
     "message": null,
     "critical": [
       "sink_spooling: central: spooling 1,204 events"

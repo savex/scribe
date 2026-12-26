@@ -373,22 +373,30 @@ pub(crate) fn remove_from_baseline(
 
 pub(crate) fn put_alert_state(c: &Connection, s: &AlertState) -> rusqlite::Result<()> {
     c.prepare_cached(
-        "INSERT INTO alert_state (key, last_alerted, acknowledged) VALUES (?1, ?2, ?3)
+        "INSERT INTO alert_state (key, last_alerted, acknowledged, muted_until) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT (key) DO UPDATE SET
-             last_alerted = excluded.last_alerted, acknowledged = excluded.acknowledged",
+             last_alerted = excluded.last_alerted, acknowledged = excluded.acknowledged,
+             muted_until = excluded.muted_until",
     )?
-    .execute(params![s.key, to_millis(s.last_alerted), s.acknowledged])?;
+    .execute(params![
+        s.key,
+        to_millis(s.last_alerted),
+        s.acknowledged,
+        s.muted_until.map(to_millis)
+    ])?;
     Ok(())
 }
 
 pub(crate) fn alert_states(c: &Connection) -> rusqlite::Result<Vec<AlertState>> {
-    let mut stmt =
-        c.prepare("SELECT key, last_alerted, acknowledged FROM alert_state ORDER BY key")?;
+    let mut stmt = c.prepare(
+        "SELECT key, last_alerted, acknowledged, muted_until FROM alert_state ORDER BY key",
+    )?;
     let rows = stmt.query_map([], |r| {
         Ok(AlertState {
             key: r.get(0)?,
             last_alerted: from_millis(r.get(1)?),
             acknowledged: r.get(2)?,
+            muted_until: r.get::<_, Option<i64>>(3)?.map(from_millis),
         })
     })?;
     rows.collect()
@@ -396,13 +404,14 @@ pub(crate) fn alert_states(c: &Connection) -> rusqlite::Result<Vec<AlertState>> 
 
 pub(crate) fn get_alert_state(c: &Connection, key: &str) -> rusqlite::Result<Option<AlertState>> {
     c.query_row(
-        "SELECT key, last_alerted, acknowledged FROM alert_state WHERE key = ?1",
+        "SELECT key, last_alerted, acknowledged, muted_until FROM alert_state WHERE key = ?1",
         [key],
         |r| {
             Ok(AlertState {
                 key: r.get(0)?,
                 last_alerted: from_millis(r.get(1)?),
                 acknowledged: r.get(2)?,
+                muted_until: r.get::<_, Option<i64>>(3)?.map(from_millis),
             })
         },
     )

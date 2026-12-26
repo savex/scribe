@@ -574,6 +574,16 @@ fixtures `programs-tree` and `hosts-domains`, a `scribe-ui-desktop` test against
   changes, not on a refresh. Hosts counts its rows by their drawn height.
 - **Navigation (desktop, 2026-12-25)**: no number keys next to the page names (the user's choice);
   the keys still open the pages.
+- **Alerts (desktop, 2026-12-25)**: ○ / ● in front of each row marks it (`mark_alert` by the alert's
+  id, the selection stays); *Acknowledge* by the filters is the key `a`. The selection follows its
+  alert's id when others come in.
+- **Alert actions (2026-12-25)**: `M` asks how long to mute (`1` hour, `2` day, `3` week: digits, as
+  the letters are switches; Esc or Enter does nothing), `u` undoes the last acknowledgement or mute
+  of this session, or reopens the selected silent alert (Cmd+Z / Ctrl+Z in the desktop app; a
+  shortcut only, no button, the user's choice), `Enter` host, `p` program (with Backspace back to
+  Alerts), `A` mark all listed. The desktop has buttons for all but undo, and shows the choices in
+  place of the buttons (`AlertsPage.muting`). `StatusBar.choice`: a question Enter can't answer, so
+  no *Yes* button (mode, mute).
 - **Scrolling Hosts (desktop, 2026-12-25)**: the page still has only the rows on screen. They are
   pinned in a box as tall as the whole list (`.list.window`); scrolling it asks for the row on top
   (`Ui::scroll_hosts`, one call at a time, then the latest place). The selection stays and may be

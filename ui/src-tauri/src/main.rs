@@ -74,6 +74,12 @@ fn scroll_hosts(app: State<'_, App>, first: u64) -> Screen {
     app.desktop.scroll_hosts(first)
 }
 
+/// The circle in front of alert `id`.
+#[tauri::command]
+fn mark_alert(app: State<'_, App>, id: u64) -> Screen {
+    app.desktop.mark_alert(id)
+}
+
 /// A click on a sortable column header, with the column's sort value.
 #[tauri::command]
 fn sort(app: State<'_, App>, value: String) -> Screen {
@@ -371,6 +377,7 @@ fn main() {
             click_row,
             set_rows,
             scroll_hosts,
+            mark_alert,
             sort,
             filter,
             control,

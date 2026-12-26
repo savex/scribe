@@ -153,6 +153,25 @@ fn parses_every_command() {
         }
     );
     assert_eq!(
+        parse(&["alerts", "mute", "42", "--for", "1d"]),
+        Command::Alerts {
+            action: Some(AlertsAction::Mute {
+                id: 42,
+                for_: Duration::from_secs(86_400)
+            }),
+            json: false,
+            watch: false
+        }
+    );
+    assert_eq!(
+        parse(&["alerts", "unack", "42"]),
+        Command::Alerts {
+            action: Some(AlertsAction::Unack { id: 42 }),
+            json: false,
+            watch: false
+        }
+    );
+    assert_eq!(
         parse(&["alerts", "--watch", "--json"]),
         Command::Alerts {
             action: None,

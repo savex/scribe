@@ -13,5 +13,6 @@ export function mockActions() {
     clearSearch: vi.fn(),
     clearProcess: vi.fn(),
     openTab: vi.fn(),
+    markAlert: vi.fn(),
   } satisfies Actions;
 }

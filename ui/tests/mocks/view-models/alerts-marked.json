@@ -201,7 +201,8 @@
         "process": "/opt/agent/bin/agent",
         "note": null,
         "selected": false,
-        "marked": true
+        "marked": true,
+        "muted": null
       },
       {
         "id": 1,
@@ -213,7 +214,8 @@
         "process": "/usr/bin/apt",
         "note": "http://plain.example.com/debian/dists/stable/InRelease?id=<redacted>",
         "selected": true,
-        "marked": true
+        "marked": true,
+        "muted": null
       }
     ],
     "selected": 1,
@@ -222,12 +224,14 @@
     "total": 2,
     "marked": 2,
     "empty": null,
-    "footer": "2 marked: a acknowledge · b add their hosts to the baseline · U unmark"
+    "footer": "2 marked: a acknowledge · M mute · b add their hosts to the baseline · U unmark",
+    "muting": []
   },
   "banners": [],
   "status_bar": {
     "pending": [],
     "confirm": "acknowledge 1 alert marked? (1 audited call)  a or Enter: yes · Esc: no",
+    "choice": false,
     "message": null,
     "critical": [
       "sink_spooling: central: spooling 1,204 events"

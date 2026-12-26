@@ -88,6 +88,8 @@ The standard `grpc.health.v1.Health` service is served too, with the same answer
 |---|---|---|
 | `SetMode(mode)` | Switches to `learn`, `caution` or `alert` | `scribe mode <mode>` |
 | `AckAlert(id)` | Acknowledges an alert so it stops repeating | `scribe alerts ack <id>` |
+| `MuteAlert(id, for_s)` | Silences an alert's host and program for one minute to one year | `scribe alerts mute <id> --for 1d` |
+| `UnackAlert(id)` | Opens an acknowledged or muted alert again | `scribe alerts unack <id>` |
 | `EditBaseline(add, remove)` | Adds or removes known hosts | `scribe baseline add` / `rm` |
 | `Reset(counters, caches, config)` | Zeroes counters, clears caches, reloads the config (none set = all); says which config keys need a restart | `scribe daemon reset` |
 | `Hibernate(for_s)` | Pauses processing; wakes up on its own (default and maximum `[daemon] max_hibernate`) | `scribe daemon hibernate` |

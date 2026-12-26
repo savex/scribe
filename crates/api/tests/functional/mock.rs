@@ -166,6 +166,20 @@ impl Scribe for Mock {
         unimplemented()
     }
 
+    async fn mute_alert(
+        &self,
+        _: Request<scribe_api::pb::MuteAlertRequest>,
+    ) -> Reply<scribe_api::pb::MuteAlertReply> {
+        unimplemented()
+    }
+
+    async fn unack_alert(
+        &self,
+        _: Request<scribe_api::pb::UnackAlertRequest>,
+    ) -> Reply<scribe_api::pb::UnackAlertReply> {
+        unimplemented()
+    }
+
     async fn set_mode(&self, request: Request<SetModeRequest>) -> Reply<SetModeReply> {
         self.policy.check(&request, Access::Control)?;
         let mode = scribe_api::mode_from_api(&request.get_ref().mode)

@@ -115,6 +115,12 @@
     }
     return -1;
   });
+  // Acknowledge acts on the marked alerts (one confirmation), else on the selected one.
+  const canAcknowledge = $derived(
+    page.page === "alerts" && (page.marked > 0 || page.rows.some((r) => r.selected && (!r.acknowledged || r.muted !== null))),
+  );
+  const allMarked = $derived(page.page === "alerts" && page.rows.length > 0 && page.rows.every((r) => r.marked));
+
   // Where Programs was scrolled to, for the way back from a program's hosts.
   let programsTop = 0;
   $effect(() => {
@@ -186,6 +192,12 @@
 {/snippet}
 
 <!-- The filter buttons above a list (Active / New / Flagged / All …): one click applies. -->
+<!-- A button that does what `key` does. -->
+{#snippet act(label: string, key: string, disabled: boolean)}
+  <button type="button" tabindex="-1" title="Key: {key === 'Escape' ? 'Esc' : key}" {disabled} onmousedown={(e) => e.preventDefault()}
+    onclick={() => onkey(key)}>{label}</button>
+{/snippet}
+
 {#snippet filters(list: FilterButton[], label: string)}
   <div class="filters" role="group" aria-label="{label} filter">
     {#each list as f (f.id)}
@@ -227,7 +239,7 @@
       {#if page.marked > 0}<span class="pill p-acc">{page.marked} marked</span>{/if}
       {#if page.following}<span class="pill p-acc">following {page.following}</span>{/if}
       {#if page.back}
-        <button type="button" tabindex="-1" class="back" aria-label="Back to Programs" title="Back to Programs (Backspace)"
+        <button type="button" tabindex="-1" class="back" aria-label="Back to {page.back_to}" title="Back to {page.back_to} (Backspace)"
           onmousedown={(e) => e.preventDefault()} onclick={() => onkey("Backspace")}>←</button>
       {/if}
       {#if page.process}
@@ -286,7 +298,23 @@
     {#if page.detail}<HostDrawer d={page.detail} {onkey} docked />{/if}
   {:else if page.page === "alerts"}
     <h2>Alerts<span class="pill p-err">{page.open} open</span><span class="pill p-mut">{page.acknowledged} acked</span>{#if page.marked > 0}<span class="pill p-acc">{page.marked} marked</span>{/if}</h2>
-    {@render filters(page.filters, "Alerts")}
+    <div class="listbar">
+      {@render filters(page.filters, "Alerts")}
+      {#if page.muting.length > 0}
+        <span class="ask" role="group" aria-label="Mute for how long">
+          <span>Mute {page.marked > 0 ? `${page.marked} marked` : ""} for</span>
+          {#each page.muting as m (m.key)}{@render act(m.label, m.key, false)}{/each}
+          {@render act("Cancel", "Escape", false)}
+        </span>
+      {:else}
+        {@render act(page.marked > 0 ? `Acknowledge ${page.marked} marked` : "Acknowledge", "a", !canAcknowledge)}
+        {@render act("Mute…", "M", !canAcknowledge)}
+        {@render act("Add to baseline", "b", page.rows.length === 0)}
+        {@render act("Show host", "Enter", page.rows.length === 0)}
+        {@render act("Show program", "p", page.rows.length === 0)}
+        {@render act(allMarked ? "Unmark all" : "Mark all", "A", page.rows.length === 0)}
+      {/if}
+    </div>
     {#if page.empty}
       <p class="empty">{page.empty}</p>
     {:else}
@@ -296,9 +324,11 @@
         <tbody>
           {#each page.rows as row, i (row.id)}
             <tr class="click" class:sel={row.selected} class:acked={row.acknowledged} class:marked={row.marked} onclick={() => onrow(i)}>
-              <td class="mark">{row.marked ? "●" : ""}</td>
+              <td class="mark"><button type="button" tabindex="-1" class="markbox" aria-pressed={row.marked} aria-label="Mark the alert for {row.host}"
+                title={row.marked ? "Take the mark away (Space)" : "Mark (Space)"} onmousedown={(e) => e.preventDefault()}
+                onclick={(e) => { e.stopPropagation(); actions.markAlert(row.id); }}>{row.marked ? "●" : "○"}</button></td>
               <td>{row.when}</td>
-              <td>{row.acknowledged ? "✓ " : ""}{row.host}</td>
+              <td>{row.acknowledged && !row.muted ? "✓ " : ""}{row.host}{#if row.muted}<span class="pill p-mut muted">muted {row.muted}</span>{/if}</td>
               <td><span class="pill {row.reason === 'plaintext' || row.reason === 'raw_ip' ? 'p-err' : 'p-warn'}">{row.reason}</span></td>
               <td class="mono">{row.process}</td>
             </tr>
@@ -309,7 +339,10 @@
     {/if}
     <p class="foot">{page.footer}</p>
   {:else if page.page === "programs"}
-    <h2>Programs{#if page.total !== null}<span class="pill p-mut">{page.total}</span>{/if}{#if page.active_only}<span class="pill p-acc">active</span>{/if}{#if page.following}<span class="pill p-acc">following</span>{/if}</h2>
+    <h2>Programs{#if page.back}
+      <button type="button" tabindex="-1" class="back" aria-label="Back to Alerts" title="Back to Alerts (Backspace)"
+        onmousedown={(e) => e.preventDefault()} onclick={() => onkey("Backspace")}>←</button>
+    {/if}{#if page.total !== null}<span class="pill p-mut">{page.total}</span>{/if}{#if page.active_only}<span class="pill p-acc">active</span>{/if}{#if page.following}<span class="pill p-acc">following</span>{/if}</h2>
     {@render filters(page.filters, "Programs")}
     {#if page.day && page.rows.length > 0}<ListChart chart={page.chart} />{/if}
     {#if page.loading}

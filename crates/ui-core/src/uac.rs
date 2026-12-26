@@ -42,6 +42,14 @@ pub enum Run {
 pub fn cli_args(action: &Action, socket: &Path) -> Result<Vec<String>, Message> {
     let mut args: Vec<String> = match action {
         Action::Acknowledge { id } => vec!["alerts".into(), "ack".into(), id.to_string()],
+        Action::Mute { id, for_s } => vec![
+            "alerts".into(),
+            "mute".into(),
+            id.to_string(),
+            "--for".into(),
+            format!("{for_s}s"),
+        ],
+        Action::Reopen { id } => vec!["alerts".into(), "unack".into(), id.to_string()],
         Action::BaselineAdd { hosts } | Action::BaselineRemove { hosts } => {
             let verb = if matches!(action, Action::BaselineAdd { .. }) {
                 "add"
@@ -215,6 +223,8 @@ pub fn outcome(action: &Action, run: Run) -> Outcome {
     if ok {
         match action {
             Action::Acknowledge { id } => effect.acknowledged = Some(*id),
+            Action::Mute { id, for_s } => effect.muted = Some((*id, *for_s)),
+            Action::Reopen { id } => effect.reopened = Some(*id),
             Action::BaselineAdd { hosts } => {
                 effect.listed = hosts.iter().map(|h| (h.clone(), true)).collect()
             }

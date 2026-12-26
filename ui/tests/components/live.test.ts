@@ -112,6 +112,9 @@ describe("marks", () => {
     const page = screen.getByRole("region", { name: "Alerts" });
     expect(page.querySelectorAll("tr.marked")).toHaveLength(2);
     expect(page.textContent).toContain("2 marked");
+    expect([...page.querySelectorAll("tr.marked .markbox")].map((b) => b.textContent)).toEqual(["●", "●"]);
+    await fireEvent.click(within(page).getByRole("button", { name: "Acknowledge 2 marked" }));
+    expect(h.onkey).toHaveBeenLastCalledWith("a");
     const bar = screen.getByRole("status");
     expect(bar.textContent).toContain("acknowledge");
     expect(bar.textContent).toContain("marked?");

@@ -11,6 +11,18 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Desktop app, Alerts: an empty circle in front of each alert marks it with a click, and an
+  *Acknowledge* button acts on the marked alerts, or on the selected one.
+- Alerts can be muted for a while: silent for that host and program until the time is over, then they
+  may alert again. `M` in both UIs (or *Mute…* in the desktop app), then 1 hour, 1 day or 1 week;
+  `scribe alerts mute <id> --for 1d` (one minute to one year). API: `MuteAlert`, `Alert.muted_until_ms`.
+- An acknowledgement or a mute can be taken back: `u` on Alerts (in the desktop app Cmd+Z / Ctrl+Z
+  too) opens the last ones again, or the selected silent alert; `scribe alerts unack <id>`. API:
+  `UnackAlert`.
+- Alerts: `Enter` shows the alert's host, `p` its program and `A` marks all alerts listed; Backspace
+  goes back to Alerts. The desktop app has buttons for these and for *Add to baseline*.
+- Schema version 8 (`alert_state.muted_until`). A database opened by this version can't be opened by
+  an older scribe.
 - Desktop app, host details: programs are listed by name; a click opens the whole path under the
   name, wrapped, with a Copy button. A host's only program is open from the start.
 - Hosts opened from a program: a small back arrow next to the program filter (or Backspace, in the
@@ -213,6 +225,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 - Windows installer: with the desktop app still open, an uninstall, Modify or upgrade asks to quit it
   (Retry, Ignore to have it closed, Cancel) instead of leaving it running without scribed and its file
   behind until the next restart. Silent runs (`/qn`) close it without asking.
+- Desktop app: while a mode is being chosen the status bar no longer offers *Yes*, which did nothing.
+- Alerts: the selection stays on its alert when a new one comes in, instead of on its row number.
 - Desktop app: the Hosts table scrolls with the mouse wheel, trackpad and touch gestures and a scroll
   bar; only the keys moved it. It stays where it was scrolled to when new data comes in, until the
   selection moves.

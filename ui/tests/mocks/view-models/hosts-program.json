@@ -338,6 +338,7 @@
     "filter": "all",
     "process": "/usr/bin/curl",
     "back": true,
+    "back_to": "Programs",
     "search": null,
     "editing": null,
     "names": "names",
@@ -407,6 +408,7 @@
   "status_bar": {
     "pending": [],
     "confirm": null,
+    "choice": false,
     "message": {
       "level": "info",
       "text": "hosts of /usr/bin/curl (Backspace: back to Programs, Esc: all hosts)"

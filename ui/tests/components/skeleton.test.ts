@@ -79,7 +79,7 @@ describe("desktop skeleton", () => {
 
   it("passes scribe keys on and leaves system shortcuts alone", () => {
     const k = (key: string, mods: Partial<KeyboardEvent> = {}) =>
-      scribeKey({ key, code: "", ctrlKey: false, metaKey: false, altKey: false, isComposing: false, ...mods });
+      scribeKey({ key, code: "", ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, isComposing: false, ...mods });
     expect(k("m")).toBe("m");
     expect(k("Escape")).toBe("Escape");
     // Every named key `key_from_dom` knows (crates/ui-desktop/tests/functional/keys.rs).
@@ -92,6 +92,10 @@ describe("desktop skeleton", () => {
     expect(k("Shift")).toBeNull();
     expect(k("q", { metaKey: true })).toBeNull();
     expect(k("r", { ctrlKey: true })).toBeNull();
+    // Undo works as everywhere; with Shift it is redo, which scribe has not.
+    expect(k("z", { metaKey: true })).toBe("u");
+    expect(k("z", { ctrlKey: true })).toBe("u");
+    expect(k("Z", { metaKey: true, shiftKey: true })).toBeNull();
     // Alt picks a mode by the key's place (Option+L types ¬ on a Mac); other Alt keys stay the system's.
     expect(k("¬", { altKey: true, code: "KeyL" })).toBe("Alt+l");
     expect(k("a", { altKey: true, code: "KeyA" })).toBe("Alt+a");

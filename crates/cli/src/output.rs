@@ -360,7 +360,12 @@ pub fn alerts(page: &pb::AlertPage) -> String {
                 a.dst.clone(),
                 or_dash(a.host.as_deref()),
                 or_dash(a.process_path.as_deref()),
-                if a.acknowledged { "yes" } else { "no" }.into(),
+                match (a.acknowledged, a.muted_until_ms) {
+                    (_, Some(_)) => "muted",
+                    (true, None) => "yes",
+                    (false, None) => "no",
+                }
+                .into(),
             ]
         })
         .collect();

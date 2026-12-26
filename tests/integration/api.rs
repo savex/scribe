@@ -640,6 +640,31 @@ async fn control_calls_change_mode_baseline_and_acknowledge_alerts() {
             .unwrap()
             .acknowledged
     );
+    // Taken back, then muted for an hour: listed as silent with its end.
+    let mut undone = Vec::new();
+    for _ in 0..2 {
+        let reply = client.unack_alert(pb::UnackAlertRequest { id }).await;
+        undone.push(reply.unwrap().into_inner().changed);
+    }
+    assert_eq!(undone, [true, false]);
+    let find = |page: pb::AlertPage| page.items.into_iter().find(|a| a.id == id).unwrap();
+    let list = pb::ListAlertsRequest::default;
+    let open = find(client.list_alerts(list()).await.unwrap().into_inner());
+    assert!(!open.acknowledged && open.muted_until_ms.is_none());
+    let too_long = client
+        .mute_alert(pb::MuteAlertRequest { id, for_s: 1 << 40 })
+        .await
+        .unwrap_err();
+    assert_eq!(too_long.code(), tonic::Code::InvalidArgument);
+    let muted = client
+        .mute_alert(pb::MuteAlertRequest { id, for_s: 3600 })
+        .await
+        .unwrap()
+        .into_inner();
+    let listed = find(client.list_alerts(list()).await.unwrap().into_inner());
+    assert!(listed.acknowledged);
+    assert_eq!(listed.muted_until_ms, Some(muted.muted_until_ms));
+
     let missing = client
         .ack_alert(pb::AckAlertRequest { id: 999_999 })
         .await

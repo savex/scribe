@@ -140,6 +140,32 @@ fn the_v4_snapshot_reads_back() {
 }
 
 #[test]
+fn the_v8_snapshot_reads_back_and_older_alert_states_are_not_muted() {
+    use std::time::{Duration, UNIX_EPOCH};
+    let dir = scribe_test_support::tempdir().unwrap();
+    let s = store(&snapshot(8, dir.path()));
+    block_on(s.migrate()).unwrap();
+    let muted: Vec<_> = block_on(s.alert_states())
+        .unwrap()
+        .into_iter()
+        .filter_map(|a| Some((a.key, a.muted_until?)))
+        .collect();
+    let until = UNIX_EPOCH + Duration::from_millis(1_700_786_400_000);
+    assert_eq!(
+        muted,
+        [("muted.example.com|/usr/bin/curl".to_owned(), until)]
+    );
+    let s = store(&snapshot(7, &{
+        let old = dir.path().join("old");
+        std::fs::create_dir(&old).unwrap();
+        old
+    }));
+    block_on(s.migrate()).unwrap();
+    let old = block_on(s.alert_states()).unwrap();
+    assert!(!old.is_empty() && old.iter().all(|a| a.muted_until.is_none()));
+}
+
+#[test]
 fn v4_migrates_to_v5_and_old_rows_name_no_machine() {
     let dir = scribe_test_support::tempdir().unwrap();
     let path = snapshot(4, dir.path());

@@ -1239,7 +1239,11 @@ fn alert_text(a: &AlertRow, width: usize) -> String {
     let text = format!(
         "{}{} {}{}{}{}{}{}",
         mark(a.marked),
-        if a.acknowledged { "✓" } else { "!" },
+        match (&a.muted, a.acknowledged) {
+            (Some(_), _) => "m",
+            (None, true) => "✓",
+            (None, false) => "!",
+        },
         pad(&a.id.to_string(), 6),
         pad(&a.when, 6),
         pad(&a.host, 26),

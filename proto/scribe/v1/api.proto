@@ -69,6 +69,10 @@ service Scribe {
 
   // Control calls.
   rpc AckAlert(AckAlertRequest) returns (AckAlertReply);
+  // Silences an alert's host and program for a while instead of for good.
+  rpc MuteAlert(MuteAlertRequest) returns (MuteAlertReply);
+  // Takes AckAlert or MuteAlert back: the alert is open again and may repeat.
+  rpc UnackAlert(UnackAlertRequest) returns (UnackAlertReply);
   rpc SetMode(SetModeRequest) returns (SetModeReply);
   rpc EditBaseline(EditBaselineRequest) returns (EditBaselineReply);
   rpc Reset(ResetRequest) returns (ResetReply);
@@ -314,6 +318,8 @@ message Alert {
   bool acknowledged = 8;
   // Module notes, e.g. "url" → the request URL.
   map<string, string> notes = 9;
+  // Muted until then (MuteAlert); `acknowledged` is true as long as it lasts.
+  optional int64 muted_until_ms = 10;
 }
 
 message WatchAlertsRequest {}
@@ -324,6 +330,25 @@ message AckAlertRequest {
 
 message AckAlertReply {
   // False when it was acknowledged already.
+  bool changed = 1;
+}
+
+message MuteAlertRequest {
+  uint64 id = 1;
+  // One minute to one year.
+  uint64 for_s = 2;
+}
+
+message MuteAlertReply {
+  int64 muted_until_ms = 1;
+}
+
+message UnackAlertRequest {
+  uint64 id = 1;
+}
+
+message UnackAlertReply {
+  // False when it was open already.
   bool changed = 1;
 }
 

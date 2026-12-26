@@ -8,11 +8,13 @@ use scribe_core::Clock;
 use scribe_test_support::mock_api::Scenario;
 use scribe_test_support::FakeClock;
 use scribe_ui_core::access::Access;
+use scribe_ui_core::action::{Action, Effect, Outcome};
 use scribe_ui_core::data::Event;
 use scribe_ui_core::driver::Request;
 use scribe_ui_core::format;
 use scribe_ui_core::ui::{Key, Page, Ui};
-use scribe_ui_core::view::{HostRow, HostsPage, PageView, ProgramsPage};
+use scribe_ui_core::view::{AlertsPage, HostRow, HostsPage, PageView, ProgramsPage};
+use scribe_ui_core::Message;
 
 use crate::scenarios::{serve, started, SCENARIO_NOW};
 
@@ -266,4 +268,195 @@ fn rows_scrolled_to_are_drawn_when_they_arrive_also_while_frozen() {
         assert!(ui.redraw_due(), "frozen: {frozen}");
         assert!(hosts(&ui).rows.iter().all(Option::is_some));
     }
+}
+
+#[test]
+fn an_alert_is_marked_by_its_id_and_the_selection_follows_its_alert() {
+    let clock = FakeClock::at_unix(SCENARIO_NOW);
+    let (mut ui, scenario) = started("typical", &clock, Access::Allowed);
+    let reads = ui.go(Page::Alerts);
+    serve(&mut ui, &scenario, reads);
+    let alerts = |ui: &Ui| match ui.screen().page {
+        PageView::Alerts(p) => p,
+        other => panic!("not the alerts: {other:?}"),
+    };
+    let selected = |ui: &Ui| alerts(ui).rows.iter().find(|r| r.selected).unwrap().id;
+    let before = selected(&ui);
+    let other = alerts(&ui).rows.last().unwrap().id;
+    assert_ne!(before, other);
+
+    ui.mark_alert(other);
+    let p = alerts(&ui);
+    assert_eq!(p.marked, 1);
+    assert!(p.rows.iter().all(|r| r.marked == (r.id == other)));
+    assert_eq!(selected(&ui), before, "a mark leaves the selection");
+    ui.mark_alert(other);
+    ui.mark_alert(9_999); // not listed
+    assert_eq!(alerts(&ui).marked, 0);
+
+    // A new alert goes on top; the chosen one stays chosen.
+    let mut new = scenario.alerts[0].clone();
+    new.id = 77;
+    new.ts_ms = SCENARIO_NOW as i64 * 1_000;
+    ui.event(Event::Alert(Box::new(new)));
+    assert_eq!(alerts(&ui).rows[0].id, 77);
+    assert_eq!(selected(&ui), before);
+}
+
+/// Alerts of "typical" as scribed answers: every call works.
+fn answer(ui: &mut Ui, scenario: &Scenario, requests: Vec<Request>) -> Vec<Action> {
+    let acts: Vec<Action> = requests
+        .iter()
+        .filter_map(|r| match r {
+            Request::Act(a) => Some(a.clone()),
+            _ => None,
+        })
+        .collect();
+    serve(ui, scenario, requests);
+    for a in &acts {
+        let mut effect = Effect::default();
+        match a {
+            Action::Acknowledge { id } => effect.acknowledged = Some(*id),
+            Action::Mute { id, for_s } => effect.muted = Some((*id, *for_s)),
+            Action::Reopen { id } => effect.reopened = Some(*id),
+            other => panic!("{other:?}"),
+        }
+        let message = Message::ok("done");
+        ui.event(Event::Done(Box::new(Outcome { message, effect })));
+    }
+    acts
+}
+
+fn on_alerts() -> (Ui, Scenario, FakeClock) {
+    let clock = FakeClock::at_unix(SCENARIO_NOW);
+    let (mut ui, scenario) = started("typical", &clock, Access::Allowed);
+    let reads = ui.go(Page::Alerts);
+    serve(&mut ui, &scenario, reads);
+    (ui, scenario, clock)
+}
+
+fn alerts(ui: &Ui) -> AlertsPage {
+    match ui.screen().page {
+        PageView::Alerts(p) => p,
+        other => panic!("not the alerts: {other:?}"),
+    }
+}
+
+#[test]
+fn an_alert_is_muted_for_a_chosen_time_and_opens_again_after_it() {
+    let (mut ui, scenario, clock) = on_alerts();
+    let open = alerts(&ui).open;
+    let id = alerts(&ui).rows[0].id;
+    assert!(ui.key(Key::Char('M')).is_empty());
+    let labels: Vec<_> = alerts(&ui).muting.into_iter().map(|c| c.label).collect();
+    assert_eq!(labels, ["1 hour", "1 day", "1 week"]);
+    let text = ui.screen().status_bar.text;
+    assert!(text.starts_with("mute 1 alert for: 1 1 hour"), "{text}");
+    assert!(ui.screen().status_bar.choice, "no Yes button for it");
+    // Esc and Enter: nothing done; another key closes the question.
+    for key in [Key::Esc, Key::Enter] {
+        assert!(ui.key(key).is_empty());
+        assert!(alerts(&ui).muting.is_empty());
+        ui.key(Key::Char('M'));
+    }
+    ui.key(Key::Esc);
+    ui.key(Key::Char('M'));
+    ui.key(Key::Down);
+    assert!(alerts(&ui).muting.is_empty());
+    ui.key(Key::Home);
+
+    ui.key(Key::Char('M'));
+    let requests = ui.key(Key::Char('1'));
+    let acts = answer(&mut ui, &scenario, requests);
+    assert_eq!(acts, [Action::Mute { id, for_s: 3_600 }]);
+    ui.filter("alerts:all");
+    let p = alerts(&ui);
+    let row = p.rows.iter().find(|r| r.id == id).unwrap();
+    assert!(row.acknowledged && row.muted.is_some(), "{row:?}");
+    assert!(p.open < open);
+
+    clock.advance(Duration::from_secs(3_601));
+    ui.event(Event::Status(
+        Box::new(scenario.status.clone()),
+        clock.now(),
+    ));
+    let p = alerts(&ui);
+    let row = p.rows.iter().find(|r| r.id == id).unwrap();
+    assert!(!row.acknowledged && row.muted.is_none(), "the mute is over");
+    assert_eq!(p.open, open);
+}
+
+#[test]
+fn u_takes_the_last_acknowledgement_or_mute_back() {
+    let (mut ui, scenario, _clock) = on_alerts();
+    ui.filter("alerts:open");
+    let id = alerts(&ui).rows[0].id;
+    assert!(ui.key(Key::Char('u')).is_empty());
+    assert_eq!(ui.screen().status_bar.text, "nothing to undo");
+    for keys in [&['a'][..], &['M', '2'][..]] {
+        for k in keys {
+            let requests = ui.key(Key::Char(*k));
+            answer(&mut ui, &scenario, requests);
+        }
+        assert!(alerts(&ui).rows.iter().all(|r| r.id != id), "off the list");
+        let requests = ui.key(Key::Char('u'));
+        let acts = answer(&mut ui, &scenario, requests);
+        assert_eq!(acts, [Action::Reopen { id }]);
+        assert_eq!(alerts(&ui).rows[0].id, id, "back on the list");
+    }
+
+    // A silent alert that is selected is opened again, whoever acknowledged it.
+    ui.filter("alerts:acknowledged");
+    let old = alerts(&ui).rows[0].id;
+    let requests = ui.key(Key::Char('u'));
+    assert_eq!(
+        answer(&mut ui, &scenario, requests),
+        [Action::Reopen { id: old }]
+    );
+}
+
+#[test]
+fn an_alerts_host_and_program_open_with_a_way_back() {
+    let (mut ui, scenario, _clock) = on_alerts();
+    let row = alerts(&ui).rows.pop().unwrap();
+    ui.key(Key::End);
+    let reads = ui.key(Key::Enter);
+    serve(&mut ui, &scenario, reads);
+    let p = hosts(&ui);
+    assert_eq!(p.detail.unwrap().name, row.host);
+    assert_eq!((p.back, p.back_to.as_str()), (true, "Alerts"));
+    let reads = ui.key(Key::Backspace);
+    serve(&mut ui, &scenario, reads);
+    assert!(alerts(&ui)
+        .rows
+        .iter()
+        .any(|r| r.selected && r.id == row.id));
+
+    // The program, also when only active ones were listed, with its hosts open.
+    let reads = ui.filter("programs:active");
+    serve(&mut ui, &scenario, reads);
+    let reads = ui.key(Key::Char('p'));
+    serve(&mut ui, &scenario, reads);
+    let p = programs(&ui);
+    let shown = p.rows.iter().find(|r| r.selected).unwrap();
+    assert!(
+        p.back && shown.path == row.process && shown.open,
+        "{shown:?}"
+    );
+    let reads = ui.key(Key::Backspace);
+    serve(&mut ui, &scenario, reads);
+    alerts(&ui);
+}
+
+#[test]
+fn mark_all_marks_the_alerts_shown_and_takes_the_marks_away() {
+    let (mut ui, _scenario, _clock) = on_alerts();
+    ui.filter("alerts:all");
+    let n = alerts(&ui).rows.len() as u64;
+    assert!(n > 1);
+    ui.mark_alert(alerts(&ui).rows[0].id);
+    ui.key(Key::Char('A'));
+    assert_eq!(alerts(&ui).marked, n);
+    ui.key(Key::Char('A'));
+    assert_eq!(alerts(&ui).marked, 0);
 }

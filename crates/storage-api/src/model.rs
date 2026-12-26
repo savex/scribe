@@ -9,7 +9,7 @@ use scribe_core::{FlowEvent, MetricSample, ModuleRecord, Security};
 /// 2: module records, metric samples and module state (specs 10.3).
 /// 5: the recording computer in `machine` (backend option `machine`; specs 10.3.3).
 /// 6: the Postgres state store keeps each computer's state apart (`machine` in every state table).
-pub const SCHEMA_VERSION: u32 = 7;
+pub const SCHEMA_VERSION: u32 = 8;
 
 pub type HostId = i64;
 
@@ -189,7 +189,17 @@ impl Baseline {
 pub struct AlertState {
     pub key: String,
     pub last_alerted: SystemTime,
+    /// Silent for good.
     pub acknowledged: bool,
+    /// Silent until then (`scribe alerts mute`, schema v8).
+    pub muted_until: Option<SystemTime>,
+}
+
+impl AlertState {
+    /// Whether alerts for this key are silent at `now`: acknowledged, or muted and not over yet.
+    pub fn silent(&self, now: SystemTime) -> bool {
+        self.acknowledged || self.muted_until.is_some_and(|until| until > now)
+    }
 }
 
 #[derive(Debug, Clone)]

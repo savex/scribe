@@ -74,6 +74,43 @@ test("acknowledge an alert with a, add its host to the baseline with b", async (
   expect(await calls(page)).toEqual(["key:a", "key:b"]);
 });
 
+test("alerts: the circle marks without selecting, the button acknowledges", async ({ page }) => {
+  await open(page, "alerts", [
+    { call: "mark_alert:1", then: "alerts" },
+    { call: "key:a", then: "alerts-acked" },
+  ]);
+  const alerts = page.getByRole("region", { name: "Alerts" });
+  const circles = alerts.getByRole("button", { name: /^Mark the alert/ });
+  await expect(circles).toHaveText(["○", "○"]);
+  await circles.nth(1).click();
+  const button = alerts.getByRole("button", { name: "Acknowledge", exact: true });
+  await button.click();
+  expect(await calls(page)).toEqual(["mark_alert:1", "key:a"]);
+  // Nothing left to acknowledge on the selected row.
+  await expect(button).toBeDisabled();
+});
+
+test("alerts: Mute asks for how long, Cmd or Ctrl+Z takes it back", async ({ page }) => {
+  await open(page, "alerts", [
+    { call: "key:M", then: "alerts-muting" },
+    { call: "key:2", then: "alerts-muted" },
+    { call: "key:u", then: "alerts" },
+  ]);
+  const alerts = page.getByRole("region", { name: "Alerts" });
+  await alerts.getByRole("button", { name: "Mute…" }).click();
+  const ask = alerts.getByRole("group", { name: "Mute for how long" });
+  await expect(ask.getByRole("button")).toHaveText(["1 hour", "1 day", "1 week", "Cancel"]);
+  await expect(page.getByRole("button", { name: "Yes ⏎" })).toHaveCount(0);
+  await ask.getByRole("button", { name: "1 day" }).click();
+  await expect(alerts.getByText(/^muted /)).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(alerts.getByText(/^muted /)).toHaveCount(0);
+  for (const name of ["Add to baseline", "Show host", "Show program", "Mark all"]) {
+    await alerts.getByRole("button", { name }).click();
+  }
+  expect(await calls(page)).toEqual(["key:M", "key:2", "key:u", "key:b", "key:Enter", "key:p", "key:A"]);
+});
+
 test("marked alerts ask one confirmation with Yes / No buttons", async ({ page }) => {
   await open(page, "alerts", [
     { call: "key: ", then: "alerts" },

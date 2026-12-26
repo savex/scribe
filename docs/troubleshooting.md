@@ -99,7 +99,8 @@ Mac, about half is normal for now.
 - Stay in learn mode longer, so scribed knows your usual hosts (`[policy] learn_for`).
 - Use `caution` instead of `alert`.
 - Mark hosts you trust: `sudo scribe baseline add example.com`.
-- Acknowledge an alert so it stops repeating: `sudo scribe alerts ack <id>`.
+- Acknowledge an alert so it stops repeating: `sudo scribe alerts ack <id>`; only for a while:
+  `sudo scribe alerts mute <id> --for 1d`. `sudo scribe alerts unack <id>` takes either back.
 - Raise `[policy] threshold`, or set a score you don't care about to 0
   (see [Configuration](configuration.md#how-suspicious-is-a-host)).
 

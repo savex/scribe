@@ -32,6 +32,17 @@ pub const QUIC_HOLD: Duration = Duration::from_secs(1);
 /// QUIC flows held at once; the oldest is judged when a new one would pass the limit.
 pub const QUIC_HELD_MAX: usize = 1024;
 
+/// What [`Pipeline::silence`] does to an alert's host + process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Silence {
+    /// Acknowledged: silent for good.
+    ForGood,
+    /// Muted until then.
+    Until(SystemTime),
+    /// Neither: it alerts again.
+    Off,
+}
+
 /// What one observation (or a tick) changes. Applied by [`store`].
 #[derive(Debug, Default)]
 pub struct Writes {
@@ -392,29 +403,65 @@ impl Pipeline {
         state: Option<AlertState>,
         caller: &str,
     ) -> (bool, Writes) {
+        self.silence(id, alert, state, Silence::ForGood, caller)
+    }
+
+    /// Acknowledge, mute until a time, or take either back, for `alert`'s host + process. Answers
+    /// whether that changed anything.
+    pub fn silence(
+        &mut self,
+        id: u64,
+        alert: &Alert,
+        state: Option<AlertState>,
+        silence: Silence,
+        caller: &str,
+    ) -> (bool, Writes) {
         let mut w = Writes::default();
-        let changed = !state.as_ref().is_some_and(|s| s.acknowledged);
-        self.policy.acknowledge(alert);
+        let now = self.clock.now();
+        let (acknowledged, muted_until) = match silence {
+            Silence::ForGood => (true, None),
+            Silence::Until(until) => (false, Some(until)),
+            Silence::Off => (false, None),
+        };
+        let changed = match silence {
+            Silence::ForGood => !state.as_ref().is_some_and(|s| s.acknowledged),
+            Silence::Until(_) => true,
+            Silence::Off => state.as_ref().is_some_and(|s| s.silent(now)),
+        };
+        match silence {
+            Silence::ForGood => self.policy.acknowledge(alert),
+            Silence::Until(until) => self.policy.mute(alert, until),
+            Silence::Off => self.policy.unsilence(alert),
+        }
         if changed {
             w.alert_states.push(AlertState {
                 key: scribe_policy::alert_key(alert),
                 last_alerted: state.map_or(alert.ts, |s| s.last_alerted),
-                acknowledged: true,
+                acknowledged,
+                muted_until,
             });
         }
+        let what = match silence {
+            Silence::ForGood => "acknowledged".to_owned(),
+            Silence::Until(until) => format!(
+                "muted for {} s",
+                until.duration_since(now).unwrap_or_default().as_secs()
+            ),
+            Silence::Off => "reopened".to_owned(),
+        };
         w.events.push(audit(
-            self.clock.now(),
+            now,
             format!(
-                "alert {id} ({} to {}) acknowledged by {caller}{}",
+                "alert {id} ({} to {}) {what} by {caller}{}",
                 alert.reason,
                 alert
                     .host
                     .clone()
                     .unwrap_or_else(|| alert.dst_ip.to_string()),
-                if changed {
-                    ""
-                } else {
-                    " (already acknowledged)"
+                match (changed, silence) {
+                    (true, _) => "",
+                    (false, Silence::Off) => " (was open already)",
+                    (false, _) => " (already acknowledged)",
                 }
             ),
         ));
@@ -657,6 +704,7 @@ impl Pipeline {
                 key: alert_key(&alert),
                 last_alerted: alert.ts,
                 acknowledged: false,
+                muted_until: None,
             });
             w.events.push(StoredEvent::Alert(AlertRecord::from(&alert)));
             w.alerts.push(alert);

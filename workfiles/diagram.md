@@ -409,6 +409,7 @@ erDiagram
         text key PK "host|process"
         ms last_alerted
         bool acknowledged
+        ms muted_until "null = not muted"
     }
     module_state {
         text module PK

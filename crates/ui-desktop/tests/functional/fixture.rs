@@ -25,7 +25,7 @@ const SCENARIO_NOW: u64 = 1_700_038_800;
 
 /// Each fixture: its file, its scenario, and what is done after connecting.
 #[allow(clippy::type_complexity)]
-const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 33] = [
+const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 35] = [
     // The screen the app starts on.
     ("typical", "typical", |_, _, _| {}),
     ("hosts", "typical", |ui, d, _| go(ui, d, Page::Hosts)),
@@ -222,6 +222,23 @@ const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 33] = [
             message: Message::ok(format!("acknowledged alert {id} (AckAlert, audited)")),
             effect: Effect {
                 acknowledged: Some(id),
+                ..Default::default()
+            },
+        })));
+        d.serve(ui, reads, clock.now());
+    }),
+    // `M` asked how long; then the alert muted for a day, in the list of silent ones.
+    ("alerts-muting", "typical", |ui, d, clock| {
+        go(ui, d, Page::Alerts);
+        keys(ui, d, clock, &[Key::Char('M')]);
+    }),
+    ("alerts-muted", "typical", |ui, d, clock| {
+        go(ui, d, Page::Alerts);
+        keys(ui, d, clock, &[Key::Char('M'), Key::Char('2')]);
+        let reads = ui.event(Event::Done(Box::new(Outcome {
+            message: Message::ok("muted alert 2 for 1d (MuteAlert, audited)"),
+            effect: Effect {
+                muted: Some((2, 86_400)),
                 ..Default::default()
             },
         })));

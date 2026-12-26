@@ -276,6 +276,17 @@ impl std::fmt::Debug for ServeOptions {
 /// Entries in the DNS (IP → name) cache.
 pub const DNS_CACHE_ENTRIES: usize = 100_000;
 
+/// How long [`Command::Silence`] keeps an alert's host + process silent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SilenceFor {
+    /// Acknowledged.
+    Good,
+    /// Muted.
+    Time(Duration),
+    /// Not any more.
+    Nothing,
+}
+
 /// Requests to the running daemon (`scribe daemon …`; the local API sends them from phase 10).
 /// Each one answers with the status after it ran.
 #[derive(Debug)]
@@ -309,13 +320,15 @@ pub enum Command {
         caller: String,
         reply: tokio::sync::oneshot::Sender<pipeline::BaselineEdit>,
     },
-    /// `scribe alerts ack`: answers whether it was new.
-    Acknowledge {
+    /// `scribe alerts ack|mute|unack` (`mute_for`: only that long; `off`: take it back): answers
+    /// whether it changed anything and until when it is muted.
+    Silence {
         id: u64,
         alert: scribe_core::Alert,
         state: Option<scribe_storage_api::AlertState>,
+        how: SilenceFor,
         caller: String,
-        reply: tokio::sync::oneshot::Sender<bool>,
+        reply: tokio::sync::oneshot::Sender<(bool, Option<SystemTime>)>,
     },
     /// Store an `audit` event (refused API calls), sealed into the chain like the others.
     Audit { message: String },
@@ -1084,11 +1097,19 @@ pub async fn serve_full(
                         let _ = reply.send(edit);
                         continue;
                     }
-                    Command::Acknowledge { id, alert, state, caller, reply } => {
-                        let (changed, writes) = pipeline.acknowledge(id, &alert, state, &caller);
-                        info!(caller = %caller, alert = id, changed, "alert acknowledged");
+                    Command::Silence { id, alert, state, how, caller, reply } => {
+                        let (silence, until) = match how {
+                            SilenceFor::Good => (pipeline::Silence::ForGood, None),
+                            SilenceFor::Time(d) => {
+                                let until = clock.now() + d;
+                                (pipeline::Silence::Until(until), Some(until))
+                            }
+                            SilenceFor::Nothing => (pipeline::Silence::Off, None),
+                        };
+                        let (changed, writes) = pipeline.silence(id, &alert, state, silence, &caller);
+                        info!(caller = %caller, alert = id, changed, "alert silenced: {how:?}");
                         writer.apply(&storage, pipeline.profile(), writes).await;
-                        let _ = reply.send(changed);
+                        let _ = reply.send((changed, until));
                         continue;
                     }
                     Command::Audit { message } => {
@@ -1548,12 +1569,13 @@ async fn restore_alerts(
         let fresh = now
             .duration_since(s.last_alerted)
             .map_or(true, |age| age < window);
-        if s.acknowledged || fresh {
-            policy.restore_alert(
+        if s.silent(now) || fresh {
+            policy.restore_muted(
                 scribe_policy::alert_from_key(&s.key, s.last_alerted),
                 s.acknowledged,
+                s.muted_until,
             );
-            if s.acknowledged {
+            if s.silent(now) {
                 acknowledged += 1;
             } else {
                 recent += 1;

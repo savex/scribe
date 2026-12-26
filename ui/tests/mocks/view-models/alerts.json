@@ -201,7 +201,8 @@
         "process": "/opt/agent/bin/agent",
         "note": null,
         "selected": true,
-        "marked": false
+        "marked": false,
+        "muted": null
       },
       {
         "id": 1,
@@ -213,7 +214,8 @@
         "process": "/usr/bin/apt",
         "note": "http://plain.example.com/debian/dists/stable/InRelease?id=<redacted>",
         "selected": false,
-        "marked": false
+        "marked": false,
+        "muted": null
       }
     ],
     "selected": 0,
@@ -222,12 +224,14 @@
     "total": 2,
     "marked": 0,
     "empty": null,
-    "footer": "streamed live (WatchAlerts) · a acknowledge · b add host to baseline · Space mark"
+    "footer": "streamed live · a acknowledge · M mute · u undo · b add host to baseline · Enter host · p program · Space A mark",
+    "muting": []
   },
   "banners": [],
   "status_bar": {
     "pending": [],
     "confirm": null,
+    "choice": false,
     "message": null,
     "critical": [
       "sink_spooling: central: spooling 1,204 events"

@@ -299,6 +299,12 @@ pub struct Ui {
     loading: Option<Page>,
     /// `m` opened the mode chooser: `l`, `c` or `a` picks a mode, anything else closes it.
     choosing_mode: bool,
+    /// `M` on Alerts asked how long to mute these alerts.
+    muting: Vec<u64>,
+    /// The alerts last acknowledged or muted here, which `u` opens again.
+    undo: Vec<u64>,
+    /// The page opened from an alert (its host or program): Backspace there goes back to Alerts.
+    from_alert: Option<Page>,
     /// The kperf page: its selected row, the live view followed and its frames.
     kperf: Kperf,
     /// When kperf's connection times (the quality columns) and its captures were last asked
@@ -386,6 +392,9 @@ impl Ui {
             list_arrived: false,
             confirm: None,
             choosing_mode: false,
+            muting: vec![],
+            undo: vec![],
+            from_alert: None,
             loading: None,
             kperf: Kperf::default(),
             quality_read: None,
@@ -534,6 +543,8 @@ impl Ui {
         let mut requests = self.leave_kperf(&page);
         self.page = page;
         self.opened_from = None;
+        self.from_alert = None;
+        self.muting.clear();
         self.detail = None;
         self.editing = None;
         if self.on_kperf() {
@@ -882,6 +893,20 @@ impl Ui {
                 self.flush_model_messages();
                 return requests;
             }
+            // The selection stays on its alert when others come in above it, so `a` and `b` never
+            // act on another one than the person chose.
+            Event::Alerts(_) | Event::Alert(_) => {
+                let selected = self.alert_row_selected();
+                let id = self.alert_list().get(selected).map(|a| a.id);
+                self.model.apply(event);
+                if let Some(row) =
+                    id.and_then(|id| self.alert_list().iter().position(|a| a.id == id))
+                {
+                    self.alert_selected = row;
+                }
+                self.flush_model_messages();
+                return requests;
+            }
             Event::Status(..) => {
                 let frozen = self.settings.frozen();
                 self.model.apply(event);
@@ -1105,6 +1130,20 @@ impl Ui {
                 _ => {}
             }
         }
+        let muting = std::mem::take(&mut self.muting);
+        if !muting.is_empty() {
+            match key {
+                Key::Char(c) if view::MUTES.iter().any(|m| m.0 == c) => {
+                    return self.mute(muting, c);
+                }
+                Key::Esc | Key::Enter | Key::Char('M') => {
+                    self.say(Message::info("mute: nothing done"));
+                    return vec![];
+                }
+                // Anything else closes the question and does what it does.
+                _ => {}
+            }
+        }
         if let Some(confirm) = self.confirm.take() {
             match key {
                 Key::Enter => return self.confirmed(confirm),
@@ -1166,6 +1205,9 @@ impl Ui {
         match self.page.clone() {
             Page::Hosts => self.hosts_key(key),
             Page::Alerts => self.alerts_key(key),
+            Page::Programs if key == Key::Backspace && self.back_to_alerts() => {
+                self.go(Page::Alerts)
+            }
             Page::Programs => self.programs_key(key),
             Page::Module(id) if key == Key::Char('e') => {
                 let on = self.model.module(&id).is_some_and(|m| m.enabled);
@@ -1205,6 +1247,7 @@ impl Ui {
     pub fn click_row(&mut self, index: u64) -> Vec<Request> {
         self.model.mark_dirty();
         self.returned_to = None;
+        self.muting.clear();
         match self.page {
             Page::Overview => {
                 let name = self
@@ -1332,6 +1375,7 @@ impl Ui {
             }
         }
         match key {
+            Key::Backspace if self.back_to_alerts() => self.go(Page::Alerts),
             Key::Backspace if self.can_go_back() => self.back_to_programs(),
             Key::Esc if self.detail.is_some() => {
                 self.detail = None;
@@ -1670,6 +1714,7 @@ impl Ui {
         }
         let now = self.now();
         self.messages.say_all(said, now);
+        self.remember_silenced(&requests);
         requests
     }
 
@@ -1688,6 +1733,148 @@ impl Ui {
             .min(self.alert_list().len().saturating_sub(1))
     }
 
+    /// Marks alert `id`, or takes its mark away (the desktop's circle in front of the row); the
+    /// selection stays where it is.
+    pub fn mark_alert(&mut self, id: u64) {
+        if !self.marked_alerts.remove(&id) && self.model.alert(id).is_some() {
+            self.marked_alerts.insert(id);
+        }
+        self.muting.clear();
+        self.model.mark_dirty();
+    }
+
+    /// Asks how long to mute the marked alerts, or the selected one.
+    fn ask_mute(&mut self, selected: Option<u64>) {
+        let ids: Vec<u64> = if self.marked_alerts.is_empty() {
+            selected.into_iter().collect()
+        } else {
+            self.marked_alerts.iter().copied().collect()
+        };
+        let mut refused = None;
+        let ids: Vec<u64> = ids
+            .into_iter()
+            .filter(|id| {
+                let action = Action::Mute { id: *id, for_s: 0 };
+                match action::check(&action, &self.model, &self.access) {
+                    Ok(()) => true,
+                    Err(message) => {
+                        refused = Some(message);
+                        false
+                    }
+                }
+            })
+            .collect();
+        match refused {
+            Some(message) if ids.is_empty() => self.say(message),
+            _ => self.muting = ids,
+        }
+    }
+
+    fn mute_question(&self) -> Option<String> {
+        if self.muting.is_empty() {
+            return None;
+        }
+        let choices = view::MUTES.map(|(key, label, _)| format!("{key} {label}"));
+        Some(format!(
+            "mute {} for: {} · Esc no",
+            alerts_word(self.muting.len()),
+            choices.join(" · ")
+        ))
+    }
+
+    fn mute(&mut self, ids: Vec<u64>, choice: char) -> Vec<Request> {
+        let Some((_, _, for_s)) = view::MUTES.into_iter().find(|m| m.0 == choice) else {
+            return vec![];
+        };
+        self.marked_alerts.clear();
+        self.act_all(ids.into_iter().map(|id| Action::Mute { id, for_s }))
+    }
+
+    /// `u`: opens the alerts last acknowledged or muted here again, or the selected one when that
+    /// is another silent alert.
+    fn undo_silence(&mut self, selected: Option<u64>) -> Vec<Request> {
+        let silent = |id: &u64| self.model.alert(*id).is_some_and(|a| a.acknowledged);
+        let last: Vec<u64> = self.undo.iter().copied().filter(silent).collect();
+        let ids = match selected.filter(silent) {
+            Some(id) if !last.contains(&id) => vec![id],
+            _ => last,
+        };
+        if ids.is_empty() {
+            self.say(Message::info("nothing to undo"));
+            return vec![];
+        }
+        self.act_all(ids.into_iter().map(|id| Action::Reopen { id }))
+    }
+
+    /// One call per action, without a question.
+    fn act_all(&mut self, actions: impl Iterator<Item = Action>) -> Vec<Request> {
+        let actions: Vec<Action> = actions.collect();
+        let requests: Vec<Request> = actions.into_iter().flat_map(|a| self.act(a)).collect();
+        self.remember_silenced(&requests);
+        requests
+    }
+
+    /// What `u` takes back: the alerts these requests acknowledge or mute.
+    fn remember_silenced(&mut self, requests: &[Request]) {
+        let ids: Vec<u64> = requests
+            .iter()
+            .filter_map(|r| match r {
+                Request::Act(Action::Acknowledge { id } | Action::Mute { id, .. }) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        if !ids.is_empty() {
+            self.undo = ids;
+        }
+    }
+
+    /// Marks every alert listed, or takes the marks away when they all have one.
+    fn mark_all_alerts(&mut self) {
+        let shown: Vec<u64> = self.alert_list().iter().map(|a| a.id).collect();
+        if shown.iter().all(|id| self.marked_alerts.contains(id)) {
+            let n = std::mem::take(&mut self.marked_alerts).len();
+            self.say_unmarked(n);
+        } else {
+            self.marked_alerts.extend(shown);
+        }
+    }
+
+    /// The program behind alert `id` on Programs, with its hosts open.
+    fn show_program_of(&mut self, id: u64) -> Vec<Request> {
+        let Some(path) = self.model.alert(id).and_then(|a| a.process_path.clone()) else {
+            self.say(Message::info(format!("alert {id} names no program")));
+            return vec![];
+        };
+        // A program that is quiet now would be missing from the active ones.
+        let mut requests = if self.settings.active_only() {
+            self.filter("programs:all")
+        } else {
+            vec![]
+        };
+        self.open_programs.insert(path.clone());
+        requests.extend(self.go(Page::Programs));
+        self.from_alert = Some(Page::Programs);
+        self.returned_to = Some(ProgramRow { path, host: None });
+        self.returned_row();
+        requests
+    }
+
+    /// The details of alert `id`'s host.
+    fn show_host_of(&mut self, id: u64) -> Vec<Request> {
+        let Some(host) = action::alert_hosts(&self.model, id).pop() else {
+            return vec![];
+        };
+        self.say(Message::info(format!("{host} (Backspace: back to Alerts)")));
+        let requests = self.open_host(&host);
+        self.from_alert = Some(Page::Hosts);
+        requests
+    }
+
+    /// Whether the page shown was opened from an alert, so there is a way back to it.
+    fn back_to_alerts(&self) -> bool {
+        self.from_alert.as_ref() == Some(&self.page)
+    }
+
     fn alerts_key(&mut self, key: Key) -> Vec<Request> {
         self.alert_selected = self.alert_row_selected();
         let id = self.alert_list().get(self.alert_selected).map(|a| a.id);
@@ -1697,7 +1884,7 @@ impl Ui {
                     .marked_alerts
                     .iter()
                     .copied()
-                    .filter(|id| self.model.alert(*id).is_some_and(|a| !a.acknowledged))
+                    .filter(|id| self.model.alert(*id).is_some_and(|a| !action::for_good(a)))
                     .collect();
                 if ids.is_empty() {
                     self.say(Message::info("the marked alerts are acknowledged already"));
@@ -1739,9 +1926,7 @@ impl Ui {
             }
             Key::Char(' ') => {
                 if let Some(id) = id {
-                    if !self.marked_alerts.remove(&id) {
-                        self.marked_alerts.insert(id);
-                    }
+                    self.mark_alert(id);
                     return self.alerts_key(Key::Down);
                 }
                 vec![]
@@ -1757,7 +1942,18 @@ impl Ui {
                 ));
                 vec![]
             }
-            Key::Char('a') => id.map_or_else(Vec::new, |id| self.act(Action::Acknowledge { id })),
+            Key::Char('a') => self.act_all(id.map(|id| Action::Acknowledge { id }).into_iter()),
+            Key::Char('M') => {
+                self.ask_mute(id);
+                vec![]
+            }
+            Key::Char('u') => self.undo_silence(id),
+            Key::Char('A') => {
+                self.mark_all_alerts();
+                vec![]
+            }
+            Key::Char('p') => id.map_or_else(Vec::new, |id| self.show_program_of(id)),
+            Key::Enter => id.map_or_else(Vec::new, |id| self.show_host_of(id)),
             Key::Char('b') => match id {
                 Some(id) => {
                     let hosts = action::alert_hosts(&self.model, id);
@@ -2671,8 +2867,11 @@ impl Ui {
                 },
             })
             .collect();
-        let mode_question = self.choosing_mode.then(|| self.mode_question());
-        let status_bar = StatusBar::build(
+        let mode_question = self
+            .choosing_mode
+            .then(|| self.mode_question())
+            .or_else(|| self.mute_question());
+        let mut status_bar = StatusBar::build(
             &self.model,
             self.switches.view(now),
             mode_question
@@ -2680,6 +2879,7 @@ impl Ui {
                 .or(self.confirm.as_ref().map(|c| c.question.as_str())),
             self.messages.current(now),
         );
+        status_bar.choice = mode_question.is_some();
         // The key line names the pages in use: modules that are off, Doctor and pages without a
         // number key stay in the tabs only, so the switches and Quit keep their room.
         let mut key_items: Vec<KeyItem> = tabs
@@ -2724,7 +2924,6 @@ impl Ui {
             .as_ref()
             .filter(|p| **p == self.page)
             .map(loading_text);
-        let mut status_bar = status_bar;
         // Brief, so it goes before the standing lines (ready, hibernating, critical metrics),
         // not before countdowns, questions or messages.
         if let (Some(text), view::Tone::Quiet | view::Tone::Critical) = (&loading, status_bar.tone)
@@ -2795,13 +2994,23 @@ impl Ui {
                     total: self.model.alerts_total,
                     marked: self.marked_alerts.len() as u64,
                     footer: if self.marked_alerts.is_empty() {
-                        "streamed live (WatchAlerts) · a acknowledge · b add host to baseline · Space mark"
+                        "streamed live · a acknowledge · M mute · u undo · b add host to baseline · Enter host · p program · Space A mark"
                             .into()
                     } else {
                         format!(
-                            "{} marked: a acknowledge · b add their hosts to the baseline · U unmark",
+                            "{} marked: a acknowledge · M mute · b add their hosts to the baseline · U unmark",
                             self.marked_alerts.len()
                         )
+                    },
+                    muting: if self.muting.is_empty() {
+                        vec![]
+                    } else {
+                        view::MUTES
+                            .map(|(key, label, _)| view::MuteChoice {
+                                key: key.into(),
+                                label: label.into(),
+                            })
+                            .into()
                     },
                 })
             }
@@ -2923,6 +3132,7 @@ impl Ui {
                 });
                 let chart = self.list_chart(chosen, data_ms);
                 PageView::Programs(view::ProgramsPage {
+                    back: self.back_to_alerts(),
                     day,
                     chart,
                     filters: view::program_filters(active_only),
@@ -3165,7 +3375,13 @@ impl Ui {
             sort: self.settings.sort.clone(),
             filter: self.settings.filter.clone(),
             process: (!q.process.is_empty()).then(|| q.process.clone()),
-            back: self.can_go_back(),
+            back: self.back_to_alerts() || self.can_go_back(),
+            back_to: if self.back_to_alerts() {
+                "Alerts"
+            } else {
+                "Programs"
+            }
+            .into(),
             search: (!q.name_contains.is_empty()).then(|| q.name_contains.clone()),
             editing: self.editing.clone(),
             names: self.settings.names.clone(),

@@ -266,6 +266,14 @@ impl Desktop {
         self.with_ui(|ui| ui.scroll_hosts(first))
     }
 
+    /// The circle in front of alert `id`: marks it or takes the mark away.
+    pub fn mark_alert(&self, id: u64) -> Screen {
+        self.with_ui(|ui| {
+            ui.mark_alert(id);
+            vec![]
+        })
+    }
+
     /// A click on a sortable column header: sorts by the sort switch's `value` (`last seen`,
     /// `connections`, `sent`, `name`, as the column's `sort` names it); the sorted column turns
     /// the order over (ui-spec 2.6 item 4). Anything else changes nothing.

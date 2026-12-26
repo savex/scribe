@@ -107,6 +107,8 @@ export interface StatusBar {
   pending: Pending[];
   /** An action on marked rows waiting for its one confirmation. */
   confirm: string | null;
+  /** The question wants one of its own keys (a mode, how long to mute): Enter is no answer. */
+  choice: boolean;
   message: { level: Level; text: string } | null;
   critical: string[];
   connection: string;
@@ -177,6 +179,14 @@ export interface AlertRow {
   note: string | null;
   selected: boolean;
   marked: boolean;
+  /** Muted: how much longer (`23h`). */
+  muted: string | null;
+}
+
+/** One answer to "mute for how long?", by the key it stands for. */
+export interface MuteChoice {
+  key: string;
+  label: string;
 }
 
 export interface ProgramRow {
@@ -304,8 +314,9 @@ export interface HostsPage {
   sort: string;
   filter: string;
   process: string | null;
-  /** Opened from a program or one of its hosts: Backspace goes back to Programs. */
+  /** Opened from a program, one of its hosts or an alert: Backspace goes back to `back_to`. */
   back: boolean;
+  back_to: string;
   search: string | null;
   editing: string | null;
   names: string;
@@ -520,9 +531,13 @@ export type PageView =
       marked: number;
       empty: string | null;
       footer: string;
+      /** The mute question is open: its answers. */
+      muting: MuteChoice[];
     }
   | {
       page: "programs";
+      /** Opened from an alert: Backspace goes back to Alerts. */
+      back: boolean;
       /** The trend column holds 24-hour strips, not the last refreshes' trend. */
       day: boolean;
       chart: ListChart | null;
@@ -584,4 +599,5 @@ export interface Actions {
   clearSearch(): void;
   clearProcess(): void;
   openTab(index: number): void;
+  markAlert(id: number): void;
 }

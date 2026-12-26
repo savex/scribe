@@ -504,6 +504,8 @@ pub struct StatusBar {
     pub pending: Vec<PendingView>,
     /// An action on marked rows waiting for its one confirmation (ui-spec 2.6 item 7).
     pub confirm: Option<String>,
+    /// The question wants one of its own keys (a mode, how long to mute): Enter is no answer.
+    pub choice: bool,
     pub message: Option<Message>,
     /// Critical metrics first: `kind: detail`.
     pub critical: Vec<String>,
@@ -603,6 +605,7 @@ impl StatusBar {
         Self {
             pending,
             confirm: confirm.map(str::to_owned),
+            choice: false,
             message: message.cloned(),
             critical,
             connection,
@@ -706,7 +709,14 @@ pub fn keys_page(
             "Alt+L C A".into(),
             "mode learn / caution / alert, after the countdown (Option on a Mac)".into(),
         ),
-        ("a".into(), "acknowledge the alert".into()),
+        (
+            "a / M / u".into(),
+            "acknowledge the alert / mute it for a while / undo either".into(),
+        ),
+        (
+            "Enter p A".into(),
+            "on Alerts: show the host / the program / mark all shown".into(),
+        ),
         (
             "b / B".into(),
             "add the host to the baseline / remove it".into(),
@@ -1141,8 +1151,9 @@ pub struct HostsPage {
     pub sort: String,
     pub filter: String,
     pub process: Option<String>,
-    /// Opened from a program or one of its hosts: Backspace goes back to Programs.
+    /// Opened from a program, one of its hosts or an alert: Backspace goes back to `back_to`.
     pub back: bool,
+    pub back_to: String,
     pub search: Option<String>,
     /// The search being typed (`/`), shown instead of the footer.
     pub editing: Option<String>,
@@ -1324,8 +1335,10 @@ pub struct AlertRow {
     /// The URL note, else the first note as `key: value`.
     pub note: Option<String>,
     pub selected: bool,
-    /// Marked (Space) for `a` / `b` (2.6 item 7).
+    /// Marked (Space) for `a` / `b` / `M` (2.6 item 7).
     pub marked: bool,
+    /// Muted: how much longer (`23h`).
+    pub muted: Option<String>,
 }
 
 pub fn alert_row(a: &pb::Alert, now_ms: i64, selected: bool) -> AlertRow {
@@ -1349,6 +1362,9 @@ pub fn alert_row(a: &pb::Alert, now_ms: i64, selected: bool) -> AlertRow {
         note,
         selected,
         marked: false,
+        muted: a
+            .muted_until_ms
+            .map(|until| crate::format::age((until - now_ms).max(0) as u64 / 1_000)),
     }
 }
 
@@ -1460,7 +1476,24 @@ pub struct AlertsPage {
     pub marked: u64,
     pub empty: Option<String>,
     pub footer: String,
+    /// `M` was pressed: for how long to mute, by key; empty otherwise.
+    pub muting: Vec<MuteChoice>,
 }
+
+/// One answer to "mute for how long?".
+#[derive(Debug, Clone, Serialize)]
+pub struct MuteChoice {
+    pub key: String,
+    pub label: String,
+}
+
+/// How long `M` mutes: the key, its name and the seconds. Digits, since the letters are switches
+/// (`h` hibernates) and a late press must do no harm.
+pub const MUTES: [(char, &str, u64); 3] = [
+    ('1', "1 hour", 3_600),
+    ('2', "1 day", 86_400),
+    ('3', "1 week", 7 * 86_400),
+];
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ProgramRow {
@@ -1501,6 +1534,8 @@ pub struct ProgramRow {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ProgramsPage {
+    /// Opened from an alert: Backspace goes back to Alerts.
+    pub back: bool,
     /// The filter buttons above the list: active, all.
     pub filters: Vec<FilterButton>,
     pub columns: Vec<Column>,

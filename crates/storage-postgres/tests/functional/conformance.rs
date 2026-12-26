@@ -80,6 +80,7 @@ fn computers_sharing_a_database_keep_their_state_apart() {
         key: "api.example.com|/usr/bin/curl".into(),
         last_alerted: at,
         acknowledged: true,
+        muted_until: None,
     }))
     .unwrap();
     block_on(a.put_module_state("heartbeat", "seq", &json!(7))).unwrap();
@@ -364,6 +365,7 @@ fn a_state_role_sees_only_its_own_state() {
         key: key.into(),
         last_alerted: std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000),
         acknowledged: false,
+        muted_until: None,
     };
     block_on(owner_store.put_alert_state(&alert("theirs"))).unwrap();
 

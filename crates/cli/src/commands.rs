@@ -667,6 +667,38 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
                 format!("alert {id} was already acknowledged\n")
             });
         }
+        Command::Alerts {
+            action: Some(AlertsAction::Mute { id, for_ }),
+            ..
+        } => {
+            let reply = client
+                .mute_alert(pb::MuteAlertRequest {
+                    id: *id,
+                    for_s: for_.as_secs(),
+                })
+                .await
+                .map_err(call_failure)?
+                .into_inner();
+            print(&format!(
+                "alert {id} muted until {}\n",
+                scribe_core::time::rfc3339_ms(reply.muted_until_ms)
+            ));
+        }
+        Command::Alerts {
+            action: Some(AlertsAction::Unack { id }),
+            ..
+        } => {
+            let reply = client
+                .unack_alert(pb::UnackAlertRequest { id: *id })
+                .await
+                .map_err(call_failure)?
+                .into_inner();
+            print(&if reply.changed {
+                format!("alert {id} is open again\n")
+            } else {
+                format!("alert {id} was open already\n")
+            });
+        }
         Command::Baseline {
             action: None,
             json: as_json,

@@ -183,6 +183,15 @@ th .th.sorted { color: var(--text); font-weight: 500; }
 th.num .th { width: 100%; text-align: right; }
 th.mark, td.mark { width: 18px; padding: 0 0 0 6px; color: var(--accent); }
 tr.marked td { color: var(--accent); }
+/* An alert's mark: an empty circle until it is marked; the whole cell is the target. */
+.markbox { width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--muted); font: inherit; line-height: 1; }
+.markbox:hover, tr.marked .markbox { background: transparent; color: var(--accent); }
+.listbar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 8px; flex: none; }
+.listbar .ask { display: inline-flex; align-items: center; gap: 8px; font-size: calc(12px * var(--scale)); }
+.listbar .ask > span { margin-bottom: 8px; }
+.pill.muted { margin-left: 8px; }
+.listbar > button, .listbar .ask button { margin: 0 0 8px; padding: 3px 12px; font-size: calc(12px * var(--scale)); }
+.listbar button:disabled { color: var(--muted); cursor: default; }
 td.trend, .topinfo .trend { font-family: var(--mono); letter-spacing: -1px; }
 
 /* Phase 16 step 5c: live view tier B (ui-spec 2.6 items 8–9): a program's hosts in place, hosts by domain. */

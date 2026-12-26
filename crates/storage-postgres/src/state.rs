@@ -1,4 +1,4 @@
-//! The Postgres state store's queries (schema v7): hosts, counters, baselines, alert and module
+//! The Postgres state store's queries (schema v8): hosts, counters, baselines, alert and module
 //! state, each row under the computer that keeps it (`machine`), so many computers can share one
 //! database. They behave like the SQLite store's (`scribe-storage-sqlite` `state.rs`): counters
 //! are added as deltas in one statement, `tls_seen` / `plaintext_seen` / `unresolved` only turn
@@ -418,10 +418,18 @@ pub async fn remove_from_baseline(
 
 pub async fn put_alert_state(c: Arc<Client>, m: String, s: AlertState) -> Result<()> {
     c.execute(
-        "INSERT INTO alert_state (machine, key, last_alerted, acknowledged) VALUES ($1, $2, $3, $4)
+        "INSERT INTO alert_state (machine, key, last_alerted, acknowledged, muted_until)
+         VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (machine, key) DO UPDATE SET
-             last_alerted = excluded.last_alerted, acknowledged = excluded.acknowledged",
-        &[&m, &s.key, &ms(s.last_alerted), &s.acknowledged],
+             last_alerted = excluded.last_alerted, acknowledged = excluded.acknowledged,
+             muted_until = excluded.muted_until",
+        &[
+            &m,
+            &s.key,
+            &ms(s.last_alerted),
+            &s.acknowledged,
+            &s.muted_until.map(ms),
+        ],
     )
     .await
     .map(drop)
@@ -433,13 +441,14 @@ fn alert_state(r: &Row) -> AlertState {
         key: r.get(0),
         last_alerted: r.get(1),
         acknowledged: r.get(2),
+        muted_until: r.get(3),
     }
 }
 
 pub async fn get_alert_state(c: Arc<Client>, m: String, key: String) -> Result<Option<AlertState>> {
     let row = c
         .query_opt(
-            "SELECT key, last_alerted, acknowledged FROM alert_state
+            "SELECT key, last_alerted, acknowledged, muted_until FROM alert_state
              WHERE machine = $1 AND key = $2",
             &[&m, &key],
         )
@@ -451,7 +460,7 @@ pub async fn get_alert_state(c: Arc<Client>, m: String, key: String) -> Result<O
 pub async fn alert_states(c: Arc<Client>, m: String) -> Result<Vec<AlertState>> {
     let rows = c
         .query(
-            "SELECT key, last_alerted, acknowledged FROM alert_state
+            "SELECT key, last_alerted, acknowledged, muted_until FROM alert_state
              WHERE machine = $1 ORDER BY key COLLATE \"C\"",
             &[&m],
         )

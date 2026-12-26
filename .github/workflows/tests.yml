@@ -178,6 +178,9 @@ jobs:
           run crates/storage-postgres/migrations/0007_process_hours.sql
           run crates/storage-postgres/migrations/0007_process_hours.sql
           run testdata/db/postgres/v7_seed.sql
+          run crates/storage-postgres/migrations/0008_alert_mute.sql
+          run crates/storage-postgres/migrations/0008_alert_mute.sql
+          run testdata/db/postgres/v8_seed.sql
           psql -d scribe_snapshot -c 'SELECT count(*) AS hosts FROM hosts'
           psql -d scribe_snapshot -c 'SELECT count(*) AS hourly_buckets FROM host_hours'
           psql -d scribe_snapshot -c 'SELECT kind, module, count(*) FROM events GROUP BY 1, 2 ORDER BY 1'

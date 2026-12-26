@@ -498,6 +498,7 @@ impl Model {
                 self.conn = state;
             }
             Event::Status(status, at) => {
+                self.end_mutes(epoch_ms(at));
                 self.modules = status.modules.clone();
                 let per_s = match (&status.counters, status.run_state.as_str()) {
                     (Some(c), "running") if c.flows_per_s.is_finite() => {
@@ -552,7 +553,15 @@ impl Model {
             Event::Done(outcome) => {
                 let Outcome { message, effect } = *outcome;
                 if let Some(id) = effect.acknowledged {
-                    self.acknowledged(id);
+                    self.silenced(id, true, None);
+                }
+                if let Some((id, for_s)) = effect.muted {
+                    let now = self.status_at().unwrap_or(SystemTime::UNIX_EPOCH);
+                    let until = epoch_ms(now) + for_s as i64 * 1_000;
+                    self.silenced(id, true, Some(until));
+                }
+                if let Some(id) = effect.reopened {
+                    self.silenced(id, false, None);
                 }
                 for (host, on_list) in &effect.listed {
                     self.hosts.set_listed(host, *on_list);
@@ -573,11 +582,28 @@ impl Model {
         self.dirty = true;
     }
 
-    /// Marks an alert acknowledged here (after `AckAlert` worked).
-    pub fn acknowledged(&mut self, id: u64) {
-        if let Some(a) = self.alerts.iter_mut().find(|a| a.id == id) {
-            a.acknowledged = true;
-            self.dirty = true;
+    /// Alert `id` was acknowledged, muted or opened again: so is every alert for its host and
+    /// program, as scribed keeps it.
+    fn silenced(&mut self, id: u64, acknowledged: bool, muted_until_ms: Option<i64>) {
+        let Some(of) = self.alert(id).cloned() else {
+            return;
+        };
+        for a in &mut self.alerts {
+            if alert_host(a) == alert_host(&of) && a.process_path == of.process_path {
+                a.acknowledged = acknowledged;
+                a.muted_until_ms = muted_until_ms;
+            }
+        }
+        self.dirty = true;
+    }
+
+    /// Mutes that are over by `now_ms`: those alerts are open again.
+    fn end_mutes(&mut self, now_ms: i64) {
+        for a in &mut self.alerts {
+            if a.muted_until_ms.is_some_and(|until| until <= now_ms) {
+                a.acknowledged = false;
+                a.muted_until_ms = None;
+            }
         }
     }
 
@@ -603,6 +629,11 @@ pub fn alert_host(a: &pb::Alert) -> &str {
             ip.trim_start_matches('[').trim_end_matches(']')
         }),
     }
+}
+
+fn epoch_ms(t: SystemTime) -> i64 {
+    t.duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
 }
 
 /// Redraws at most once per refresh interval for data, at once for the user's own input.

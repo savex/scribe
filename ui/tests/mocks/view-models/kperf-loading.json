@@ -699,6 +699,7 @@
   "status_bar": {
     "pending": [],
     "confirm": null,
+    "choice": false,
     "message": null,
     "critical": [
       "sink_spooling: central: spooling 1,204 events"

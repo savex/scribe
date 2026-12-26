@@ -735,6 +735,7 @@ async fn alert_state_round_trip(store: &dyn StateStore) {
         key: "k".into(),
         last_alerted: now(),
         acknowledged: false,
+        muted_until: None,
     };
     store.put_alert_state(&state).await.expect("put");
     state.acknowledged = true;
@@ -746,11 +747,29 @@ async fn alert_state_round_trip(store: &dyn StateStore) {
         .expect("get")
         .expect("exists");
     assert!(got.acknowledged);
+    assert_eq!(got.muted_until, None);
+
+    // Muted until a time, then neither.
+    // A whole second: backends keep milliseconds.
+    let until = std::time::UNIX_EPOCH + Duration::from_secs(1_700_086_400);
+    state.acknowledged = false;
+    state.muted_until = Some(until);
+    store.put_alert_state(&state).await.expect("mute");
+    let got = store.get_alert_state("k").await.expect("get").unwrap();
+    assert_eq!((got.acknowledged, got.muted_until), (false, Some(until)));
+    let all = store.alert_states().await.expect("alert_states");
+    assert_eq!(all[0].muted_until, Some(until));
+    state.acknowledged = true;
+    state.muted_until = None;
+    store.put_alert_state(&state).await.expect("unmute");
+    let got = store.get_alert_state("k").await.expect("get").unwrap();
+    assert_eq!((got.acknowledged, got.muted_until), (true, None));
 
     let other = AlertState {
         key: "a|/usr/bin/curl".into(),
         last_alerted: now(),
         acknowledged: false,
+        muted_until: None,
     };
     store.put_alert_state(&other).await.expect("put another");
     let all = store.alert_states().await.expect("alert_states");

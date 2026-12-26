@@ -8,6 +8,7 @@ fn main() {
             "click_row",
             "set_rows",
             "scroll_hosts",
+            "mark_alert",
             "sort",
             "filter",
             "control",

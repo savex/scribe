@@ -738,9 +738,40 @@ impl Scribe for MockApi {
         let id = r.into_inner().id;
         self.with(|s| match s.alerts.iter_mut().find(|a| a.id == id) {
             Some(a) => {
-                let changed = !a.acknowledged;
+                let changed = !a.acknowledged || a.muted_until_ms.is_some();
                 a.acknowledged = true;
+                a.muted_until_ms = None;
                 Ok(Response::new(pb::AckAlertReply { changed }))
+            }
+            None => Err(RpcStatus::not_found(format!("no alert {id}"))),
+        })
+    }
+
+    async fn mute_alert(&self, r: Request<pb::MuteAlertRequest>) -> Reply<pb::MuteAlertReply> {
+        let r = r.into_inner();
+        self.with(|s| {
+            let until = now_ms() + r.for_s as i64 * 1_000;
+            match s.alerts.iter_mut().find(|a| a.id == r.id) {
+                Some(a) => {
+                    a.acknowledged = true;
+                    a.muted_until_ms = Some(until);
+                    Ok(Response::new(pb::MuteAlertReply {
+                        muted_until_ms: until,
+                    }))
+                }
+                None => Err(RpcStatus::not_found(format!("no alert {}", r.id))),
+            }
+        })
+    }
+
+    async fn unack_alert(&self, r: Request<pb::UnackAlertRequest>) -> Reply<pb::UnackAlertReply> {
+        let id = r.into_inner().id;
+        self.with(|s| match s.alerts.iter_mut().find(|a| a.id == id) {
+            Some(a) => {
+                let changed = a.acknowledged;
+                a.acknowledged = false;
+                a.muted_until_ms = None;
+                Ok(Response::new(pb::UnackAlertReply { changed }))
             }
             None => Err(RpcStatus::not_found(format!("no alert {id}"))),
         })

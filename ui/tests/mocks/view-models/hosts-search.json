@@ -652,6 +652,7 @@
     "filter": "all",
     "process": null,
     "back": false,
+    "back_to": "Programs",
     "search": null,
     "editing": "do",
     "names": "names",
@@ -721,6 +722,7 @@
   "status_bar": {
     "pending": [],
     "confirm": null,
+    "choice": false,
     "message": null,
     "critical": [
       "sink_spooling: central: spooling 1,204 events"
