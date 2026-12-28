@@ -261,6 +261,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 
 ### Fixed
+- `scribe audit verify` no longer reports the newest record as missing when it is written during the check.
+- Desktop app: *Clean up now…*, the keep-rule editor and *Keep history* did nothing: the window was not
+  allowed to call their commands. A test now compares the commands the window uses with those allowed.
 - Windows installer: with the desktop app still open, an uninstall, Modify or upgrade asks to quit it
   (Retry, Ignore to have it closed, Cancel) instead of leaving it running without scribed and its file
   behind until the next restart. Silent runs (`/qn`) close it without asking.

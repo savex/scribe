@@ -4,6 +4,7 @@
 //! remembered view switches, and the view-model fixtures the front end's tests draw.
 
 mod commands;
+mod commands_allowed;
 mod fixture;
 mod keys;
 mod links;

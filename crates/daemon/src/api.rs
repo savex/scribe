@@ -1500,9 +1500,10 @@ impl Scribe for Api {
         request: Request<pb::VerifyAuditRequest>,
     ) -> Reply<pb::AuditReport> {
         self.policy.check(&request, Access::Read)?;
-        // Records still queued for the sinks are written first.
-        self.storage.flush().await;
+        // The last sealed number first, then the records still queued for the sinks: one sealed
+        // in between would otherwise be reported as missing.
         let sealed_seq = self.snapshot().await?.sealed_seq;
+        self.storage.flush().await;
         let mut events = Vec::new();
         let kinds = [EventKind::Audit, EventKind::Alert];
         let sink = self.storage.query_sink(&kinds).unwrap_or("").to_owned();

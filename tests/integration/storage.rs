@@ -330,7 +330,12 @@ fn past_connections_are_labelled_once() {
         .collect();
         let now = events[0].ts() + Duration::from_secs(60);
         manager.publish(&events).await.unwrap();
-        let storage = manager.start(RunOptions::default());
+        // The clock of the records, or the clean-up at the start takes them for old.
+        let secs = now.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let storage = manager.start(RunOptions {
+            clock: std::sync::Arc::new(scribe_test_support::FakeClock::at_unix(secs)),
+            ..Default::default()
+        });
         for _ in 0..2 {
             scribe_daemon::label_history::run(&storage, now).await;
         }
