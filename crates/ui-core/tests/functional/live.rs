@@ -775,7 +775,7 @@ fn marks_follow_their_rows_through_a_resort_and_programs_have_none() {
     s.key(Key::Char(' '));
     assert_eq!(
         s.ui.screen().status_bar.text,
-        "marks work on Hosts and Alerts"
+        "Space: works on Hosts and Alerts"
     );
 }
 

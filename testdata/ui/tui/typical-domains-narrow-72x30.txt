@@ -24,7 +24,7 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres deg
 
 
 
- 6 rows · by domain (g) · 1 domain with several hosts · Enter or → open…
+ 6 rows · by domain (g: back to single hosts) · 1 domain with several h…
 ────────────────────────────────────────────────────────────────────────
  group: hosts → domains (fold hosts under their domain, coun… connected
 1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec

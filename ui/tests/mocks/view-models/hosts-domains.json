@@ -929,7 +929,7 @@
       "row_total": "1,545"
     },
     "empty": null,
-    "footer": "by domain (g) · 1 domain with several hosts · Enter or → open · ← close · sorted by last seen (s < > r) · filter all (f) · Enter details · b baseline · / search",
+    "footer": "by domain (g: back to single hosts) · 1 domain with several hosts · Enter or → open · ← close · sorted by last seen (s < > r) · filter all (f) · Enter details · b baseline · / search",
     "detail": null
   },
   "banners": [],
@@ -1015,6 +1015,11 @@
         "key": "F",
         "label": "Follow",
         "active": false
+      },
+      {
+        "key": "g",
+        "label": "Domain",
+        "active": true
       }
     ]
   },

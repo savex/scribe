@@ -67,6 +67,10 @@ together.
 | `o` | kperf section mode | off / demand / log | control (kperf, phase 15) |
 | `c` | kperf capture | off / 10s / 60s / 5m | control (kperf, phase 15) |
 
+A list's switch works only on a page that shows the list (`works_on` in `ui.rs`, 2026-12-28): elsewhere
+it, like any other key of another page, says where it works and changes nothing. The key line shows `d`,
+`x` and `F` on Hosts and Programs only, and `g` on Hosts (desktop; the terminal's footer names it).
+
 Other keys: `1`–`9`, `0` pages; `?` / F1 keys; `j k ↑ ↓` move; Enter open; Esc back; `a`
 acknowledge; `b` add to baseline; `/` search hosts; `q` quit (TUI). The `p` (profile) switch of the
 mockups waits for a `SetProfile` call. View switches are remembered per user (TUI:

@@ -58,13 +58,16 @@ Page 1 (`?` or F1) lists every key, and the switches with their values.
 | `b` / `B` | add the host to the baseline / remove it |
 | Space, `U` | mark rows (then `a`, `b` or `B` act on all of them after one confirmation) / clear the marks |
 | `<` `>`, `r` | sort by the column before / after, reverse the order |
+| Backspace | back to the alert or program a page was opened from |
 | `F` | keep the cursor on the selected row while the order changes |
 | `→` / `←` | open / close a program's hosts in place (Programs) |
 | `e` | on a module's page: the command that turns it on or off (`sudo scribe modules enable\|disable <id>`; it restarts scribed) |
 | `q` | quit |
 
 **Switches** change a setting after a 3-second countdown in the status bar: press the key again for
-the next value, Enter to apply now, Esc to cancel.
+the next value, Enter to apply now, Esc to cancel. Those for a list work on the page that shows it: on
+Hosts all of them, on Programs `s` `d` `x` `v`, on Alerts `f`; `w` in a host's details. A key pressed
+elsewhere changes nothing and says where it works.
 
 | Key | Switch | Values |
 |---|---|---|

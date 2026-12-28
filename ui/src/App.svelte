@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import Window from "./lib/Window.svelte";
   import * as ipc from "./lib/ipc";
-  import { scribeKey } from "./lib/keys";
+  import { keepsKey, scribeKey } from "./lib/keys";
   import { applyScale } from "./lib/prefs.svelte";
   import type { Actions, AppInfo, Screen } from "./lib/types";
 
@@ -47,9 +47,12 @@
     const unlisten = ipc.onScreen("main", draw);
     send(ipc.screen());
     const onKey = (e: KeyboardEvent) => {
-      // Typing in the config editor stays there.
       const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (keepsKey(t, e.key)) {
+        // Esc leaves a picker or a field, so the keys are scribe's again.
+        if (e.key === "Escape") t?.blur();
+        return;
+      }
       const name = scribeKey(e);
       if (name === null) return;
       e.preventDefault();

@@ -165,7 +165,11 @@ fn g_folds_the_host_list_by_domain_and_enter_or_arrows_open_and_close_a_group() 
     assert!(s.ui.settings().domains());
     let page = s.hosts();
     assert!(page.domains);
-    assert!(page.footer.contains("by domain (g)"), "{}", page.footer);
+    assert!(
+        page.footer.contains("by domain (g: back to single hosts)"),
+        "{}",
+        page.footer
+    );
     assert_eq!(
         s.names().len(),
         3,

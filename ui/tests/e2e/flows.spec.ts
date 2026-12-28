@@ -430,3 +430,29 @@ test("host details: program names open to the whole path, an only one is open", 
   await expect(programs.locator(".path")).toHaveCount(0);
   expect(await calls(page)).toEqual([]);
 });
+
+test("every key reaches the app as itself", async ({ page }) => {
+  await open(page, "hosts");
+  const letters = [..."abcdeghijklmnopqrstuvwxzABDFMU/<>?0123456789f"];
+  const named = ["Enter", "Escape", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End", "Backspace", "F1"];
+  for (const k of [...letters, ...named, "Space", "Alt+KeyL", "Alt+KeyC", "Alt+KeyA", "ControlOrMeta+z"]) await page.keyboard.press(k);
+  const sent = [...letters, ...named, " ", "Alt+l", "Alt+c", "Alt+a", "u"];
+  await expect.poll(() => calls(page)).toEqual(sent.map((k) => `key:${k}`));
+});
+
+test("the keys work again after a click on a checkbox or a picker", async ({ page }) => {
+  await open(page, "settings-cleanup");
+  // Hold the keys: typing in the rule editor stays there, Esc gives them back.
+  await page.getByRole("button", { name: "Add a rule…" }).click();
+  await page.getByRole("textbox", { name: "Host", exact: true }).fill("example.com");
+  await page.keyboard.press("3");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("3");
+  await page.getByRole("checkbox", { name: "Also what keep rules hold" }).click();
+  await page.keyboard.press("4");
+  await page.getByRole("combobox", { name: "Delete connections older than" }).focus();
+  await page.keyboard.press("5");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("2");
+  expect((await calls(page)).filter((c) => c.startsWith("key:"))).toEqual(["key:3", "key:4", "key:2"]);
+});

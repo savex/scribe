@@ -11,6 +11,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Desktop app: a *By domain* button beside the Hosts filters turns grouping by domain on and off; `g` is in
+  the key line there.
 - History has limits of its own (`[storage.retention]`): `default` for connections, module records and
   metrics, `alerts` (90 days) and `audit` (1 year) for those, and `max_size`, over which the oldest
   connections go first (SQLite). Space freed goes back to the disk. New installs keep 7 days and at
@@ -261,6 +263,12 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 
 ### Fixed
+- Keys that did nothing or worked out of sight: `s` `<` `>` `r` `f` `t` `n` `g` `d` `x` `v` `w` changed the
+  Hosts or Programs list also from pages that don't show it, so a list could turn up grouped or filtered later;
+  now they work where the list is, and any other key says in the status bar where it works.
+- Desktop app: with a host's details open, the arrows, `j` and `k` go to the next host. Keys work
+  again after a click on a checkbox in Settings, and Esc leaves a picker or a field.
+- The Keys page lists `e`, Backspace and undo (Ctrl+Z / Cmd+Z) too.
 - `scribe audit verify` no longer reports the newest record as missing when it is written during the check.
 - Desktop app: *Clean up now…*, the keep-rule editor and *Keep history* did nothing: the window was not
   allowed to call their commands. A test now compares the commands the window uses with those allowed.

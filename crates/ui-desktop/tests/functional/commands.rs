@@ -545,7 +545,9 @@ async fn a_programs_hosts_open_under_it_and_hosts_fold_by_domain_over_the_mock()
                 if h.domains && h.rows.iter().flatten().any(|r| r.group == Some(3)))
         })
         .await;
-    assert!(hosts(&folded).footer.contains("by domain (g)"));
+    assert!(hosts(&folded)
+        .footer
+        .contains("by domain (g: back to single hosts)"));
 }
 
 fn kperf(s: &Screen) -> &scribe_ui_core::kperf::KperfPage {

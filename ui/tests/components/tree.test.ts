@@ -2,12 +2,13 @@
 // made (ui/tests/mocks/view-models/, written by the crates/ui-desktop `fixture` test): a
 // program's hosts listed under it on Programs, and hosts folded by domain.
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import Window from "../../src/lib/Window.svelte";
 import { mockActions } from "./actions";
 import type { Screen } from "../../src/lib/types";
 import programsTree from "../mocks/view-models/programs-tree.json";
 import hostsDomains from "../mocks/view-models/hosts-domains.json";
+import hosts from "../mocks/view-models/hosts.json";
 
 const as = (v: unknown) => v as Screen;
 
@@ -15,6 +16,7 @@ function draw(s: Screen) {
   const handlers = {
     actions: mockActions(),
     onkey: vi.fn(),
+    onfilter: vi.fn(),
     onrow: vi.fn(),
     onsort: vi.fn(),
     oncontrol: vi.fn(),
@@ -65,7 +67,7 @@ describe("hosts by domain", () => {
   it("shows a domain with its host count and its hosts under it", () => {
     draw(as(hostsDomains));
     const page = screen.getByRole("region", { name: "Hosts" });
-    expect(within(page).getByText("by domain")).toBeTruthy();
+    expect(within(page).getByRole("button", { name: "By domain" }).getAttribute("aria-pressed")).toBe("true");
     const table = within(page).getByRole("table");
     const group = within(table).getByText("example.com").closest("tr")!;
     expect(within(group).getByText("3 hosts")).toBeTruthy();
@@ -74,7 +76,17 @@ describe("hosts by domain", () => {
     expect(member.classList.contains("member")).toBe(true);
     const lone = within(table).getByText("198.51.100.7").closest("td")!;
     expect(lone.classList.contains("member")).toBe(false);
-    expect(within(page).getByText(/by domain \(g\)/)).toBeTruthy();
+    expect(within(page).getByText(/by domain \(g: back to single hosts\)/)).toBeTruthy();
+  });
+
+  it("the By domain button turns the grouping off, and on again from the plain list", async () => {
+    let h = draw(as(hostsDomains));
+    await fireEvent.click(screen.getByRole("button", { name: "By domain" }));
+    expect(h.onfilter).toHaveBeenCalledWith("hosts:hosts");
+    cleanup();
+    h = draw(as(hosts));
+    await fireEvent.click(screen.getByRole("button", { name: "By domain" }));
+    expect(h.onfilter).toHaveBeenCalledWith("hosts:domains");
   });
 
   it("▾ on the selected domain closes it without a row click (that would be Enter)", async () => {

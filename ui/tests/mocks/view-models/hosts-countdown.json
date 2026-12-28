@@ -940,6 +940,11 @@
         "key": "F",
         "label": "Follow",
         "active": false
+      },
+      {
+        "key": "g",
+        "label": "Domain",
+        "active": false
       }
     ]
   },

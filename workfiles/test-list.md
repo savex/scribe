@@ -265,6 +265,7 @@ Grouped by area. Rows that cover many existing tests list the test names in the 
 | FUN-SM02 | `writer.rs` (6) | Batching by size and time, slow sink isolated, full queue drops, hourly retention, shutdown (paused Tokio time) | In memory | < 10 ms | Exists |
 | FUN-SM02a | `retention.rs` (8) | Periods per kind, chain note before deletion, keep rules from config and added, size limit and shrinking file, cleanup on demand | Temp dir | 0.5 s | Exists |
 | INT-12a | `history_is_deleted_kept_and_cleaned_up` | `scribe storage` against a daemon; the audit check passes after retention | Temp dir | 1.5 s | Exists |
+| FUN-UI-K | `every_key.rs` (5) in `scribe-ui-core`; `every key reaches the app as itself` and `the keys work again …` in `flows.spec.ts` | Every key in 16 places of the interface works or says where it does; nothing changes out of sight | Mock scenarios | 1 s | Exists |
 | FUN-SM03 | `a_slow_sink_does_not_hold_up_others` | A slow sink doesn't delay other sinks | In memory | < 10 ms | Exists |
 | FUN-SM04 | `spool.rs` (8) | Spool, ordered replay, back-off, size and disk limits, restart, shared budget | Temp dir | 50 ms | Exists |
 | FUN-SM05 | `state.rs` (7) | Outage buffer: order, count and memory limits, links by name, poison writes, health | In memory | < 10 ms | Exists |

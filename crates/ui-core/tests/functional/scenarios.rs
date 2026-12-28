@@ -228,9 +228,9 @@ fn typical_summary_pages_and_status_bar() {
     );
 
     // `>`: from last seen to connections, the order scribed lists programs in.
-    let reads = ui.key(Key::Char('>'));
-    serve(&mut ui, &scenario, reads);
     let reads = ui.go(Page::Programs);
+    serve(&mut ui, &scenario, reads);
+    let reads = ui.key(Key::Char('>'));
     serve(&mut ui, &scenario, reads);
     let PageView::Programs(programs) = ui.screen().page else {
         panic!()

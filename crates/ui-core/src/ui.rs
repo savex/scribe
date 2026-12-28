@@ -1220,6 +1220,9 @@ impl Ui {
                     return self.press(switch);
                 }
                 match c {
+                    '<' | '>' | 'r' if !works_on(SwitchKey::Sort, &self.page) => {
+                        return self.not_here(c)
+                    }
                     '<' | '>' => return self.step_sort(c == '>'),
                     'r' => {
                         let reverse = !self.settings.reverse;
@@ -1243,8 +1246,37 @@ impl Ui {
                 self.set_module(&id, !on)
             }
             Page::Module(id) if id == kperf::MODULE => self.kperf_key(key),
-            _ => vec![],
+            _ => match key {
+                Key::Char(c) => self.not_here(c),
+                _ => vec![],
+            },
         }
+    }
+
+    /// A key of another page: nothing happens, and the status bar says where it works. Keys that
+    /// mean nothing anywhere stay silent.
+    fn not_here(&mut self, c: char) -> Vec<Request> {
+        let place = match c {
+            'a' | 'A' | 'M' | 'u' | 'D' | 'p' => "on Alerts",
+            'B' | '/' => "on Hosts",
+            'b' | ' ' | 'U' => "on Hosts and Alerts",
+            'F' | '<' | '>' | 'r' => "on Hosts and Programs",
+            'e' => "on a module's page",
+            _ => return vec![],
+        };
+        let key = if c == ' ' {
+            "Space".to_owned()
+        } else {
+            c.to_string()
+        };
+        // On the host list these wait for the details to close.
+        let text = if self.page == Page::Hosts && self.detail.is_some() && " F/".contains(c) {
+            format!("{key}: close the details first (Esc)")
+        } else {
+            format!("{key}: works {place}")
+        };
+        self.say(Message::info(text));
+        vec![]
     }
 
     /// Keys on the kperf page: `j k ↑ ↓ Home End` move over the summary and the sections (the
@@ -1258,6 +1290,7 @@ impl Ui {
             }
             Key::PageDown => rows as usize - 1,
             Key::PageUp => 0,
+            Key::Char(c) => return self.not_here(c),
             _ => return vec![],
         };
         self.kperf_select(row)
@@ -1504,6 +1537,30 @@ impl Ui {
                 };
                 vec![]
             }
+            Key::Char(c) if !matches!(c, 'j' | 'k') => self.not_here(c),
+            // Desktop: the details are a drawer beside the list, so the next row opens that host.
+            _ if self.detail.is_some() && self.flavor == Flavor::Desktop => {
+                let total = self.model.hosts.total().unwrap_or(0);
+                let to = Self::move_by(self.host_selected, total, key, self.rows);
+                if to == self.host_selected {
+                    return vec![];
+                }
+                self.host_selected = to;
+                self.scroll_to_selection();
+                let name = match self.folded_group(to) {
+                    true => None,
+                    false => self.model.hosts.get(to).map(|h| h.name.clone()),
+                };
+                match name {
+                    Some(name) => self.open_host(&name),
+                    // A domain's row, or one not read yet: the list goes on without details.
+                    None => {
+                        self.detail = None;
+                        self.model.host_hours = None;
+                        self.page_reads(false)
+                    }
+                }
+            }
             _ if self.detail.is_none() => {
                 let total = self.model.hosts.total().unwrap_or(0);
                 self.host_selected = Self::move_by(self.host_selected, total, key, self.rows);
@@ -1588,6 +1645,15 @@ impl Ui {
             }
             _ => None,
         }
+    }
+
+    /// Whether row `index` of the host list is a domain with its hosts folded under it.
+    fn folded_group(&self, index: u64) -> bool {
+        self.model.hosts.query().domains
+            && matches!(
+                self.folded.rows.get(index as usize),
+                Some(Row::Group { .. })
+            )
     }
 
     /// Folds the last domains read again (a group opened or closed).
@@ -1983,12 +2049,6 @@ impl Ui {
                 self.say_unmarked(n);
                 vec![]
             }
-            Key::Char('F') => {
-                self.say(Message::info(
-                    "F: follows a host or a program (Hosts, Programs)",
-                ));
-                vec![]
-            }
             Key::Char('a') => self.act_all(id.map(|id| Action::Acknowledge { id }).into_iter()),
             Key::Char('M') => {
                 self.ask_mute(id);
@@ -2016,6 +2076,7 @@ impl Ui {
                 }
                 None => vec![],
             },
+            Key::Char(c) if !matches!(c, 'j' | 'k') => self.not_here(c),
             _ => {
                 let total = self.alert_list().len() as u64;
                 self.alert_selected =
@@ -2092,10 +2153,7 @@ impl Ui {
                 };
                 vec![]
             }
-            Key::Char(' ') | Key::Char('U') => {
-                self.say(Message::info("marks work on Hosts and Alerts"));
-                vec![]
-            }
+            Key::Char(c) if !matches!(c, 'j' | 'k') => self.not_here(c),
             Key::Enter => match selected_path {
                 Some(path) => {
                     self.page = Page::Hosts;
@@ -2461,6 +2519,15 @@ impl Ui {
             "hosts:new" => ("all", Some("new")),
             "hosts:flagged" => ("all", Some("alerted")),
             "hosts:all" => ("all", Some("all")),
+            "hosts:domains" | "hosts:hosts" => {
+                self.switches.cancel(SwitchKey::Group);
+                let value = &id["hosts:".len()..];
+                if self.current(SwitchKey::Group) == value {
+                    return vec![];
+                }
+                self.settings.set(SwitchKey::Group, value);
+                return self.view_changed(SwitchKey::Group);
+            }
             _ if id.starts_with("hosts:type:") => {
                 let value = &id["hosts:type:".len()..];
                 if !SwitchKey::Type.values().contains(&value) {
@@ -2499,6 +2566,22 @@ impl Ui {
                 "alerts: {} (f for the next)",
                 self.alert_show.label()
             )));
+            return vec![];
+        }
+        if !works_on(switch, &self.page) {
+            // It would change a list that isn't on the screen, unseen.
+            self.say(Message::info(format!(
+                "{}: {} works on {}",
+                switch.key(),
+                switch.label(),
+                works_where(switch)
+            )));
+            return vec![];
+        }
+        if switch == SwitchKey::Window && self.detail.is_none() {
+            self.say(Message::info(
+                "w: the window of a host's chart — open its details first (Enter)",
+            ));
             return vec![];
         }
         if switch == SwitchKey::Mode {
@@ -3051,14 +3134,23 @@ impl Ui {
             Page::Programs => self.follow_program.is_some(),
             _ => false,
         };
-        for (key, label, active) in [
+        let mut switches = vec![
             ("m", "Mode", false),
             ("i", "Intvl", false),
             ("h", "Hiber", false),
-            ("d", "PerSec", self.settings.per_second()),
-            ("x", "Active", self.settings.active_only()),
-            ("F", "Follow", following),
-        ] {
+        ];
+        if matches!(self.page, Page::Hosts | Page::Programs) {
+            switches.extend([
+                ("d", "PerSec", self.settings.per_second()),
+                ("x", "Active", self.settings.active_only()),
+                ("F", "Follow", following),
+            ]);
+        }
+        // The terminal's line is full with Quit; its footer names the key.
+        if self.page == Page::Hosts && self.flavor == Flavor::Desktop {
+            switches.push(("g", "Domain", self.settings.domains()));
+        }
+        for (key, label, active) in switches {
             key_items.push(KeyItem {
                 key: key.into(),
                 label: label.into(),
@@ -3505,7 +3597,7 @@ impl Ui {
                 .filter(|r| matches!(r, Row::Group { .. }))
                 .count();
             footer = format!(
-                "by domain (g){} · {} · Enter or → open · ← close · {footer}",
+                "by domain (g: back to single hosts){} · {} · Enter or → open · ← close · {footer}",
                 if self.domain_cut && !q.active {
                     format!(", the first {DOMAIN_LIMIT} hosts")
                 } else {
@@ -3648,6 +3740,31 @@ fn alerts_word(n: usize) -> String {
 }
 
 /// The key a program's tree host's readings are kept under.
+/// Whether pressing `switch` on `page` changes something there. The kperf switches say more
+/// themselves.
+fn works_on(switch: SwitchKey, page: &Page) -> bool {
+    match switch {
+        SwitchKey::Sort | SwitchKey::Rates | SwitchKey::Active | SwitchKey::Columns => {
+            matches!(page, Page::Hosts | Page::Programs)
+        }
+        SwitchKey::Window
+        | SwitchKey::Filter
+        | SwitchKey::Type
+        | SwitchKey::Names
+        | SwitchKey::Group => *page == Page::Hosts,
+        _ => true,
+    }
+}
+
+fn works_where(switch: SwitchKey) -> &'static str {
+    match switch {
+        SwitchKey::Window => "a host's details (Hosts, Enter)",
+        SwitchKey::Filter => "Hosts and Alerts",
+        SwitchKey::Type | SwitchKey::Names | SwitchKey::Group => "Hosts",
+        _ => "Hosts and Programs",
+    }
+}
+
 fn tree_key(path: &str, host: &str) -> String {
     format!("{path}\u{0}{host}")
 }

@@ -712,7 +712,7 @@ pub fn keys_page(
         ),
         (
             "a / M / u".into(),
-            "acknowledge the alert / mute it for a while / undo either".into(),
+            "on Alerts: acknowledge / mute for a while / undo either (also Ctrl+Z, Cmd+Z in the desktop app)".into(),
         ),
         (
             "D Enter p A".into(),
@@ -745,6 +745,11 @@ pub fn keys_page(
             "open / close a program's hosts (Programs) or a domain's hosts (Hosts by domain) in place"
                 .into(),
         ),
+        (
+            "Backspace".into(),
+            "back to the alert or program a page was opened from".into(),
+        ),
+        ("e".into(), "on a module's page: turn it on or off".into()),
         ("? F1".into(), "this page".into()),
     ];
     if quits {

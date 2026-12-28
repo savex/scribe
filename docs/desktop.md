@@ -82,7 +82,10 @@ Closing the window keeps the app in the tray; *Quit scribe* in the tray icon's m
   It works when scribed can't be reached.
 - **Keys** work as in the terminal UI (`?` lists them), and switches apply after a 3-second
   countdown in the status bar (Enter applies now, Esc cancels). The mode is a choice: `m` asks
-  which, Alt+L, Alt+C and Alt+A (Option on a Mac) pick learn, caution or alert directly.
+  which, Alt+L, Alt+C and Alt+A (Option on a Mac) pick learn, caution or alert directly. A key
+  pressed on a page it isn't for changes nothing and says where it works.
+- **By domain**, beside the Hosts filters (or `g`), folds hosts under their domain; a second click
+  shows single hosts again. With a host's details open, `↑` and `↓` go to the next host.
 - **From Programs to Hosts and back**: Enter on a program (or a click on the selected one) shows its
   hosts, Enter on a host in its open tree that host's details. The arrow by the title, or Backspace, goes back to Programs as you left it.
 - **A program's path**: in the host details, click a program's name for its whole path and a *Copy*

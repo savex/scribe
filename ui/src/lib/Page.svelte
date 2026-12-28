@@ -239,7 +239,6 @@
     <h2>
       Hosts{#if page.total !== null}<span class="pill p-mut">{page.total}</span>{/if}
       {#if page.active_only}<span class="pill p-acc">active</span>{/if}
-      {#if page.domains}<span class="pill p-acc">by domain</span>{/if}
       {#if page.marked > 0}<span class="pill p-acc">{page.marked} marked</span>{/if}
       {#if page.following}<span class="pill p-acc">following {page.following}</span>{/if}
       {#if page.back}
@@ -265,6 +264,10 @@
         }}>
         {#each page.types as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
       </select>
+      <button type="button" tabindex="-1" class="typepick" class:on={page.domains} aria-pressed={page.domains}
+        title={page.domains ? "Show single hosts again (key: g)" : "Fold hosts under their domain (key: g)"}
+        onmousedown={(e) => e.preventDefault()} onclick={() => onfilter(page.domains ? "hosts:hosts" : "hosts:domains")}
+        >By domain{#if page.domains}<span class="off" aria-hidden="true">✕</span>{/if}</button>
     </div>
     {#if page.day && page.rows.length > 0}<ListChart chart={page.chart} />{/if}
     <div class="list window" bind:this={list} bind:clientHeight={listHeight} {onscroll}>

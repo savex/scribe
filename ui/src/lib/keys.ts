@@ -34,3 +34,11 @@ export function scribeKey(
   // One character (a code point, so é counts as one).
   return [...e.key].length === 1 ? e.key : null;
 }
+
+/** Whether `key` belongs to the control `t` that has the focus: typing in a field or a picker stays
+ * there. A checkbox keeps only Space; after a click on it every other key is scribe's. */
+export function keepsKey(t: HTMLElement | null, key: string): boolean {
+  if (!t) return false;
+  if (t.tagName === "INPUT" && ["checkbox", "radio"].includes((t as HTMLInputElement).type)) return key === " ";
+  return ["TEXTAREA", "INPUT", "SELECT"].includes(t.tagName) || t.isContentEditable;
+}

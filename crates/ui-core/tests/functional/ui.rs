@@ -205,7 +205,7 @@ fn control_is_refused_up_front_for_a_reader() {
         "no countdown starts"
     );
     // A view switch still works.
-    ui.key(Key::Char('w'));
+    ui.key(Key::Char('i'));
     assert_eq!(ui.screen().status_bar.pending.len(), 1);
     // So does export (not a control call).
     let path = std::env::temp_dir().join("never-written.json");

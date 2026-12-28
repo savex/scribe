@@ -157,6 +157,7 @@ table.fixed th { position: relative; overflow: hidden; text-overflow: ellipsis; 
 .filterrow { display: flex; align-items: flex-start; gap: 8px; }
 .typepick { font: inherit; font-size: calc(12px * var(--scale)); color: var(--sec); background: transparent; border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
 .typepick.on { color: var(--text); background: var(--win); font-weight: 600; }
+.typepick .off { margin-left: 6px; color: var(--sec); font-weight: 400; }
 .types { display: flex; flex-wrap: wrap; gap: 4px; }
 .filters button { border: 0; border-radius: 0; padding: 3px 12px; font-size: calc(12px * var(--scale)); background: transparent; color: var(--sec); }
 .filters button + button { border-left: 1px solid var(--border); }

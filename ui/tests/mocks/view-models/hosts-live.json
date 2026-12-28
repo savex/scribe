@@ -670,6 +670,11 @@
         "key": "F",
         "label": "Follow",
         "active": true
+      },
+      {
+        "key": "g",
+        "label": "Domain",
+        "active": false
       }
     ]
   },

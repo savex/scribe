@@ -6,6 +6,7 @@ mod conn;
 mod day;
 mod desktop;
 mod elevation;
+mod every_key;
 mod filters;
 mod format;
 mod kperf;
