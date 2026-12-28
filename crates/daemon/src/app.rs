@@ -26,6 +26,7 @@ use tracing::{debug, error, info, warn};
 use crate::api::{Api, ApiServer, Layout, SensorInfo, Snapshot};
 use crate::chain::Chain;
 use crate::config::{self, Settings};
+use crate::kept_mode::KeptMode;
 use crate::logging;
 use crate::modules::{self, ModuleHost, Output, OutputQueue, QUEUE};
 use crate::pipeline::{self, Pipeline, Status, Writes};
@@ -846,7 +847,10 @@ pub async fn serve_full(
         }
     };
     let listed = baseline.len();
-    let mut policy = Policy::new(settings.policy_config(), clock.clone())
+    let (mode, mut kept_mode) = KeptMode::start(&storage, settings.mode).await;
+    let mut policy_config = settings.policy_config();
+    policy_config.mode = mode;
+    let mut policy = Policy::new(policy_config, clock.clone())
         .with_baseline(baseline)
         .with_known_processes::<Vec<String>, String>(known_processes)
         .with_threats(threats);
@@ -1100,6 +1104,7 @@ pub async fn serve_full(
                         let (previous, writes) = pipeline.set_mode(mode, &caller);
                         info!(caller = %caller, "mode set to {mode} (was {previous})");
                         writer.apply(&storage, pipeline.profile(), writes).await;
+                        kept_mode.update(&storage, mode, running.mode).await;
                         let _ = reply.send(previous);
                         continue;
                     }
@@ -1250,6 +1255,8 @@ pub async fn serve_full(
                 if !pipeline.is_hibernating() {
                     keep_capturing(&mut watch, &mut sensor, keeper_slot.get(), &restart_tx, &chosen, &mut capturing);
                 }
+                // Also what the end of learn_for or a reload made of it.
+                kept_mode.update(&storage, pipeline.policy().mode(), running.mode).await;
                 pipeline.modules_mut().tick();
                 drain.run(queue.take(), &storage).await;
                 rates.sample(clock.now(), pipeline.counters().flows, events_queued(&storage));
@@ -1284,6 +1291,9 @@ pub async fn serve_full(
         let writes = pipeline.process(obs);
         writer.apply(&storage, pipeline.profile(), writes).await;
     }
+    kept_mode
+        .update(&storage, pipeline.policy().mode(), running.mode)
+        .await;
     let mut writes = pipeline.flush();
     writes
         .events

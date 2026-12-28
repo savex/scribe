@@ -10,6 +10,7 @@ import type { AppInfo, Screen } from "../../src/lib/types";
 import typical from "../mocks/view-models/typical.json";
 import drawer from "../mocks/view-models/host-drawer.json";
 import settings from "../mocks/view-models/settings.json";
+import modePicked from "../mocks/view-models/settings-mode-picked.json";
 import cleanup from "../mocks/view-models/settings-cleanup.json";
 import programs from "../mocks/view-models/programs.json";
 import moduleUrl from "../mocks/view-models/module-url.json";
@@ -204,5 +205,21 @@ describe("Keep history", () => {
     const p = draw(as(programs));
     await fireEvent.click(screen.getByRole("button", { name: "✓ History of curl kept forever" }));
     expect(p.actions.keepHistory).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Settings, mode", () => {
+  it("says a picked mode is remembered, and takes scribe.toml's back", async () => {
+    let h = draw(as(modePicked));
+    let page = screen.getByRole("region", { name: "Settings" });
+    expect(page.textContent).toContain("alert (remembered)");
+    await fireEvent.click(within(page).getByRole("button", { name: "Forget it: back to caution" }));
+    expect(h.onkey).toHaveBeenLastCalledWith("Alt+c");
+    document.body.innerHTML = "";
+
+    h = draw(as(settings));
+    page = screen.getByRole("region", { name: "Settings" });
+    expect(page.textContent).toContain("A mode you pick here is remembered across restarts");
+    expect(within(page).queryByRole("button", { name: /Forget it/ })).toBeNull();
   });
 });

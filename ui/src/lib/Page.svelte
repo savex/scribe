@@ -161,6 +161,9 @@
     settings: "Settings",
     doctor: "Doctor",
   };
+
+  // The type the hosts are filtered by, or Any type.
+  const typeOn = $derived(page.page === "hosts" ? page.types.find((t) => t.on) : undefined);
 </script>
 
 <!-- A list's header from the view model: the sorted column carries its arrow, a click on a
@@ -205,10 +208,16 @@
 {#snippet filters(list: FilterButton[], label: string)}
   <div class="filters" role="group" aria-label="{label} filter">
     {#each list as f (f.id)}
-      <button type="button" tabindex="-1" aria-pressed={f.on} class:on={f.on} title="Keys: {f.keys}"
-        onmousedown={(e) => e.preventDefault()} onclick={() => onfilter(f.id)}>{f.label}</button>
+      <button type="button" tabindex="-1" aria-pressed={f.on} class:on={f.on} title={f.clear ? `Click to take this filter away (key: ${f.keys})` : `Keys: ${f.keys}`}
+        onmousedown={(e) => e.preventDefault()} onclick={() => onfilter(f.clear ?? f.id)}>{f.label}{#if f.clear}<span class="takeoff" aria-hidden="true">✕</span>{/if}</button>
     {/each}
   </div>
+{/snippet}
+
+<!-- Something that narrows or holds the list, by the title, with the ✕ that ends it. -->
+{#snippet chip(text: string, hint: string, close: string, end: () => void)}
+  <span class="chip" title={hint}><span>{text}</span><button type="button" tabindex="-1" aria-label={close} title={close}
+    onmousedown={(e) => e.preventDefault()} onclick={end}>✕</button></span>
 {/snippet}
 
 <!-- The cells after the name in the security and quality column sets (`v`, 2.6 item 10),
@@ -238,25 +247,21 @@
     <div class="listpane">
     <h2>
       Hosts{#if page.total !== null}<span class="pill p-mut">{page.total}</span>{/if}
-      {#if page.active_only}<span class="pill p-acc">active</span>{/if}
-      {#if page.marked > 0}<span class="pill p-acc">{page.marked} marked</span>{/if}
-      {#if page.following}<span class="pill p-acc">following {page.following}</span>{/if}
+      {#if page.marked > 0}{@render chip(`${page.marked} marked`, "", "Unmark all (U)", () => onkey("U"))}{/if}
+      {#if page.following}{@render chip(`following ${page.following}`, "", "Stop following (F)", () => onkey("F"))}{/if}
       {#if page.back}
         <button type="button" tabindex="-1" class="back" aria-label="Back to {page.back_to}" title="Back to {page.back_to} (Backspace)"
           onmousedown={(e) => e.preventDefault()} onclick={() => onkey("Backspace")}>←</button>
       {/if}
       {#if page.process}
-        <span class="chip" title={page.process}><span>program: {programName(page.process)}</span><button type="button" tabindex="-1"
-          aria-label="Show every program's hosts" onmousedown={(e) => e.preventDefault()} onclick={() => actions.clearProcess()}>✕</button></span>
+        {@render chip(`program: ${programName(page.process)}`, page.process, "Show every program's hosts", () => actions.clearProcess())}
       {/if}
-      {#if page.editing !== null}<span class="search">/ {page.editing}▏</span>{:else if page.search}
-        <span class="chip"><span>“{page.search}”</span><button type="button" tabindex="-1"
-          aria-label="Clear the search" onmousedown={(e) => e.preventDefault()} onclick={() => actions.clearSearch()}>✕</button></span>
-      {/if}
+      {#if page.editing !== null}<span class="search">/ {page.editing}▏</span>{/if}
+      {#if page.search}{@render chip(`“${page.search}”`, "", "Clear the search", () => actions.clearSearch())}{/if}
     </h2>
     <div class="filterrow">
       {@render filters(page.filters, "Hosts")}
-      <select class="typepick" class:on={!page.types[0]?.on} aria-label="Type" title="Key: t" tabindex="-1" value={page.types.find((t) => t.on)?.id}
+      <select class="typepick" class:on={!!typeOn?.clear} aria-label="Type" title="Key: t" tabindex="-1" value={typeOn?.id}
         onchange={(e) => {
           onfilter(e.currentTarget.value);
           // The keyboard goes back to the list.
@@ -264,10 +269,14 @@
         }}>
         {#each page.types as t (t.id)}<option value={t.id}>{t.label}</option>{/each}
       </select>
+      {#if typeOn?.clear}
+        <button type="button" tabindex="-1" class="typeoff" aria-label="Show every type" title="Show every type"
+          onmousedown={(e) => e.preventDefault()} onclick={() => onfilter(typeOn?.clear ?? "")}>✕</button>
+      {/if}
       <button type="button" tabindex="-1" class="typepick" class:on={page.domains} aria-pressed={page.domains}
         title={page.domains ? "Show single hosts again (key: g)" : "Fold hosts under their domain (key: g)"}
         onmousedown={(e) => e.preventDefault()} onclick={() => onfilter(page.domains ? "hosts:hosts" : "hosts:domains")}
-        >By domain{#if page.domains}<span class="off" aria-hidden="true">✕</span>{/if}</button>
+        >By domain{#if page.domains}<span class="takeoff" aria-hidden="true">✕</span>{/if}</button>
     </div>
     {#if page.day && page.rows.length > 0}<ListChart chart={page.chart} />{/if}
     <div class="list window" bind:this={list} bind:clientHeight={listHeight} {onscroll}>
@@ -316,7 +325,7 @@
     {#if page.detail}<HostDrawer d={page.detail} {onkey} onkeep={() => actions.keepHistory()} docked />{/if}
   {:else if page.page === "alerts"}
     <div class="listpane">
-    <h2>Alerts<span class="pill p-err">{page.open} open</span><span class="pill p-mut">{page.acknowledged} acked</span>{#if page.marked > 0}<span class="pill p-acc">{page.marked} marked</span>{/if}</h2>
+    <h2>Alerts<span class="pill p-err">{page.open} open</span><span class="pill p-mut">{page.acknowledged} acked</span>{#if page.marked > 0}{@render chip(`${page.marked} marked`, "", "Unmark all (U)", () => onkey("U"))}{/if}</h2>
     <div class="listbar">
       {@render filters(page.filters, "Alerts")}
       {#if page.muting.length > 0}
@@ -364,7 +373,7 @@
     <h2>Programs{#if page.back}
       <button type="button" tabindex="-1" class="back" aria-label="Back to Alerts" title="Back to Alerts (Backspace)"
         onmousedown={(e) => e.preventDefault()} onclick={() => onkey("Backspace")}>←</button>
-    {/if}{#if page.total !== null}<span class="pill p-mut">{page.total}</span>{/if}{#if page.active_only}<span class="pill p-acc">active</span>{/if}{#if page.following}<span class="pill p-acc">following</span>{/if}</h2>
+    {/if}{#if page.total !== null}<span class="pill p-mut">{page.total}</span>{/if}{#if page.following}{@render chip("following", "", "Stop following (F)", () => onkey("F"))}{/if}</h2>
     <div class="listbar">
       {@render filters(page.filters, "Programs")}
       {#if page.can_keep}

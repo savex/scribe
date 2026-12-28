@@ -168,13 +168,15 @@
         "id": "programs:active",
         "label": "Active",
         "on": false,
-        "keys": "x"
+        "keys": "x",
+        "clear": null
       },
       {
         "id": "programs:all",
         "label": "All",
         "on": true,
-        "keys": "x"
+        "keys": "x",
+        "clear": null
       }
     ],
     "columns": [

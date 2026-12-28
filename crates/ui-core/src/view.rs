@@ -1454,6 +1454,9 @@ pub struct FilterButton {
     /// The list shows it now.
     pub on: bool,
     pub keys: String,
+    /// While it is on: the id that turns it off again (its ✕). `None` for *All* and *Any type*,
+    /// which filter nothing.
+    pub clear: Option<String>,
 }
 
 impl FilterButton {
@@ -1463,29 +1466,42 @@ impl FilterButton {
             label: label.into(),
             on,
             keys: keys.into(),
+            clear: None,
         }
+    }
+
+    fn cleared_by(mut self, id: &str) -> Self {
+        self.clear = self.on.then(|| id.to_owned());
+        self
     }
 }
 
-/// The host list's buttons from the `x` (active) and `f` (filter) switches.
+/// The host list's buttons from the `x` (active) and `f` (filter) switches: every filter that is
+/// on has its button, those of the keys only (plaintext, unresolved) while they are on.
 pub fn host_filters(active: bool, filter: &str) -> Vec<FilterButton> {
-    vec![
-        FilterButton::new("hosts:active", "Active", active && filter == "all", "x"),
-        FilterButton::new("hosts:new", "New", !active && filter == "new", "f"),
-        FilterButton::new(
-            "hosts:flagged",
-            "Flagged",
-            !active && filter == "alerted",
-            "f",
-        ),
+    let by_filter = |id: &str, label: &str, value: &str| {
+        FilterButton::new(id, label, filter == value, "f").cleared_by("hosts:any")
+    };
+    let mut buttons = vec![
+        FilterButton::new("hosts:active", "Active", active, "x").cleared_by("hosts:idle-too"),
+        by_filter("hosts:new", "New", "new"),
+        by_filter("hosts:flagged", "Flagged", "alerted"),
+        by_filter("hosts:plaintext", "Plaintext", "plaintext"),
+        by_filter("hosts:unresolved", "Unresolved", "unresolved"),
         FilterButton::new("hosts:all", "All", !active && filter == "all", "x f"),
-    ]
+    ];
+    buttons.retain(|b| b.on || !matches!(b.label.as_str(), "Plaintext" | "Unresolved"));
+    buttons
 }
 
 /// The host list's type picker from the `t` switch (`all` or a type's id).
 pub fn host_types(current: &str) -> Vec<FilterButton> {
     let one = |id: &str, label: &str| {
-        FilterButton::new(&format!("hosts:type:{id}"), label, id == current, "t")
+        let button = FilterButton::new(&format!("hosts:type:{id}"), label, id == current, "t");
+        match id {
+            "all" => button,
+            _ => button.cleared_by("hosts:type:all"),
+        }
     };
     std::iter::once(one("all", "Any type"))
         .chain(ConnType::ALL.iter().map(|t| one(t.id(), t.label())))
@@ -1495,7 +1511,7 @@ pub fn host_types(current: &str) -> Vec<FilterButton> {
 /// The program list's buttons from the `x` switch.
 pub fn program_filters(active: bool) -> Vec<FilterButton> {
     vec![
-        FilterButton::new("programs:active", "Active", active, "x"),
+        FilterButton::new("programs:active", "Active", active, "x").cleared_by("programs:all"),
         FilterButton::new("programs:all", "All", !active, "x"),
     ]
 }
@@ -1539,13 +1555,15 @@ impl AlertShow {
 
 pub fn alert_filters(show: AlertShow) -> Vec<FilterButton> {
     vec![
-        FilterButton::new("alerts:open", "Open", show == AlertShow::Open, "f"),
+        FilterButton::new("alerts:open", "Open", show == AlertShow::Open, "f")
+            .cleared_by("alerts:all"),
         FilterButton::new(
             "alerts:acknowledged",
             "Acknowledged",
             show == AlertShow::Acknowledged,
             "f",
-        ),
+        )
+        .cleared_by("alerts:all"),
         FilterButton::new("alerts:all", "All", show == AlertShow::All, "f"),
     ]
 }
@@ -1972,6 +1990,10 @@ pub struct SettingsPage {
     /// The config as TOML, secrets as `<set>`.
     pub toml: String,
     pub mode: String,
+    /// The mode in scribe.toml; empty until the config is read.
+    pub mode_file: String,
+    /// The mode was picked while scribed ran: it stays after a restart until scribe.toml's changes.
+    pub mode_picked: bool,
     pub run_state: String,
     pub daemon_version: String,
     pub api_version: u32,
@@ -2236,15 +2258,31 @@ pub struct AdapterRow {
     pub captured: bool,
 }
 
+/// `mode` of the config scribed runs with (a key before the first table); empty when absent.
+fn file_mode(toml: &str) -> &str {
+    toml.lines()
+        .map(str::trim)
+        .take_while(|l| !l.starts_with('['))
+        .find_map(|l| l.strip_prefix("mode")?.trim_start().strip_prefix('='))
+        .and_then(|v| v.split('"').nth(1))
+        .unwrap_or_default()
+}
+
 pub fn settings_page(model: &Model, access: &Access, now_ms: i64) -> SettingsPage {
     let status = model.status();
     let config = model.config.as_ref();
+    let mode = status.map(|s| s.mode.clone()).unwrap_or_default();
+    let mode_file = config
+        .map(|c| file_mode(&c.toml).to_owned())
+        .unwrap_or_default();
     SettingsPage {
+        mode_picked: !mode.is_empty() && !mode_file.is_empty() && mode != mode_file,
+        mode_file,
+        mode,
         available: config.is_some(),
         path: config.map(|c| c.path.clone()).unwrap_or_default(),
         loaded: config.map_or(String::new(), |c| age_ms(now_ms, c.loaded_ms)),
         toml: config.map(|c| c.toml.clone()).unwrap_or_default(),
-        mode: status.map(|s| s.mode.clone()).unwrap_or_default(),
         run_state: status.map(|s| s.run_state.clone()).unwrap_or_default(),
         daemon_version: status.map(|s| s.daemon_version.clone()).unwrap_or_default(),
         api_version: status.map_or(0, |s| s.api_version),

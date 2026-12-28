@@ -40,6 +40,7 @@ Related documents: [plan](../../../workfiles/plan.md), [diagrams](../../../workf
 | Setting | Value | State |
 |---|---|---|
 | Default mode | `learn` | Decided (`Mode::default()`) |
+| Picked mode | Kept across restarts (`crates/daemon/src/kept_mode.rs`: `module_state` `scribed` / `mode`, with scribe.toml's mode at that time); scribe.toml wins as soon as its `mode` is another one | Implemented (2026-12-28) |
 | Time-limited learn mode | `policy.learn_for` (default `""` = no limit), then switch to `policy.then` (default `caution`) | Draft default |
 | Alert dedupe key | host + process path | Decided (`AlertState.key`) |
 | Alert dedupe window | `policy.dedupe_window = "10m"` | Draft default |

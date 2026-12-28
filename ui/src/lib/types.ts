@@ -307,6 +307,8 @@ export interface FilterButton {
   label: string;
   on: boolean;
   keys: string;
+  /** While it is on: the id its ✕ sends to turn it off; null for All and Any type. */
+  clear: string | null;
 }
 
 /** The chart above the host and program lists: all connections per hour, the selected row's part. */
@@ -481,6 +483,10 @@ export interface SettingsPage {
   loaded: string;
   toml: string;
   mode: string;
+  /** The mode in scribe.toml; empty until the config is read. */
+  mode_file: string;
+  /** Picked while scribed ran: stays after a restart until scribe.toml's mode changes. */
+  mode_picked: boolean;
   run_state: string;
   daemon_version: string;
   api_version: number;

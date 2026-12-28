@@ -11,6 +11,11 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Desktop app: Settings has a *Mode* section: the mode, whether it is remembered after a restart, the one in
+  scribe.toml, and a button back to that one.
+- Desktop app: everything that narrows a list has a ✕ that takes that one away: *Active*, *New*, *Flagged*,
+  *Open*, *Acknowledged*, the type, search and program, *By domain*; also marks and *following*. The
+  *Plaintext* and *Unresolved* filters of `f` show as buttons while they are on.
 - Desktop app: a *By domain* button beside the Hosts filters turns grouping by domain on and off; `g` is in
   the key line there.
 - History has limits of its own (`[storage.retention]`): `default` for connections, module records and
@@ -263,6 +268,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 
 ### Fixed
+- A mode picked with `scribe mode` or in the apps, or reached when `learn_for` ended, stays after scribed
+  restarts; it went back to scribe.toml's, so an upgrade could end caution mode unnoticed. Changing
+  `mode` in scribe.toml replaces the picked one.
 - Keys that did nothing or worked out of sight: `s` `<` `>` `r` `f` `t` `n` `g` `d` `x` `v` `w` changed the
   Hosts or Programs list also from pages that don't show it, so a list could turn up grouped or filtered later;
   now they work where the list is, and any other key says in the status bar where it works.

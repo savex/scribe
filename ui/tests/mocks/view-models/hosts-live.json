@@ -181,25 +181,29 @@
         "id": "hosts:active",
         "label": "Active",
         "on": false,
-        "keys": "x"
+        "keys": "x",
+        "clear": null
       },
       {
         "id": "hosts:new",
         "label": "New",
         "on": false,
-        "keys": "f"
+        "keys": "f",
+        "clear": null
       },
       {
         "id": "hosts:flagged",
         "label": "Flagged",
         "on": false,
-        "keys": "f"
+        "keys": "f",
+        "clear": null
       },
       {
         "id": "hosts:all",
         "label": "All",
         "on": true,
-        "keys": "x f"
+        "keys": "x f",
+        "clear": null
       }
     ],
     "types": [
@@ -207,121 +211,141 @@
         "id": "hosts:type:all",
         "label": "Any type",
         "on": true,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:https",
         "label": "HTTPS",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:http",
         "label": "HTTP",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:dns",
         "label": "DNS",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:ssh",
         "label": "SSH",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:discovery",
         "label": "Discovery",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:apple_device",
         "label": "Apple device",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:mail",
         "label": "Mail",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:ntp",
         "label": "NTP",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:airplay",
         "label": "AirPlay",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:push",
         "label": "Push",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:call",
         "label": "Call",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:dhcp",
         "label": "DHCP",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:vpn",
         "label": "VPN",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:files",
         "label": "Files",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:remote_desktop",
         "label": "Remote desktop",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:database",
         "label": "Database",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:bittorrent",
         "label": "BitTorrent",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:encrypted",
         "label": "Encrypted",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       },
       {
         "id": "hosts:type:other",
         "label": "Other",
         "on": false,
-        "keys": "t"
+        "keys": "t",
+        "clear": null
       }
     ],
     "columns": [

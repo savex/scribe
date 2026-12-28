@@ -61,6 +61,9 @@ mode = "learn"      # learn | caution | alert
 | `caution` | Alerts when a new host looks suspicious (see [scores](#how-suspicious-is-a-host)), and on any unencrypted connection, even to a known host. |
 | `alert` | Alerts on every host it hasn't learned. Strict; best once learning is done. |
 
+A mode picked while scribed runs (`scribe mode caution`, or `m` in the apps) stays after a restart, and so
+does the one `learn_for` ended in. Another `mode` in scribe.toml replaces it.
+
 `profile` names the list of known hosts in use (`"default"`). You can keep several lists, for example
 one for work and one for home.
 

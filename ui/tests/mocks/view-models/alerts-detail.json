@@ -175,19 +175,22 @@
         "id": "alerts:open",
         "label": "Open",
         "on": false,
-        "keys": "f"
+        "keys": "f",
+        "clear": null
       },
       {
         "id": "alerts:acknowledged",
         "label": "Acknowledged",
         "on": false,
-        "keys": "f"
+        "keys": "f",
+        "clear": null
       },
       {
         "id": "alerts:all",
         "label": "All",
         "on": true,
-        "keys": "f"
+        "keys": "f",
+        "clear": null
       }
     ],
     "rows": [

@@ -183,7 +183,7 @@ A developer adds a storage backend by implementing `StorageFactory` plus `StateS
 | NFR-3 | Memory | Daemon < 100 MB; the default cache (32 MiB) and buffer (32 MiB) budgets fit inside it | Proposed; **met**: peak 31 MiB at NFR-1 for 60 s on macOS (2026-12-14) |
 | NFR-4 | Latency | Flow to database p99 < 1 s; sensor reports each flow within 1 s | Proposed (1 s sensor deadline is decided); flow to database **met**: p99 262 ms at NFR-1 on macOS (2026-12-14) |
 | NFR-5 | Stability | 24 h soak with flat memory, no handle leaks, empty spool | Proposed |
-| NFR-6 | Durability | Restart keeps hosts, counters, baselines and mode; sink outages lose no events within the spool cap | Partly (state, counters, baselines and module state survive restarts in SQLite; the spool survives restarts; mode in phase 5)
+| NFR-6 | Durability | Restart keeps hosts, counters, baselines and mode; sink outages lose no events within the spool cap | Partly (state, counters, baselines and module state survive restarts in SQLite; the spool survives restarts; the picked mode in `module_state` `scribed` / `mode` since 2026-12-28)
 | NFR-7 | Isolation | A slow or failing sink never blocks capture or other sinks | Implemented (writer task per sink; full queues drop and count)
 | NFR-8 | Privileges | Runs as root / SYSTEM only as long as the sensor needs; drops privileges after start | Proposed |
 | NFR-9 | API access | Local socket / named pipe only; caller identity from the OS; read calls for the `scribe` group, control calls for root / Administrators and `scribe-admin`, all control calls audited; clients verify the server (sections 6.3, 12.1.1) | Proposed |

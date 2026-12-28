@@ -1517,7 +1517,7 @@ impl Ui {
                 self.say_unmarked(n);
                 vec![]
             }
-            Key::Char('F') if self.detail.is_none() => {
+            Key::Char('F') if self.detail.is_none() || self.follow_host.is_some() => {
                 self.follow_host = match self.follow_host.take() {
                     Some(_) => {
                         self.say(Message::info("follow: off"));
@@ -2515,6 +2515,10 @@ impl Ui {
                 self.alert_selected = 0;
                 return vec![];
             }
+            // The ✕ of a filter takes away that one only.
+            "hosts:any" if self.settings.active_only() => ("active", Some("all")),
+            "hosts:any" => ("all", Some("all")),
+            "hosts:idle-too" => ("all", None),
             "hosts:active" => ("active", Some("all")),
             "hosts:new" => ("all", Some("new")),
             "hosts:flagged" => ("all", Some("alerted")),

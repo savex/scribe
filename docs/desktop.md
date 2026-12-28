@@ -84,6 +84,7 @@ Closing the window keeps the app in the tray; *Quit scribe* in the tray icon's m
   countdown in the status bar (Enter applies now, Esc cancels). The mode is a choice: `m` asks
   which, Alt+L, Alt+C and Alt+A (Option on a Mac) pick learn, caution or alert directly. A key
   pressed on a page it isn't for changes nothing and says where it works.
+- **Filters** that are on have a ✕: a click takes that one away and leaves the others.
 - **By domain**, beside the Hosts filters (or `g`), folds hosts under their domain; a second click
   shows single hosts again. With a host's details open, `↑` and `↓` go to the next host.
 - **From Programs to Hosts and back**: Enter on a program (or a click on the selected one) shows its
@@ -119,6 +120,8 @@ Closing the window keeps the app in the tray; *Quit scribe* in the tray icon's m
   the state store, the sinks' connections, the log file, secrets) can't be changed here: stop
   scribed and edit the file itself (see [configuration.md](configuration.md#editing-the-file)). The
   card lists both.
+- **Mode** (in Settings) picks the mode and says what a restart does: a mode you pick is remembered until
+  `mode` in scribe.toml changes. *Forget it* goes back to the one in scribe.toml.
 - **History** (in Settings) shows how much disk the history takes and how long it stays. *Clean up now…*
   counts what is older than the time you pick and deletes it after a second click. *Keep longer* lists
   the keep rules; *Add a rule…* makes one by program, host, address, port, type or kind of host. Rules

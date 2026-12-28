@@ -26,7 +26,7 @@ const SCENARIO_NOW: u64 = 1_700_038_800;
 
 /// Each fixture: its file, its scenario, and what is done after connecting.
 #[allow(clippy::type_complexity)]
-const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 37] = [
+const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 39] = [
     // The screen the app starts on.
     ("typical", "typical", |_, _, _| {}),
     ("hosts", "typical", |ui, d, _| go(ui, d, Page::Hosts)),
@@ -235,6 +235,23 @@ const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 37] = [
     ("hosts-filter-new", "typical", |ui, d, clock| {
         go(ui, d, Page::Hosts);
         keys(ui, d, clock, &[Key::Char('f'), Key::Enter]);
+    }),
+    // Several filters at once: each has its way off.
+    ("hosts-filtered", "typical", |ui, d, clock| {
+        go(ui, d, Page::Hosts);
+        let f = |n: usize| [Key::Char('f')].repeat(n);
+        keys(ui, d, clock, &f(2));
+        keys(ui, d, clock, &[Key::Enter, Key::Char('F'), Key::Char(' ')]);
+        keys(ui, d, clock, &[Key::Char('/'), Key::Char('e'), Key::Enter]);
+        let reads = ui.filter("hosts:type:http");
+        d.serve(ui, reads, now());
+    }),
+    // A mode picked while scribed runs, remembered across restarts.
+    ("settings-mode-picked", "typical", |ui, d, clock| {
+        let mut status = d.status.clone();
+        status.mode = "alert".into();
+        ui.event(Event::Status(Box::new(status), clock.now()));
+        go(ui, d, Page::Settings);
     }),
     ("alerts-acked", "typical", |ui, d, clock| {
         go(ui, d, Page::Alerts);

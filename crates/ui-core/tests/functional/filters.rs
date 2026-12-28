@@ -78,6 +78,72 @@ fn host_and_program_filters_apply_at_once() {
     assert!(ui.settings().active_only());
 }
 
+/// Every filter that is on has its button with a way off, whatever keys turned it on, and the way
+/// off takes away that filter only.
+#[test]
+fn every_filter_that_is_on_can_be_taken_away_by_itself() {
+    let clock = FakeClock::at_unix(SCENARIO_NOW);
+    let (mut ui, _) = ui_for("typical", &clock);
+    let clear = |ui: &Ui, label: &str| {
+        let all = host_filters(ui);
+        all.into_iter().find(|f| f.label == label).unwrap().clear
+    };
+    // f to each value, with x on as well.
+    ui.key(Key::Char('x'));
+    ui.key(Key::Enter);
+    for label in ["New", "Plaintext", "Unresolved", "Flagged"] {
+        ui.key(Key::Char('f'));
+        ui.key(Key::Enter);
+        assert_eq!(on(&host_filters(&ui)), ["Active", label]);
+    }
+    ui.filter(&clear(&ui, "Flagged").unwrap());
+    assert_eq!(on(&host_filters(&ui)), ["Active"]);
+    ui.filter("hosts:type:dns");
+    ui.filter(&clear(&ui, "Active").unwrap());
+    assert_eq!(on(&host_filters(&ui)), ["All"]);
+    assert_eq!(clear(&ui, "All"), None, "filters nothing");
+    let types = |ui: &Ui| match ui.screen().page {
+        PageView::Hosts(p) => p.types,
+        other => panic!("{other:?}"),
+    };
+    let dns = types(&ui).into_iter().find(|t| t.on).unwrap();
+    ui.filter(&dns.clear.unwrap());
+    assert_eq!(on(&types(&ui)), ["Any type"]);
+
+    ui.go(Page::Alerts);
+    for id in ["alerts:open", "alerts:acknowledged"] {
+        ui.filter(id);
+        let shown = alert_ids(&ui).1.into_iter().find(|f| f.on).unwrap();
+        ui.filter(&shown.clear.unwrap());
+        assert_eq!(on(&alert_ids(&ui).1), ["All"]);
+    }
+}
+
+/// Settings says whether the mode is scribe.toml's or one that is remembered.
+#[test]
+fn settings_tells_a_picked_mode_from_the_configs() {
+    let clock = FakeClock::at_unix(SCENARIO_NOW);
+    for (now, picked) in [("caution", false), ("alert", true)] {
+        let (mut ui, mut scenario) = started("typical", &clock, Access::Allowed);
+        let mut status = scenario.status.clone();
+        status.mode = now.into();
+        scenario.status = status.clone();
+        ui.event(Event::Status(
+            Box::new(status),
+            scribe_core::Clock::now(&clock),
+        ));
+        let reads = ui.go(Page::Settings);
+        serve(&mut ui, &scenario, reads);
+        let PageView::Settings(p) = ui.screen().page else {
+            panic!("not Settings")
+        };
+        assert_eq!(
+            (p.mode.as_str(), p.mode_file.as_str(), p.mode_picked),
+            (now, "caution", picked)
+        );
+    }
+}
+
 #[test]
 fn alerts_list_open_acknowledged_or_all() {
     let clock = FakeClock::at_unix(SCENARIO_NOW);

@@ -31,7 +31,7 @@
 
 version = 1
 
-mode = "learn"            # learn | caution | alert
+mode = "learn"            # learn | caution | alert; one picked with `scribe mode` stays until this changes
 profile = "default"       # baseline (known hosts list) in use
 
 # Where databases, spool and other state live. OS default:

@@ -175,6 +175,8 @@
     "loaded": "10h",
     "toml": "# Effective scribed configuration (source: /etc/scribe/scribe.toml)\n\nmode = \"caution\"\nprofile = \"default\"\ndata_dir = \"/var/lib/scribe\"\n\n[storage.state]\nkind = \"sqlite\"\n\n[[storage.sinks]]\nname = \"local-history\"\nkind = \"sqlite\"\n\n[[storage.sinks]]\nname = \"central\"\nkind = \"postgres\"\nurl = \"postgres://scribe:<set>@db.example.net/scribe\"\ncredentials = \"<set>\"\n\n[[alerts.webhooks]]\nname = \"ops\"\nurl = \"https://hooks.example.com/scribe\"\nsecret = \"<set>\"\n\n[modules]\nenabled = [\"url\"]\n",
     "mode": "caution",
+    "mode_file": "caution",
+    "mode_picked": false,
     "run_state": "running",
     "daemon_version": "0.1.0",
     "api_version": 1,

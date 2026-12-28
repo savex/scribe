@@ -91,7 +91,7 @@ describe("host list, live", () => {
   it("says when only active hosts are shown", () => {
     draw(as(hostsActive));
     const page = screen.getByRole("region", { name: "Hosts" });
-    expect(within(page).getByText("active")).toBeTruthy();
+    expect(within(page).getByRole("button", { name: "Active" }).getAttribute("aria-pressed")).toBe("true");
     expect(page.querySelector(".foot")?.textContent).toContain("active since the last refresh (x)");
   });
 });
@@ -162,7 +162,26 @@ describe("filters", () => {
     document.body.innerHTML = "";
 
     draw(as(hostsFilterNew));
-    expect(pressed(screen.getByRole("group", { name: "Hosts filter" }))).toEqual(["Active", "New*", "Flagged", "All"]);
+    expect(pressed(screen.getByRole("group", { name: "Hosts filter" }))).toEqual(["Active", "New✕*", "Flagged", "All"]);
+    document.body.innerHTML = "";
+
+    // Every filter that is on has a ✕, and a click on it takes that one away.
+    const busy = structuredClone(hostsFilterNew) as unknown as { page: { search: string; process: string; types: { id: string; on: boolean; clear: string | null }[] } };
+    busy.page.search = "api";
+    busy.page.process = "/usr/bin/curl";
+    for (const t of busy.page.types) {
+      t.on = t.id === "hosts:type:dns";
+      t.clear = t.on ? "hosts:type:all" : null;
+    }
+    h = draw(as(busy));
+    await fireEvent.click(screen.getByRole("button", { name: "New" }));
+    expect(h.onfilter).toHaveBeenLastCalledWith("hosts:any");
+    await fireEvent.click(screen.getByRole("button", { name: "Show every type" }));
+    expect(h.onfilter).toHaveBeenLastCalledWith("hosts:type:all");
+    await fireEvent.click(screen.getByRole("button", { name: "Clear the search" }));
+    expect(h.actions.clearSearch).toHaveBeenCalled();
+    await fireEvent.click(screen.getByRole("button", { name: "Show every program's hosts" }));
+    expect(h.actions.clearProcess).toHaveBeenCalled();
     document.body.innerHTML = "";
 
     h = draw(as(alerts));

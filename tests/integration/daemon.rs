@@ -281,6 +281,82 @@ fn config_reload_applies_live_keys_and_refuses_broken_files() {
     });
 }
 
+/// A mode picked while scribed runs outlives a restart; another `mode` in scribe.toml wins, and
+/// the old pick doesn't come back with the old file.
+#[test]
+fn a_picked_mode_outlives_a_restart_until_the_config_names_another() {
+    use scribe_core::Mode;
+    use scribe_daemon::app::{serve_controlled, Command};
+    use scribe_daemon::config::load_settings;
+    use scribe_test_support::FakeSensor;
+    use tokio::sync::{mpsc, oneshot};
+
+    let dir = scribe_test_support::tempdir().unwrap();
+    let path = dir.path().join("scribe.toml");
+    let base = format!("data_dir = '{}'\n[log]\nfile = ''\n", dir.path().display());
+    let write = |mode: &str| {
+        scribe_test_support::write_private(&path, format!("mode = '{mode}'\n{base}")).unwrap();
+    };
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    // One run of scribed: its mode at the start, then `pick`, or another config and a reload.
+    let run = |pick: Option<Mode>, reload: Option<&str>| {
+        rt.block_on(async {
+            let settings = load_settings(Some(&path), None).unwrap();
+            let (tx, rx) = mpsc::channel(4);
+            let (stop_tx, stop_rx) = oneshot::channel::<()>();
+            let sensor = Box::new(FakeSensor::new(vec![]));
+            let daemon = serve_controlled(settings, sensor, Some(rx), async {
+                let _ = stop_rx.await;
+            });
+            let driver = async {
+                let (reply, answer) = oneshot::channel();
+                tx.send(Command::Status { reply }).await.unwrap();
+                let started = answer.await.unwrap().mode;
+                if let Some(mode) = pick {
+                    let (reply, answer) = oneshot::channel();
+                    let caller = "test".into();
+                    let set = Command::SetMode {
+                        mode,
+                        caller,
+                        reply,
+                    };
+                    tx.send(set).await.unwrap();
+                    answer.await.unwrap();
+                }
+                if let Some(mode) = reload {
+                    write(mode);
+                    let (reply, answer) = oneshot::channel();
+                    let caller = "test".into();
+                    tx.send(Command::Reload { caller, reply }).await.unwrap();
+                    answer.await.unwrap().unwrap();
+                }
+                stop_tx.send(()).unwrap();
+                started
+            };
+            let (result, started) = tokio::join!(daemon, driver);
+            result.unwrap();
+            started
+        })
+    };
+
+    write("learn");
+    assert_eq!(run(Some(Mode::Caution), None), Mode::Learn);
+    assert_eq!(run(None, None), Mode::Caution, "kept");
+    assert_eq!(run(None, None), Mode::Caution, "still kept");
+    // Edited while scribed was stopped: the file wins, for good.
+    write("alert");
+    assert_eq!(run(None, None), Mode::Alert);
+    write("learn");
+    assert_eq!(run(Some(Mode::Caution), None), Mode::Learn);
+    // Edited and reloaded while it runs.
+    assert_eq!(run(None, Some("alert")), Mode::Caution);
+    assert_eq!(run(None, Some("learn")), Mode::Alert);
+    assert_eq!(run(Some(Mode::Alert), None), Mode::Learn);
+    // Picking the config's own mode leaves nothing to keep.
+    assert_eq!(run(Some(Mode::Learn), None), Mode::Alert);
+    assert_eq!(run(None, None), Mode::Learn);
+}
+
 /// A run that didn't remove its marker is reported at the next start; the audit chain of both
 /// runs verifies with the install's key.
 #[test]

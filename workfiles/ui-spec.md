@@ -67,6 +67,9 @@ together.
 | `o` | kperf section mode | off / demand / log | control (kperf, phase 15) |
 | `c` | kperf capture | off / 10s / 60s / 5m | control (kperf, phase 15) |
 
+Every filter that is on has a ✕ of its own on the desktop (`FilterButton.clear`, the chips by the title;
+2026-12-28). Settings' *Mode* card shows the picked mode as remembered beside scribe.toml's (`mode_picked`).
+
 A list's switch works only on a page that shows the list (`works_on` in `ui.rs`, 2026-12-28): elsewhere
 it, like any other key of another page, says where it works and changes nothing. The key line shows `d`,
 `x` and `F` on Hosts and Programs only, and `g` on Hosts (desktop; the terminal's footer names it).

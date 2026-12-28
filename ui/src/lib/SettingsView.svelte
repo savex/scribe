@@ -89,8 +89,7 @@
   <div class="grid2">
     <div>
       <div class="card">
-        <h3>Daemon</h3>
-        <div class="row"><span>scribed</span><span>{page.daemon_version || "—"} · API v{page.api_version}</span></div>
+        <h3>Mode</h3>
         <div class="row">
           <span id="mode-label">Mode</span>
           <span class="modes" role="radiogroup" aria-labelledby="mode-label">
@@ -101,6 +100,24 @@
             {/each}
           </span>
         </div>
+        {#if page.mode_file}
+          <div class="row"><span>After a restart</span><span>{page.mode}{page.mode_picked ? " (remembered)" : ""}</span></div>
+          <div class="row"><span>In scribe.toml</span><span>{page.mode_file}</span></div>
+          <p class="note">
+            {#if page.mode_picked}The mode picked while scribed runs is remembered. Changing <code>mode</code> in scribe.toml replaces it.
+            {:else}A mode you pick here is remembered across restarts, until <code>mode</code> in scribe.toml changes.{/if}
+          </p>
+          {#if page.mode_picked}
+            <div class="buttons">
+              <button type="button" tabindex="-1" disabled={readOnly} onmousedown={keep}
+                onclick={() => onkey(`Alt+${MODES.find(([m]) => m === page.mode_file)?.[1] ?? ""}`)}>Forget it: back to {page.mode_file}</button>
+            </div>
+          {/if}
+        {/if}
+      </div>
+      <div class="card">
+        <h3>Daemon</h3>
+        <div class="row"><span>scribed</span><span>{page.daemon_version || "—"} · API v{page.api_version}</span></div>
         <div class="row"><span>State</span><span class:c-acc={hibernating}>{page.run_state || "—"}</span></div>
         <div class="buttons">
           {#if hibernating}
