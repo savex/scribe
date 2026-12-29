@@ -276,6 +276,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 
 ### Fixed
+- The `learn_for` countdown goes on after a restart of scribed instead of starting anew, so learn mode ends
+  when it should. Time while scribed is stopped counts; hibernation still doesn't.
 - A mode picked with `scribe mode` or in the apps, or reached when `learn_for` ended, stays after scribed
   restarts; it went back to scribe.toml's, so an upgrade could end caution mode unnoticed. Changing
   `mode` in scribe.toml replaces the picked one.

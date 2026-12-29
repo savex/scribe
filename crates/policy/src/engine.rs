@@ -119,6 +119,8 @@ pub struct Policy {
     clock: Arc<dyn Clock>,
     mode: Mode,
     learn_until: Option<SystemTime>,
+    /// The `learn_for` that countdown started with.
+    learn_length: Option<Duration>,
     /// Set while the learn countdown is paused (hibernation).
     learn_paused_at: Option<SystemTime>,
     baseline: HashSet<String>,
@@ -189,6 +191,7 @@ impl Policy {
         let mut policy = Self {
             mode,
             learn_until: None,
+            learn_length: None,
             learn_paused_at: None,
             config,
             clock,
@@ -232,6 +235,24 @@ impl Policy {
     /// When learn mode ends, if it is time-limited.
     pub fn learn_until(&self) -> Option<SystemTime> {
         self.learn_until
+    }
+
+    /// The learn countdown to keep over a restart: when it ends, with a pause so far added, and the
+    /// `learn_for` it started with.
+    pub fn learn_timer(&self) -> Option<(SystemTime, Duration)> {
+        let pause = self
+            .learn_paused_at
+            .and_then(|at| self.clock.now().duration_since(at).ok())
+            .unwrap_or(Duration::ZERO);
+        Some((self.learn_until? + pause, self.learn_length?))
+    }
+
+    /// Goes on with the countdown of the run before ([`Policy::learn_timer`]) instead of a new one.
+    /// Another `learn_for` since then starts anew.
+    pub fn restore_learn_timer(&mut self, until: SystemTime, length: Duration) {
+        if self.learn_until.is_some() && self.learn_length == Some(length) {
+            self.learn_until = Some(until);
+        }
     }
 
     /// Stop the learn countdown (hibernation); [`Policy::resume_learn_timer`] adds the pause to it.
@@ -291,6 +312,7 @@ impl Policy {
             (Mode::Learn, Some(d)) => Some(self.clock.now() + d),
             _ => None,
         };
+        self.learn_length = self.learn_until.and(self.config.learn_for);
     }
 
     pub fn is_listed(&self, host: &str) -> bool {

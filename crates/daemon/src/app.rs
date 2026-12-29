@@ -854,6 +854,8 @@ pub async fn serve_full(
         .with_baseline(baseline)
         .with_known_processes::<Vec<String>, String>(known_processes)
         .with_threats(threats);
+    kept_mode.resume_learning(&mut policy);
+    kept_mode.update_learning(&storage, &policy).await;
     restore_alerts(&mut policy, storage.state(), clock.now()).await;
     info!(
         mode = %policy.mode(),
@@ -1105,6 +1107,7 @@ pub async fn serve_full(
                         info!(caller = %caller, "mode set to {mode} (was {previous})");
                         writer.apply(&storage, pipeline.profile(), writes).await;
                         kept_mode.update(&storage, mode, running.mode).await;
+                        kept_mode.update_learning(&storage, pipeline.policy()).await;
                         let _ = reply.send(previous);
                         continue;
                     }
@@ -1257,6 +1260,9 @@ pub async fn serve_full(
                 }
                 // Also what the end of learn_for or a reload made of it.
                 kept_mode.update(&storage, pipeline.policy().mode(), running.mode).await;
+                if !pipeline.is_hibernating() {
+                    kept_mode.update_learning(&storage, pipeline.policy()).await;
+                }
                 pipeline.modules_mut().tick();
                 drain.run(queue.take(), &storage).await;
                 rates.sample(clock.now(), pipeline.counters().flows, events_queued(&storage));
@@ -1294,6 +1300,7 @@ pub async fn serve_full(
     kept_mode
         .update(&storage, pipeline.policy().mode(), running.mode)
         .await;
+    kept_mode.update_learning(&storage, pipeline.policy()).await;
     let mut writes = pipeline.flush();
     writes
         .events

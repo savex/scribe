@@ -357,6 +357,79 @@ fn a_picked_mode_outlives_a_restart_until_the_config_names_another() {
     assert_eq!(run(None, None), Mode::Learn);
 }
 
+/// `learn_for` counts on over a restart instead of starting anew, until it is edited or learn mode
+/// is picked again.
+#[test]
+fn the_learn_countdown_goes_on_after_a_restart() {
+    use scribe_core::Mode;
+    use scribe_daemon::app::{serve_controlled, Command};
+    use scribe_daemon::config::load_settings;
+    use scribe_test_support::FakeSensor;
+    use tokio::sync::{mpsc, oneshot};
+
+    let dir = scribe_test_support::tempdir().unwrap();
+    let path = dir.path().join("scribe.toml");
+    let write = |learn_for: &str| {
+        let text = format!(
+            "data_dir = '{}'\n[log]\nfile = ''\n[policy]\nlearn_for = '{learn_for}'\n",
+            dir.path().display()
+        );
+        scribe_test_support::write_private(&path, text).unwrap();
+    };
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    // One run of scribed: when learn mode ends at the start, and after learn mode was picked.
+    let run = |pick: bool| {
+        rt.block_on(async {
+            let settings = load_settings(Some(&path), None).unwrap();
+            let (tx, rx) = mpsc::channel(4);
+            let (stop_tx, stop_rx) = oneshot::channel::<()>();
+            let sensor = Box::new(FakeSensor::new(vec![]));
+            let daemon = serve_controlled(settings, sensor, Some(rx), async {
+                let _ = stop_rx.await;
+            });
+            let until = || async {
+                let (reply, answer) = oneshot::channel();
+                tx.send(Command::Status { reply }).await.unwrap();
+                let until = answer.await.unwrap().learn_until.unwrap();
+                let since = until.duration_since(std::time::UNIX_EPOCH).unwrap();
+                since.as_millis()
+            };
+            let driver = async {
+                let started = until().await;
+                if pick {
+                    let (reply, answer) = oneshot::channel();
+                    let set = Command::SetMode {
+                        mode: Mode::Learn,
+                        caller: "test".into(),
+                        reply,
+                    };
+                    tx.send(set).await.unwrap();
+                    answer.await.unwrap();
+                }
+                let ended = until().await;
+                stop_tx.send(()).unwrap();
+                (started, ended)
+            };
+            let (result, ends) = tokio::join!(daemon, driver);
+            result.unwrap();
+            ends
+        })
+    };
+
+    write("7d");
+    let (first, _) = run(false);
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    assert_eq!(run(false).0, first, "goes on");
+    let (started, picked) = run(true);
+    assert_eq!(started, first);
+    assert!(picked > first, "picked again: a new countdown");
+    assert_eq!(run(false).0, picked);
+    write("1d");
+    let (edited, _) = run(false);
+    assert!(edited < picked, "learn_for edited: a new countdown");
+    assert_eq!(run(false).0, edited);
+}
+
 /// A run that didn't remove its marker is reported at the next start; the audit chain of both
 /// runs verifies with the install's key.
 #[test]

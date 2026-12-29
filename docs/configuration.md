@@ -62,7 +62,8 @@ mode = "learn"      # learn | caution | alert
 | `alert` | Alerts on every host it hasn't learned. Strict; best once learning is done. |
 
 A mode picked while scribed runs (`scribe mode caution`, or `m` in the apps) stays after a restart, and so
-does the one `learn_for` ended in. Another `mode` in scribe.toml replaces it.
+does the one `learn_for` ended in. The time left of `learn_for` is kept too, and goes on while scribed
+is stopped. Another `mode` in scribe.toml replaces it.
 
 `profile` names the list of known hosts in use (`"default"`). You can keep several lists, for example
 one for work and one for home.

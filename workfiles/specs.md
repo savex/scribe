@@ -537,7 +537,7 @@ any ──(SIGTERM, Ctrl-C, service stop)──▶ stopping ──▶ stopped
 - **Visible gap:** entering and leaving hibernation writes a log entry and an `audit` event
   (`hibernate` / `wakeup` with the caller and the planned end) to the event sinks subscribed to it, so stored history shows
   the gap. `status` and `health` show `hibernating since … until …`.
-- **Timers:** the `learn_for` countdown pauses while hibernating, so learn mode isn't cut short by a pause.
+- **Timers:** the `learn_for` countdown pauses while hibernating, so learn mode isn't cut short by a pause. Its end is kept in the state store, so a restart doesn't start it anew (2026-12-29); time while scribed is stopped counts.
   The alert dedupe window keeps running on the clock.
 - **Mode changes and baseline edits** are accepted while hibernating and apply after wakeup.
 - **Limits and alerting:** hibernation always has an end (`--for`, capped by `daemon.max_hibernate`),

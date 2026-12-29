@@ -389,6 +389,50 @@ fn a_paused_learn_timer_ends_later_by_the_pause() {
     assert_eq!(p.learn_until(), Some(end + Duration::from_secs(1800)));
 }
 
+/// A restart: the next run goes on with the countdown, unless `learn_for` is another one.
+#[test]
+fn a_learn_timer_goes_on_after_a_restart() {
+    let clock = FakeClock::default();
+    let hours = |h: u64| Duration::from_secs(h * 3600);
+    let new = |learn_for: u64, mode: Mode| {
+        let config = PolicyConfig {
+            learn_for: Some(hours(learn_for)),
+            mode,
+            ..Default::default()
+        };
+        Policy::new(config, Arc::new(clock.clone()))
+    };
+    let mut p = new(8, Mode::Learn);
+    let end = p.learn_until().unwrap();
+    clock.advance(hours(1));
+    // Stopped while hibernating: the pause so far counts.
+    p.pause_learn_timer();
+    clock.advance(hours(2));
+    let (until, length) = p.learn_timer().unwrap();
+    assert_eq!((until, length), (end + hours(2), hours(8)));
+
+    let mut p = new(8, Mode::Learn);
+    assert_ne!(p.learn_until(), Some(until), "a new countdown at first");
+    p.restore_learn_timer(until, length);
+    assert_eq!(p.learn_until(), Some(until));
+    clock.advance(hours(7));
+    let d = p.decide(&tls("192.0.2.11:443", "cdn.example.com").build(), &[]);
+    assert_eq!(
+        d.mode_changed,
+        Some(Mode::Caution),
+        "eight hours of learning"
+    );
+    assert_eq!(p.learn_timer(), None);
+
+    let mut p = new(24, Mode::Learn);
+    let fresh = p.learn_until();
+    p.restore_learn_timer(until, length);
+    assert_eq!(p.learn_until(), fresh, "learn_for was edited");
+    let mut p = new(8, Mode::Alert);
+    p.restore_learn_timer(until, length);
+    assert_eq!(p.learn_until(), None, "not learning");
+}
+
 #[test]
 fn keys_turn_back_into_alerts() {
     use scribe_policy::alert_from_key;

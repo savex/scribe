@@ -41,7 +41,7 @@ Related documents: [plan](../../../workfiles/plan.md), [diagrams](../../../workf
 |---|---|---|
 | Default mode | `learn` | Decided (`Mode::default()`) |
 | Picked mode | Kept across restarts (`crates/daemon/src/kept_mode.rs`: `module_state` `scribed` / `mode`, with scribe.toml's mode at that time); scribe.toml wins as soon as its `mode` is another one | Implemented (2026-12-28) |
-| Time-limited learn mode | `policy.learn_for` (default `""` = no limit), then switch to `policy.then` (default `caution`) | Draft default |
+| Time-limited learn mode | `policy.learn_for` (default `""` = no limit), then switch to `policy.then` (default `caution`). The end is kept over restarts (2026-12-29: `module_state`, owner `scribed`, key `learn`: `until_ms`, `learn_for_ms`); time stopped counts, hibernation doesn't; an edited `learn_for` or picking learn again starts anew | Draft default |
 | Alert dedupe key | host + process path | Decided (`AlertState.key`) |
 | Alert dedupe window | `policy.dedupe_window = "10m"` | Draft default |
 | Dedupe state in memory | Only keys inside their window plus acknowledged and muted ones; ended windows pruned in `Policy::decide` every half window (≥ 60 s), `Policy::raised_keys()` reports the count | Decided (2026-12-15, soak finding) |
