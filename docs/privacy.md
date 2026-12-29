@@ -16,8 +16,10 @@ where, for how long, and how to remove it.
 | Alerts and why they were raised | `raw_ip`, score 60 | |
 | Changes made to scribed | who switched the mode, when | |
 
-scribe never decrypts traffic. For encrypted connections it only sees the name the program announces
-when it connects. How much of a plain web address is kept is set by `[modules.url] query`
+scribe doesn't decrypt traffic by itself. For encrypted connections it only sees the name the program
+announces when it connects. The one exception is a module you have to turn on and set up,
+[`tlsproxy`](configuration.md#full-addresses-of-encrypted-requests-modulestlsproxy): for the programs you
+point at it and the hosts you name, it keeps the web address as for plain requests, never the content. How much of a plain web address is kept is set by `[modules.url] query`
 (see [Configuration](configuration.md#modules-modules)); passwords inside addresses are always removed.
 
 ## Where it is stored and for how long

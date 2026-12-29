@@ -167,6 +167,7 @@ scribe notify                       # desktop notifications (see packaging/READM
 scribe baseline add example.com     # mark a host as known
 scribe url list --host example.com  # plaintext requests the URL module stored
 scribe encdns list                  # programs using encrypted DNS (encdns module)
+scribe tlsproxy list                # full https addresses of programs pointed at its proxy (tlsproxy module)
 scribe hosts --quality              # add round-trip time and retransmits per host (kperf)
 scribe metrics show kperf.srtt_ms --host example.com   # a metric over time
 scribe kperf status                 # what kperf collects and from where
@@ -301,8 +302,9 @@ The [docs](docs/README.md) folder has guides in plain language:
 | Installers: `.deb`, `.rpm`, MSI, macOS `.pkg`; signed releases | Done (first signed release `v0.4.0-rc.1`, 2026-12-19) |
 | Encrypted DNS detection module | Done |
 | Hardening: load tests, fuzzing, security review | Mostly done: under 2 % of one core at 50 new connections/s on macOS and Linux, about 13–14 % at 1,000/s, about 31 MiB of memory at most; 735 million fuzz inputs without a crash; review against the security design done; a 24-hour soak test on Linux met the targets (2026-12-20) |
-| Kernel metrics module (`kperf`) | Done (2026-12-18; feature `kperf`, not built by default yet) |
-| Terminal UI and desktop app | In progress (phase 16): `scribe tui` and the desktop app have every page, the live view, the kperf page and elevation for changes; tested with view models, browser flows and screenshots, and a smoke test of the built app; packaged (`scribe-desktop` on Linux, a choice in the macOS `.pkg`, an MSI feature off by default) and documented ([tui](docs/tui.md), [desktop](docs/desktop.md)). Still to come: hand checks of the desktop app and the first release with it |
+| Kernel metrics module (`kperf`) | Done (2026-12-18; built by default, off until enabled) |
+| Full URLs inside TLS (`tlsproxy`) | Done (2026-12-29; a local proxy for programs and hosts you choose, off until enabled) |
+| Terminal UI and desktop app | In progress (phase 16): `scribe tui` and the desktop app have every page, the live view, the kperf page and elevation for changes; tested with view models, browser flows and screenshots, and a smoke test of the built app; packaged (`scribe-desktop` on Linux, a choice in the macOS `.pkg`, an MSI feature off by default) and documented ([tui](docs/tui.md), [desktop](docs/desktop.md)). Checked by hand on macOS and Windows. Still to come: a hand check on Linux and the first release with it |
 
 Details: [workfiles/status.md](workfiles/status.md), [workfiles/plan.md](workfiles/plan.md),
 [load tests](workfiles/load-test.md) and the [security review](workfiles/security-review.md).
@@ -376,6 +378,7 @@ crates/
   module-url/           URL tracking module (feature `url`, on by default)
   module-heartbeat/     heartbeats for a central sink (feature `heartbeat`, enabled in config)
   module-encdns/        encrypted DNS detection (feature `encdns`, enabled in config)
+  module-tlsproxy/      full URLs inside TLS through a local proxy (feature `tlsproxy`, off until enabled)
   *-conformance/        test suites every storage backend, sensor and module must pass
   test-support/         test helpers, packet builders, fixture generator
   daemon/               the scribed service

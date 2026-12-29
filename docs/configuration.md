@@ -113,8 +113,8 @@ used.
 
 ## Modules: `[modules]`
 
-Extra features that can be turned on or off: `url`, `heartbeat` and `encdns` (on by default) and
-`kperf` (off; in release builds, and in builds from source with the `kperf` feature).
+Extra features that can be turned on or off: `url`, `heartbeat` and `encdns` (on by default),
+`tlsproxy` and `kperf` (off).
 
 ```toml
 [modules]
@@ -165,7 +165,67 @@ hold private data, `query` chooses how much is kept, shown for
 | `hash` | `/v1/users/1234?<hash:a41f9c>` (repeats can be matched without storing values) |
 
 Passwords in addresses (`user:password@`) are always removed. Encrypted (https) traffic shows only
-the host name; scribed never decrypts anything.
+the host name, unless it goes through the proxy below.
+
+### Full addresses of encrypted requests: `[modules.tlsproxy]`
+
+A program's https connections can't be read from outside. This module is a **proxy on your own
+computer** instead: you point a program at it, name the hosts to look into, and scribed records the
+method and full address of each request to them, with the program that made it. It is off, and
+decrypts nothing, until you set it up:
+
+```toml
+[modules]
+enabled = ["url", "heartbeat", "encdns", "tlsproxy"]
+
+[modules.tlsproxy]
+listen = "127.0.0.1:8899"         # this computer only; a change needs a restart
+decrypt = ["example.com"]         # with subdomains; ["*"] = every host
+never = ["bank.example.net"]      # never these, whatever `decrypt` says
+```
+
+Then let a program use the proxy and trust its certificate:
+
+```bash
+scribe tlsproxy ca > ~/scribe-ca.pem
+```
+
+```bash
+curl --proxy http://127.0.0.1:8899 --cacert ~/scribe-ca.pem https://example.com/v1/users?token=abc
+```
+
+```bash
+scribe tlsproxy list
+```
+
+| Program | Proxy | Certificate |
+|---|---|---|
+| Most command-line tools | `HTTPS_PROXY=http://127.0.0.1:8899` | `SSL_CERT_FILE`, or curl's `CURL_CA_BUNDLE` |
+| Node.js | as its libraries support it | `NODE_EXTRA_CA_CERTS=~/scribe-ca.pem` |
+| Python `requests` | `HTTPS_PROXY` | `REQUESTS_CA_BUNDLE` |
+| Browsers and other apps | their own or the system's proxy setting (for https) | their own or the system's certificate store |
+
+`SSL_CERT_FILE`, `CURL_CA_BUNDLE` and `REQUESTS_CA_BUNDLE` *replace* the certificates a program trusts:
+hosts that aren't decrypted then need a file with the usual certificates and this one.
+
+- **Stored:** time, method, address and program. `[modules.url] query` shortens the address as above
+  (values are hidden by default). Headers, cookies and content are never stored.
+- **Everything else passes through untouched**: hosts not in `decrypt`, and all of them while scribed
+  hibernates.
+- **The other side is still checked.** scribed verifies a host's real certificate by the system's
+  rules before it decrypts, and refuses the connection when it is wrong.
+- **Some programs won't work with it**: those that accept only their own server's certificate, and
+  hosts that ask for a client certificate. The module's page in `scribe tui` and the desktop app counts them under
+  `certificate_refused`; put them in `never`.
+- **Trust it with care.** A program that trusts this certificate trusts whoever has its key. The key is
+  made on your computer, readable by scribed only (`tlsproxy_ca.key` in the data folder), and never
+  leaves it. Prefer trusting it in single programs over the whole system, and remove it from any
+  store you added it to when you stop using the module: uninstalling scribe can't do that.
+- **Turning the module off** stops the proxy: programs still pointed at it can't connect.
+- Any program on this computer can use the proxy. It only takes https (`CONNECT`), and speaks
+  HTTP/1.1 to decrypted hosts. Its connections show up as scribed's own, with a note naming the
+  program.
+- The certificate lasts two years; `scribe daemon health` says when it is about to end.
 
 `[modules.kperf]` measures how well connections work: the handshake time, smoothed round-trip time
 and retransmits per host, DNS answer times per resolver, and system-wide TCP, UDP and interface

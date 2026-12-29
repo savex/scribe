@@ -1,0 +1,41 @@
+// The TLS proxy module's service (crates/module-tlsproxy, specs 7.4.10): served by scribed only
+// while the module is enabled. Same transport, identity and limits as scribe.v1.Scribe.
+syntax = "proto3";
+
+package scribe.v1.modules.tlsproxy;
+
+service Tlsproxy {
+  // Stored requests of decrypted connections (`scribe tlsproxy list`), newest last. A read call.
+  rpc List(ListRequest) returns (RequestList);
+  // The certificate of the proxy's own authority (`scribe tlsproxy ca`), for the programs that
+  // are to trust it. Never its key. A read call.
+  rpc Certificate(CertificateRequest) returns (CertificateReply);
+}
+
+message ListRequest {
+  // Only requests to this host; empty for all.
+  string host = 1;
+  // At most this many, the newest; 0 for 100.
+  uint32 limit = 2;
+  optional int64 since_ms = 3;
+}
+
+message RequestList {
+  repeated Request items = 1;
+}
+
+message Request {
+  int64 ts_ms = 1;
+  string host = 2;
+  string method = 3;
+  // As stored, after `[modules.url] query` was applied.
+  string url = 4;
+  // The program's path; empty when scribed could not tell.
+  string process = 5;
+}
+
+message CertificateRequest {}
+
+message CertificateReply {
+  string pem = 1;
+}

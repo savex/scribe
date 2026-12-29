@@ -15,15 +15,15 @@ name = "scribed"
 path = "src/main.rs"
 
 [features]
-default = ["sqlite", "url", "heartbeat", "encdns"]
+default = ["sqlite", "url", "heartbeat", "encdns", "tlsproxy", "kperf"]
 sqlite = ["scribe-storage-manager/sqlite"]
 postgres = ["scribe-storage-manager/postgres"]
-# Modules (specs 7.4), built by default except `kperf` (release builds add it through
-# RELEASE_FEATURES in scripts/build/config, off until listed); `url`, `heartbeat` and `encdns` are
-# enabled by default (`[modules] enabled`).
+# Modules (specs 7.4), all built by default; `url`, `heartbeat` and `encdns` are enabled by default
+# (`[modules] enabled`), `tlsproxy` and `kperf` stay off until they are listed there.
 url = ["dep:scribe-module-url", "scribe-module-url/server"]
 heartbeat = ["dep:scribe-module-heartbeat"]
 encdns = ["dep:scribe-module-encdns", "scribe-module-encdns/server"]
+tlsproxy = ["dep:scribe-module-tlsproxy", "scribe-module-tlsproxy/server"]
 kperf = ["dep:scribe-module-kperf"]
 
 [dependencies]
@@ -46,6 +46,7 @@ serde_json.workspace = true
 scribe-module-url = { workspace = true, optional = true }
 scribe-module-heartbeat = { workspace = true, optional = true }
 scribe-module-encdns = { workspace = true, optional = true }
+scribe-module-tlsproxy = { workspace = true, optional = true }
 scribe-module-kperf = { workspace = true, optional = true }
 scribe-sensor-pcap.workspace = true
 scribe-process.workspace = true

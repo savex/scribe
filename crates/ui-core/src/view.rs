@@ -1948,6 +1948,9 @@ pub fn module_page(model: &Model, id: &str, now_ms: i64) -> ModulePage {
             _ if !m.enabled => "off: e or the switch turns it on (scribed restarts)",
             "url" => "scribe url list --host H · TLS hides URLs: only plaintext requests appear",
             "encdns" => "scribe encdns list [--resolver R] [--since 7d]",
+            "tlsproxy" => {
+                "scribe tlsproxy list --host H · scribe tlsproxy ca prints its certificate"
+            }
             "heartbeat" => "none are sent while hibernating",
             "kperf" => "scribe kperf summary | live | capture",
             _ => "",

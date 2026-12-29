@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 use scribe_core::{Clock, Notes, Observation};
 use scribe_module_api::{
     Condition, ConfigDoc, DnsTiming, Emitter, FlowContext, LiveFrame, Module, ModuleContext,
-    ModuleError, ModuleHealth, Privilege, ProbeHost, Reload, Retransmit, Signal,
+    ModuleError, ModuleHealth, Privilege, ProbeHost, ProcessLookup, Reload, Retransmit, Signal,
 };
 use serde_json::Value;
 
@@ -85,6 +85,7 @@ pub struct ModuleHost {
     clock: Option<Arc<dyn Clock>>,
     data_dir: Option<PathBuf>,
     probes: Option<Arc<dyn ProbeHost>>,
+    processes: Option<Arc<dyn ProcessLookup>>,
     captures: capture::Captures,
 }
 
@@ -115,6 +116,7 @@ impl ModuleHost {
             clock: None,
             data_dir: None,
             probes: None,
+            processes: None,
             captures: capture::Captures::default(),
         })
     }
@@ -133,6 +135,12 @@ impl ModuleHost {
     /// The kernel probe host, given to modules that declare `Privilege::Bpf`.
     pub fn with_probes(mut self, probes: Arc<dyn ProbeHost>) -> Self {
         self.probes = Some(probes);
+        self
+    }
+
+    /// Tells modules which program has a connection open.
+    pub fn with_processes(mut self, processes: Arc<dyn ProcessLookup>) -> Self {
+        self.processes = Some(processes);
         self
     }
 
@@ -170,6 +178,7 @@ impl ModuleHost {
                     let needs = &slot.module.manifest().needs.privileges;
                     needs.contains(&Privilege::Bpf) || needs.contains(&Privilege::RootCounters)
                 }),
+                processes: self.processes.clone(),
             };
             let started = guarded(|| slot.module.start(ctx)).unwrap_or_else(|why| {
                 Err(ModuleError::Start(format!(

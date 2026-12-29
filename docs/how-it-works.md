@@ -2,7 +2,8 @@
 
 scribe answers one question: **which programs on this computer talk to which hosts on the internet?**
 It watches outgoing connections, remembers the hosts it has seen, and warns you about new or odd ones.
-It only looks at who connects where; it never reads or decrypts what is sent.
+It only looks at who connects where; it doesn't decrypt what is sent (one module, off by default, can
+read web addresses for the [programs and hosts you choose](configuration.md#full-addresses-of-encrypted-requests-modulestlsproxy)).
 
 ## The parts
 

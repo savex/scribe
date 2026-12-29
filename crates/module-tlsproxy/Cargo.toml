@@ -1,0 +1,52 @@
+[package]
+name = "scribe-module-tlsproxy"
+description = "Full URLs inside TLS: a local HTTPS proxy that decrypts the hosts the user names, for the programs the user points at it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+# The module's API service, for scribed (specs 7.4.5).
+server = ["dep:scribe-api", "scribe-api/server", "dep:tonic", "dep:tonic-prost", "dep:prost"]
+# The `scribe tlsproxy …` subcommand, for the CLI.
+client = ["dep:scribe-api", "scribe-api/client", "dep:tonic", "dep:tonic-prost", "dep:prost", "dep:clap"]
+
+[dependencies]
+scribe-core.workspace = true
+scribe-module-api.workspace = true
+scribe-module-url.workspace = true
+scribe-enrich.workspace = true
+scribe-net.workspace = true
+scribe-secrets.workspace = true
+httparse.workspace = true
+rcgen.workspace = true
+ring.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["rt", "net", "time", "io-util", "sync", "macros"] }
+tokio-rustls.workspace = true
+toml.workspace = true
+tracing.workspace = true
+scribe-api = { workspace = true, optional = true }
+tonic = { workspace = true, features = ["codegen"], optional = true }
+tonic-prost = { workspace = true, optional = true }
+prost = { workspace = true, optional = true }
+clap = { workspace = true, optional = true }
+
+[build-dependencies]
+tonic-prost-build.workspace = true
+protox.workspace = true
+
+[dev-dependencies]
+scribe-module-tlsproxy = { path = ".", features = ["server", "client"] }
+scribe-module-conformance.workspace = true
+scribe-test-support.workspace = true
+proptest.workspace = true
+
+[[test]]
+name = "functional"
+path = "tests/functional/main.rs"

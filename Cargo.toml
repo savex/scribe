@@ -30,6 +30,7 @@ scribe-module-conformance = { path = "crates/module-conformance" }
 scribe-module-url = { path = "crates/module-url" }
 scribe-module-heartbeat = { path = "crates/module-heartbeat" }
 scribe-module-encdns = { path = "crates/module-encdns" }
+scribe-module-tlsproxy = { path = "crates/module-tlsproxy" }
 scribe-module-kperf = { path = "crates/module-kperf" }
 scribe-daemon = { path = "crates/daemon" }
 scribe-cli = { path = "crates/cli" }
@@ -106,7 +107,10 @@ tokio-postgres-rustls = { version = "0.14", default-features = false }
 # the system.
 libbpf-rs = "0.27"
 libbpf-cargo = "0.27"
-# Test certificates for the HTTPS tests.
+# The `tlsproxy` module: TLS on both sides of the proxy, and the certificates it makes (`time` is
+# rcgen's type for their dates); rcgen also makes the HTTPS tests' certificates.
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+time = { version = "0.3", default-features = false, features = ["std"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
 # Desktop notifications for `scribe notify` (D-Bus in pure Rust on Linux, Notification Center on
 # macOS, toasts on Windows). Needs Rust 1.89.

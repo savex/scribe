@@ -145,7 +145,7 @@ perf_cgroups = []            # e.g. ["system.slice/nginx.service"]
 
 | Item | Value |
 |---|---|
-| Crate | `crates/module-kperf` (`scribe-module-kperf`), feature `kperf` on `scribe-daemon`, **not** built by default at first |
+| Crate | `crates/module-kperf` (`scribe-module-kperf`), feature `kperf` on `scribe-daemon`, built by default since 2026-12-29, off until enabled |
 | Traits | `Module` + `Source` (tick = `interval`) for tiers 1 and 3; `FlowHook` for tier 2 (reads flow timing fields, section 5) |
 | Manifest | metrics listed in full (`kperf.tcp_retrans_segs` …); no records; `needs.privileges = [Probe("runqlat"), Probe("tcp_retransmit")]` only when tier 3 / eBPF retransmits are enabled |
 | State | none needed across restarts (counters restart from the next tick) |
@@ -329,7 +329,7 @@ didn't exist when that guess was made.
 
 ## 11. Decisions on the open questions (2026-12-14)
 
-1. **Default on?** **Built by default one release after kperf ships, enabled only by the user.** Row
+1. **Default on?** **Built by default one release after kperf ships, enabled only by the user.** Done 2026-12-29. Row
    counts per interval are in section 7.1; step 5 puts them in the user docs.
 2. **Windows srtt:** **Later.** Windows tier 2 has handshake time and retransmits, no `srtt_ms`. To
    look at again: the ETW `Microsoft-Windows-TCPIP` provider (whether it carries RTT without

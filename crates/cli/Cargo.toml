@@ -15,11 +15,13 @@ name = "scribe"
 path = "src/main.rs"
 
 [features]
-default = ["url", "encdns", "notify", "tui"]
+default = ["url", "encdns", "tlsproxy", "notify", "tui"]
 # Module subcommands (specs 7.4.5): `scribe url …`.
 url = ["dep:scribe-module-url"]
 # `scribe encdns …`.
 encdns = ["dep:scribe-module-encdns"]
+# `scribe tlsproxy …`.
+tlsproxy = ["dep:scribe-module-tlsproxy"]
 # Desktop notifications for `scribe notify` (without it, only `scribe notify --print`).
 notify = ["dep:notify-rust"]
 # `scribe tui`: the full-screen terminal UI (ui-spec 3), on by default.
@@ -36,6 +38,7 @@ serde.workspace = true
 serde_json.workspace = true
 scribe-module-url = { workspace = true, features = ["client"], optional = true }
 scribe-module-encdns = { workspace = true, features = ["client"], optional = true }
+scribe-module-tlsproxy = { workspace = true, features = ["client"], optional = true }
 scribe-alerts.workspace = true
 notify-rust = { workspace = true, optional = true }
 scribe-ui-core = { workspace = true, optional = true }

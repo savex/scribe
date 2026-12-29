@@ -172,6 +172,12 @@ pub enum Command {
         #[command(subcommand)]
         command: scribe_module_encdns::api::EncdnsCommand,
     },
+    /// Full URLs inside TLS, from the tlsproxy module (needs the module enabled in scribed)
+    #[cfg(feature = "tlsproxy")]
+    Tlsproxy {
+        #[command(subcommand)]
+        command: scribe_module_tlsproxy::api::TlsproxyCommand,
+    },
     /// The tamper-evident record of what was done to scribed
     Audit {
         #[command(subcommand)]
@@ -780,6 +786,12 @@ impl Command {
             Command::Url { .. } => "url list".into(),
             #[cfg(feature = "encdns")]
             Command::Encdns { .. } => "encdns list".into(),
+            #[cfg(feature = "tlsproxy")]
+            Command::Tlsproxy { command } => match command {
+                scribe_module_tlsproxy::api::TlsproxyCommand::List { .. } => "tlsproxy list",
+                scribe_module_tlsproxy::api::TlsproxyCommand::Ca => "tlsproxy ca",
+            }
+            .into(),
             Command::Version => "version".into(),
         }
     }

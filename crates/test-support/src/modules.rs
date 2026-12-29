@@ -68,6 +68,7 @@ pub fn module_context(clock: &FakeClock) -> (ModuleContext, Arc<RecordingEmitter
         state: Default::default(),
         data_dir: None,
         probes: None,
+        processes: None,
     };
     (ctx, emitter)
 }

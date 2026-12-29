@@ -80,6 +80,8 @@ is `permission denied` with the metadata `scribe-elevation` saying why: `denied`
 | `CheckConfig(toml, fingerprint)` | Checks an edited text (at most 1 MiB) as scribed would load it, nothing written: `problems` (line, column, message; never quoting a secret), the sections a reload `applied` at once and those that `needs_restart`, the `locked` settings it changes (changed only in the file, with scribed stopped) and whether the file changed since that fingerprint (`stale`); `ok` when it may be saved | `scribe daemon config check` |
 | `Url.List(host, limit, since_ms)` | Stored plaintext HTTP requests (URL module only) | `scribe url list` |
 | `Encdns.List(resolver, since_ms)` | Encrypted DNS use per resolver, protocol and program, from the newest 10,000 connections (encdns module only) | `scribe encdns list` |
+| `Tlsproxy.List(host, limit, since_ms)` | Stored requests of decrypted connections, with the program (tlsproxy module only) | `scribe tlsproxy list` |
+| `Tlsproxy.Certificate` | The proxy's certificate as PEM, never its key (tlsproxy module only) | `scribe tlsproxy ca` |
 
 The standard `grpc.health.v1.Health` service is served too, with the same answer as `Health`.
 

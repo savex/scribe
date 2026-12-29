@@ -208,6 +208,7 @@ pub(crate) fn module_label(id: &str) -> String {
     match id {
         "url" => "Url".into(),
         "encdns" => "EncDNS".into(),
+        "tlsproxy" => "TLS proxy".into(),
         "heartbeat" => "Beat".into(),
         "kperf" => "Kperf".into(),
         other => {
@@ -472,9 +473,10 @@ impl Ui {
             let order = match m.id.as_str() {
                 "url" => 0,
                 "encdns" => 1,
-                "heartbeat" => 2,
-                "kperf" => 3,
-                _ => 4,
+                "tlsproxy" => 2,
+                "heartbeat" => 3,
+                "kperf" => 4,
+                _ => 5,
             };
             (!m.enabled, order)
         });

@@ -11,6 +11,7 @@ mod manifest;
 pub mod probe;
 
 use std::collections::BTreeMap;
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -102,6 +103,16 @@ pub struct ModuleContext {
     /// Kernel probes ([`probe`]), for modules that declare [`Privilege::Bpf`] on systems that
     /// have them; `None` otherwise.
     pub probes: Option<Arc<dyn ProbeHost>>,
+    /// Which program has a local TCP connection open; `None` with `[sensor] process_lookup` off
+    /// and where scribed can't read the socket table.
+    pub processes: Option<Arc<dyn ProcessLookup>>,
+}
+
+/// The programs behind this computer's own connections, from the OS socket table. A lookup may
+/// read the whole table: not for a flow hook or an async task.
+pub trait ProcessLookup: Send + Sync {
+    /// The path of the program whose TCP socket goes from `local` to `remote`.
+    fn program(&self, local: SocketAddr, remote: SocketAddr) -> Option<String>;
 }
 
 impl ModuleContext {

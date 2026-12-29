@@ -32,7 +32,7 @@ and whether it used TLS. It learns what normal looks like and reports what doesn
 
 **Out of scope** (decided)
 - Blocking or modifying traffic. Possible later feature (nftables, Network Extension verdicts, WFP).
-- Reading full URLs or content inside TLS. Would need a MITM proxy; if ever added, a separate opt-in module.
+- Reading content inside TLS. Full URLs inside TLS are left to an opt-in module, a local proxy for chosen programs and hosts (section 7.4.10).
 - Incoming connections.
 - Storage backends other than SQLite and PostgreSQL (ClickHouse, OpenSearch, file sinks, external storage plugins were dropped).
 
@@ -303,6 +303,7 @@ outputs; the CLI and UI read and control everything through the local API.
 | Module API | `crates/module-api` (`scribe-module-api`) | `Module`, `FlowHook`, `Source`, `Manifest`, `ModuleContext`, notes, records, metric samples | core | Implemented |
 | URL module | `crates/module-url` (`scribe-module-url`, feature `url`, default on) | Plaintext HTTP request parsing, URL privacy, request counters, `scribe url` commands | module-api | Partly (module, config, hook, conformance, request parser and URL privacy; `scribe url` in phase 10) |
 | Encrypted DNS detector | `crates/module-encdns` (`scribe-module-encdns`, feature `encdns`) | Notes flows to DNS-over-TLS / QUIC / HTTPS resolvers (port 853 with ALPN `dot` / `doq`, or a name on the resolver list), records process + resolver (`encdns.use`), signal `encdns.resolver` for processes not allowed, `scribe encdns list` / `Encdns.List` | module-api, enrich | Implemented (phase 14, 2026-12-14) |
+| TLS proxy module | `crates/module-tlsproxy` (`scribe-module-tlsproxy`, feature `tlsproxy`) | Full URLs inside TLS through a local proxy for chosen programs and hosts (`tlsproxy.request`), `scribe tlsproxy` commands | module-api, module-url | Implemented |
 | Kernel metrics module | `crates/module-kperf` (`scribe-module-kperf`, feature `kperf`) | Connection quality per host (handshake time, DNS time, retransmits, RTT), system network counters, Linux run-queue latency; sections for CPU, scheduler, system calls, file systems, disk, memory and tracepoints with live view, timed captures and a summary ([kperf-spec.md](kperf-spec.md)) | module-api, sensors' `ProbeHost` | Planned (phase 15, draft spec 2026-12-01) |
 | Linux sensor | `crates/sensor-linux` | eBPF programs in C loaded with `libbpf-rs` (plan option 7B): `tcp_connect` / `udp_sendmsg` records with the process, joined with packets from a socket filter | core | Implemented (privilege split left) |
 | Windows sensor | `crates/sensor-windows` | ETW Kernel-Network and DNS-Client events (plan option 8A), Npcap for payloads; joined through `scribe_process::join` | core, process, sensor-pcap | In progress (event layouts, DNS answers, ETW-only flows, the session and `EtwSensor`) |
@@ -447,6 +448,34 @@ section 12, accepted 2026-12-14). 20.5–29 days.
 Also: `configure` takes a `ConfigDoc` (the whole file; `section::<T>(id)` keeps error lines exact, `get`
 reads keys elsewhere), the URL module itself honours the deprecated `privacy.url_query`, and
 `effective_config` lets `--check-config` print each module's settings.
+
+#### 7.4.10 TLS proxy module (`crates/module-tlsproxy`, 2026-12-29)
+
+Capture sees only the host name of a TLS connection. This module gets the full URL by being a party
+to the connection: a forward proxy on a loopback address that chosen programs are pointed at.
+
+1. The program sends `CONNECT host:port`; other methods get 405. The module asks
+   `ModuleContext::processes` which program holds the connection, then connects to the host.
+2. A host outside `decrypt`, or in `never`, is passed through byte for byte; so is every new
+   connection while scribed hibernates.
+3. Otherwise the module does the TLS handshake with the host first, by the system's certificate
+   rules (`scribe-net`). When that fails the program gets a 502 with the reason and sends nothing.
+4. The program gets a certificate for the host, signed by the module's own authority. A refusal is
+   counted per host (`certificate_refused` in the module's status).
+5. Bytes are passed on unchanged while `http::Watcher` finds the request heads (HTTP/1.1, the only
+   protocol offered). Each becomes a `tlsproxy.request` record: `method`, `url` after `[modules.url]
+   query`, `process`. What can't be followed (a WebSocket, a head over 64 KiB) passes unrecorded.
+
+| Threat | Answer |
+|---|---|
+| The authority's key signs for any host | Made on this computer, `tlsproxy_ca.key` 0600 in `data_dir`, never served; the API gives the certificate only. scribe adds it to no trust store; the docs advise trusting it per program. Path length 0: it can't make another authority |
+| The proxy hides a bad server certificate | The real certificate is checked before the program is told that it is connected; there is no way to turn that off |
+| Others use the proxy | Loopback only, refused otherwise; any local user may use it, which gives them no host they couldn't reach themselves, but their connections leave as scribed's |
+| Secrets in requests | Only method and URL are read out; user info is always removed and `query` hides values by default; headers and bodies never reach a record or a log |
+| Resource use | 512 connections, 16 KiB `CONNECT`, 64 KiB head, 10 s per handshake, 1 h idle, 4,096-byte URLs |
+
+Limits: programs that pin certificates and hosts asking for client certificates can't be decrypted
+(use `never`); no HTTP/2 or HTTP/3 to decrypted hosts; the module off means the proxy is gone.
 
 ## 8. Behaviour
 
@@ -609,6 +638,8 @@ Loaded and checked by `crates/daemon/src/config/` (phase 0).
 | `[modules] enabled` | list of compiled-in module ids | `["url"]` | Implemented (section 7.4) |
 | `[modules.url] query` | `full` \| `redact_values` \| `strip` \| `path_only` \| `hash` | `redact_values` | Implemented (section 12.2) |
 | `[modules.url] hash_key` | secret reference for the `hash` key | `file:<data_dir>/url_hash.key` (created on first start) | Implemented |
+| `[modules.tlsproxy] listen` | loopback address and port | `127.0.0.1:8899` | Implemented (section 7.4.10); restart |
+| `[modules.tlsproxy] decrypt`, `never` | host names (with subdomains) or addresses; `"*"` in `decrypt` for all | none | Implemented |
 | `[privacy] url_query` | as `[modules.url] query` | — | Deprecated alias, read with a warning for one minor version |
 | `[alerts] log` | boolean: a `scribe::alert` warning per alert in scribed's log | `true` | Implemented (phase 11) |
 | `[alerts] max_per_minute` | integer, per output; the rest counted and reported once a minute; `0` = unlimited | `30` | Implemented (phase 11) |

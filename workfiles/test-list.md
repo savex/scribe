@@ -245,6 +245,7 @@ Grouped by area. Rows that cover many existing tests list the test names in the 
 | FUN-M06 | `privacy::*` (4) | Every `query` mode against the specs 12.2 examples; origin form with odd ports | In memory | < 10 ms | Exists |
 | FUN-M07 | `hook::hash_*`, `short_hash_is_hmac_sha256_cut_to_six_digits`, `switching_to_hash_while_running_loads_the_key`, `a_bad_hash_key_reference_points_at_the_value` (6) | `hash` mode: HMAC-SHA256 vector, key created once in `data_dir` or read from `hash_key`, no key → no start | Temp dir | < 10 ms | Exists |
 | FUN-M08 | module-encdns `detect::*` (8), `resolvers::*` (4), `hook::*` (7), `api::*` (4), `encdns_module_conforms` | Encrypted DNS detector: DoT / DoQ by port or ALPN, DoH by resolver name, ordinary and malformed traffic ignored, new flows only; resolver list and file format; note, `encdns.use` record and `encdns.resolver` signal, allow list by path or file name, `builtin = false`, config and file errors, pause; `Encdns.List` grouping, filters, identity; `scribe encdns` table; module suite | In memory, temp dir | 0.3 s | Exists |
+| FUN-M09 | module-tlsproxy `proxy::*` (8), `http::*` (4), `api::*` (1), `conformance::*` (2) | TLS proxy against a real TLS server: named hosts decrypted and recorded, redacted, no header stored; others untouched with the server's own certificate; hosts changed live; hibernation; wrong server certificate refused; untrusting program counted; only `CONNECT`; program named; authority kept with a 0600 key; request watcher over any cut of the bytes and random ones (`proptest`); list and certificate calls | Temp dir, loopback ports the OS picks | 0.2 s | Exists |
 
 **Storage**
 
@@ -396,7 +397,7 @@ from phase 5 it uses the real pipeline with `FakeSensor`, a temporary SQLite sta
 | 5.2 OS hookup | Section 8 (privileged) |
 | 6 Daemon | FUN-CF*, FUN-D*, FUN-M04, INT-02, INT-05 – INT-11, SCN-* |
 | 7 Storage | FUN-S*, FUN-SM*, INT-01, INT-03, INT-04, INT-15 |
-| 7a Modules | FUN-M01 – M08, INT-05 – INT-07, INT-09, SCN-17, SCN-23, SCN-27 |
+| 7a Modules | FUN-M01 – M09, INT-05 – INT-07, INT-09, SCN-17, SCN-23, SCN-27 |
 | 9 Security | FUN-D07, D08, D09, FUN-CL04, FUN-API01 – 04, FUN-A02, A04, FUN-S11, INT-16, INT-23 |
 
 ## 7. Changes needed to reach this list

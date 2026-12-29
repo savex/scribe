@@ -11,6 +11,12 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Full URLs inside TLS: a new module, `tlsproxy`, off until listed in `[modules] enabled`. It is a local HTTPS
+  proxy (`127.0.0.1:8899`) for the programs you point at it. It decrypts only the hosts in
+  `[modules.tlsproxy] decrypt` (never those in `never`), checks their certificates first, and records method,
+  URL (shortened by `[modules.url] query`) and program; every other connection passes through untouched.
+  Headers, cookies and content are never stored. Its certificate authority is made on your computer:
+  `scribe tlsproxy ca` prints the certificate, `scribe tlsproxy list` the requests.
 - Alerts can be cleaned up like connections: *Clean up…* on Alerts in the desktop app deletes those older than
   1, 3 (the default), 7, 30 or 90 days, after showing how many go; `scribe alerts prune` (`--older-than`, `--host`,
   `--program` …, `--include-kept`, `--dry-run`, `--yes`) does the same. Open alerts go too; what was
@@ -197,6 +203,7 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ### Changed
 - Filters and grouping apply at once, without the 3-second countdown: `f`, `t`, `x`, `g` and the buttons for
   them. Enter then opens the selected row, as always.
+- `kperf` is built by default. It still collects nothing until it is listed in `[modules] enabled`.
 - `s` sorts Hosts and Programs at once instead of after the 3-second countdown, and an opened or re-sorted
   program tree is drawn when it arrives, not at the next refresh.
 - Alerts stay 90 days and the audit log a year, unless `[storage.retention]` says otherwise; they went

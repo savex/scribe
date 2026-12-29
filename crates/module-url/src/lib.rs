@@ -185,24 +185,7 @@ impl UrlModule {
 
     /// Load (or create) the `hash` key when the mode needs it; drop it otherwise.
     fn load_key(&self, data_dir: Option<&Path>) -> Result<(), ModuleError> {
-        let settings = self.settings();
-        let key = if settings.query == Query::Hash {
-            let r = match (settings.hash_key, data_dir) {
-                (Some(r), _) => r,
-                (None, Some(dir)) => SecretRef::File(dir.join(KEY_FILE)),
-                (None, None) => {
-                    return Err(ModuleError::Start(
-                        "query = \"hash\" needs `modules.url.hash_key` or a data_dir".into(),
-                    ))
-                }
-            };
-            let secret = scribe_secrets::read_or_create(&r, 32)
-                .map_err(|e| ModuleError::Start(format!("hash key: {e}")))?;
-            Some(hmac::Key::new(hmac::HMAC_SHA256, secret.expose()))
-        } else {
-            None
-        };
-        *self.hook.key.lock().unwrap() = key;
+        *self.hook.key.lock().unwrap() = hash_key(&self.settings(), data_dir)?;
         Ok(())
     }
 
@@ -214,6 +197,29 @@ impl UrlModule {
             .as_ref()
             .and_then(|c| c.data_dir.clone())
     }
+}
+
+/// The key of `query = "hash"`, made on first use; `None` in the other modes. The `tlsproxy` module
+/// stores its URLs by the same settings.
+pub fn hash_key(
+    settings: &Settings,
+    data_dir: Option<&Path>,
+) -> Result<Option<hmac::Key>, ModuleError> {
+    if settings.query != Query::Hash {
+        return Ok(None);
+    }
+    let r = match (&settings.hash_key, data_dir) {
+        (Some(r), _) => r.clone(),
+        (None, Some(dir)) => SecretRef::File(dir.join(KEY_FILE)),
+        (None, None) => {
+            return Err(ModuleError::Start(
+                "query = \"hash\" needs `modules.url.hash_key` or a data_dir".into(),
+            ))
+        }
+    };
+    let secret = scribe_secrets::read_or_create(&r, 32)
+        .map_err(|e| ModuleError::Start(format!("hash key: {e}")))?;
+    Ok(Some(hmac::Key::new(hmac::HMAC_SHA256, secret.expose())))
 }
 
 /// The first 6 hex digits of HMAC-SHA256(`key`, `query`).

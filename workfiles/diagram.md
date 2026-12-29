@@ -310,6 +310,7 @@ classDiagram
         clock: Clock
         emitter: Emitter
         state: stored key → value
+        processes: ProcessLookup (optional)
     }
     class HookOutput {
         note: JSON value

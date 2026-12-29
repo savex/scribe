@@ -15,7 +15,7 @@ use clap::Parser;
 use scribe_alerts::{Dispatcher, LogOutput, WebhookOutput};
 use scribe_core::{Clock, Observation, ObservationSender, Sensor, SystemClock, VERSION};
 use scribe_enrich::Enricher;
-use scribe_module_api::ConfigDoc;
+use scribe_module_api::{ConfigDoc, ProcessLookup};
 use scribe_policy::{Policy, ThreatSet};
 use scribe_storage_api::{AlertRecord, StorageError, StoredEvent};
 use scribe_storage_manager::{
@@ -231,8 +231,10 @@ pub async fn serve(settings: Settings, shutdown: impl Future<Output = ()>) -> an
     let probes = None;
     let devices =
         crate::interfaces::effective(&settings.data_dir, &settings.config.sensor.devices());
+    let processes = process_lookup(&settings, &helper);
     let sensor = platform_sensor(&settings, helper, devices);
     let options = ServeOptions {
+        processes,
         commands: None,
         api_socket: Some(settings.api_socket.clone()),
         probes,
@@ -256,6 +258,9 @@ pub struct ServeOptions {
     /// The probe host for modules where it isn't the Linux one: macOS's root helper
     /// (`tcp_stats`, kperf step 12). Tests pass a fake.
     pub probes: Option<Arc<dyn scribe_module_api::ProbeHost>>,
+    /// Which program has a connection open, for modules. [`serve`] passes the OS's socket table;
+    /// tests pass a fake or none.
+    pub processes: Option<Arc<dyn ProcessLookup>>,
     /// Asked about control calls from callers outside root and the admin group (ui-spec 2.4).
     /// [`serve`] passes the OS's ([`crate::elevation::os`]); `None` refuses them, so tests never
     /// reach the real polkit unless they pass it.
@@ -269,6 +274,7 @@ impl std::fmt::Debug for ServeOptions {
             .field("api_socket", &self.api_socket)
             .field("clock", &self.clock.as_ref().map(|_| "custom"))
             .field("probes", &self.probes.is_some())
+            .field("processes", &self.processes.is_some())
             .field("authoriser", &self.authoriser.is_some())
             .finish()
     }
@@ -702,6 +708,7 @@ pub async fn serve_full(
         api_socket,
         clock,
         probes,
+        processes,
         authoriser,
     } = options;
     info!(version = VERSION, "scribed starting");
@@ -806,6 +813,9 @@ pub async fn serve_full(
     }
     if let Some(probes) = probes {
         host = host.with_probes(probes);
+    }
+    if let Some(processes) = processes {
+        host = host.with_processes(processes);
     }
     let mut state = BTreeMap::new();
     for id in host.ids() {
@@ -964,6 +974,14 @@ pub async fn serve_full(
             if enabled.iter().any(|id| id == scribe_module_encdns::ID) {
                 let reader = Arc::new(crate::api::StoredRecords(storage.clone()));
                 modules = modules.add_service(scribe_module_encdns::api::service(reader));
+            }
+            #[cfg(feature = "tlsproxy")]
+            if enabled.iter().any(|id| id == scribe_module_tlsproxy::ID) {
+                let reader = Arc::new(crate::api::StoredRecords(storage.clone()));
+                modules = modules.add_service(scribe_module_tlsproxy::api::service(
+                    reader,
+                    &settings.data_dir,
+                ));
             }
             let _ = enabled;
             Some(ApiServer::spawn(listener, api, stop_api, modules))
@@ -1455,6 +1473,33 @@ fn platform_sensor(settings: &Settings, helper: Helper, devices: Vec<String>) ->
     ));
     #[cfg(not(any(target_os = "linux", windows)))]
     return pcap;
+}
+
+/// The socket table for modules ([`ProcessLookup`]), read by the root helper where there is one.
+fn process_lookup(settings: &Settings, helper: &Helper) -> Option<Arc<dyn ProcessLookup>> {
+    struct Programs(std::sync::Mutex<scribe_process::Resolver>);
+    impl ProcessLookup for Programs {
+        fn program(
+            &self,
+            local: std::net::SocketAddr,
+            remote: std::net::SocketAddr,
+        ) -> Option<String> {
+            let mut resolver = self.0.lock().unwrap_or_else(|p| p.into_inner());
+            resolver
+                .lookup(scribe_process::Transport::Tcp, local, remote)?
+                .path
+        }
+    }
+    if !settings.config.sensor.process_lookup {
+        return None;
+    }
+    let table = match helper {
+        #[cfg(unix)]
+        Some(h) => Some(h.table()),
+        _ => scribe_process::os_table(),
+    }?;
+    let resolver = scribe_process::Resolver::new(table, Arc::new(SystemClock));
+    Some(Arc::new(Programs(std::sync::Mutex::new(resolver))))
 }
 
 /// The pcap sensor with process attribution from the OS socket table (`[sensor] process_lookup`,
