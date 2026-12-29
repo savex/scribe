@@ -67,6 +67,9 @@ together.
 | `o` | kperf section mode | off / demand / log | control (kperf, phase 15) |
 | `c` | kperf capture | off / 10s / 60s / 5m | control (kperf, phase 15) |
 
+`s` sorts without a countdown and Programs has the `/` search of Hosts (by path, whatever the case, in the
+app; 2026-12-29). Alerts has a cleanup of its own (`CleanupBox.svelte`, shared with Settings).
+
 Every filter that is on has a ✕ of its own on the desktop (`FilterButton.clear`, the chips by the title;
 2026-12-28). Settings' *Mode* card shows the picked mode as remembered beside scribe.toml's (`mode_picked`).
 

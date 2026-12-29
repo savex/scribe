@@ -12,7 +12,7 @@ use scribe_core::Clock;
 use serde::Serialize;
 
 use crate::access::Access;
-use crate::action::{self, Action};
+use crate::action::{self, Action, Cleanup};
 use crate::data::{
     Event, HostQuery, Model, RedrawGate, ACTIVE_LIMIT, DOMAIN_LIMIT, HOSTS, PAGE_SIZE, PROGRAMS,
 };
@@ -294,6 +294,12 @@ pub struct Ui {
     list_waiting: bool,
     /// That page came back: redraw now.
     list_arrived: bool,
+    /// Programs' trees asked for by the user (opened, sorted anew): drawn when they come.
+    trees_waiting: BTreeSet<String>,
+    /// The alerts after a cleanup, likewise.
+    alerts_waiting: bool,
+    /// Programs lists only those whose path contains this (`/`).
+    program_search: String,
     confirm: Option<Confirm>,
     /// The page opened whose first answer hasn't come yet: "Loading …" until it does.
     loading: Option<Page>,
@@ -393,6 +399,9 @@ impl Ui {
             active_cut: false,
             list_waiting: false,
             list_arrived: false,
+            trees_waiting: BTreeSet::new(),
+            alerts_waiting: false,
+            program_search: String::new(),
             confirm: None,
             choosing_mode: false,
             muting: vec![],
@@ -804,6 +813,7 @@ impl Ui {
                 requests.extend(self.tree_reads());
                 requests
             }
+            (Page::Alerts, _) => self.keep_reads().into_iter().collect(),
             (Page::Settings, _) if refresh || self.model.interfaces.is_none() => {
                 vec![
                     Request::Config,
@@ -837,7 +847,8 @@ impl Ui {
         }
     }
 
-    /// The keep rules behind the desktop's *Keep history* buttons, once per connection.
+    /// The keep rules behind the desktop's *Keep history* buttons and whether it can clean up
+    /// alerts, once per connection.
     fn keep_reads(&self) -> Option<Request> {
         let wanted = self.flavor == Flavor::Desktop && self.model.storage.is_none();
         wanted.then_some(Request::Storage)
@@ -873,10 +884,17 @@ impl Ui {
                 if outcome.effect.storage_changed {
                     self.model.cleanup = None;
                     requests.push(Request::Storage);
+                    if outcome.effect.alerts_deleted {
+                        self.alerts_waiting = true;
+                        requests.push(Request::Alerts);
+                    }
                 } else if matches!(self.model.cleanup, Some((_, None)))
-                    && outcome.message.level == crate::Level::Error
+                    && matches!(
+                        outcome.message.level,
+                        crate::Level::Error | crate::Level::Warn
+                    )
                 {
-                    // The count failed: its message says why.
+                    // The count failed or was refused: its message says why.
                     self.model.cleanup = None;
                 }
                 if outcome.effect.config_saved {
@@ -933,6 +951,10 @@ impl Ui {
                 {
                     self.alert_selected = row;
                 }
+                // Deleted alerts take their marks and undo with them.
+                let model = &self.model;
+                self.marked_alerts.retain(|id| model.alert(*id).is_some());
+                self.list_arrived |= std::mem::take(&mut self.alerts_waiting);
                 self.flush_model_messages();
                 return requests;
             }
@@ -961,6 +983,7 @@ impl Ui {
                             h.bytes_out,
                         );
                     }
+                    self.list_arrived |= self.trees_waiting.remove(&request.process);
                     self.trees.insert(request.process.clone(), page);
                     self.clamp_tree_cursor();
                     self.model.mark_dirty();
@@ -1132,6 +1155,9 @@ impl Ui {
                 }
                 Key::Enter => {
                     let search = self.editing.take().unwrap_or_default();
+                    if self.page == Page::Programs {
+                        return self.search_programs(search);
+                    }
                     return self.set_host_query(|q| q.name_contains = search);
                 }
                 Key::Esc => self.editing = None,
@@ -1258,9 +1284,9 @@ impl Ui {
     fn not_here(&mut self, c: char) -> Vec<Request> {
         let place = match c {
             'a' | 'A' | 'M' | 'u' | 'D' | 'p' => "on Alerts",
-            'B' | '/' => "on Hosts",
+            'B' => "on Hosts",
             'b' | ' ' | 'U' => "on Hosts and Alerts",
-            'F' | '<' | '>' | 'r' => "on Hosts and Programs",
+            'F' | '/' | '<' | '>' | 'r' => "on Hosts and Programs",
             'e' => "on a module's page",
             _ => return vec![],
         };
@@ -2100,6 +2126,7 @@ impl Ui {
             Key::Right => match selected_path {
                 Some(path) if self.tree_selected.is_none() => {
                     if self.open_programs.insert(path.clone()) {
+                        self.trees_waiting.insert(path.clone());
                         self.model.mark_dirty();
                         if self.model.conn.is_connected() {
                             return vec![Request::Hosts(self.tree_request(&path))];
@@ -2133,6 +2160,14 @@ impl Ui {
                     host: Some(host),
                 });
                 requests
+            }
+            Key::Char('/') => {
+                self.editing = Some(self.program_search.clone());
+                vec![]
+            }
+            Key::Esc if !self.program_search.is_empty() => {
+                self.say(Message::info("showing all programs"));
+                self.search_programs(String::new())
             }
             Key::Char('F') => {
                 self.tree_selected = None;
@@ -2226,6 +2261,10 @@ impl Ui {
             return vec![];
         };
         let mut list: Vec<&pb::Process> = page.items.iter().collect();
+        if !self.program_search.is_empty() {
+            let search = self.program_search.to_lowercase();
+            list.retain(|p| p.path.to_lowercase().contains(&search));
+        }
         if self.settings.active_only() {
             let (data_ms, every) = (self.data_ms(), self.settings.refresh_interval());
             list.retain(|p| {
@@ -2243,6 +2282,23 @@ impl Ui {
             self.settings.reverse,
         );
         list
+    }
+
+    /// Programs lists those whose path contains `search`, whatever the case; empty: all of them.
+    /// The cursor stays on its program while that is listed.
+    fn search_programs(&mut self, search: String) -> Vec<Request> {
+        let selected = self
+            .program_list()
+            .get(self.program_selected)
+            .map(|p| p.path.clone());
+        self.program_search = search.trim().to_owned();
+        self.tree_selected = None;
+        self.program_selected = self
+            .program_list()
+            .iter()
+            .position(|p| Some(&p.path) == selected.as_ref())
+            .unwrap_or(0);
+        self.day_reads()
     }
 
     /// The time of the latest status in ms (ages and activity count from it).
@@ -2373,7 +2429,11 @@ impl Ui {
                 }
             }
         }
-        requests.extend(self.tree_reads());
+        let trees = self.tree_reads();
+        if !trees.is_empty() {
+            self.trees_waiting = self.open_programs.clone();
+        }
+        requests.extend(trees);
         requests
     }
 
@@ -2581,6 +2641,10 @@ impl Ui {
                 works_where(switch)
             )));
             return vec![];
+        }
+        if switch == SwitchKey::Sort {
+            // No countdown: a wrong press costs nothing.
+            return self.step_sort(true);
         }
         if switch == SwitchKey::Window && self.detail.is_none() {
             self.say(Message::info(
@@ -2904,9 +2968,13 @@ impl Ui {
         }
     }
 
-    /// Clears the host list's search (the × next to it).
+    /// Clears the search of the list shown (the × next to it).
     pub fn clear_search(&mut self) -> Vec<Request> {
+        self.model.mark_dirty();
         self.editing = None;
+        if self.page == Page::Programs {
+            return self.search_programs(String::new());
+        }
         self.set_host_query(|q| q.name_contains.clear())
     }
 
@@ -2926,20 +2994,25 @@ impl Ui {
         self.act(Action::SetInterfaces { names })
     }
 
-    /// The desktop's cleanup dialog: counts what deleting everything older than `older_than_s`
-    /// would take; nothing is deleted before [`Ui::clean_up`].
-    pub fn preview_cleanup(&mut self, older_than_s: u64, include_kept: bool) -> Vec<Request> {
+    /// The desktop's cleanup dialog: counts what deleting the history (or the `alerts`) older
+    /// than `older_than_s` would take; nothing is deleted before [`Ui::clean_up`].
+    pub fn preview_cleanup(
+        &mut self,
+        alerts: bool,
+        older_than_s: u64,
+        include_kept: bool,
+    ) -> Vec<Request> {
         self.model.mark_dirty();
-        let request = pb::PruneHistoryRequest {
-            older_than_s: Some(older_than_s),
-            include_kept,
-            dry_run: true,
-            ..Default::default()
+        let cleanup = Cleanup {
+            alerts,
+            request: pb::PruneHistoryRequest {
+                older_than_s: Some(older_than_s),
+                include_kept,
+                ..Default::default()
+            },
         };
-        let requests = self.act(Action::PreviewCleanup {
-            request: request.clone(),
-        });
-        self.model.cleanup = (!requests.is_empty()).then_some((request, None));
+        let requests = self.act(Action::PreviewCleanup(cleanup.clone()));
+        self.model.cleanup = (!requests.is_empty()).then_some((cleanup, None));
         requests
     }
 
@@ -2947,9 +3020,9 @@ impl Ui {
     pub fn clean_up(&mut self) -> Vec<Request> {
         self.model.mark_dirty();
         match &self.model.cleanup {
-            Some((request, Some(_))) => {
-                let request = request.clone();
-                self.act(Action::CleanUp { request })
+            Some((cleanup, Some(_))) => {
+                let cleanup = cleanup.clone();
+                self.act(Action::CleanUp(cleanup))
             }
             _ => vec![],
         }
@@ -3259,6 +3332,8 @@ impl Ui {
                             self.marked_alerts.len()
                         )
                     },
+                    can_clean_up: self.model.storage.is_some(),
+                    cleanup: view::cleanup_view(&self.model, true),
                     muting: if self.muting.is_empty() {
                         vec![]
                     } else {
@@ -3368,7 +3443,7 @@ impl Ui {
                     .collect();
                 let active_only = self.settings.active_only();
                 let mut footer = format!(
-                    "sorted by {} (< > r) · → its hosts here · Enter: hosts of this program · F follow",
+                    "sorted by {} (s < > r) · / search · → its hosts here · Enter: hosts of this program · F follow",
                     self.settings.sort
                 );
                 if active_only {
@@ -3404,10 +3479,22 @@ impl Ui {
                         .find(|r| r.selected)
                         .and_then(|r| view::kept(&self.model, &view::program_filter(&r.path))),
                     selected: (!rows.is_empty()).then_some(cursor),
-                    total: page.and_then(|p| p.total),
+                    total: if self.program_search.is_empty() {
+                        page.and_then(|p| p.total)
+                    } else {
+                        page.map(|_| rows.len() as u64)
+                    },
                     loading: page.is_none(),
+                    search: (!self.program_search.is_empty()).then(|| self.program_search.clone()),
+                    editing: self.editing.clone(),
                     empty: (page.is_some() && rows.is_empty()).then(|| {
-                        if active_only && page.is_some_and(|p| !p.items.is_empty()) {
+                        if !self.program_search.is_empty() {
+                            format!(
+                                "no program matches \"{}\"{} (Esc: all)",
+                                self.program_search,
+                                if active_only { " and is active" } else { "" }
+                            )
+                        } else if active_only && page.is_some_and(|p| !p.items.is_empty()) {
                             "no program active since the last refresh (x to show all)".to_owned()
                         } else {
                             "no programs recorded yet".to_owned()

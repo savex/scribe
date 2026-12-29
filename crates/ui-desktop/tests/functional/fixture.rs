@@ -24,9 +24,36 @@ use crate::repo;
 /// The time the scenarios' last host was seen (2023-11-15T09:00:00Z).
 const SCENARIO_NOW: u64 = 1_700_038_800;
 
+/// The cleanup dialog with its count.
+fn counted(ui: &mut Ui, alerts: bool, kind: &str, count: u64, kept: u64) {
+    for request in ui.preview_cleanup(alerts, 3 * 86_400, false) {
+        let Request::Act(Action::PreviewCleanup(cleanup)) = request else {
+            panic!("{request:?}");
+        };
+        let reply = pb::PruneHistoryReply {
+            sinks: vec![pb::PrunedSink {
+                name: "local".into(),
+                records: vec![pb::KindCount {
+                    kind: kind.into(),
+                    count,
+                }],
+                kept,
+                ..Default::default()
+            }],
+        };
+        ui.event(Event::Done(Box::new(Outcome {
+            message: Message::info("clean up: counted"),
+            effect: Effect {
+                preview: Some((cleanup, reply)),
+                ..Default::default()
+            },
+        })));
+    }
+}
+
 /// Each fixture: its file, its scenario, and what is done after connecting.
 #[allow(clippy::type_complexity)]
-const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 39] = [
+const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 41] = [
     // The screen the app starts on.
     ("typical", "typical", |_, _, _| {}),
     ("hosts", "typical", |ui, d, _| go(ui, d, Page::Hosts)),
@@ -41,29 +68,23 @@ const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 39] = [
     // The cleanup dialog with its count.
     ("settings-cleanup", "typical", |ui, d, _| {
         go(ui, d, Page::Settings);
-        for request in ui.preview_cleanup(3 * 86_400, false) {
-            let Request::Act(Action::PreviewCleanup { request }) = request else {
-                panic!("{request:?}");
-            };
-            let reply = pb::PruneHistoryReply {
-                sinks: vec![pb::PrunedSink {
-                    name: "local".into(),
-                    records: vec![pb::KindCount {
-                        kind: "flow".into(),
-                        count: 86_503,
-                    }],
-                    kept: 12,
-                    ..Default::default()
-                }],
-            };
-            ui.event(Event::Done(Box::new(Outcome {
-                message: Message::info("clean up: counted"),
-                effect: Effect {
-                    preview: Some((request, reply)),
-                    ..Default::default()
-                },
-            })));
-        }
+        counted(ui, false, "flow", 86_503, 12);
+    }),
+    // The same for alerts, on their page.
+    ("alerts-cleanup", "typical", |ui, d, _| {
+        go(ui, d, Page::Alerts);
+        counted(ui, true, "alert", 140, 0);
+    }),
+    // Programs with a search on, and one being typed.
+    ("programs-search", "typical", |ui, d, clock| {
+        go(ui, d, Page::Programs);
+        keys(
+            ui,
+            d,
+            clock,
+            &[Key::Char('/'), Key::Char('C'), Key::Char('u'), Key::Enter],
+        );
+        keys(ui, d, clock, &[Key::Char('/'), Key::Char('r')]);
     }),
     ("module-url", "typical", |ui, d, _| {
         go(ui, d, Page::Module("url".into()))

@@ -514,7 +514,17 @@ export interface HistoryCard {
   rules: { id: number; text: string; time: string }[];
   /** The types a rule can name: id and label. */
   types: [string, string][];
-  cleanup: { older_than_s: number; include_kept: boolean; ready: boolean; any: boolean; text: string } | null;
+  cleanup: CleanupView | null;
+}
+
+/** A cleanup of the history or of alerts before its second yes. */
+export interface CleanupView {
+  alerts: boolean;
+  older_than_s: number;
+  include_kept: boolean;
+  ready: boolean;
+  any: boolean;
+  text: string;
 }
 
 /** What a keep rule picks; every part given must match. */
@@ -595,6 +605,8 @@ export type PageView =
       footer: string;
       /** The mute question is open: its answers. */
       muting: MuteChoice[];
+      can_clean_up: boolean;
+      cleanup: CleanupView | null;
       /** The selected alert's details, while they are open. */
       detail: AlertDetail | null;
     }
@@ -611,6 +623,9 @@ export type PageView =
       per_second: boolean;
       active_only: boolean;
       following: string | null;
+      search: string | null;
+      /** The search being typed (`/`). */
+      editing: string | null;
   /** As the host details', for the selected program. */
   can_keep: boolean;
   kept: Kept | null;
@@ -662,7 +677,7 @@ export interface Actions {
   configText(text: string): void;
   cancelConfig(): void;
   saveConfig(): void;
-  previewCleanup(olderThanS: number, includeKept: boolean): void;
+  previewCleanup(alerts: boolean, olderThanS: number, includeKept: boolean): void;
   cleanUp(): void;
   cancelCleanup(): void;
   addKeepRule(filter: RecordFilter, forS: number): void;

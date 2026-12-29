@@ -2,6 +2,7 @@
   // The page area: the Overview, the lists (the host list with its drawer), Keys, module pages
   // and Settings (ui-spec 5). Everything comes from the view models; clicks send keys, rows or
   // the app's own buttons.
+  import CleanupBox from "./CleanupBox.svelte";
   import Overview from "./Overview.svelte";
   import AlertDrawer from "./AlertDrawer.svelte";
   import HostDrawer from "./HostDrawer.svelte";
@@ -205,6 +206,15 @@
     onclick={() => onkey(key)}>{label}</button>
 {/snippet}
 
+<!-- A list's search: what is being typed, or the button that starts it, and the ✕ of the one on. -->
+{#snippet search(editing: string | null, on: string | null, label: string)}
+  {#if editing !== null}<span class="search">/ {editing}▏</span>{:else}
+    <button type="button" tabindex="-1" class="searchbtn" title="Key: /" onmousedown={(e) => e.preventDefault()}
+      onclick={() => onkey("/")}>{label}…</button>
+  {/if}
+  {#if on}{@render chip(`“${on}”`, "", "Clear the search", () => actions.clearSearch())}{/if}
+{/snippet}
+
 {#snippet filters(list: FilterButton[], label: string)}
   <div class="filters" role="group" aria-label="{label} filter">
     {#each list as f (f.id)}
@@ -256,8 +266,7 @@
       {#if page.process}
         {@render chip(`program: ${programName(page.process)}`, page.process, "Show every program's hosts", () => actions.clearProcess())}
       {/if}
-      {#if page.editing !== null}<span class="search">/ {page.editing}▏</span>{/if}
-      {#if page.search}{@render chip(`“${page.search}”`, "", "Clear the search", () => actions.clearSearch())}{/if}
+      {@render search(page.editing, page.search, "Search hosts")}
     </h2>
     <div class="filterrow">
       {@render filters(page.filters, "Hosts")}
@@ -342,8 +351,13 @@
         {@render act("Show host", "Enter", page.rows.length === 0)}
         {@render act("Show program", "p", page.rows.length === 0)}
         {@render act(allMarked ? "Unmark all" : "Mark all", "A", page.rows.length === 0)}
+        {#if page.can_clean_up && !page.cleanup}
+          <button type="button" tabindex="-1" onmousedown={(e) => e.preventDefault()}
+            onclick={() => actions.previewCleanup(true, 3 * 86_400, false)}>Clean up…</button>
+        {/if}
       {/if}
     </div>
+    {#if page.cleanup}<CleanupBox cleanup={page.cleanup} {actions} />{/if}
     {#if page.empty}
       <p class="empty">{page.empty}</p>
     {:else}
@@ -373,7 +387,8 @@
     <h2>Programs{#if page.back}
       <button type="button" tabindex="-1" class="back" aria-label="Back to Alerts" title="Back to Alerts (Backspace)"
         onmousedown={(e) => e.preventDefault()} onclick={() => onkey("Backspace")}>←</button>
-    {/if}{#if page.total !== null}<span class="pill p-mut">{page.total}</span>{/if}{#if page.following}{@render chip("following", "", "Stop following (F)", () => onkey("F"))}{/if}</h2>
+    {/if}{#if page.total !== null}<span class="pill p-mut">{page.total}</span>{/if}{#if page.following}{@render chip("following", "", "Stop following (F)", () => onkey("F"))}{/if}
+      {@render search(page.editing, page.search, "Search programs")}</h2>
     <div class="listbar">
       {@render filters(page.filters, "Programs")}
       {#if page.can_keep}

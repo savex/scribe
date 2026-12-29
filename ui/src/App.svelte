@@ -29,7 +29,7 @@
     configText: (text) => send(ipc.configText(text)),
     cancelConfig: () => send(ipc.cancelConfigEdit()),
     saveConfig: () => send(ipc.saveConfig()),
-    previewCleanup: (olderThanS, includeKept) => send(ipc.previewCleanup(olderThanS, includeKept)),
+    previewCleanup: (alerts, olderThanS, includeKept) => send(ipc.previewCleanup(alerts, olderThanS, includeKept)),
     cleanUp: () => send(ipc.cleanUp()),
     cancelCleanup: () => send(ipc.cancelCleanup()),
     addKeepRule: (filter, forS) => send(ipc.addKeepRule(filter, forS)),

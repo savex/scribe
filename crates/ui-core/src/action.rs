@@ -68,14 +68,11 @@ pub enum Action {
     SetInterfaces {
         names: Vec<String>,
     },
-    /// Counts what `PruneHistory` would delete (a read call); the cleanup dialog's preview.
-    PreviewCleanup {
-        request: pb::PruneHistoryRequest,
-    },
-    /// Deletes history now.
-    CleanUp {
-        request: pb::PruneHistoryRequest,
-    },
+    /// Counts what `PruneHistory` or `PruneAlerts` would delete (a read call); the cleanup
+    /// dialog's preview.
+    PreviewCleanup(Cleanup),
+    /// Deletes history or alerts now.
+    CleanUp(Cleanup),
     KeepRules {
         add: Vec<pb::KeepRule>,
         remove: Vec<u64>,
@@ -104,7 +101,7 @@ pub enum Action {
 impl Action {
     /// Whether scribed treats it as a control call (admin group, audited).
     pub fn is_control(&self) -> bool {
-        !matches!(self, Action::Export { .. } | Action::PreviewCleanup { .. })
+        !matches!(self, Action::Export { .. } | Action::PreviewCleanup(_))
     }
 
     /// Whether it writes scribe.toml: always done by the elevated `scribe` (the OS prompt), never
@@ -115,7 +112,7 @@ impl Action {
 
     /// Whether it may take longer than a call usually may.
     pub fn is_long(&self) -> bool {
-        matches!(self, Action::CleanUp { .. } | Action::PreviewCleanup { .. })
+        matches!(self, Action::CleanUp(_) | Action::PreviewCleanup(_))
     }
 
     /// Its name in messages.
@@ -138,10 +135,42 @@ impl Action {
             Action::SetModule { on: true, .. } => "turn module on",
             Action::SetModule { on: false, .. } => "turn module off",
             Action::SetInterfaces { .. } => "capture adapters",
-            Action::PreviewCleanup { .. } | Action::CleanUp { .. } => "clean up",
+            Action::PreviewCleanup(_) | Action::CleanUp(_) => "clean up",
             Action::KeepRules { .. } => "keep history",
         }
     }
+}
+
+/// A cleanup: of the history, or with `alerts` of the alerts (then only the age and
+/// `include_kept` count).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Cleanup {
+    pub alerts: bool,
+    pub request: pb::PruneHistoryRequest,
+}
+
+/// Sends a cleanup by its own call: an older scribed refuses `PruneAlerts`, and never takes it for
+/// a cleanup of connections.
+async fn send_cleanup(
+    client: &mut ScribeClient<Channel>,
+    c: &Cleanup,
+    dry_run: bool,
+    proof: Option<&[u8]>,
+) -> Result<pb::PruneHistoryReply, tonic::Status> {
+    let r = c.request.clone();
+    let reply = if c.alerts {
+        let r = pb::PruneAlertsRequest {
+            older_than_s: r.older_than_s,
+            filter: r.filter,
+            include_kept: r.include_kept,
+            dry_run,
+        };
+        client.prune_alerts(request(r, proof)).await?
+    } else {
+        let r = pb::PruneHistoryRequest { dry_run, ..r };
+        client.prune_history(request(r, proof)).await?
+    };
+    Ok(reply.into_inner())
 }
 
 /// What a finished action changes besides its message.
@@ -161,9 +190,11 @@ pub struct Effect {
     /// The adapters as scribed has them after `SetInterfaces`.
     pub interfaces: Option<pb::InterfaceList>,
     /// What a cleanup would delete.
-    pub preview: Option<(pb::PruneHistoryRequest, pb::PruneHistoryReply)>,
+    pub preview: Option<(Cleanup, pb::PruneHistoryReply)>,
     /// History was deleted or keep rules changed: read `GetStorage` again.
     pub storage_changed: bool,
+    /// Alerts were deleted: read the list again.
+    pub alerts_deleted: bool,
     /// scribe.toml was written: close the editor and read the file again.
     pub config_saved: bool,
 }
@@ -308,7 +339,7 @@ pub fn check(action: &Action, model: &Model, access: &Access) -> Result<(), Mess
                 None => Ok(()),
             },
         },
-        Action::PreviewCleanup { .. } | Action::CleanUp { .. } | Action::KeepRules { .. }
+        Action::PreviewCleanup(_) | Action::CleanUp(_) | Action::KeepRules { .. }
             if model.storage.is_none() =>
         {
             Err(Message::warn(format!(
@@ -614,30 +645,21 @@ async fn run_inner(
                 },
             }
         }
-        Action::PreviewCleanup { request: r } => {
-            let r = pb::PruneHistoryRequest {
-                dry_run: true,
-                ..r.clone()
-            };
-            let reply = client.prune_history(request(r.clone(), None)).await?;
-            let reply = reply.into_inner();
+        Action::PreviewCleanup(c) => {
+            let reply = send_cleanup(client, c, true, None).await?;
             Outcome {
                 message: Message::info(format!(
                     "clean up: would delete {}",
                     records(pruned_total(&reply))
                 )),
                 effect: Effect {
-                    preview: Some((r, reply)),
+                    preview: Some((c.clone(), reply)),
                     ..Default::default()
                 },
             }
         }
-        Action::CleanUp { request: r } => {
-            let r = pb::PruneHistoryRequest {
-                dry_run: false,
-                ..r.clone()
-            };
-            let reply = client.prune_history(request(r, proof)).await?.into_inner();
+        Action::CleanUp(c) => {
+            let reply = send_cleanup(client, c, false, proof).await?;
             let mut text = format!("deleted {}", records(pruned_total(&reply)));
             for note in reply
                 .sinks
@@ -648,9 +670,17 @@ async fn run_inner(
                 text += &format!("; {note}");
             }
             Outcome {
-                message: Message::ok(format!("{text} (PruneHistory, audited)")),
+                message: Message::ok(format!(
+                    "{text} ({}, audited)",
+                    if c.alerts {
+                        "PruneAlerts"
+                    } else {
+                        "PruneHistory"
+                    }
+                )),
                 effect: Effect {
                     storage_changed: true,
+                    alerts_deleted: c.alerts,
                     ..Default::default()
                 },
             }

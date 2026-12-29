@@ -46,7 +46,7 @@ Page 1 (`?` or F1) lists every key, and the switches with their values.
 |---|---|
 | `j` `k` `↑` `↓`, PgUp PgDn Home End | move |
 | Enter / Esc | open / go back (Esc also cancels a switch) |
-| `/` | search hosts by name |
+| `/` | search hosts or programs by name |
 | `m`, then `l` `c` `a` | choose the mode: learn, caution, alert (Esc keeps it); counts down like a switch |
 | Alt+L, Alt+C, Alt+A | the same in one go (Option on a Mac; in a terminal, Option has to send Esc+, as in iTerm2's or Terminal's "Use Option as Meta key") |
 | `a` | acknowledge the selected alert |
@@ -74,7 +74,7 @@ elsewhere changes nothing and says where it works.
 | `h` | hibernate (changes scribed) | off / 15m / 1h / 4h |
 | `i` | refresh | 1s / 2s / 5s / 10s |
 | `w` | chart window | 1h / 24h / 7d |
-| `s` | sort | last seen / connections / sent / name |
+| `s` | sort, at once (no countdown) | last seen / connections / sent / name |
 | `f` | host filter (on Alerts: open / acknowledged / all, at once) | all / new / plaintext / unresolved / alerted |
 | `t` | only hosts with connections of one type | all / https / http / dns / ssh / … |
 | `n` | names | host names / addresses |

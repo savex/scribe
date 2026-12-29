@@ -533,3 +533,47 @@ async fn history_is_deleted_kept_and_cleaned_up() {
     assert!(report.starts_with("audit chain intact"), "{report}");
     daemon.stop().await;
 }
+
+/// `scribe alerts prune`: counted, then deleted; audited, and the audit chain holds.
+#[tokio::test(flavor = "multi_thread")]
+async fn old_alerts_are_deleted_on_demand() {
+    let daemon = Daemon::start_with("caution", &my_admin_group(), crate::api::two_flows()).await;
+    let s = daemon.socket.clone();
+    crate::api::eventually(
+        || async { text(&scribe(&s, &["storage", "status"]).await.stdout) },
+        |t: &String| t.contains("flow 2") && t.contains("alert 1"),
+    )
+    .await;
+    let dir = daemon.stop().await;
+    {
+        let db = rusqlite::Connection::open(dir.path().join("events.db")).unwrap();
+        let old = "UPDATE events SET ts = ts - 5 * 86400000 WHERE kind = 'alert'";
+        assert_eq!(db.execute(old, []).unwrap(), 1);
+    }
+    let daemon = Daemon::start_in(dir, "caution", &my_admin_group(), vec![]).await;
+    let s = daemon.socket.clone();
+    let none = ok(
+        &scribe(&s, &["alerts", "prune", "--older-than", "7d", "--dry-run"]).await,
+        0,
+    );
+    assert!(none.contains("would delete 0 records"), "{none}");
+    // Alerts have a cleanup of their own, 3 days by default; it is audited and the chain holds.
+    let plan = ok(&scribe(&s, &["alerts", "prune", "--dry-run"]).await, 0);
+    assert!(plan.contains("would delete 1 record (alert 1)"), "{plan}");
+    let out = scribe(&s, &["alerts", "prune"]).await;
+    assert!(text(&out.stderr).contains("add --yes"), "{out:?}");
+    let gone = ok(&scribe(&s, &["alerts", "prune", "--yes"]).await, 0);
+    assert!(gone.contains("deleted 1 record (alert 1)"), "{gone}");
+    let status = ok(&scribe(&s, &["storage", "status"]).await, 0);
+    assert!(
+        status.contains("audit") && !status.contains("alert 1"),
+        "{status}"
+    );
+    ok(&scribe(&s, &["audit", "verify"]).await, 0);
+    let dir = daemon.stop().await;
+    let audits = crate::api::audits(dir.path()).await;
+    assert!(
+        crate::api::has(&audits, "alerts cleaned up by"),
+        "{audits:?}"
+    );
+}

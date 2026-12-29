@@ -80,9 +80,11 @@ impl RetentionPolicy {
     }
 }
 
-/// Cleaning up on demand. Alerts and the audit log are never part of it.
+/// Cleaning up on demand: connections and module records, or alerts. Never the audit log.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Cleanup {
+    /// Alerts instead of the history; `max_size` is not for them.
+    pub alerts: bool,
     pub older_than: Option<Duration>,
     /// Then the oldest, until the data takes no more than this.
     pub max_size: Option<u64>,
@@ -398,12 +400,13 @@ impl Retention {
         };
         if let Some(cutoff) = cutoff {
             let prune = Prune {
-                history: Some(cutoff),
+                history: (!what.alerts).then_some(cutoff),
+                alerts: what.alerts.then_some(cutoff),
                 ..prune.clone()
             };
             done.pruned = self.delete(part, &prune).await?;
         }
-        if let Some(max) = what.max_size {
+        if let Some(max) = what.max_size.filter(|_| !what.alerts) {
             match self.shrink_to(part, prune.clone(), max, now).await {
                 Ok(more) => {
                     for (kind, n) in more.removed {

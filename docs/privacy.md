@@ -53,6 +53,7 @@ scribe has no telemetry and doesn't check for updates.
 - **Remove a host from the known list:** `sudo scribe baseline rm example.com`.
 - **Keep less:** lower `[storage.retention] default` and `[storage.hours] keep`. Older data is deleted
   within the hour.
+- **Delete alerts now:** `sudo scribe alerts prune --older-than 1d` (3 days without it).
 - **Delete connections now:** `sudo scribe storage prune --older-than 1d`, or those of one program or
   host (`--program curl`, `--host example.com`). It shows what goes and asks first. The totals per
   host and program in `state.db` stay.

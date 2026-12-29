@@ -242,6 +242,8 @@
     "per_second": false,
     "active_only": false,
     "following": null,
+    "search": null,
+    "editing": null,
     "can_keep": true,
     "kept": {
       "id": 2,
@@ -681,7 +683,7 @@
     },
     "loading": false,
     "empty": null,
-    "footer": "sorted by last seen (< > r) · → its hosts here · Enter: hosts of this program · F follow"
+    "footer": "sorted by last seen (s < > r) · / search · → its hosts here · Enter: hosts of this program · F follow"
   },
   "banners": [],
   "status_bar": {

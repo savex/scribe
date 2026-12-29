@@ -57,6 +57,8 @@ pub enum Request {
     Interfaces,
     /// The history's size, periods and keep rules (`GetStorage`, the desktop).
     Storage,
+    /// The newest alerts again (after some were deleted).
+    Alerts,
     /// Read the status now (after a key that changes what it shows).
     Status,
     /// Poll at this interval from now on.
@@ -455,6 +457,10 @@ impl Driver {
             Request::Hosts(r) => match timed(timeout, client.list_hosts(r.clone())).await {
                 Ok(page) => self.emit(Event::Hosts(r, page)),
                 Err(e) => self.say_failed("hosts", &e),
+            },
+            Request::Alerts => match newest_alerts(client).await {
+                Ok(page) => self.emit(Event::Alerts(page)),
+                Err(e) => self.say_failed("alerts", &e),
             },
             Request::HostCounts => match host_counts(client, timeout).await {
                 Ok(counts) => self.emit(Event::HostCounts(counts)),

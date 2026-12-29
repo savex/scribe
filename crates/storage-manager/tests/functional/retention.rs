@@ -372,3 +372,46 @@ async fn cleaning_up_by_filter_leaves_alerts_and_the_rest() {
         .unwrap();
     assert_eq!(s[0].pruned.total(), 1, "alerts and audit are left alone");
 }
+
+#[tokio::test]
+async fn cleaning_up_alerts_leaves_the_rest_and_what_rules_hold() {
+    let dir = tempdir().unwrap();
+    let events = [
+        conn("192.0.2.1:22", 5),
+        alert("a.example.com", 5, 1),
+        alert("b.example.com", 5, 2),
+        alert("a.example.com", 2, 3),
+        audit(5, 4),
+    ];
+    let filter = RecordFilter {
+        host: Some("b.example.com".into()),
+        ..Default::default()
+    };
+    let options = RunOptions {
+        retention: RetentionPolicy {
+            keep: vec![rule(filter, None)],
+            ..policy(90, 365)
+        },
+        ..Default::default()
+    };
+    let s = storage(dir.path(), &events, options).await;
+    let what = Cleanup {
+        alerts: true,
+        older_than: Some(3 * DAY),
+        // Not for alerts.
+        max_size: Some(1),
+        ..Default::default()
+    };
+    let before = left(&s).await.len();
+    let plan = Cleanup {
+        dry_run: true,
+        ..what.clone()
+    };
+    let plan = s.retention().clean_up(&plan).await.unwrap().remove(0);
+    assert_eq!(plan.pruned.removed, [("alert".to_owned(), 1)].into());
+    assert_eq!((plan.pruned.kept, left(&s).await.len()), (1, before));
+    let done = s.retention().clean_up(&what).await.unwrap().remove(0);
+    assert_eq!(done.pruned.removed, [("alert".to_owned(), 1)].into());
+    assert_eq!(done.pruned.chained, [1], "the audit chain is told");
+    assert_eq!(left(&s).await.len(), before - 1);
+}

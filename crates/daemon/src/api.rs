@@ -1688,11 +1688,7 @@ impl Scribe for Api {
         }
         let mut what: Vec<String> = Vec::new();
         what.extend(only.as_ref().map(|f| f.describe()));
-        what.extend(
-            r.older_than_s
-                .filter(|s| *s > 0)
-                .map(|s| format!("older than {}", scribe_core::HumanDuration::from_secs(s))),
-        );
+        what.extend(older_than(r.older_than_s));
         what.extend(
             r.max_size
                 .map(|b| format!("down to {}", scribe_core::units::human_bytes(b))),
@@ -1700,10 +1696,8 @@ impl Scribe for Api {
         if r.include_kept {
             what.push("keep rules ignored".into());
         }
-        // Records still queued count too.
-        self.storage.flush().await;
-        let storage = self.storage.clone();
         let cleanup = scribe_storage_manager::Cleanup {
+            alerts: false,
             older_than: r.older_than_s.map(Duration::from_secs),
             max_size: r.max_size,
             only,
@@ -1711,36 +1705,42 @@ impl Scribe for Api {
             compact: r.compact,
             dry_run,
         };
-        // A task of its own: a client that goes away doesn't stop it halfway.
-        let done = tokio::spawn(async move { storage.retention().clean_up(&cleanup).await })
-            .await
-            .map_err(|e| RpcStatus::internal(format!("cleaning up: {e}")))?
-            .map_err(|e| storage_error("cleaning up", e))?;
-        if !dry_run {
-            let n: u64 = done.iter().map(|s| s.pruned.total()).sum();
-            let what = if what.is_empty() {
-                "space given back".to_owned()
-            } else {
-                what.join(", ")
-            };
-            self.audit(format!(
-                "history cleaned up by {caller}: {n} records deleted ({what})"
-            ))
-            .await;
+        self.clean_up(cleanup, "history", &caller, &what).await
+    }
+
+    async fn prune_alerts(
+        &self,
+        request: Request<pb::PruneAlertsRequest>,
+    ) -> Reply<pb::PruneHistoryReply> {
+        let dry_run = request.get_ref().dry_run;
+        let caller = if dry_run {
+            self.policy.check(&request, Access::Read)?;
+            String::new()
+        } else {
+            self.control(&request, "PruneAlerts").await?
+        };
+        let r = request.into_inner();
+        let only = r.filter.map(filter_from).transpose()?;
+        if r.older_than_s.is_none() && only.is_none() {
+            return Err(RpcStatus::invalid_argument(
+                "say which alerts to delete: an age, or which connections they are about",
+            ));
         }
-        Ok(Response::new(pb::PruneHistoryReply {
-            sinks: done
-                .into_iter()
-                .map(|s| pb::PrunedSink {
-                    name: s.name,
-                    records: counts(&s.pruned.removed),
-                    kept: s.pruned.kept,
-                    bytes_before: s.bytes_before,
-                    bytes_after: s.bytes_after,
-                    note: s.note.unwrap_or_default(),
-                })
-                .collect(),
-        }))
+        let mut what: Vec<String> = Vec::new();
+        what.extend(only.as_ref().map(|f| f.describe()));
+        what.extend(older_than(r.older_than_s));
+        if r.include_kept {
+            what.push("keep rules ignored".into());
+        }
+        let cleanup = scribe_storage_manager::Cleanup {
+            alerts: true,
+            older_than: r.older_than_s.map(Duration::from_secs),
+            only,
+            include_kept: r.include_kept,
+            dry_run,
+            ..Default::default()
+        };
+        self.clean_up(cleanup, "alerts", &caller, &what).await
     }
 
     async fn edit_keep_rules(
@@ -1998,6 +1998,51 @@ impl Scribe for Api {
 
 /// Every kind of history, for `scribe storage` and the desktop app.
 impl Api {
+    /// Deletes (or counts) and writes what went to the audit log; `subject` is `history` or
+    /// `alerts`.
+    async fn clean_up(
+        &self,
+        cleanup: scribe_storage_manager::Cleanup,
+        subject: &str,
+        caller: &str,
+        what: &[String],
+    ) -> Reply<pb::PruneHistoryReply> {
+        // Records still queued count too.
+        self.storage.flush().await;
+        let storage = self.storage.clone();
+        let dry_run = cleanup.dry_run;
+        // A task of its own: a client that goes away doesn't stop it halfway.
+        let done = tokio::spawn(async move { storage.retention().clean_up(&cleanup).await })
+            .await
+            .map_err(|e| RpcStatus::internal(format!("cleaning up: {e}")))?
+            .map_err(|e| storage_error("cleaning up", e))?;
+        if !dry_run {
+            let n: u64 = done.iter().map(|s| s.pruned.total()).sum();
+            let what = if what.is_empty() {
+                "space given back".to_owned()
+            } else {
+                what.join(", ")
+            };
+            self.audit(format!(
+                "{subject} cleaned up by {caller}: {n} records deleted ({what})"
+            ))
+            .await;
+        }
+        Ok(Response::new(pb::PruneHistoryReply {
+            sinks: done
+                .into_iter()
+                .map(|s| pb::PrunedSink {
+                    name: s.name,
+                    records: counts(&s.pruned.removed),
+                    kept: s.pruned.kept,
+                    bytes_before: s.bytes_before,
+                    bytes_after: s.bytes_after,
+                    note: s.note.unwrap_or_default(),
+                })
+                .collect(),
+        }))
+    }
+
     async fn keep_rules(&self) -> Result<Vec<pb::KeepRule>, RpcStatus> {
         let retention = self.storage.retention();
         let added = retention
@@ -2017,6 +2062,12 @@ impl Api {
         let _ = tokio::time::timeout(LOOP_TIMEOUT, self.commands.send(Command::Audit { message }))
             .await;
     }
+}
+
+/// A cleanup's age in the audit log; none for "whatever its age".
+fn older_than(s: Option<u64>) -> Option<String> {
+    s.filter(|s| *s > 0)
+        .map(|s| format!("older than {}", scribe_core::HumanDuration::from_secs(s)))
 }
 
 fn filter_from(f: pb::RecordFilter) -> Result<scribe_storage_api::RecordFilter, RpcStatus> {

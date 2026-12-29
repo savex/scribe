@@ -242,6 +242,8 @@
     "per_second": false,
     "active_only": false,
     "following": null,
+    "search": null,
+    "editing": null,
     "can_keep": true,
     "kept": null,
     "rows": [
@@ -835,7 +837,7 @@
     },
     "loading": false,
     "empty": null,
-    "footer": "sorted by last seen (< > r) · → its hosts here · Enter: hosts of this program · F follow · under a program: each host's totals, ← closes"
+    "footer": "sorted by last seen (s < > r) · / search · → its hosts here · Enter: hosts of this program · F follow · under a program: each host's totals, ← closes"
   },
   "banners": [],
   "status_bar": {

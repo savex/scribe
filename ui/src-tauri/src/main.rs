@@ -105,10 +105,16 @@ fn set_interfaces(app: State<'_, App>, names: Vec<String>) -> Screen {
     app.desktop.set_interfaces(names)
 }
 
-/// Settings' cleanup: count what is older, delete what was counted, or leave it.
+/// The cleanup of the history or of alerts: count what is older, delete what was counted, or leave it.
 #[tauri::command]
-fn preview_cleanup(app: State<'_, App>, older_than_s: u64, include_kept: bool) -> Screen {
-    app.desktop.preview_cleanup(older_than_s, include_kept)
+fn preview_cleanup(
+    app: State<'_, App>,
+    alerts: bool,
+    older_than_s: u64,
+    include_kept: bool,
+) -> Screen {
+    app.desktop
+        .preview_cleanup(alerts, older_than_s, include_kept)
 }
 
 #[tauri::command]

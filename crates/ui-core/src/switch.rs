@@ -151,7 +151,7 @@ impl SwitchKey {
             SwitchKey::Hibernate => "Hibernate / Wakeup · audited · needs scribe-admin",
             SwitchKey::Refresh => "screen refresh",
             SwitchKey::Window => "chart window",
-            SwitchKey::Sort => "host and program order · < > step · r reverses",
+            SwitchKey::Sort => "host and program order, at once · < > step · r reverses",
             SwitchKey::Filter => "host filter",
             SwitchKey::Type => "only hosts with connections of one type",
             SwitchKey::Names => "host names or addresses",

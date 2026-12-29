@@ -5,11 +5,12 @@
 use scribe_api::pb;
 use scribe_test_support::FakeClock;
 use scribe_ui_core::access::Access;
-use scribe_ui_core::action::Action;
+use scribe_ui_core::action::{Action, Effect, Outcome};
 use scribe_ui_core::data::Event;
 use scribe_ui_core::driver::Request;
 use scribe_ui_core::ui::{Key, Page, Ui};
 use scribe_ui_core::view::{FilterButton, PageView, Tone};
+use scribe_ui_core::Message;
 
 use crate::scenarios::{serve, started, ui_for, SCENARIO_NOW};
 
@@ -277,7 +278,7 @@ fn the_desktop_cleans_up_only_what_it_counted_and_edits_keep_rules() {
     let clock = FakeClock::at_unix(SCENARIO_NOW);
     let (mut ui, _) = started("typical", &clock, Access::Allowed);
     assert!(
-        ui.preview_cleanup(86_400, false).is_empty(),
+        ui.preview_cleanup(false, 86_400, false).is_empty(),
         "an older scribed"
     );
     ui.event(Event::Storage(Box::new(pb::StorageInfo {
@@ -292,10 +293,10 @@ fn the_desktop_cleans_up_only_what_it_counted_and_edits_keep_rules() {
         keep: vec![],
     })));
     assert!(ui.clean_up().is_empty(), "nothing counted yet");
-    let Action::PreviewCleanup { request: first } = act(ui.preview_cleanup(86_400, false)) else {
+    let Action::PreviewCleanup(first) = act(ui.preview_cleanup(false, 86_400, false)) else {
         panic!("a preview")
     };
-    let Action::PreviewCleanup { request: second } = act(ui.preview_cleanup(172_800, true)) else {
+    let Action::PreviewCleanup(second) = act(ui.preview_cleanup(false, 172_800, true)) else {
         panic!("a preview")
     };
     let reply = |n| pb::PruneHistoryReply {
@@ -317,7 +318,7 @@ fn the_desktop_cleans_up_only_what_it_counted_and_edits_keep_rules() {
         preview: Some((second.clone(), reply(9))),
         ..Default::default()
     }));
-    assert_eq!(act(ui.clean_up()), Action::CleanUp { request: second });
+    assert_eq!(act(ui.clean_up()), Action::CleanUp(second));
     let reads = ui.event(done(Effect {
         storage_changed: true,
         ..Default::default()
@@ -352,4 +353,146 @@ fn the_desktop_cleans_up_only_what_it_counted_and_edits_keep_rules() {
     );
     ui.event(with(0));
     assert!(ui.keep_history().is_empty(), "scribe.toml's own rule");
+}
+
+/// `s` sorts at once, like `<`, `>` and a click on a header, and the re-read list is drawn when it
+/// comes, not at the next refresh.
+#[test]
+fn the_sort_key_sorts_at_once() {
+    let clock = FakeClock::at_unix(SCENARIO_NOW);
+    let (mut ui, scenario) = ui_for("typical", &clock);
+    ui.go(Page::Hosts);
+    ui.drawn();
+    let reads = ui.key(Key::Char('s'));
+    assert_eq!(ui.settings().sort, "connections");
+    assert!(ui.screen().status_bar.text.starts_with("sort: connections"));
+    assert!(reads
+        .iter()
+        .any(|r| matches!(r, Request::Hosts(h) if h.sort == "connections")));
+    ui.drawn();
+    serve(&mut ui, &scenario, reads);
+    assert!(ui.redraw_due(), "no time went by");
+
+    // Programs: the list itself is sorted here, an open tree is read again.
+    let reads = ui.go(Page::Programs);
+    serve(&mut ui, &scenario, reads);
+    let reads = ui.key(Key::Right);
+    serve(&mut ui, &scenario, reads);
+    let reads = ui.key(Key::Char('s'));
+    assert_eq!(ui.settings().sort, "sent");
+    ui.drawn();
+    serve(&mut ui, &scenario, reads);
+    assert!(ui.redraw_due(), "the tree came");
+}
+
+/// `/` on Programs lists the programs whose path contains the text, whatever the case.
+#[test]
+fn programs_can_be_searched() {
+    let clock = FakeClock::at_unix(SCENARIO_NOW);
+    let (mut ui, scenario) = ui_for("typical", &clock);
+    let reads = ui.go(Page::Programs);
+    serve(&mut ui, &scenario, reads);
+    let page = |ui: &Ui| match ui.screen().page {
+        PageView::Programs(p) => p,
+        other => panic!("{other:?}"),
+    };
+    let all = page(&ui).rows.len();
+    let search = |ui: &mut Ui, text: &str| {
+        ui.key(Key::Char('/'));
+        text.chars().for_each(|c| {
+            ui.key(Key::Char(c));
+        });
+        assert!(page(ui).editing.is_some());
+        ui.key(Key::Enter);
+    };
+    search(&mut ui, "CURL");
+    let found = page(&ui);
+    assert!((1..all).contains(&found.rows.len()), "{found:?}");
+    assert!(found.rows.iter().all(|r| r.path.contains("curl")));
+    assert_eq!(found.total, Some(found.rows.len() as u64));
+    assert_eq!(
+        (found.search.as_deref(), found.selected),
+        (Some("CURL"), Some(0))
+    );
+    // It stays when the page is left, a host search is another one, and the ✕ ends it.
+    ui.go(Page::Hosts);
+    let PageView::Hosts(hosts) = ui.screen().page else {
+        panic!("not Hosts")
+    };
+    assert_eq!(hosts.search, None);
+    ui.go(Page::Programs);
+    assert_eq!(page(&ui).rows.len(), found.rows.len());
+    ui.clear_search();
+    assert_eq!(page(&ui).rows.len(), all);
+    // Nothing found says so; Esc shows all.
+    search(&mut ui, "nowhere");
+    ui.key(Key::Char('/'));
+    ui.key(Key::Esc);
+    assert!(page(&ui)
+        .empty
+        .unwrap()
+        .contains("no program matches \"nowhere"));
+    ui.key(Key::Esc);
+    assert_eq!((page(&ui).rows.len(), page(&ui).search), (all, None));
+}
+
+/// Alerts has a cleanup of its own: counted first, then deleted by its own call, the list read
+/// again; a scribed that refuses it closes the dialog.
+#[test]
+fn old_alerts_are_counted_then_deleted() {
+    let clock = FakeClock::at_unix(SCENARIO_NOW);
+    let (mut ui, _) = ui_for("typical", &clock);
+    ui.go(Page::Alerts);
+    let view = |ui: &Ui| match ui.screen().page {
+        PageView::Alerts(p) => p,
+        other => panic!("{other:?}"),
+    };
+    assert!(view(&ui).can_clean_up);
+    let ask = |ui: &mut Ui| match ui.preview_cleanup(true, 3 * 86_400, false).pop() {
+        Some(Request::Act(Action::PreviewCleanup(c))) => c,
+        other => panic!("{other:?}"),
+    };
+    let done = |message, effect| Event::Done(Box::new(Outcome { message, effect }));
+    ask(&mut ui);
+    assert_eq!(view(&ui).cleanup.unwrap().text, "counting…");
+    ui.event(done(Message::warn("x"), Effect::default()));
+    assert!(view(&ui).cleanup.is_none(), "refused");
+
+    let asked = ask(&mut ui);
+    assert!(asked.alerts && asked.request.older_than_s == Some(259_200));
+    let reply = pb::PruneHistoryReply {
+        sinks: vec![pb::PrunedSink {
+            records: vec![pb::KindCount {
+                kind: "alert".into(),
+                count: 2,
+            }],
+            ..Default::default()
+        }],
+    };
+    ui.event(done(
+        Message::info("x"),
+        Effect {
+            preview: Some((asked.clone(), reply)),
+            ..Default::default()
+        },
+    ));
+    assert_eq!(view(&ui).cleanup.unwrap().text, "Deletes 2 alerts for good");
+    assert_eq!(ui.clean_up(), [Request::Act(Action::CleanUp(asked))]);
+    // Marks go with the alerts they were on.
+    ui.key(Key::Char(' '));
+    assert_eq!(view(&ui).marked, 1);
+    let reads = ui.event(done(
+        Message::ok("x"),
+        Effect {
+            storage_changed: true,
+            alerts_deleted: true,
+            ..Default::default()
+        },
+    ));
+    assert!(reads.contains(&Request::Alerts));
+    assert!(view(&ui).cleanup.is_none());
+    ui.drawn();
+    ui.event(Event::Alerts(pb::AlertPage::default()));
+    assert!(ui.redraw_due(), "at once");
+    assert_eq!((view(&ui).marked, view(&ui).total), (0, 0));
 }

@@ -392,7 +392,7 @@ pub struct Model {
     /// The history's size, periods and keep rules; `None` until read (or an older scribed).
     pub storage: Option<pb::StorageInfo>,
     /// The cleanup being prepared: what was asked, and what it would delete once counted.
-    pub cleanup: Option<(pb::PruneHistoryRequest, Option<pb::PruneHistoryReply>)>,
+    pub cleanup: Option<(crate::action::Cleanup, Option<pb::PruneHistoryReply>)>,
     pub modules: Vec<pb::Module>,
     /// kperf's captures, the running one first (the kperf page).
     pub captures: Option<pb::CaptureList>,

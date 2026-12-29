@@ -244,6 +244,27 @@ pub enum AlertsAction {
     },
     /// Open an acknowledged or muted alert again
     Unack { id: u64 },
+    /// Delete old alerts now, open ones too. Shows how many go and asks first. Hosts and programs
+    /// acknowledged or muted stay silent; what a keep rule holds stays without --include-kept
+    Prune {
+        /// Older than this, e.g. 7d or 12h
+        #[arg(long, value_name = "DURATION", default_value = "3d", value_parser = parse_age)]
+        older_than: Duration,
+        #[command(flatten)]
+        filter: FilterArgs,
+        /// Also what keep rules hold
+        #[arg(long)]
+        include_kept: bool,
+        /// Only show what would go
+        #[arg(long)]
+        dry_run: bool,
+        /// Don't ask
+        #[arg(long)]
+        yes: bool,
+        /// Print JSON (with --dry-run or --yes)
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Subcommand)]
@@ -662,6 +683,10 @@ impl Command {
                 action: Some(AlertsAction::Unack { id }),
                 ..
             } => format!("alerts unack {id}"),
+            Command::Alerts {
+                action: Some(AlertsAction::Prune { .. }),
+                ..
+            } => "alerts prune".into(),
             Command::Baseline { action: None, .. } => "baseline".into(),
             Command::Baseline {
                 action: Some(BaselineAction::Add { hosts }),

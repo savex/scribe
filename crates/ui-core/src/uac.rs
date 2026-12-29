@@ -72,7 +72,17 @@ pub fn cli_args(action: &Action, socket: &Path) -> Result<Vec<String>, Message> 
             args.extend(names.iter().cloned());
             args
         }
-        Action::CleanUp { request: r } => {
+        Action::CleanUp(c) if c.alerts => {
+            let r = &c.request;
+            let mut args = vec!["alerts".into(), "prune".into(), "--yes".into()];
+            args.extend(r.older_than_s.map(|s| format!("--older-than={s}s")));
+            args.extend(r.filter.as_ref().map(filter_args).unwrap_or_default());
+            if r.include_kept {
+                args.push("--include-kept".into());
+            }
+            args
+        }
+        Action::CleanUp(crate::action::Cleanup { request: r, .. }) => {
             let mut args = vec!["storage".into(), "prune".into(), "--yes".into()];
             args.extend(r.older_than_s.map(|s| format!("--older-than={s}s")));
             args.extend(r.max_size.map(|b| format!("--max-size={b}B")));
@@ -134,7 +144,7 @@ pub fn cli_args(action: &Action, socket: &Path) -> Result<Vec<String>, Message> 
             ))
         }
         Action::Export { .. }
-        | Action::PreviewCleanup { .. }
+        | Action::PreviewCleanup(_)
         | Action::KeepRules { .. }
         | Action::StartCapture { .. }
         | Action::StopCapture
@@ -283,7 +293,11 @@ pub fn outcome(action: &Action, run: Run) -> Outcome {
                 effect.listed = hosts.iter().map(|h| (h.clone(), false)).collect()
             }
             Action::SaveConfig { .. } | Action::SetModule { .. } => effect.config_saved = true,
-            Action::CleanUp { .. } | Action::KeepRules { .. } => effect.storage_changed = true,
+            Action::CleanUp(c) => {
+                effect.storage_changed = true;
+                effect.alerts_deleted = c.alerts;
+            }
+            Action::KeepRules { .. } => effect.storage_changed = true,
             _ => {}
         }
     }

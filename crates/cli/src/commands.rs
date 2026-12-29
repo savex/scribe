@@ -703,6 +703,26 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
                 format!("alert {id} was open already\n")
             });
         }
+        Command::Alerts {
+            action:
+                Some(AlertsAction::Prune {
+                    older_than,
+                    filter,
+                    include_kept,
+                    dry_run,
+                    yes,
+                    json: as_json,
+                }),
+            ..
+        } => {
+            let cleanup = Cleanup::Alerts(pb::PruneAlertsRequest {
+                older_than_s: Some(older_than.as_secs()),
+                filter: filter.filter(),
+                include_kept: *include_kept,
+                dry_run: false,
+            });
+            return clean_up(socket, &cleanup, *dry_run, *yes, *as_json).await;
+        }
         Command::Baseline {
             action: None,
             json: as_json,
@@ -840,6 +860,83 @@ async fn data(command: &Command, socket: &Path) -> Outcome {
 /// Counting and deleting in a large database takes its time.
 const PRUNE_TIMEOUT: Duration = Duration::from_secs(600);
 
+/// What `scribe storage prune` or `scribe alerts prune` deletes.
+enum Cleanup {
+    History(pb::PruneHistoryRequest),
+    Alerts(pb::PruneAlertsRequest),
+}
+
+impl Cleanup {
+    async fn send(
+        &self,
+        client: &mut ScribeClient<Channel>,
+        dry_run: bool,
+    ) -> Result<pb::PruneHistoryReply, Failure> {
+        let reply = match self {
+            Cleanup::History(r) => {
+                let r = pb::PruneHistoryRequest {
+                    dry_run,
+                    ..r.clone()
+                };
+                client.prune_history(r).await
+            }
+            Cleanup::Alerts(r) => {
+                let r = pb::PruneAlertsRequest {
+                    dry_run,
+                    ..r.clone()
+                };
+                client.prune_alerts(r).await
+            }
+        };
+        Ok(reply.map_err(call_failure)?.into_inner())
+    }
+}
+
+/// Counts, asks (unless `yes`) and deletes.
+async fn clean_up(
+    socket: &Path,
+    cleanup: &Cleanup,
+    dry_run: bool,
+    yes: bool,
+    as_json: bool,
+) -> Result<ExitCode, Failure> {
+    let mut client = connect(socket, PRUNE_TIMEOUT).await?;
+    if !yes || dry_run {
+        let plan = cleanup.send(&mut client, true).await?;
+        if dry_run {
+            print(&if as_json {
+                json(&plan)? + "\n"
+            } else {
+                output::pruned(&plan, true)
+            });
+            return Ok(ExitCode::SUCCESS);
+        }
+        eprint!("{}", output::pruned(&plan, true));
+        let any = plan.sinks.iter().any(|s| !s.records.is_empty());
+        let compact = matches!(cleanup, Cleanup::History(r) if r.compact);
+        if !any && !compact {
+            return Ok(ExitCode::SUCCESS);
+        }
+        if !(std::io::stdin().is_terminal() && std::io::stderr().is_terminal()) {
+            return Err(Failure::new("add --yes to delete without being asked"));
+        }
+        eprint!("Delete this for good? [y/N] ");
+        let mut answer = String::new();
+        let _ = std::io::stdin().read_line(&mut answer);
+        if !matches!(answer.trim(), "y" | "Y" | "yes") {
+            eprintln!("nothing deleted");
+            return Ok(ExitCode::from(1));
+        }
+    }
+    let done = cleanup.send(&mut client, false).await?;
+    print(&if as_json {
+        json(&done)? + "\n"
+    } else {
+        output::pruned(&done, false)
+    });
+    Ok(ExitCode::SUCCESS)
+}
+
 /// `scribe storage …`.
 async fn storage(
     socket: &Path,
@@ -869,55 +966,15 @@ async fn storage(
             yes,
             json: as_json,
         } => {
-            let request = |dry_run| pb::PruneHistoryRequest {
+            let cleanup = Cleanup::History(pb::PruneHistoryRequest {
                 older_than_s: older_than.map(|d| d.as_secs()),
                 max_size: *max_size,
                 filter: filter.filter(),
                 include_kept: *include_kept,
                 compact: *compact,
-                dry_run,
-            };
-            let mut client = connect(socket, PRUNE_TIMEOUT).await?;
-            if !*yes || *dry_run {
-                let plan = client
-                    .prune_history(request(true))
-                    .await
-                    .map_err(call_failure)?
-                    .into_inner();
-                if *dry_run {
-                    print(&if *as_json {
-                        json(&plan)? + "\n"
-                    } else {
-                        output::pruned(&plan, true)
-                    });
-                    return Ok(ExitCode::SUCCESS);
-                }
-                eprint!("{}", output::pruned(&plan, true));
-                let any = plan.sinks.iter().any(|s| !s.records.is_empty());
-                if !any && !*compact {
-                    return Ok(ExitCode::SUCCESS);
-                }
-                if !(std::io::stdin().is_terminal() && std::io::stderr().is_terminal()) {
-                    return Err(Failure::new("add --yes to delete without being asked"));
-                }
-                eprint!("Delete this for good? [y/N] ");
-                let mut answer = String::new();
-                let _ = std::io::stdin().read_line(&mut answer);
-                if !matches!(answer.trim(), "y" | "Y" | "yes") {
-                    eprintln!("nothing deleted");
-                    return Ok(ExitCode::from(1));
-                }
-            }
-            let done = client
-                .prune_history(request(false))
-                .await
-                .map_err(call_failure)?
-                .into_inner();
-            print(&if *as_json {
-                json(&done)? + "\n"
-            } else {
-                output::pruned(&done, false)
+                dry_run: false,
             });
+            return clean_up(socket, &cleanup, *dry_run, *yes, *as_json).await;
         }
         StorageCommand::Keep { action } => {
             let request = match action {

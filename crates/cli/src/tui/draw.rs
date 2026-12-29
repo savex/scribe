@@ -997,14 +997,19 @@ fn hosts_page(
     with_footer(lines, hosts_footer(p, look, width), height)
 }
 
+/// The search being typed, in a list's last line.
+fn search_line(text: &str, look: Look) -> Line<'static> {
+    Line::from(vec![
+        look.span(" search: ", look.accent()),
+        look.span(format!("{text}▏"), look.bold()),
+        look.span("  Enter apply · Esc cancel", look.dim()),
+    ])
+}
+
 /// The host list's last line: the search being typed, or the counts and the page's footer.
 fn hosts_footer(p: &HostsPage, look: Look, width: usize) -> Line<'static> {
     match &p.editing {
-        Some(text) => Line::from(vec![
-            look.span(" search: ", look.accent()),
-            look.span(format!("{text}▏"), look.bold()),
-            look.span("  Enter apply · Esc cancel", look.dim()),
-        ]),
+        Some(text) => search_line(text, look),
         None => {
             let mut parts = Vec::new();
             if let Some(total) = p.total {
@@ -1547,9 +1552,15 @@ fn programs_page(
 }
 
 fn programs_footer(p: &ProgramsPage, look: Look, width: usize) -> Line<'static> {
+    if let Some(text) = &p.editing {
+        return search_line(text, look);
+    }
     let mut footer = String::new();
     if let Some(total) = p.total {
         footer.push_str(&format!("{} programs · ", format::number(total)));
+    }
+    if let Some(search) = &p.search {
+        footer.push_str(&format!("matching \"{search}\" (Esc: all) · "));
     }
     if let Some(path) = &p.following {
         footer.push_str(&format!("following {} (F) · ", format::program_name(path)));

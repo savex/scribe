@@ -169,6 +169,13 @@ impl Scribe for Mock {
         unimplemented()
     }
 
+    async fn prune_alerts(
+        &self,
+        _: Request<scribe_api::pb::PruneAlertsRequest>,
+    ) -> Reply<scribe_api::pb::PruneHistoryReply> {
+        unimplemented()
+    }
+
     async fn edit_keep_rules(
         &self,
         _: Request<scribe_api::pb::EditKeepRulesRequest>,

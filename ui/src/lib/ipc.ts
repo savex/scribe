@@ -20,8 +20,8 @@ export const filter = (id: string) => invoke<Screen>("filter", { id });
 export const control = (name: string) => invoke<Screen>("control", { name });
 /** The Settings choice of capture adapters by name; empty: every connected one. */
 export const setInterfaces = (names: string[]) => invoke<Screen>("set_interfaces", { names });
-/** Settings' cleanup: count what is older (seconds), delete what was counted, or leave it. */
-export const previewCleanup = (olderThanS: number, includeKept: boolean) => invoke<Screen>("preview_cleanup", { olderThanS, includeKept });
+/** The cleanup of the history or of alerts: count what is older (seconds), delete what was counted, or leave it. */
+export const previewCleanup = (alerts: boolean, olderThanS: number, includeKept: boolean) => invoke<Screen>("preview_cleanup", { alerts, olderThanS, includeKept });
 export const cleanUp = () => invoke<Screen>("clean_up");
 export const cancelCleanup = () => invoke<Screen>("cancel_cleanup");
 /** Settings' keep rules; forS 0 keeps for good. */

@@ -839,6 +839,35 @@ impl Scribe for MockApi {
         })))
     }
 
+    async fn prune_alerts(
+        &self,
+        r: Request<pb::PruneAlertsRequest>,
+    ) -> Reply<pb::PruneHistoryReply> {
+        let r = r.into_inner();
+        Ok(Response::new(self.with(|s| {
+            let newest = s.alerts.iter().map(|a| a.ts_ms).max().unwrap_or(0);
+            let limit = newest - r.older_than_s.unwrap_or(0) as i64 * 1000;
+            let old = |a: &pb::Alert| a.ts_ms < limit;
+            let count = s.alerts.iter().filter(|a| old(a)).count() as u64;
+            if !r.dry_run {
+                s.alerts.retain(|a| !old(a));
+            }
+            pb::PruneHistoryReply {
+                sinks: vec![pb::PrunedSink {
+                    name: "local".into(),
+                    records: (count > 0)
+                        .then(|| pb::KindCount {
+                            kind: "alert".into(),
+                            count,
+                        })
+                        .into_iter()
+                        .collect(),
+                    ..Default::default()
+                }],
+            }
+        })))
+    }
+
     async fn edit_keep_rules(&self, r: Request<pb::EditKeepRulesRequest>) -> Reply<pb::KeepRules> {
         let r = r.into_inner();
         Ok(Response::new(self.with(|s| {

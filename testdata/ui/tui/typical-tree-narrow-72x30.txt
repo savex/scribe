@@ -24,7 +24,7 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres deg
 
 
 
- 5 programs · sorted by last seen (< > r) · → its hosts here · Enter: h…
+ 5 programs · sorted by last seen (s < > r) · / search · → its hosts he…
 ────────────────────────────────────────────────────────────────────────
  ! sink_spooling: central: spooling 1,204 events              connected
 1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec

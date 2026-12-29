@@ -323,6 +323,7 @@
         ]
       ],
       "cleanup": {
+        "alerts": false,
         "older_than_s": 259200,
         "include_kept": false,
         "ready": true,

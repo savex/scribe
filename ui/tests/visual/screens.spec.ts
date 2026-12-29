@@ -6,7 +6,7 @@
 import { expect, test } from "@playwright/test";
 import { fixture, open, push } from "../e2e/app";
 
-const PAGES = ["typical", "hosts", "hosts-domains", "hosts-filtered", "host-drawer", "alerts", "alerts-muting", "alerts-detail", "programs-tree", "kperf", "kperf-net", "kperf-loading", "hosts-security", "settings", "settings-mode-picked", "daemon-down", "doctor", "module-off", "settings-edit-bad", "hosts-program"];
+const PAGES = ["typical", "hosts", "hosts-domains", "hosts-filtered", "host-drawer", "alerts", "alerts-muting", "alerts-cleanup", "alerts-detail", "programs-tree", "programs-search", "kperf", "kperf-net", "kperf-loading", "hosts-security", "settings", "settings-mode-picked", "daemon-down", "doctor", "module-off", "settings-edit-bad", "hosts-program"];
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(scheme, () => {

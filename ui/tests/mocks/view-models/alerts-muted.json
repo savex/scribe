@@ -229,6 +229,8 @@
     "empty": null,
     "footer": "streamed live · D details · a acknowledge · M mute · u undo · b add host to baseline · Enter host · p program · Space A mark",
     "muting": [],
+    "can_clean_up": true,
+    "cleanup": null,
     "detail": null
   },
   "banners": [],

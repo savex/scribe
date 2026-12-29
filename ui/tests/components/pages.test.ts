@@ -11,6 +11,9 @@ import typical from "../mocks/view-models/typical.json";
 import drawer from "../mocks/view-models/host-drawer.json";
 import settings from "../mocks/view-models/settings.json";
 import modePicked from "../mocks/view-models/settings-mode-picked.json";
+import alertsCleanup from "../mocks/view-models/alerts-cleanup.json";
+import alertsPage from "../mocks/view-models/alerts.json";
+import programsSearch from "../mocks/view-models/programs-search.json";
 import cleanup from "../mocks/view-models/settings-cleanup.json";
 import programs from "../mocks/view-models/programs.json";
 import moduleUrl from "../mocks/view-models/module-url.json";
@@ -125,14 +128,14 @@ describe("Settings", () => {
   it("counts what a cleanup deletes before it can be deleted", async () => {
     const before = draw(as(settings));
     await fireEvent.click(screen.getByText("Clean up now…"));
-    expect(before.actions.previewCleanup).toHaveBeenCalledWith(259_200, false);
+    expect(before.actions.previewCleanup).toHaveBeenCalledWith(false, 259_200, false);
     expect(before.actions.cleanUp).not.toHaveBeenCalled();
     document.body.innerHTML = "";
     const h = draw(as(cleanup));
     const box = screen.getByRole("group", { name: "Clean up" });
     expect(box.textContent).toContain("Deletes 86,503 records for good; keep rules hold 12");
     await fireEvent.change(within(box).getByRole("combobox"), { target: { value: String(7 * 86_400) } });
-    expect(h.actions.previewCleanup).toHaveBeenCalledWith(604_800, false);
+    expect(h.actions.previewCleanup).toHaveBeenCalledWith(false, 604_800, false);
     await fireEvent.click(within(box).getByText("Delete"));
     expect(h.actions.cleanUp).toHaveBeenCalled();
   });
@@ -221,5 +224,42 @@ describe("Settings, mode", () => {
     page = screen.getByRole("region", { name: "Settings" });
     expect(page.textContent).toContain("A mode you pick here is remembered across restarts");
     expect(within(page).queryByRole("button", { name: /Forget it/ })).toBeNull();
+  });
+});
+
+describe("Alerts, cleanup", () => {
+  it("counts alerts older than 3 days, then deletes them", async () => {
+    let h = draw(as(alertsPage));
+    await fireEvent.click(screen.getByRole("button", { name: "Clean up…" }));
+    expect(h.actions.previewCleanup).toHaveBeenCalledWith(true, 259_200, false);
+    document.body.innerHTML = "";
+
+    h = draw(as(alertsCleanup));
+    const box = screen.getByRole("group", { name: "Clean up alerts" });
+    expect(box.textContent).toContain("Deletes 140 alerts for good");
+    const ages = within(box).getByRole("combobox") as HTMLSelectElement;
+    expect([...ages.options].map((o) => o.text)).toEqual(["1 day", "3 days", "7 days", "30 days", "90 days"]);
+    expect(ages.value).toBe("259200");
+    await fireEvent.change(ages, { target: { value: "86400" } });
+    expect(h.actions.previewCleanup).toHaveBeenCalledWith(true, 86_400, false);
+    await fireEvent.click(within(box).getByText("Delete"));
+    expect(h.actions.cleanUp).toHaveBeenCalled();
+  });
+});
+
+describe("Programs, search", () => {
+  it("shows the search on, the one being typed, and starts one with a click", async () => {
+    const h = draw(as(programsSearch));
+    const page = screen.getByRole("region", { name: "Programs" });
+    expect(page.textContent).toContain("/ Cur▏");
+    await fireEvent.click(within(page).getByRole("button", { name: "Clear the search" }));
+    expect(h.actions.clearSearch).toHaveBeenCalled();
+    document.body.innerHTML = "";
+
+    const idle = structuredClone(programsSearch) as unknown as { page: { editing: null; search: null } };
+    idle.page.editing = idle.page.search = null;
+    const again = draw(as(idle));
+    await fireEvent.click(screen.getByRole("button", { name: "Search programs…" }));
+    expect(again.onkey).toHaveBeenCalledWith("/");
   });
 });

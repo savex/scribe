@@ -81,10 +81,13 @@ Closing the window keeps the app in the tray; *Quit scribe* in the tray icon's m
   versions, Npcap missing on Windows, no adapter captured, no traffic, a sink or module in trouble.
   It works when scribed can't be reached.
 - **Keys** work as in the terminal UI (`?` lists them), and switches apply after a 3-second
-  countdown in the status bar (Enter applies now, Esc cancels). The mode is a choice: `m` asks
+  countdown in the status bar (Enter applies now, Esc cancels); `s` sorts at once. The mode is a choice: `m` asks
   which, Alt+L, Alt+C and Alt+A (Option on a Mac) pick learn, caution or alert directly. A key
   pressed on a page it isn't for changes nothing and says where it works.
 - **Filters** that are on have a ✕: a click takes that one away and leaves the others.
+- **Search**: `/` or *Search hosts…* / *Search programs…* by the title, then type and press Enter.
+- **Clean up…** on Alerts deletes alerts older than the days you pick (3 unless you change it), after
+  showing how many. Open ones go too; what you acknowledged or muted stays silent.
 - **By domain**, beside the Hosts filters (or `g`), folds hosts under their domain; a second click
   shows single hosts again. With a host's details open, `↑` and `↓` go to the next host.
 - **From Programs to Hosts and back**: Enter on a program (or a click on the selected one) shows its

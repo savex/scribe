@@ -96,6 +96,10 @@ service Scribe {
   // Never alerts or the audit log; what a keep rule holds only with `include_kept`. A `dry_run`
   // only counts and is a read call. INVALID_ARGUMENT when nothing says what to delete.
   rpc PruneHistory(PruneHistoryRequest) returns (PruneHistoryReply);
+  // Deletes alerts now (`scribe alerts prune`): by age, or those a filter picks; open ones too.
+  // What was acknowledged or muted stays silent. A call of its own, so an older scribed refuses
+  // it instead of deleting connections. `dry_run` and INVALID_ARGUMENT as for PruneHistory.
+  rpc PruneAlerts(PruneAlertsRequest) returns (PruneHistoryReply);
   // Adds and removes keep rules; those of scribe.toml change only there.
   rpc EditKeepRules(EditKeepRulesRequest) returns (KeepRules);
 }
@@ -789,6 +793,15 @@ message PruneHistoryRequest {
   // Give freed space back even if that rewrites a large database.
   bool compact = 5;
   bool dry_run = 6;
+}
+
+message PruneAlertsRequest {
+  // Seconds; absent with a filter: whatever its age.
+  optional uint64 older_than_s = 1;
+  RecordFilter filter = 2;
+  // Also those a keep rule holds.
+  bool include_kept = 3;
+  bool dry_run = 4;
 }
 
 message PruneHistoryReply {

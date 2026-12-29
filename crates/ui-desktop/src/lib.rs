@@ -338,9 +338,10 @@ impl Desktop {
         self.with_ui(|ui| ui.save_config())
     }
 
-    /// Settings' cleanup: count what is older than `older_than_s`, delete it, or leave it.
-    pub fn preview_cleanup(&self, older_than_s: u64, include_kept: bool) -> Screen {
-        self.with_ui(|ui| ui.preview_cleanup(older_than_s, include_kept))
+    /// The cleanup of the history (Settings) or of `alerts` (Alerts): count what is older than
+    /// `older_than_s`, delete it, or leave it.
+    pub fn preview_cleanup(&self, alerts: bool, older_than_s: u64, include_kept: bool) -> Screen {
+        self.with_ui(|ui| ui.preview_cleanup(alerts, older_than_s, include_kept))
     }
 
     pub fn clean_up(&self) -> Screen {

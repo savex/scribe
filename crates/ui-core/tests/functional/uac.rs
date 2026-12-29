@@ -69,17 +69,20 @@ fn each_control_action_is_one_cli_command_for_the_same_socket() {
         alerted: true,
         ..Default::default()
     };
-    assert_eq!(
-        args(Action::CleanUp {
+    let clean = |alerts| {
+        args(Action::CleanUp(scribe_ui_core::action::Cleanup {
+            alerts,
             request: scribe_api::pb::PruneHistoryRequest {
                 older_than_s: Some(86_400),
                 filter: Some(filter.clone()),
                 include_kept: true,
                 ..Default::default()
-            }
-        }),
-        "storage prune --yes --older-than=86400s --program=--yes --port=8443 --alerted --include-kept"
-    );
+            },
+        }))
+    };
+    let rest = "--yes --older-than=86400s --program=--yes --port=8443 --alerted --include-kept";
+    assert_eq!(clean(false), format!("storage prune {rest}"));
+    assert_eq!(clean(true), format!("alerts prune {rest}"));
     let add = Action::KeepRules {
         add: vec![scribe_api::pb::KeepRule {
             filter: Some(filter),

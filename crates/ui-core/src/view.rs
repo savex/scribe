@@ -722,7 +722,7 @@ pub fn keys_page(
             "b / B".into(),
             "add the host to the baseline / remove it".into(),
         ),
-        ("/".into(), "search hosts by name".into()),
+        ("/".into(), "search hosts or programs by name".into()),
         (
             "f Alerts".into(),
             "list open, acknowledged or all alerts, at once".into(),
@@ -1583,6 +1583,10 @@ pub struct AlertsPage {
     pub footer: String,
     /// `M` was pressed: for how long to mute, by key; empty otherwise.
     pub muting: Vec<MuteChoice>,
+    /// scribed can delete old alerts.
+    pub can_clean_up: bool,
+    /// The cleanup of alerts being prepared.
+    pub cleanup: Option<CleanupView>,
     /// The selected alert's details, while they are open (`D`).
     pub detail: Option<Box<AlertDetail>>,
 }
@@ -1831,6 +1835,9 @@ pub struct ProgramsPage {
     pub active_only: bool,
     /// The program the cursor follows (`F`).
     pub following: Option<String>,
+    pub search: Option<String>,
+    /// The search being typed (`/`).
+    pub editing: Option<String>,
     /// As [`HostDetail`]'s, for the selected program.
     pub can_keep: bool,
     pub kept: Option<Kept>,
@@ -2038,6 +2045,8 @@ pub struct RuleRow {
 /// A cleanup before its second yes.
 #[derive(Debug, Clone, Serialize)]
 pub struct CleanupView {
+    /// Of alerts, not of the history.
+    pub alerts: bool,
     pub older_than_s: u64,
     pub include_kept: bool,
     /// Counted.
@@ -2045,6 +2054,44 @@ pub struct CleanupView {
     /// There is something to delete.
     pub any: bool,
     pub text: String,
+}
+
+/// The cleanup being prepared, if it is one of alerts (`alerts`) or of the history.
+pub fn cleanup_view(model: &Model, alerts: bool) -> Option<CleanupView> {
+    let (cleanup, reply) = model.cleanup.as_ref().filter(|(c, _)| c.alerts == alerts)?;
+    let r = &cleanup.request;
+    let total = reply.as_ref().map_or(0, crate::action::pruned_total);
+    let held: u64 = reply.iter().flat_map(|r| &r.sinks).map(|s| s.kept).sum();
+    let mut text = match reply {
+        None => "counting…".to_owned(),
+        Some(_) if total == 0 => "Nothing to delete".to_owned(),
+        Some(_) => format!(
+            "Deletes {} {} for good",
+            format::number(total),
+            match (alerts, total) {
+                (false, 1) => "record",
+                (false, _) => "records",
+                (true, 1) => "alert",
+                (true, _) => "alerts",
+            }
+        ),
+    };
+    if held > 0 {
+        text += &format!("; keep rules hold {}", format::number(held));
+    }
+    for note in reply.iter().flat_map(|r| &r.sinks).map(|s| &s.note) {
+        if !note.is_empty() {
+            text += &format!("; {note}");
+        }
+    }
+    Some(CleanupView {
+        alerts,
+        older_than_s: r.older_than_s.unwrap_or(0),
+        include_kept: r.include_kept,
+        ready: reply.is_some(),
+        any: total > 0,
+        text,
+    })
 }
 
 fn history_card(model: &Model) -> Option<HistoryCard> {
@@ -2100,34 +2147,6 @@ fn history_card(model: &Model) -> Option<HistoryCard> {
             },
         ));
     }
-    let cleanup = model.cleanup.as_ref().map(|(r, reply)| {
-        let total = reply.as_ref().map_or(0, crate::action::pruned_total);
-        let held: u64 = reply.iter().flat_map(|r| &r.sinks).map(|s| s.kept).sum();
-        let mut text = match reply {
-            None => "counting…".to_owned(),
-            Some(_) if total == 0 => "Nothing to delete".to_owned(),
-            Some(_) => format!(
-                "Deletes {} {} for good",
-                format::number(total),
-                if total == 1 { "record" } else { "records" }
-            ),
-        };
-        if held > 0 {
-            text += &format!("; keep rules hold {}", format::number(held));
-        }
-        for note in reply.iter().flat_map(|r| &r.sinks).map(|s| &s.note) {
-            if !note.is_empty() {
-                text += &format!("; {note}");
-            }
-        }
-        CleanupView {
-            older_than_s: r.older_than_s.unwrap_or(0),
-            include_kept: r.include_kept,
-            ready: reply.is_some(),
-            any: total > 0,
-            text,
-        }
-    });
     Some(HistoryCard {
         rows,
         rules: info
@@ -2143,7 +2162,7 @@ fn history_card(model: &Model) -> Option<HistoryCard> {
             .iter()
             .map(|t| (t.id().to_owned(), t.label().to_owned()))
             .collect(),
-        cleanup,
+        cleanup: cleanup_view(model, false),
     })
 }
 

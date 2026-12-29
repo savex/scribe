@@ -229,6 +229,8 @@
     "empty": null,
     "footer": "2 marked: a acknowledge · M mute · b add their hosts to the baseline · U unmark",
     "muting": [],
+    "can_clean_up": true,
+    "cleanup": null,
     "detail": null
   },
   "banners": [],

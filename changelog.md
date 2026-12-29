@@ -11,6 +11,12 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 ## [Unreleased]
 
 ### Added
+- Alerts can be cleaned up like connections: *Clean up…* on Alerts in the desktop app deletes those older than
+  1, 3 (the default), 7, 30 or 90 days, after showing how many go; `scribe alerts prune` (`--older-than`, `--host`,
+  `--program` …, `--include-kept`, `--dry-run`, `--yes`) does the same. Open alerts go too; what was
+  acknowledged or muted stays silent, keep rules hold, and it is audited. API: `PruneAlerts` (additive).
+- Programs can be searched like Hosts: `/`, or *Search programs…* in the desktop app (Hosts has the same
+  button), lists the programs whose path contains the text; ✕ or Esc shows all again.
 - Desktop app: Settings has a *Mode* section: the mode, whether it is remembered after a restart, the one in
   scribe.toml, and a button back to that one.
 - Desktop app: everything that narrows a list has a ✕ that takes that one away: *Active*, *New*, *Flagged*,
@@ -189,6 +195,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- `s` sorts Hosts and Programs at once instead of after the 3-second countdown, and an opened or re-sorted
+  program tree is drawn when it arrives, not at the next refresh.
 - Alerts stay 90 days and the audit log a year, unless `[storage.retention]` says otherwise; they went
   with the connections after 30 days before. A config without `[storage.retention]` keeps connections 30
   days as before. **Linux packages** replace a scribe.toml that was never edited: those computers keep 7

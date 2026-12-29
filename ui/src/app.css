@@ -68,6 +68,7 @@ h2 { font-size: calc(18px * var(--scale)); font-weight: 500; margin: 0 0 10px; d
 .list.scrolls { overflow-y: auto; }
 .list.scrolls thead th { position: sticky; top: 0; z-index: 1; background: var(--win); border-bottom-color: transparent; box-shadow: inset 0 -1px var(--border); }
 .list.scrolls tr { scroll-margin-top: var(--row); }
+.searchbtn { font-size: calc(13px * var(--scale)); padding: 3px 10px; color: var(--sec); }
 button.back { padding: 0 8px; border-radius: 10px; font-size: calc(13px * var(--scale)); color: var(--accent); }
 /* The explanation of a label (Tooltip.svelte). */
 .tip { position: fixed; top: 0; left: 0; z-index: 20; max-width: 320px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); font-size: calc(12px * var(--scale)); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2); pointer-events: none; }
@@ -343,7 +344,7 @@ td.trend.opens svg.strip { width: calc(100% - 26px * var(--scale)); }
 
 /* Settings' history card: cleanup and keep rules. */
 .history h4 { margin: 14px 0 4px; }
-.cleanup { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin-top: 10px; font-size: calc(13px * var(--scale)); }
+.cleanup { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin-top: 10px; margin-bottom: 10px; font-size: calc(13px * var(--scale)); }
 .cleanup .check { margin: 8px 0 0; }
 ul.rules { list-style: none; padding: 0; margin: 0; }
 ul.rules li { display: flex; align-items: center; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--border); font-size: calc(13px * var(--scale)); }

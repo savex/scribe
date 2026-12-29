@@ -80,12 +80,11 @@ fn the_mode_chooser_picks_keeps_or_steps_aside() {
         ui.screen().status_bar.text,
         "mode: already caution — nothing to change"
     );
-    // Another key closes the chooser and does what it does: s cycles the sort.
+    // Another key closes the chooser and does what it does: s sorts by the next column.
     ui.key(Key::Char('m'));
     ui.key(Key::Char('s'));
     let text = ui.screen().status_bar.text;
-    assert!(text.starts_with("sort "), "{text}");
-    ui.key(Key::Esc);
+    assert!(text.starts_with("sort: "), "{text}");
     // Alt+A picks alert at once, with the same countdown; Alt+L then replaces it.
     ui.key(Key::Alt('a'));
     assert!(ui
@@ -119,10 +118,10 @@ fn the_mode_chooser_picks_keeps_or_steps_aside() {
 fn enter_applies_switches_now_and_esc_cancels() {
     let (mut ui, _, _) = typical();
     ui.key(Key::Alt('l'));
-    ui.key(Key::Char('s'));
+    ui.key(Key::Char('f'));
     let bar = ui.screen().status_bar;
     assert!(
-        bar.text.contains("mode → learn") && bar.text.contains("sort → connections"),
+        bar.text.contains("mode → learn") && bar.text.contains("filter → new"),
         "{}",
         bar.text
     );
@@ -133,11 +132,11 @@ fn enter_applies_switches_now_and_esc_cancels() {
             mode: "learn".into()
         }]
     );
-    // The new sort reads the host list again, sorted by connections.
+    // The new filter reads the host list again.
     assert!(requests
         .iter()
-        .any(|r| matches!(r, Request::Hosts(h) if h.sort == "connections")));
-    assert_eq!(ui.settings().sort, "connections");
+        .any(|r| matches!(r, Request::Hosts(h) if h.filter == "new")));
+    assert_eq!(ui.settings().filter, "new");
 
     ui.key(Key::Char('f'));
     ui.key(Key::Char('i'));
@@ -147,7 +146,7 @@ fn enter_applies_switches_now_and_esc_cancels() {
         (bar.text.as_str(), bar.tone),
         ("2 switches cancelled", Tone::Warn)
     );
-    assert_eq!(ui.settings().filter, "all");
+    assert_eq!(ui.settings().filter, "new");
 }
 
 #[test]
