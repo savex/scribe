@@ -269,7 +269,7 @@ fn every_screen() -> Vec<(String, String)> {
     let mut countdown = Shot::new("typical");
     countdown.key(Key::Char('m'));
     countdown.key(Key::Char('a'));
-    countdown.key(Key::Char('f'));
+    countdown.key(Key::Char('i'));
     out.push(("typical-countdown.txt".into(), countdown.text()));
     let mut chooser = Shot::new("typical");
     chooser.key(Key::Char('m'));
@@ -372,7 +372,6 @@ fn live_screens() -> Vec<(String, String)> {
     totals.key(Key::Enter);
     out.push(("typical-live-per-second.txt".into(), totals.text()));
     totals.key(Key::Char('x'));
-    totals.key(Key::Enter);
     out.push(("typical-live-active.txt".into(), totals.text()));
     // Programs are read on their page only: their rates and trends start there.
     totals.go(Page::Programs);
@@ -441,7 +440,6 @@ fn tree_screens() -> Vec<(String, String)> {
         let mut domains = Shot::sized("typical", width, height);
         domains.look.ascii = ascii;
         domains.key(Key::Char('g'));
-        domains.key(Key::Enter);
         domains.select_row_containing("example.com (3)");
         domains.key(Key::Right);
         out.push((file.into(), domains.text()));
@@ -777,16 +775,22 @@ fn view_settings_are_remembered_in_the_users_config_folder() {
 #[test]
 fn a_page_switch_and_its_countdown_show_in_the_status_bar() {
     let mut shot = Shot::new("typical");
-    shot.key(Key::Char('f'));
+    shot.key(Key::Char('d'));
     let text = shot.text();
     let status = text.lines().nth(28).unwrap();
-    assert!(status.contains("filter all → new in 3 ▮▮▮"), "{status}");
+    assert!(
+        status.contains("counters totals → per second in 3 ▮▮▮"),
+        "{status}"
+    );
     shot.clock.advance(Duration::from_millis(3100));
     let reads = shot.ui.tick();
     shot.serve(reads);
     let text = shot.text();
     assert!(
-        text.lines().nth(28).unwrap().contains("filter: all → new"),
+        text.lines()
+            .nth(28)
+            .unwrap()
+            .contains("counters: totals → per second"),
         "{text}"
     );
 }

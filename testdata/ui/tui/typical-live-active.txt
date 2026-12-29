@@ -26,5 +26,5 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres degraded 
 
  3 hosts · active since the last refresh (x) · sorted by last seen (s < > r) · filter all (f) · Ent…
 ────────────────────────────────────────────────────────────────────────────────────────────────────
- show: all → active (hide hosts and programs with nothing sin… connected · /var/run/scribe/api.sock
+ show: all → active                                            connected · /var/run/scribe/api.sock
 1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

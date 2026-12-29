@@ -348,7 +348,6 @@ export interface HostsPage {
   back_to: string;
   search: string | null;
   editing: string | null;
-  names: string;
   empty: string | null;
   footer: string;
   /** The open host: a drawer beside the list. */

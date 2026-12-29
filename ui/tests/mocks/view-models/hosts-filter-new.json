@@ -657,7 +657,6 @@
     "back_to": "Programs",
     "search": null,
     "editing": null,
-    "names": "names",
     "day": true,
     "chart": {
       "values": [
@@ -727,14 +726,14 @@
     "choice": false,
     "message": {
       "level": "ok",
-      "text": "filter: all → new (host filter)"
+      "text": "filter: all → new"
     },
     "critical": [
       "sink_spooling: central: spooling 1,204 events"
     ],
     "connection": "connected · /var/run/scribe/api.sock",
     "connected": true,
-    "text": "filter: all → new (host filter)",
+    "text": "filter: all → new",
     "tone": "ok"
   },
   "key_line": {

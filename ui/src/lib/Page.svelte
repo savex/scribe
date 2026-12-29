@@ -126,10 +126,12 @@
   );
   const allMarked = $derived(page.page === "alerts" && page.rows.length > 0 && page.rows.every((r) => r.marked));
 
-  // Where Programs was scrolled to, for the way back from a program's hosts.
+  // Where Programs was scrolled to, for the way back from a program's hosts. Only when the page
+  // opens: at a refresh the last place known may be older than a scroll just made.
   let programsTop = 0;
+  const onPrograms = $derived(page.page === "programs");
   $effect(() => {
-    if (list && page.page === "programs") list.scrollTop = programsTop;
+    if (list && onPrograms) list.scrollTop = programsTop;
   });
   $effect(() => {
     if (selected >= 0) list?.querySelector("tr.sel")?.scrollIntoView?.({ block: "nearest" });

@@ -67,12 +67,12 @@ fn pressing_again_moves_on_and_restarts_the_countdown() {
 fn cycling_back_to_the_current_value_drops_the_switch() {
     let clock = FakeClock::default();
     let mut s = Switches::default();
-    let values = SwitchKey::Names.values();
-    s.press(SwitchKey::Names, "names", values, clock.now());
-    assert_eq!(s.target(SwitchKey::Names), Some("addresses"));
+    let values = SwitchKey::Freeze.values();
+    s.press(SwitchKey::Freeze, "live", values, clock.now());
+    assert_eq!(s.target(SwitchKey::Freeze), Some("frozen"));
     assert_eq!(
-        s.press(SwitchKey::Names, "names", values, clock.now()),
-        Press::Back { to: "names".into() }
+        s.press(SwitchKey::Freeze, "live", values, clock.now()),
+        Press::Back { to: "live".into() }
     );
     assert!(s.is_empty());
 }

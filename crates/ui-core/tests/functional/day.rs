@@ -129,10 +129,6 @@ fn hours_are_read_again_every_30_s_and_a_domain_adds_up_its_hosts() {
 
     let reads = ui.key(Key::Char('g'));
     serve(&mut ui, &scenario, reads);
-    let reads = ui.key(Key::Enter);
-    serve(&mut ui, &scenario, reads);
-    let reads = ui.tick();
-    serve(&mut ui, &scenario, reads);
     let p = hosts(&ui);
     assert!(p.domains, "folded by domain");
     let domain = p

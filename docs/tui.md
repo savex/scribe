@@ -65,7 +65,8 @@ Page 1 (`?` or F1) lists every key, and the switches with their values.
 | `q` | quit |
 
 **Switches** change a setting after a 3-second countdown in the status bar: press the key again for
-the next value, Enter to apply now, Esc to cancel. Those for a list work on the page that shows it: on
+the next value, Enter to apply now, Esc to cancel. Sorting, filters and grouping (`s` `f` `t` `x` `g`)
+apply at once. Those for a list work on the page that shows it: on
 Hosts all of them, on Programs `s` `d` `x` `v`, on Alerts `f`; `w` in a host's details. A key pressed
 elsewhere changes nothing and says where it works.
 
@@ -74,14 +75,13 @@ elsewhere changes nothing and says where it works.
 | `h` | hibernate (changes scribed) | off / 15m / 1h / 4h |
 | `i` | refresh | 1s / 2s / 5s / 10s |
 | `w` | chart window | 1h / 24h / 7d |
-| `s` | sort, at once (no countdown) | last seen / connections / sent / name |
-| `f` | host filter (on Alerts: open / acknowledged / all, at once) | all / new / plaintext / unresolved / alerted |
-| `t` | only hosts with connections of one type | all / https / http / dns / ssh / … |
-| `n` | names | host names / addresses |
+| `s` | sort, at once | last seen / connections / sent / name |
+| `f` | host filter, at once (on Alerts: open / acknowledged / all) | all / new / plaintext / unresolved / alerted |
+| `t` | only hosts with connections of one type, at once | all / https / http / dns / ssh / … |
 | `z` | freeze | live / frozen (stop redrawing to read) |
 | `d` | counters | totals / per second |
-| `x` | show | all / active (hide what has nothing new) |
-| `g` | group hosts | by host / by domain |
+| `x` | show, at once | all / active (hide what has nothing new) |
+| `g` | group hosts, at once | by host / by domain |
 | `v` | columns | traffic / security / quality (from `kperf`) |
 
 View settings (refresh, sort, columns and the like) are kept per user in `tui.toml` in your

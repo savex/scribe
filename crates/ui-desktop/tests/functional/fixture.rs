@@ -137,10 +137,8 @@ const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 41] = [
     ("hosts-active", "typical", |ui, d, clock| {
         go(ui, d, Page::Hosts);
         let d = traffic(ui, d, clock, 3);
-        for key in [Key::Char('x'), Key::Enter] {
-            let reads = ui.key(key);
-            d.serve(ui, reads, clock.now());
-        }
+        let reads = ui.key(Key::Char('x'));
+        d.serve(ui, reads, clock.now());
     }),
     ("programs-live", "typical", |ui, d, clock| {
         go(ui, d, Page::Programs);
@@ -173,7 +171,7 @@ const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 41] = [
     }),
     ("hosts-domains", "typical", |ui, d, clock| {
         go(ui, d, Page::Hosts);
-        for key in [Key::Char('g'), Key::Enter, Key::Home] {
+        for key in [Key::Char('g'), Key::Home] {
             let reads = ui.key(key);
             d.serve(ui, reads, clock.now());
         }
@@ -255,14 +253,14 @@ const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 41] = [
     }),
     ("hosts-filter-new", "typical", |ui, d, clock| {
         go(ui, d, Page::Hosts);
-        keys(ui, d, clock, &[Key::Char('f'), Key::Enter]);
+        keys(ui, d, clock, &[Key::Char('f')]);
     }),
     // Several filters at once: each has its way off.
     ("hosts-filtered", "typical", |ui, d, clock| {
         go(ui, d, Page::Hosts);
         let f = |n: usize| [Key::Char('f')].repeat(n);
         keys(ui, d, clock, &f(2));
-        keys(ui, d, clock, &[Key::Enter, Key::Char('F'), Key::Char(' ')]);
+        keys(ui, d, clock, &[Key::Char('F'), Key::Char(' ')]);
         keys(ui, d, clock, &[Key::Char('/'), Key::Char('e'), Key::Enter]);
         let reads = ui.filter("hosts:type:http");
         d.serve(ui, reads, now());

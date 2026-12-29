@@ -195,6 +195,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- Filters and grouping apply at once, without the 3-second countdown: `f`, `t`, `x`, `g` and the buttons for
+  them. Enter then opens the selected row, as always.
 - `s` sorts Hosts and Programs at once instead of after the 3-second countdown, and an opened or re-sorted
   program tree is drawn when it arrives, not at the next refresh.
 - Alerts stay 90 days and the audit log a year, unless `[storage.retention]` says otherwise; they went
@@ -275,7 +277,11 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 - Plan and status: phase 13 done with the first signed release `v0.4.0-rc.1` (2026-12-19, Release
   check `50518943168` green); remaining effort 17–27 person-days with buffer.
 
+### Removed
+- The `n` switch (host names / addresses): Hosts always shows names, and never had addresses to show.
+
 ### Fixed
+- Desktop app: Programs no longer jumps back when a refresh lands right as you scroll.
 - The `learn_for` countdown goes on after a restart of scribed instead of starting anew, so learn mode ends
   when it should. Time while scribed is stopped counts; hibernation still doesn't.
 - A mode picked with `scribe mode` or in the apps, or reached when `learn_for` ended, stays after scribed

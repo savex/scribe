@@ -63,7 +63,7 @@ fn at(place: &str, scenario: &str) -> (Ui, Scenario) {
     let keys: &[Key] = match place {
         "Hosts" | "Programs" => &[Key::Down],
         "Hosts/details" => &[Key::Down, Key::Enter],
-        "Hosts/domains" => &[Key::Char('g'), Key::Enter, Key::Home],
+        "Hosts/domains" => &[Key::Char('g'), Key::Home],
         "Alerts/details" => &[Key::Char('D')],
         "Programs/host" => &[Key::Right, Key::Right],
         "kperf/section" => &[Key::Down, Key::Down],
@@ -107,7 +107,7 @@ fn effect(place: &str, scenario: &str, key: Key) -> Option<String> {
 /// it works. A key that is silent looks broken.
 #[test]
 fn every_key_works_or_says_where_it_does() {
-    let keys = " abuMDApBUFe/<>rmhiwsftnzdxgvoc".chars().map(Key::Char);
+    let keys = " abuMDApBUFe/<>rmhiwsftzdxgvoc".chars().map(Key::Char);
     let keys: Vec<Key> = keys.chain("lca".chars().map(Key::Alt)).collect();
     let mut silent = Vec::new();
     for (place, scenario) in PLACES {

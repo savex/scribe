@@ -226,16 +226,16 @@ async fn a_view_switch_counts_down_and_enter_applies_it_now() {
 #[tokio::test(flavor = "multi_thread")]
 async fn escape_cancels_and_a_countdown_ends_by_itself_after_three_seconds() {
     let s = typical().await;
-    s.desktop.key("f");
+    s.desktop.key("d");
     let screen = s.desktop.key("Escape");
     assert!(screen.status_bar.pending.is_empty());
     assert_eq!(screen.status_bar.tone, Tone::Warn);
     assert_eq!(screen.status_bar.text, "switch cancelled");
-    assert_eq!(s.desktop.settings().filter, "all");
+    assert_eq!(s.desktop.settings().rates, "totals");
 
     // Two switches together; the pump applies both when the clock passes 3 s.
-    s.desktop.key("f");
-    let screen = s.desktop.key("n");
+    s.desktop.key("d");
+    let screen = s.desktop.key("v");
     assert_eq!(screen.status_bar.pending.len(), 2);
     let before = s.pushed.count();
     s.clock.advance(Duration::from_secs(3));
@@ -243,8 +243,8 @@ async fn escape_cancels_and_a_countdown_ends_by_itself_after_three_seconds() {
         .pushed
         .until(before, |sc| sc.status_bar.pending.is_empty())
         .await;
-    assert_eq!(s.desktop.settings().filter, "new");
-    assert_eq!(s.desktop.settings().names, "addresses");
+    assert_eq!(s.desktop.settings().rates, "per second");
+    assert_eq!(s.desktop.settings().columns, "security");
     assert!(
         screen
             .status_bar

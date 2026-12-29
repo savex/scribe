@@ -29,7 +29,6 @@ pub struct ViewSettings {
     pub filter: String,
     /// `all` or a connection type's id (`dns`).
     pub conn_type: String,
-    pub names: String,
     /// `totals` or `per second` (ui-spec 2.6 item 1).
     pub rates: String,
     /// `all` or `active` (2.6 item 2).
@@ -53,7 +52,6 @@ impl Default for ViewSettings {
             sort: "last seen".into(),
             filter: "all".into(),
             conn_type: "all".into(),
-            names: "names".into(),
             rates: "totals".into(),
             active: "all".into(),
             group: "hosts".into(),
@@ -74,7 +72,6 @@ impl ViewSettings {
             SwitchKey::Sort,
             SwitchKey::Filter,
             SwitchKey::Type,
-            SwitchKey::Names,
             SwitchKey::Freeze,
             SwitchKey::Rates,
             SwitchKey::Active,
@@ -97,7 +94,6 @@ impl ViewSettings {
             SwitchKey::Sort => &self.sort,
             SwitchKey::Filter => &self.filter,
             SwitchKey::Type => &self.conn_type,
-            SwitchKey::Names => &self.names,
             SwitchKey::Freeze => &self.freeze,
             SwitchKey::Rates => &self.rates,
             SwitchKey::Active => &self.active,
@@ -115,7 +111,6 @@ impl ViewSettings {
             SwitchKey::Sort => &mut self.sort,
             SwitchKey::Filter => &mut self.filter,
             SwitchKey::Type => &mut self.conn_type,
-            SwitchKey::Names => &mut self.names,
             SwitchKey::Freeze => &mut self.freeze,
             SwitchKey::Rates => &mut self.rates,
             SwitchKey::Active => &mut self.active,
@@ -162,10 +157,6 @@ impl ViewSettings {
             "quality" => ColumnSet::Quality,
             _ => ColumnSet::Traffic,
         }
-    }
-
-    pub fn addresses(&self) -> bool {
-        self.names == "addresses"
     }
 
     /// `ListHostsRequest.sort` for the sort switch.

@@ -56,12 +56,14 @@ impl Live {
         self.serve(requests);
     }
 
-    /// A view switch pressed `times` and applied at once (Enter).
+    /// A view switch pressed `times`, then Enter when it counts down.
     pub(crate) fn switch(&mut self, key: char, times: usize) {
         for _ in 0..times {
-            self.ui.key(Key::Char(key));
+            self.key(Key::Char(key));
         }
-        self.key(Key::Enter);
+        if !self.ui.screen().status_bar.pending.is_empty() {
+            self.key(Key::Enter);
+        }
     }
 
     /// The refresh after `secs`: a status, then the page read again, as the driver does.
@@ -271,8 +273,7 @@ fn host_and_program_rows_show_rates_once_read_twice_and_d_switches_to_them() {
 #[test]
 fn active_only_reads_the_most_recently_seen_hosts_and_keeps_those_with_something_new() {
     let mut s = Live::new("typical");
-    s.ui.key(Key::Char('x'));
-    let requests = s.key(Key::Enter);
+    let requests = s.key(Key::Char('x'));
     let read = requests
         .iter()
         .find_map(|r| match r {

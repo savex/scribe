@@ -62,12 +62,12 @@ together.
 | `s` | host sort | last seen / connections / sent / name | view |
 | `f` | host filter | all / new / plaintext / unresolved / alerted | view |
 | `t` | connection type (2026-12-25) | all / one type (`https`, `dns`, `ssh`, …); the desktop has a picker beside the filter buttons | view |
-| `n` | names | names / addresses | view |
 | `z` | freeze | live / frozen | view |
 | `o` | kperf section mode | off / demand / log | control (kperf, phase 15) |
 | `c` | kperf capture | off / 10s / 60s / 5m | control (kperf, phase 15) |
 
-`s` sorts without a countdown and Programs has the `/` search of Hosts (by path, whatever the case, in the
+Sort, filters and grouping (`s` `f` `t` `x` `g`, `SwitchKey::at_once`) apply without a countdown, and the
+names switch `n` is gone (2026-12-29): the API never had addresses to show. Programs has the `/` search of Hosts (by path, whatever the case, in the
 app; 2026-12-29). Alerts has a cleanup of its own (`CleanupBox.svelte`, shared with Settings).
 
 Every filter that is on has a ✕ of its own on the desktop (`FilterButton.clear`, the chips by the title;
@@ -314,8 +314,7 @@ calls, messages), `ui` (keys and pages: what `scribe tui` and the desktop app dr
 API: `ListProcesses`, `ListHosts` `sort` / `filter` / `process`, `GetConfig` (secrets as `<set>`);
 CLI `scribe programs`, `scribe hosts --sort / --only / --process`, `scribe daemon config`. Left
 for later steps, because the API doesn't carry them yet: queue, cache and batch meters and
-scribed's CPU / memory in the summary (`Status` has none), host addresses for the names switch
-(`Host` has none), per-row sparklines (only the details chart), URL requests in host details,
+scribed's CPU / memory in the summary (`Status` has none), per-row sparklines (only the details chart), URL requests in host details,
 `SetModuleConfig` for module switches (refused with a message), the kperf capture state (step 6).
 `ListHosts` with a sort reads the hosts without an index (no schema change); `alerted` lists the
 hosts of `alert_states`.

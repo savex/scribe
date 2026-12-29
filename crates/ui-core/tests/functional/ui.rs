@@ -118,10 +118,10 @@ fn the_mode_chooser_picks_keeps_or_steps_aside() {
 fn enter_applies_switches_now_and_esc_cancels() {
     let (mut ui, _, _) = typical();
     ui.key(Key::Alt('l'));
-    ui.key(Key::Char('f'));
+    ui.key(Key::Char('d'));
     let bar = ui.screen().status_bar;
     assert!(
-        bar.text.contains("mode → learn") && bar.text.contains("filter → new"),
+        bar.text.contains("mode → learn") && bar.text.contains("counters → per second"),
         "{}",
         bar.text
     );
@@ -132,13 +132,9 @@ fn enter_applies_switches_now_and_esc_cancels() {
             mode: "learn".into()
         }]
     );
-    // The new filter reads the host list again.
-    assert!(requests
-        .iter()
-        .any(|r| matches!(r, Request::Hosts(h) if h.filter == "new")));
-    assert_eq!(ui.settings().filter, "new");
+    assert!(ui.settings().per_second());
 
-    ui.key(Key::Char('f'));
+    ui.key(Key::Char('d'));
     ui.key(Key::Char('i'));
     assert!(ui.key(Key::Esc).is_empty());
     let bar = ui.screen().status_bar;
@@ -146,15 +142,13 @@ fn enter_applies_switches_now_and_esc_cancels() {
         (bar.text.as_str(), bar.tone),
         ("2 switches cancelled", Tone::Warn)
     );
-    assert_eq!(ui.settings().filter, "new");
+    assert!(ui.settings().per_second());
 }
 
 #[test]
 fn view_switches_change_only_the_view() {
     let (mut ui, scenario, clock) = typical();
-    ui.key(Key::Char('f'));
-    clock.advance(Duration::from_secs(3));
-    let requests = ui.tick();
+    let requests = ui.key(Key::Char('f'));
     assert!(acts(&requests).is_empty());
     assert!(requests
         .iter()
@@ -162,7 +156,7 @@ fn view_switches_change_only_the_view() {
     serve(&mut ui, &scenario, requests);
     let bar = ui.screen().status_bar;
     assert_eq!(bar.tone, Tone::Ok);
-    assert_eq!(bar.text, "filter: all → new (host filter)");
+    assert_eq!(bar.text, "filter: all → new");
 
     ui.key(Key::Char('i'));
     clock.advance(Duration::from_secs(3));
@@ -456,7 +450,7 @@ fn pages_by_number_keys_and_quit() {
     let PageView::Keys(keys) = ui.screen().page else {
         panic!()
     };
-    assert_eq!(keys.switches.len(), 15);
+    assert_eq!(keys.switches.len(), 14);
     assert_eq!(keys.switches[0].current, "caution");
     assert!(
         !keys.keys.iter().any(|(k, _)| k == "q"),

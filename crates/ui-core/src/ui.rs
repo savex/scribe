@@ -2643,7 +2643,6 @@ impl Ui {
             return vec![];
         }
         if switch == SwitchKey::Sort {
-            // No countdown: a wrong press costs nothing.
             return self.step_sort(true);
         }
         if switch == SwitchKey::Window && self.detail.is_none() {
@@ -2706,6 +2705,18 @@ impl Ui {
         }
         let current = self.current(switch);
         let values = self.values(switch);
+        if switch.at_once() {
+            let next = values
+                .iter()
+                .position(|v| *v == current)
+                .map_or(values[0], |i| values[(i + 1) % values.len()]);
+            self.settings.set(switch, next);
+            self.say(Message::ok(format!(
+                "{}: {current} → {next}",
+                switch.label()
+            )));
+            return self.view_changed(switch);
+        }
         let now = self.now();
         match self.switches.press(switch, &current, &values, now) {
             Press::Counting { .. } => {}
@@ -3706,9 +3717,6 @@ impl Ui {
         if let Some(note) = self.column_note(false) {
             footer = format!("{note} · {footer}");
         }
-        if self.settings.addresses() {
-            footer.push_str(" · addresses: the host list has names only");
-        }
         let chart = self.list_chart(
             rows.iter()
                 .flatten()
@@ -3744,7 +3752,6 @@ impl Ui {
             .into(),
             search: (!q.name_contains.is_empty()).then(|| q.name_contains.clone()),
             editing: self.editing.clone(),
-            names: self.settings.names.clone(),
             empty,
             footer,
             detail: None,
@@ -3838,11 +3845,9 @@ fn works_on(switch: SwitchKey, page: &Page) -> bool {
         SwitchKey::Sort | SwitchKey::Rates | SwitchKey::Active | SwitchKey::Columns => {
             matches!(page, Page::Hosts | Page::Programs)
         }
-        SwitchKey::Window
-        | SwitchKey::Filter
-        | SwitchKey::Type
-        | SwitchKey::Names
-        | SwitchKey::Group => *page == Page::Hosts,
+        SwitchKey::Window | SwitchKey::Filter | SwitchKey::Type | SwitchKey::Group => {
+            *page == Page::Hosts
+        }
         _ => true,
     }
 }
@@ -3851,7 +3856,7 @@ fn works_where(switch: SwitchKey) -> &'static str {
     match switch {
         SwitchKey::Window => "a host's details (Hosts, Enter)",
         SwitchKey::Filter => "Hosts and Alerts",
-        SwitchKey::Type | SwitchKey::Names | SwitchKey::Group => "Hosts",
+        SwitchKey::Type | SwitchKey::Group => "Hosts",
         _ => "Hosts and Programs",
     }
 }

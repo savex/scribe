@@ -12,7 +12,7 @@
   b / B     add the host to the baseline / remove…  ? F1      this page
   /         search hosts or programs by name        q         quit
   f Alerts  list open, acknowledged or all alerts…
- Switches  apply after a 3 s countdown · press again: next value · Enter now · Esc cancel
+ Switches  s f t x g at once, others after 3 s · again: next value · Enter now · Esc cancel
   m  mode           learn / caution / alert
   h  hibernate      off / 15m / 1h / 4h
   i  refresh        1s / 2s / 5s / 10s
@@ -20,11 +20,11 @@
   s  sort           last seen / connections / sent / name
   f  filter         all / new / plaintext / unresolved / alerted
   t  type           all / https / http / dns / ssh / discovery / apple_device / mail / ntp / airplay
-  n  names          names / addresses
   z  freeze         live / frozen
   d  counters       totals / per second
   x  show           all / active
-  +4 more: g group (hosts) · v columns (traffic) · o kperf section (—) · c kperf capture (off)
+  g  group          hosts / domains
+  +3 more: v columns (traffic) · o kperf section (—) · c kperf capture (off)
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ready                                                            can't reach scribed · retry in 2s
 1Keys   2Hosts  3Alerts 4Procs  mMode   iIntvl  hHiber  qQuit

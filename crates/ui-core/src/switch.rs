@@ -1,5 +1,6 @@
 //! Switches (ui-spec 2.2): a key cycles a setting (or a value is picked: the mode chooser); the
-//! new value applies after a 3-second countdown in the status bar. Pressing the key again moves to the next value and restarts the
+//! new value applies after a 3-second countdown in the status bar, or at once for what a list
+//! shows ([`SwitchKey::at_once`]). Pressing the key again moves to the next value and restarts the
 //! countdown, Enter applies every pending switch now, Esc cancels them, and several can count
 //! down together. Time comes from the caller (a [`scribe_core::Clock`]), so tests control it.
 
@@ -23,7 +24,6 @@ pub enum SwitchKey {
     Filter,
     /// Only hosts with a connection of this type.
     Type,
-    Names,
     Freeze,
     /// Totals or per-second rates in the lists (ui-spec 2.6 item 1).
     Rates,
@@ -46,7 +46,7 @@ pub enum SwitchKind {
 }
 
 impl SwitchKey {
-    pub const ALL: [SwitchKey; 15] = [
+    pub const ALL: [SwitchKey; 14] = [
         SwitchKey::Mode,
         SwitchKey::Hibernate,
         SwitchKey::Refresh,
@@ -54,7 +54,6 @@ impl SwitchKey {
         SwitchKey::Sort,
         SwitchKey::Filter,
         SwitchKey::Type,
-        SwitchKey::Names,
         SwitchKey::Freeze,
         SwitchKey::Rates,
         SwitchKey::Active,
@@ -74,7 +73,6 @@ impl SwitchKey {
             SwitchKey::Sort => 's',
             SwitchKey::Filter => 'f',
             SwitchKey::Type => 't',
-            SwitchKey::Names => 'n',
             SwitchKey::Freeze => 'z',
             SwitchKey::Rates => 'd',
             SwitchKey::Active => 'x',
@@ -99,7 +97,6 @@ impl SwitchKey {
             SwitchKey::Sort => "sort",
             SwitchKey::Filter => "filter",
             SwitchKey::Type => "type",
-            SwitchKey::Names => "names",
             SwitchKey::Freeze => "freeze",
             SwitchKey::Rates => "counters",
             SwitchKey::Active => "show",
@@ -121,7 +118,6 @@ impl SwitchKey {
             SwitchKey::Sort => &["last seen", "connections", "sent", "name"],
             SwitchKey::Filter => &["all", "new", "plaintext", "unresolved", "alerted"],
             SwitchKey::Type => &TYPES,
-            SwitchKey::Names => &["names", "addresses"],
             SwitchKey::Freeze => &["live", "frozen"],
             SwitchKey::Rates => &["totals", "per second"],
             SwitchKey::Active => &["all", "active"],
@@ -142,6 +138,19 @@ impl SwitchKey {
         }
     }
 
+    /// Whether a press applies at once: what a list shows and in which order. Nothing is lost by a
+    /// wrong press; the next one moves on.
+    pub fn at_once(self) -> bool {
+        matches!(
+            self,
+            SwitchKey::Sort
+                | SwitchKey::Filter
+                | SwitchKey::Type
+                | SwitchKey::Active
+                | SwitchKey::Group
+        )
+    }
+
     /// What applying it does, for the key table.
     pub fn call(self) -> &'static str {
         match self {
@@ -152,13 +161,12 @@ impl SwitchKey {
             SwitchKey::Refresh => "screen refresh",
             SwitchKey::Window => "chart window",
             SwitchKey::Sort => "host and program order, at once · < > step · r reverses",
-            SwitchKey::Filter => "host filter",
-            SwitchKey::Type => "only hosts with connections of one type",
-            SwitchKey::Names => "host names or addresses",
+            SwitchKey::Filter => "host filter, at once",
+            SwitchKey::Type => "only hosts with connections of one type, at once",
             SwitchKey::Freeze => "stop redrawing to read",
             SwitchKey::Rates => "conns and sent as totals or per second since the last refresh",
-            SwitchKey::Active => "hide hosts and programs with nothing since the last refresh",
-            SwitchKey::Group => "fold hosts under their domain, counters added up",
+            SwitchKey::Active => "hide hosts and programs with nothing since the last refresh, at once",
+            SwitchKey::Group => "fold hosts under their domain, counters added up, at once",
             SwitchKey::Columns => {
                 "host and program columns: traffic, security, or quality (kperf's last hour)"
             }

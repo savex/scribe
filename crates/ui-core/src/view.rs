@@ -847,16 +847,7 @@ pub fn columns(
 pub fn host_columns(settings: &ViewSettings, day: bool) -> Vec<Column> {
     let per_s = settings.per_second();
     let trend = if day { "last 24 h" } else { "trend" };
-    let name = (
-        "name",
-        if settings.addresses() {
-            "address"
-        } else {
-            "host"
-        },
-        Some("name"),
-        false,
-    );
+    let name = ("name", "host", Some("name"), false);
     let conns = (
         "conns",
         if per_s { "conns/s" } else { "conns" },
@@ -1171,7 +1162,6 @@ pub struct HostsPage {
     pub search: Option<String>,
     /// The search being typed (`/`), shown instead of the footer.
     pub editing: Option<String>,
-    pub names: String,
     /// What an empty list says.
     /// The trend column holds 24-hour strips (totals shown), not the polls' trend (rates, `d`).
     pub day: bool,

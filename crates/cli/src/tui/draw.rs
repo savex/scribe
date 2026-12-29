@@ -790,7 +790,7 @@ fn keys_page(p: &KeysPage, look: Look, width: usize, height: usize) -> Vec<Line<
     lines.push(Line::from(vec![
         look.span(" Switches", look.bold()),
         look.span(
-            "  apply after a 3 s countdown · press again: next value · Enter now · Esc cancel",
+            "  s f t x g at once, others after 3 s · again: next value · Enter now · Esc cancel",
             look.dim(),
         ),
     ]));

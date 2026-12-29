@@ -61,10 +61,7 @@ fn host_and_program_filters_apply_at_once() {
         ("all", true)
     );
     assert_eq!(on(&host_filters(&ui)), ["Active"]);
-    // A countdown of the same switch gives way to the button.
-    ui.key(Key::Char('f'));
     ui.filter("hosts:all");
-    assert!(ui.screen().status_bar.pending.is_empty());
     assert_eq!(on(&host_filters(&ui)), ["All"]);
     // Programs share the active switch.
     let reads = ui.go(Page::Programs);
@@ -91,10 +88,8 @@ fn every_filter_that_is_on_can_be_taken_away_by_itself() {
     };
     // f to each value, with x on as well.
     ui.key(Key::Char('x'));
-    ui.key(Key::Enter);
     for label in ["New", "Plaintext", "Unresolved", "Flagged"] {
         ui.key(Key::Char('f'));
-        ui.key(Key::Enter);
         assert_eq!(on(&host_filters(&ui)), ["Active", label]);
     }
     ui.filter(&clear(&ui, "Flagged").unwrap());
@@ -383,6 +378,38 @@ fn the_sort_key_sorts_at_once() {
     ui.drawn();
     serve(&mut ui, &scenario, reads);
     assert!(ui.redraw_due(), "the tree came");
+}
+
+/// Filters and grouping apply at once as well: no countdown, and the list is drawn when it comes.
+#[test]
+fn filters_and_grouping_apply_at_once() {
+    let clock = FakeClock::at_unix(SCENARIO_NOW);
+    let (mut ui, scenario) = ui_for("typical", &clock);
+    ui.go(Page::Hosts);
+    for (key, now) in [
+        ('f', "filter: all → new"),
+        ('t', "type: all → https"),
+        ('x', "show: all → active"),
+        ('g', "group: hosts → domains"),
+    ] {
+        ui.drawn();
+        let reads = ui.key(Key::Char(key));
+        let bar = ui.screen().status_bar;
+        assert!(bar.pending.is_empty(), "{key} counts down");
+        assert_eq!(bar.text, now);
+        ui.drawn();
+        serve(&mut ui, &scenario, reads);
+        assert!(ui.redraw_due(), "{key}: no time went by");
+    }
+    let settings = ui.settings();
+    assert_eq!(
+        (settings.host_filter(), settings.host_type()),
+        ("new", "https")
+    );
+    assert!(settings.active_only() && settings.domains());
+    // n was the names switch, which only renamed a column.
+    ui.drawn();
+    assert!(ui.key(Key::Char('n')).is_empty());
 }
 
 /// `/` on Programs lists the programs whose path contains the text, whatever the case.
