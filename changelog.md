@@ -291,6 +291,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 - The `n` switch (host names / addresses): Hosts always shows names, and never had addresses to show.
 
 ### Fixed
+- TLS proxy (`tlsproxy`): a host with a dead address, such as broken IPv6, no longer takes seconds or fails: the
+  next address is tried after a quarter of a second.
 - Desktop app: Programs no longer jumps back when a refresh lands right as you scroll.
 - The `learn_for` countdown goes on after a restart of scribed instead of starting anew, so learn mode ends
   when it should. Time while scribed is stopped counts; hibernation still doesn't.

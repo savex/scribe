@@ -455,7 +455,8 @@ Capture sees only the host name of a TLS connection. This module gets the full U
 to the connection: a forward proxy on a loopback address that chosen programs are pointed at.
 
 1. The program sends `CONNECT host:port`; other methods get 405. The module asks
-   `ModuleContext::processes` which program holds the connection, then connects to the host.
+   `ModuleContext::processes` which program holds the connection, then connects to the host: its addresses by turns (IPv6 /
+   IPv4), the next after 250 ms or a failure, so a dead one doesn't use up the 10 s.
 2. A host outside `decrypt`, or in `never`, is passed through byte for byte; so is every new
    connection while scribed hibernates.
 3. Otherwise the module does the TLS handshake with the host first, by the system's certificate

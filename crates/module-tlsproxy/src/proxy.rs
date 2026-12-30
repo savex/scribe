@@ -34,6 +34,8 @@ pub const ALPN: &[u8] = b"http/1.1";
 const MAX_CONNECTIONS: usize = 512;
 /// The client's `CONNECT`, a connection to the server, and each TLS handshake.
 const HANDSHAKE: Duration = Duration::from_secs(10);
+/// A host's next address is tried when the one before hasn't answered for this long (RFC 8305).
+const NEXT_ADDRESS: Duration = Duration::from_millis(250);
 /// A connection on which neither side says anything ends after this.
 const IDLE: Duration = Duration::from_secs(3600);
 const MAX_CONNECT_HEAD: usize = 16 * 1024;
@@ -252,6 +254,53 @@ async fn target(
     Ok(Ok((host, port)))
 }
 
+async fn connect(host: &str, port: u16) -> io::Result<TcpStream> {
+    let addrs = tokio::net::lookup_host((host, port)).await?.collect();
+    first_of(by_turns(addrs), TcpStream::connect).await
+}
+
+/// IPv6 and IPv4 by turns, otherwise in the system's order.
+fn by_turns(addrs: Vec<SocketAddr>) -> Vec<SocketAddr> {
+    let first_v6 = addrs.first().is_some_and(SocketAddr::is_ipv6);
+    let (first, second): (Vec<_>, Vec<_>) =
+        addrs.into_iter().partition(|a| a.is_ipv6() == first_v6);
+    let (mut first, mut second) = (first.into_iter(), second.into_iter());
+    let mut turns = Vec::new();
+    loop {
+        let pair = [first.next(), second.next()];
+        if pair == [None, None] {
+            return turns;
+        }
+        turns.extend(pair.into_iter().flatten());
+    }
+}
+
+/// The first connection made: a dead address (broken IPv6, say) doesn't hold up the others. The
+/// next one starts when one fails or after [`NEXT_ADDRESS`]; those still under way are dropped.
+async fn first_of<T, F>(addrs: Vec<SocketAddr>, open: impl Fn(SocketAddr) -> F) -> io::Result<T>
+where
+    T: Send + 'static,
+    F: std::future::Future<Output = io::Result<T>> + Send + 'static,
+{
+    let mut addrs = addrs.into_iter();
+    let mut tries = tokio::task::JoinSet::new();
+    let mut failed = io::Error::new(io::ErrorKind::NotFound, "no address");
+    loop {
+        if let Some(addr) = addrs.next() {
+            tries.spawn(open(addr));
+        }
+        tokio::select! {
+            done = tries.join_next() => match done {
+                Some(Ok(Ok(conn))) => return Ok(conn),
+                Some(Ok(Err(e))) => failed = e,
+                Some(Err(e)) => failed = io::Error::other(e),
+                None => return Err(failed),
+            },
+            () = tokio::time::sleep(NEXT_ADDRESS), if addrs.len() > 0 => {}
+        }
+    }
+}
+
 async fn serve(
     mut client: TcpStream,
     peer: SocketAddr,
@@ -279,8 +328,7 @@ async fn serve(
         }
         _ => None,
     };
-    let connect = TcpStream::connect((host.as_str(), port));
-    let server = match within("connecting", connect).await {
+    let server = match within("connecting", connect(&host, port)).await {
         // A proxy that connects to itself would go round for ever.
         Ok(server) if server.peer_addr().ok() == client.local_addr().ok() => {
             answer(&mut client, "508 Loop Detected", "that is this proxy").await;
@@ -401,5 +449,67 @@ async fn pass(
         see(&buf[..n]);
         to.write_all(&buf[..n]).await?;
         to.flush().await?;
+    }
+}
+
+#[cfg(test)]
+mod functional {
+    use super::*;
+
+    fn addrs(list: &[&str]) -> Vec<SocketAddr> {
+        list.iter().map(|a| a.parse().unwrap()).collect()
+    }
+
+    fn block_on<T>(work: impl std::future::Future<Output = T>) -> T {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        runtime.block_on(async { timeout(Duration::from_secs(5), work).await.unwrap() })
+    }
+
+    #[test]
+    fn addresses_are_tried_by_turns() {
+        let given = addrs(&[
+            "[2001:db8::1]:1",
+            "[2001:db8::2]:1",
+            "[2001:db8::3]:1",
+            "192.0.2.1:1",
+        ]);
+        let turns = addrs(&[
+            "[2001:db8::1]:1",
+            "192.0.2.1:1",
+            "[2001:db8::2]:1",
+            "[2001:db8::3]:1",
+        ]);
+        assert_eq!(by_turns(given), turns);
+        assert!(by_turns(Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn an_address_that_never_answers_does_not_hold_up_the_next() {
+        let list = addrs(&["[2001:db8::1]:1", "192.0.2.1:1"]);
+        let got = block_on(first_of(list.clone(), |addr| async move {
+            if addr.is_ipv6() {
+                std::future::pending::<()>().await;
+            }
+            Ok(addr)
+        }));
+        assert_eq!(got.unwrap(), list[1]);
+    }
+
+    #[test]
+    fn every_address_is_tried_and_the_last_failure_told() {
+        let list = addrs(&["[2001:db8::1]:1", "192.0.2.1:1"]);
+        let tried = Arc::new(AtomicU64::new(0));
+        let count = tried.clone();
+        let got = block_on(first_of(list, move |addr| {
+            count.fetch_add(1, Ordering::Relaxed);
+            async move { Err::<(), _>(io::Error::other(addr.to_string())) }
+        }));
+        assert_eq!(got.unwrap_err().to_string(), "192.0.2.1:1");
+        assert_eq!(tried.load(Ordering::Relaxed), 2);
+        let none = block_on(first_of(Vec::new(), |_| async { Ok(()) }));
+        assert_eq!(none.unwrap_err().kind(), io::ErrorKind::NotFound);
     }
 }
