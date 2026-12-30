@@ -127,14 +127,24 @@ You should see `running` and, after a minute of use, hosts in `scribe hosts`. If
 
 ## Desktop notifications
 
-scribed can't show notifications itself (system services have no desktop). Turn on `scribe notify`
-for your user:
+scribed can't show notifications itself (system services have no desktop); `scribe notify` does, in
+your session. On macOS the installer starts it for everyone logged in, and it starts at login after
+that. On the other systems, turn it on for your user:
 
 | System | Command |
 |---|---|
 | Linux | `systemctl --user enable --now scribe-notify` |
-| macOS | `launchctl bootstrap gui/$(id -u) /Library/LaunchAgents/io.github.savex.scribe-notify.plist` |
 | Windows | run `install-notify.ps1` from the install folder (no Administrator needed) |
+
+To turn it off on macOS, and on again (`enable`, then log out and in):
+
+```bash
+launchctl bootout gui/$(id -u)/io.github.savex.scribe-notify
+```
+
+```bash
+launchctl disable gui/$(id -u)/io.github.savex.scribe-notify
+```
 
 ## Where things go
 

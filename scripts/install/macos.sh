@@ -12,7 +12,7 @@
 #            user `_scribe` that scribed continues as after start-up (`[daemon] user`; a root helper
 #            keeps opening /dev/bpf and reading the socket table for it), the LaunchDaemon, loaded
 #            and running. Run it again to upgrade. The `scribe notify` LaunchAgent goes to
-#            /Library/LaunchAgents/ (each user loads it).
+#            /Library/LaunchAgents/ and is started for everyone logged in.
 # uninstall  removes everything scribe made: the daemon, the agent, the binaries, what the .pkg
 #            added (/usr/local/share/scribe, /Applications/Scribe.app, the receipts), the config,
 #            data, logs, the user `_scribe` and the groups, and for each person on this Mac the
@@ -127,6 +127,28 @@ unloaded() {
     sleep 0.25
   done
   die "launchd still has $LABEL loaded"
+}
+
+# `scribe notify` for everyone logged in to a desktop now (others get it at their next login): loaded
+# anew, so an upgrade runs the new program. Someone who turned it off (launchctl disable) keeps it
+# off. Never fails the install.
+start_agents() {
+  local uid
+  for uid in $(ps -axo uid=,comm= | awk '$1 >= 500 && /\/loginwindow$/ { print $1 }' | sort -u); do
+    if launchctl print "gui/$uid/$AGENT_LABEL" >/dev/null 2>&1; then
+      launchctl bootout "gui/$uid/$AGENT_LABEL" 2>/dev/null || true
+      # bootout returns before launchd lets go of the job; bootstrap fails until it has.
+      for _ in $(seq 40); do
+        launchctl print "gui/$uid/$AGENT_LABEL" >/dev/null 2>&1 || break
+        sleep 0.25
+      done
+    fi
+    if launchctl bootstrap "gui/$uid" "$AGENT" 2>/dev/null; then
+      echo "    notifications are on for $(id -un "$uid")"
+    else
+      echo "    notifications not started for $(id -un "$uid"): turned off, or on again at the next login"
+    fi
+  done
 }
 
 make_group() {
@@ -266,9 +288,9 @@ install_scribed() {
       die "scribed did not start: see $LOGS/ and $STDERR_LOGS/scribed.stderr.log"
   fi
   say "scribed is running"
+  if [[ -n $DRY ]]; then echo "    launchctl bootstrap gui/<uid> $AGENT   (everyone logged in)"; else start_agents; fi
   echo "    status:        scribe status   (with sudo, or as a member of the scribe group)"
   echo "    give access:   sudo dseditgroup -o edit -a <name> -t user scribe   (control calls: an administrator's password in scribe tui, or scribe-admin)"
-  echo "    notifications: launchctl bootstrap gui/\$(id -u) $AGENT   (as each desktop user)"
 }
 
 # Lists what the desktop app, `scribe tui` and the web view left in a person's home, caches and

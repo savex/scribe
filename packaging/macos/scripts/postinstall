@@ -11,14 +11,16 @@
 #     root, see scripts/install/macos.sh for the move)
 #   - the Authorization Services right io.github.savex.scribe.control (control calls after an
 #     administrator's password, ui-spec 2.4)
-#   - the LaunchDaemon loaded and running (the LaunchAgent for `scribe notify` is loaded by each
-#     user: launchctl bootstrap gui/$(id -u) /Library/LaunchAgents/io.github.savex.scribe-notify.plist)
+#   - the LaunchDaemon loaded and running, then the LaunchAgent for `scribe notify` for everyone
+#     logged in
 set -euo pipefail
 SUPPORT="/Library/Application Support/scribe"
 SHARE=/usr/local/share/scribe
 ACCOUNT=_scribe
 DATA="$SUPPORT/data"
 LABEL=io.github.savex.scribed
+AGENT_LABEL=io.github.savex.scribe-notify
+AGENT=/Library/LaunchAgents/$AGENT_LABEL.plist
 
 [[ ${3:-/} == / ]] || { echo "scribe: installed on $3; start it from that system"; exit 0; }
 
@@ -89,11 +91,34 @@ if [[ -d /var/run/scribe ]]; then chgrp scribe /var/run/scribe; fi
 security authorizationdb write io.github.savex.scribe.control <"$SHARE/io.github.savex.scribe.control.plist" >/dev/null ||
   echo "scribe: could not add the authorization right io.github.savex.scribe.control" >&2
 
+# `scribe notify` for everyone logged in to a desktop now (others get it at their next login): loaded
+# anew, so an upgrade runs the new program. Someone who turned it off (launchctl disable) keeps it
+# off. Never fails the install.
+start_agents() {
+  local uid
+  for uid in $(ps -axo uid=,comm= | awk '$1 >= 500 && /\/loginwindow$/ { print $1 }' | sort -u); do
+    if launchctl print "gui/$uid/$AGENT_LABEL" >/dev/null 2>&1; then
+      launchctl bootout "gui/$uid/$AGENT_LABEL" 2>/dev/null || true
+      # bootout returns before launchd lets go of the job; bootstrap fails until it has.
+      for _ in $(seq 40); do
+        launchctl print "gui/$uid/$AGENT_LABEL" >/dev/null 2>&1 || break
+        sleep 0.25
+      done
+    fi
+    if launchctl bootstrap "gui/$uid" "$AGENT" 2>/dev/null; then
+      echo "scribe: notifications are on for $(id -un "$uid")"
+    else
+      echo "scribe: notifications not started for $(id -un "$uid"): turned off, or on again at the next login"
+    fi
+  done
+}
+
 launchctl bootstrap system "/Library/LaunchDaemons/$LABEL.plist"
 for _ in $(seq 30); do
-  [[ -S /var/run/scribe/api.sock ]] && { echo "scribe: scribed is running"; exit 0; }
+  [[ -S /var/run/scribe/api.sock ]] && { echo "scribe: scribed is running"; start_agents; exit 0; }
   sleep 1
 done
 # The files are in place; a scribed that doesn't come up is reported, not a failed install.
 echo "scribe: scribed did not start; see /var/log/scribe/ and /Library/Logs/scribe/scribed.stderr.log" >&2
+start_agents
 exit 0

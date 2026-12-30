@@ -101,6 +101,16 @@ pkgutil --pkg-info io.github.savex.scribe >/dev/null || fail "no receipt for io.
 launchctl print system/io.github.savex.scribed >/dev/null || fail "the LaunchDaemon is not loaded"
 [[ -S /var/run/scribe/api.sock ]] || fail "scribed is not running (no API socket)"
 [[ -f /Library/LaunchAgents/io.github.savex.scribe-notify.plist ]] || fail "the notify LaunchAgent is missing"
+# Runs for whoever is logged in to a desktop; the runner may have no one.
+agent=gui/$(id -u)/io.github.savex.scribe-notify
+agent_pid() { launchctl print "$agent" 2>/dev/null | awk '$1 == "pid" { print $3; exit }'; }
+desktop_session=""
+if pgrep -U "$(id -u)" -x loginwindow >/dev/null; then desktop_session=1; fi
+agent_before=""
+if [[ -n $desktop_session ]]; then
+  launchctl print "$agent" >/dev/null || fail "the notify LaunchAgent is not loaded"
+  agent_before=$(agent_pid)
+fi
 right=$(security authorizationdb read io.github.savex.scribe.control 2>/dev/null) || fail "the authorization right is missing"
 grep -q '<integer>300</integer>' <<<"$right" || fail "the authorization right does not keep the password 5 minutes"
 mode=$(sudo stat -f '%Lp %Su:%Sg' "$config")
@@ -122,6 +132,10 @@ echo "# kept across upgrades" | sudo tee -a "$config" >/dev/null
 sudo installer -pkg "$pkg" -target / | tail -2
 sudo grep -q 'kept across upgrades' "$config" || fail "the upgrade replaced $config"
 sudo -u "$me" /usr/local/bin/scribe status >/dev/null || fail "scribed did not come back after the upgrade"
+if [[ -n $desktop_session ]]; then
+  launchctl print "$agent" >/dev/null || fail "the notify LaunchAgent is not loaded after the upgrade"
+  [[ -z $agent_before || $(agent_pid) != "$agent_before" ]] || fail "the upgrade left the old scribe notify running"
+fi
 
 # What the app and scribe tui leave in a home folder, and a file of someone else's that only looks alike.
 id=io.github.savex.scribe.desktop

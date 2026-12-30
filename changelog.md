@@ -204,6 +204,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- macOS: the `.pkg` and `scripts/install/macos.sh` start `scribe notify` for everyone logged in, and restart it on
+  an upgrade; no `launchctl` command is needed any more. Turned off with `launchctl disable`, it stays off.
 - Filters and grouping apply at once, without the 3-second countdown: `f`, `t`, `x`, `g` and the buttons for
   them. Enter then opens the selected row, as always.
 - `kperf` is built by default. It still collects nothing until it is listed in `[modules] enabled`.

@@ -4,7 +4,8 @@
   Desktop notifications for scribe alerts (plan phase 11): a launchd *agent*, run in each user's
   session. scribed runs as a LaunchDaemon and can't post to Notification Center, so `scribe notify`
   follows its alert stream and shows one notification per alert. Install for every user to
-  /Library/LaunchAgents/ (or for one user to ~/Library/LaunchAgents/), then, as that user,
+  /Library/LaunchAgents/ (the .pkg and scripts/install/macos.sh do, and start it for everyone logged
+  in), or for one user to ~/Library/LaunchAgents/. By hand, as that user:
     launchctl bootstrap gui/$(id -u) /Library/LaunchAgents/io.github.savex.scribe-notify.plist
   The user must be able to read scribed's socket (member of the `scribe` group).
 -->

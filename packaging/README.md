@@ -176,7 +176,7 @@ read scribed's socket (the `scribe` group).
 | System | File | Install (as the desktop user) |
 |---|---|---|
 | Linux (systemd user unit) | [linux/scribe-notify.service](linux/scribe-notify.service) | copy to `/etc/systemd/user/`, `systemctl --user enable --now scribe-notify` |
-| macOS (launchd agent) | [macos/io.github.savex.scribe-notify.plist](macos/io.github.savex.scribe-notify.plist) | copy to `/Library/LaunchAgents/`, `launchctl bootstrap gui/$(id -u) <file>` |
+| macOS (launchd agent) | [macos/io.github.savex.scribe-notify.plist](macos/io.github.savex.scribe-notify.plist) | the `.pkg` and `scripts/install/macos.sh` install it and start it for everyone logged in; by hand: copy to `/Library/LaunchAgents/`, `launchctl bootstrap gui/$(id -u) <file>` |
 | Windows (logon) | [windows/install-notify.ps1](windows/install-notify.ps1) | run next to `scribe.exe`, no Administrator needed |
 
 `scribe notify --print` prints the notifications instead, to check a setup.
