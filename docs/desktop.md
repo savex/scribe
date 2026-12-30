@@ -5,6 +5,8 @@ system tray (Linux, Windows) that tells you at a glance whether scribed is recor
 same pages and keys as the [terminal UI](tui.md): the summary, hosts, alerts, programs and a page
 for each module, plus an Overview with charts and a Settings page.
 
+![The Overview of the desktop app](images/readme/desktop-overview.png)
+
 The app only talks to scribed over its local socket, like the `scribe` command; it never connects
 anywhere else. It is optional: scribed and `scribe` work without it, and servers don't need it.
 
@@ -84,7 +86,8 @@ Closing the window keeps the app in the tray; *Quit scribe* in the tray icon's m
   countdown in the status bar (Enter applies now, Esc cancels). Sorting, filters and grouping apply at once. The mode is a choice: `m` asks
   which, Alt+L, Alt+C and Alt+A (Option on a Mac) pick learn, caution or alert directly. A key
   pressed on a page it isn't for changes nothing and says where it works.
-- **Filters** that are on have a ✕: a click takes that one away and leaves the others.
+- **Filters** that are on have a ✕: a click takes that one away and leaves the others. `X` clears them all,
+  and the search.
 - **Search**: `/` or *Search hosts…* / *Search programs…* by the title, then type and press Enter.
 - **Clean up…** on Alerts deletes alerts older than the days you pick (3 unless you change it), after
   showing how many. Open ones go too; what you acknowledged or muted stays silent.

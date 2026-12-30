@@ -1,0 +1,34 @@
+scribe 0.4.0 - 09:00:00 up 9d 3:04, ● running, mode caution, profile —, refresh 2s
+Flows:  86,503 total, 3.5 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic held
+Hosts:  16 total, 4 new, 2 plaintext, 1 unresolved, 3 alerts open, 2 acked
+Sensor: linux-ebpf ok  Mods: url kperf
+Store:  state sqlite ok · local-history sqlite ok
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 Kperf  7 Doctor
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ █ api.example.com  4,210 of 14,576 connections in 24 h
+    ▄▄ ▄▄ ▄▄ ▅▅ ▃▃                                           ▁▁ ▆▆ ██
+ ▇▇ ██ ██ ██ ██ ██ ▆▆ ▃▃ ▃▃ ▁▁                               ██ ██ ██ ▂▂
+ ▄▄ ▅▅ ▄▄ ▃▃ ▄▄ ▅▅ ▃▃ ▃▃ ▅▅ ▄▄ ▃▃ ▄▄ ▅▅ ▄▄ ▃▃ ▄▄ ▅▅ ▃▃ ▃▃ ▅▅ ▄▄ ▃▃ ▄▄ ▃▃
+ 24 h ago                                                            now   an hour: · 0  ░ 1+  ▒ 10+  ▓ 100+  █ 300+
+ host                      type                conns     sent  last▼ security  last 24 h                flags
+ api.example.com           HTTPS               4,210    30.4M  0s    tls       ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓
+ dns.example.net           DNS                 3,120     402K  1s    —         ▓▓▓█▓▓▓▓▒▒▒▒▒▒▒▒▒▒▒▒▓██▓
+ www.example.com           HTTPS               1,840    46.1M  2s    tls       ▓▓▓▓▓▓▓▒▒▒▒▒▒▒▒▒▒▒▒▒▓▓▓▒
+ cdn.example.net           HTTPS               2,960     9.0M  4s    tls       ▓▓▓▓▓▓▓▓▒▒▒▒▒▒▒▒▒▒▒▒▓▓█▓
+ sync.example.net          HTTPS               1,435   202.2M  11s   tls       ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒
+ 198.51.100.7              Other                  12     640B  30s   plain     ····················░░░░ new unres alert
+ mail.example.com          Mail                  288     5.8M  48s   tls       ▒▒▒░▒▒▒▒▒▒░▒▒▒░▒▒▒▒▒▒░▒░
+ k3x9q7vz1p.example.net    HTTPS?                  7       5K  1m    tls       ····················░░░░ new alert
+ docs.example.com          HTTPS                 310     1.8M  1m    tls       ▒▒▒▒▒▒▒▒░░░░░░░░░░░░▒▒▒▒
+ time.example.net          NTP                    96       9K  2m    —         ░░░░░░░░░░░░░░░░░░░░░░░░
+ telemetry.example.net     HTTPS                  18     2.1M  3m    tls       ····················░░░░ new alert
+ git.example.com           HTTPS, SSH             64    17.8M  16m   tls       ░░░░░░░░░░░·········░░░░
+ build.example.com         SSH                    22     3.2M  21m   —         ░░░░░░░░░···········░░░░
+ db.example.com            Database               35     1.0M  30m   tls       ░░░░░░░░░░··········░░░░
+ video.example.com         HTTPS                 126     703K  45m   tls·ech   ····················▒▒▒▒ new alert
+ packages.example.net      HTTP                   41      86K  55m   plain     ······················▒· alert
+
+ 16 hosts · sorted by last seen (s < > r) · filter all (f) · Enter details · b baseline · / search
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ready                                                                             connected · /var/run/scribe/api.sock
+1Keys   2Hosts  3Alerts 4Procs  5Url    6Kperf  mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit   gDomain CClean

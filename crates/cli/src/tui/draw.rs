@@ -12,9 +12,9 @@ use scribe_ui_core::format::{self, Severity};
 use scribe_ui_core::kperf::{GroupKind, KperfGroup, KperfItem, KperfPage};
 use scribe_ui_core::settings::ColumnSet;
 use scribe_ui_core::view::{
-    AlertDetail, AlertRow, AlertsPage, Banner, Column, HostDetail, HostRow, HostsPage, KeysPage,
-    ListChart, ModulePage, OverviewPage, PageView, ProgramRow, ProgramsPage, Screen, SettingsPage,
-    StatusBar, Summary, Tone,
+    narrowed, AlertDetail, AlertRow, AlertsPage, Banner, CleanupPage, Column, HostDetail, HostRow,
+    HostsPage, KeysPage, ListChart, ModulePage, Narrowing, OverviewPage, PageView, ProgramRow,
+    ProgramsPage, Screen, SettingsPage, StatusBar, Summary, Tone,
 };
 
 /// Terminals narrower than this lose the flags column (ui-spec 3).
@@ -119,6 +119,7 @@ impl Look {
                 '↑' => '^',
                 '↓' => 'v',
                 '✓' => '+',
+                '✕' => 'x',
                 '●' | '◐' => '*',
                 '▸' => '>',
                 '▾' => 'v',
@@ -140,6 +141,8 @@ impl Look {
 pub struct Areas {
     /// Tabs and key-line blocks: the area and the key a click presses.
     pub keys: Vec<(Rect, char)>,
+    /// Other clickable parts: the area and the id `Ui::click` takes.
+    pub ids: Vec<(Rect, String)>,
     /// List rows on screen: the row's line and its index in the whole list.
     pub rows: Vec<(u16, u64)>,
     /// List rows that fit on the page (for `Ui::set_rows`).
@@ -152,6 +155,9 @@ impl Areas {
         if let Some((_, key)) = self.keys.iter().find(|(r, _)| contains(*r, x, y)) {
             return Some(Click::Key(*key));
         }
+        if let Some((_, id)) = self.ids.iter().find(|(r, _)| contains(*r, x, y)) {
+            return Some(Click::Id(id.clone()));
+        }
         self.rows
             .iter()
             .find(|(row, _)| *row == y)
@@ -160,9 +166,10 @@ impl Areas {
 }
 
 /// A mouse click's meaning.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Click {
     Key(char),
+    Id(String),
     Row(u64),
 }
 
@@ -687,6 +694,163 @@ fn status_line(bar: &StatusBar, look: Look, width: usize) -> Line<'static> {
     ])
 }
 
+/// Rows a page needs before the line of filters goes above its list.
+const NARROWED_FROM: usize = 6;
+
+/// What narrows the list, each with a ✕ to click (`X` takes all of the filters away); nothing
+/// when the list is whole or there is little room.
+fn narrowed_line(
+    page: &PageView,
+    look: Look,
+    width: usize,
+    height: usize,
+    top: u16,
+    areas: &mut Areas,
+) -> Vec<Line<'static>> {
+    let all = narrowed(page);
+    if all.is_empty() || height < NARROWED_FROM {
+        return vec![];
+    }
+    let mut spans = vec![Span::raw(" ")];
+    let mut x = 1;
+    for n in &all {
+        let text = format!(" {} ✕ ", format::truncate(&n.label, 28));
+        let w = text.chars().count();
+        if x + w > width {
+            break;
+        }
+        areas
+            .ids
+            .push((Rect::new(x as u16, top, w as u16, 1), n.clear.clone()));
+        spans.push(look.span(text, look.accent().add_modifier(Modifier::BOLD)));
+        spans.push(Span::raw(" "));
+        x += w + 1;
+    }
+    // `X` takes the filters away, not the grouping, the marks or following.
+    let filters = |n: &Narrowing| !matches!(n.clear.as_str(), "marks" | "follow" | "hosts:hosts");
+    let hint = " X shows all";
+    if x + hint.len() <= width && all.iter().any(filters) {
+        spans.push(look.span(hint, look.dim()));
+    }
+    vec![Line::from(spans)]
+}
+
+/// The cleanup panel (`C`): the age, what scribed counted, and for the history its size, periods
+/// and keep rules.
+fn cleanup_page(
+    p: &CleanupPage,
+    look: Look,
+    width: usize,
+    height: usize,
+    top: u16,
+    areas: &mut Areas,
+) -> Vec<Line<'static>> {
+    const LABEL: usize = 14;
+    let c = &p.cleanup;
+    let mut lines = vec![
+        Line::from(vec![
+            look.span(
+                if c.alerts {
+                    " Clean up alerts"
+                } else {
+                    " Clean up history"
+                },
+                look.accent().add_modifier(Modifier::BOLD),
+            ),
+            look.span("   Esc back, nothing deleted", look.dim()),
+        ]),
+        Line::default(),
+    ];
+    let mut ages = vec![look.span(format!(" {}", pad("Older than", LABEL)), look.dim())];
+    let mut x = 1 + LABEL;
+    for (label, on) in &p.ages {
+        let text = format!(" {label} ");
+        let w = text.chars().count();
+        areas.ids.push((
+            Rect::new(x as u16, top + lines.len() as u16, w as u16, 1),
+            format!("older:{label}"),
+        ));
+        let style = if *on {
+            look.selected().add_modifier(Modifier::BOLD)
+        } else {
+            Style::default()
+        };
+        ages.push(look.span(text, style));
+        ages.push(Span::raw(" "));
+        x += w + 1;
+    }
+    ages.push(look.span(" ← →", look.dim()));
+    lines.push(Line::from(ages));
+    lines.push(Line::from(vec![
+        look.span(format!(" {}", pad("Keep rules", LABEL)), look.dim()),
+        look.span(
+            if c.include_kept {
+                " what they hold goes too"
+            } else {
+                " what they hold stays"
+            },
+            if c.include_kept {
+                look.warn()
+            } else {
+                Style::default()
+            },
+        ),
+        look.span("  k changes", look.dim()),
+    ]));
+    lines.push(Line::default());
+    let style = if c.any {
+        look.warn().add_modifier(Modifier::BOLD)
+    } else {
+        look.dim()
+    };
+    for line in wrap(&c.text, width.saturating_sub(2)) {
+        lines.push(Line::from(look.span(format!(" {line}"), style)));
+    }
+    let note = if c.alerts {
+        "Open alerts go too. What you acknowledged or muted stays silent."
+    } else {
+        "Host and program totals, alerts (C on Alerts) and the audit log are not touched."
+    };
+    for line in wrap(note, width.saturating_sub(2)) {
+        lines.push(Line::from(look.span(format!(" {line}"), look.dim())));
+    }
+    if !p.rows.is_empty() {
+        lines.push(Line::default());
+        lines.push(Line::from(look.span(" History now", look.bold())));
+    }
+    for r in &p.rows {
+        lines.push(Line::from(vec![
+            look.span(format!("  {}", pad(&r.label, LABEL)), look.dim()),
+            look.span(
+                format::truncate(&r.value, width.saturating_sub(LABEL + 2)),
+                Style::default(),
+            ),
+        ]));
+    }
+    if !p.rules.is_empty() {
+        lines.push(Line::default());
+        lines.push(Line::from(vec![
+            look.span(" Kept longer", look.bold()),
+            look.span("  scribe storage keep add | rm", look.dim()),
+        ]));
+    }
+    for r in &p.rules {
+        lines.push(Line::from(vec![
+            look.span(format!("  {}", pad(&r.time, LABEL)), look.dim()),
+            look.span(
+                format::truncate(&r.text, width.saturating_sub(LABEL + 2)),
+                Style::default(),
+            ),
+        ]));
+    }
+    let footer = if c.any {
+        "Enter delete · ← → older than · k keep rules · Esc back"
+    } else {
+        "← → older than · k keep rules · Esc back"
+    };
+    with_footer(lines, footer_line(footer, width, look), height)
+}
+
 fn draw_page(frame: &mut Frame, page: &PageView, body: Rect, look: Look, areas: &mut Areas) {
     let width = body.width as usize;
     let height = body.height as usize;
@@ -698,16 +862,29 @@ fn draw_page(frame: &mut Frame, page: &PageView, body: Rect, look: Look, areas: 
                 list_chart(p.chart.as_ref(), shown, look, width, height)
             };
             let (n, top) = (lines.len(), body.y + lines.len() as u16);
+            lines.extend(narrowed_line(page, look, width, height - n, top, areas));
+            let (n, top) = (lines.len(), body.y + lines.len() as u16);
             lines.extend(hosts_page(p, look, width, height - n, top, areas));
             lines
         }
         PageView::HostDetail(p) => host_detail(p, look, width),
-        PageView::Alerts(p) => alerts_page(p, look, width, height, body.y, areas),
+        PageView::Cleanup(p) => cleanup_page(p, look, width, height, body.y, areas),
+        PageView::Alerts(p) => {
+            let mut lines = match p.detail {
+                Some(_) => vec![],
+                None => narrowed_line(page, look, width, height, body.y, areas),
+            };
+            let (n, top) = (lines.len(), body.y + lines.len() as u16);
+            lines.extend(alerts_page(p, look, width, height - n, top, areas));
+            lines
+        }
         PageView::Programs(p) => {
             let mut lines = {
                 let shown = p.day && !p.rows.is_empty();
                 list_chart(p.chart.as_ref(), shown, look, width, height)
             };
+            let (n, top) = (lines.len(), body.y + lines.len() as u16);
+            lines.extend(narrowed_line(page, look, width, height - n, top, areas));
             let (n, top) = (lines.len(), body.y + lines.len() as u16);
             lines.extend(programs_page(p, look, width, height - n, top, areas));
             lines

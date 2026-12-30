@@ -1,0 +1,30 @@
+scribe 0.1.0 - 09:00:00 up 1d 0:00, * running, mode caution, profile -, refresh 2s
+Flows:  18,342 total, 2.4 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic held
+Hosts:  5 total, 3 new, 2 plaintext, 1 unresolved, 1 alerts open, 1 acked
+Sensor: linux-ebpf ok  Mods: url
+Store:  state sqlite ok . local-history sqlite ok . central postgres degraded (spooling: 1,204 event
+ 1 Keys  2 Hosts: ?d? (Esc)  3 Alerts  4 Programs  5 Url  6 EncDNS.off  7 Beat.off  8 Kperf.off  9 D
+----------------------------------------------------------------------------------------------------
+ # an-extremely-long-subdomain-name-that-tests-truncation.region-1.~  1 of 1,550 connections in 24 h
+                                             : :
+                                         : : : :
+                         : : : : : : : : : : # :
+ 24 h ago                                    now   an hour: . 0  : 1+  + 10+  % 100+  # 300+
+  New x   HTTPS x   "d" x   X shows all
+ host              type                conns     sent  lastv security  last 24 h    flags
+ an-extremely-lon~ HTTPS?                  1     517B  1m    tls       ...........: new
+ docs.example.com  HTTPS                   1     517B  5m    tls       ...........: new
+
+
+
+
+
+
+
+
+
+
+ 2 hosts . matching "d" (Esc: all) . only HTTPS (t) . sorted by last seen (s < > r) . filter new (f~
+----------------------------------------------------------------------------------------------------
+ type: all > https                                             connected . /var/run/scribe/api.sock
+1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit

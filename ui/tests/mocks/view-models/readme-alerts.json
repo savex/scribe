@@ -1,0 +1,407 @@
+{
+  "summary": {
+    "header": {
+      "version": "0.4.0",
+      "clock": "09:00:00",
+      "uptime": "9d 3:04",
+      "run_state": "running",
+      "run_detail": "",
+      "mode": "caution",
+      "profile": "",
+      "refresh": "2s",
+      "frozen": false,
+      "learn_left": null
+    },
+    "flows": {
+      "total": "86,503",
+      "new_per_s": "3.5",
+      "new_trend": "",
+      "new_trend_values": [
+        35
+      ],
+      "payloads_per_s": "0.0",
+      "dns_per_s": "0.0",
+      "dropped": "0",
+      "dropped_critical": false,
+      "dropped_tone": "normal",
+      "quic_held": "0",
+      "quic_tone": "normal"
+    },
+    "hosts": {
+      "total": "16",
+      "new": "4",
+      "plaintext": "2",
+      "unresolved": "1",
+      "alerts_open": "3",
+      "alerts_acked": "2",
+      "alerts_critical": true
+    },
+    "sensor": {
+      "name": "linux-ebpf",
+      "health": "ok",
+      "attribution": null,
+      "critical": false,
+      "tone": "normal"
+    },
+    "store": {
+      "state": {
+        "name": "",
+        "kind": "sqlite",
+        "health": "ok",
+        "detail": "",
+        "critical": false,
+        "tone": "normal",
+        "spooled": null
+      },
+      "sinks": [
+        {
+          "name": "local-history",
+          "kind": "sqlite",
+          "health": "ok",
+          "detail": "",
+          "critical": false,
+          "tone": "normal",
+          "spooled": null
+        }
+      ],
+      "modules": [
+        {
+          "id": "url",
+          "state": "running",
+          "critical": false,
+          "tone": "normal"
+        },
+        {
+          "id": "kperf",
+          "state": "running",
+          "critical": false,
+          "tone": "normal"
+        }
+      ]
+    },
+    "critical": []
+  },
+  "tabs": [
+    {
+      "key": "1",
+      "label": "Keys",
+      "active": false,
+      "off": false,
+      "section": "more"
+    },
+    {
+      "key": "2",
+      "label": "Overview",
+      "active": false,
+      "off": false,
+      "section": "main"
+    },
+    {
+      "key": "3",
+      "label": "Hosts",
+      "active": false,
+      "off": false,
+      "section": "main"
+    },
+    {
+      "key": "4",
+      "label": "Alerts",
+      "active": true,
+      "off": false,
+      "section": "main"
+    },
+    {
+      "key": "5",
+      "label": "Programs",
+      "active": false,
+      "off": false,
+      "section": "main"
+    },
+    {
+      "key": "6",
+      "label": "Url",
+      "active": false,
+      "off": false,
+      "section": "modules"
+    },
+    {
+      "key": "7",
+      "label": "Kperf",
+      "active": false,
+      "off": false,
+      "section": "modules"
+    },
+    {
+      "key": "8",
+      "label": "Settings",
+      "active": false,
+      "off": false,
+      "section": "more"
+    },
+    {
+      "key": "9",
+      "label": "Doctor",
+      "active": false,
+      "off": false,
+      "section": "more"
+    }
+  ],
+  "page": {
+    "page": "alerts",
+    "filters": [
+      {
+        "id": "alerts:open",
+        "label": "Open",
+        "on": false,
+        "keys": "f",
+        "clear": null
+      },
+      {
+        "id": "alerts:acknowledged",
+        "label": "Acknowledged",
+        "on": false,
+        "keys": "f",
+        "clear": null
+      },
+      {
+        "id": "alerts:all",
+        "label": "All",
+        "on": true,
+        "keys": "f",
+        "clear": null
+      }
+    ],
+    "rows": [
+      {
+        "id": 27,
+        "acknowledged": false,
+        "when": "30s",
+        "host": "198.51.100.7",
+        "reason": "raw_ip",
+        "score": "85",
+        "process": "/opt/agent/bin/agent",
+        "note": null,
+        "selected": false,
+        "marked": false,
+        "muted": null
+      },
+      {
+        "id": 26,
+        "acknowledged": false,
+        "when": "1m",
+        "host": "k3x9q7vz1p.example.net",
+        "reason": "high_entropy",
+        "score": "75",
+        "process": "/opt/agent/bin/agent",
+        "note": null,
+        "selected": true,
+        "marked": false,
+        "muted": null
+      },
+      {
+        "id": 25,
+        "acknowledged": false,
+        "when": "3m",
+        "host": "telemetry.example.net",
+        "reason": "unusual_port",
+        "score": "55",
+        "process": "/usr/bin/python3.12",
+        "note": null,
+        "selected": false,
+        "marked": false,
+        "muted": null
+      },
+      {
+        "id": 24,
+        "acknowledged": true,
+        "when": "55m",
+        "host": "packages.example.net",
+        "reason": "plaintext",
+        "score": "—",
+        "process": "/usr/lib/apt/methods/http",
+        "note": "http://packages.example.net/stable/InRelease?id=<redacted>",
+        "selected": false,
+        "marked": false,
+        "muted": null
+      },
+      {
+        "id": 23,
+        "acknowledged": true,
+        "when": "2h",
+        "host": "video.example.com",
+        "reason": "new_process",
+        "score": "50",
+        "process": "/usr/lib/firefox/firefox",
+        "note": null,
+        "selected": false,
+        "marked": false,
+        "muted": null
+      }
+    ],
+    "selected": 1,
+    "open": 3,
+    "acknowledged": 2,
+    "total": 5,
+    "marked": 0,
+    "empty": null,
+    "footer": "streamed live · D details · a acknowledge · M mute · u undo · b add host to baseline · Enter host · p program · Space A mark",
+    "muting": [],
+    "can_clean_up": true,
+    "cleanup": null,
+    "detail": {
+      "id": 26,
+      "title": "k3x9q7vz1p.example.net",
+      "reason": "high_entropy",
+      "reason_title": "Random-looking host name",
+      "reason_text": "The name looks made up by a program, not chosen by a person.",
+      "state": "open",
+      "facts": [
+        {
+          "label": "Raised",
+          "value": "2023-11-15 08:58:45 UTC",
+          "ts_ms": 1700038725000,
+          "code": false
+        },
+        {
+          "label": "Age",
+          "value": "1m",
+          "ts_ms": null,
+          "code": false
+        },
+        {
+          "label": "Score",
+          "value": "75 of 100",
+          "ts_ms": null,
+          "code": false
+        },
+        {
+          "label": "Host",
+          "value": "k3x9q7vz1p.example.net",
+          "ts_ms": null,
+          "code": true
+        },
+        {
+          "label": "Address",
+          "value": "203.0.113.41",
+          "ts_ms": null,
+          "code": true
+        },
+        {
+          "label": "Port",
+          "value": "443",
+          "ts_ms": null,
+          "code": false
+        },
+        {
+          "label": "Type",
+          "value": "HTTPS",
+          "ts_ms": null,
+          "code": false
+        },
+        {
+          "label": "On the baseline",
+          "value": "no",
+          "ts_ms": null,
+          "code": false
+        },
+        {
+          "label": "Program",
+          "value": "/opt/agent/bin/agent",
+          "ts_ms": null,
+          "code": true
+        },
+        {
+          "label": "Alert number",
+          "value": "26",
+          "ts_ms": null,
+          "code": false
+        }
+      ]
+    }
+  },
+  "banners": [],
+  "status_bar": {
+    "pending": [],
+    "confirm": null,
+    "choice": false,
+    "message": null,
+    "critical": [],
+    "connection": "connected · /var/run/scribe/api.sock",
+    "connected": true,
+    "text": "ready",
+    "tone": "quiet"
+  },
+  "key_line": {
+    "items": [
+      {
+        "key": "1",
+        "label": "Keys",
+        "active": false
+      },
+      {
+        "key": "2",
+        "label": "Overview",
+        "active": false
+      },
+      {
+        "key": "3",
+        "label": "Hosts",
+        "active": false
+      },
+      {
+        "key": "4",
+        "label": "Alerts",
+        "active": true
+      },
+      {
+        "key": "5",
+        "label": "Programs",
+        "active": false
+      },
+      {
+        "key": "6",
+        "label": "Url",
+        "active": false
+      },
+      {
+        "key": "7",
+        "label": "Kperf",
+        "active": false
+      },
+      {
+        "key": "8",
+        "label": "Settings",
+        "active": false
+      },
+      {
+        "key": "m",
+        "label": "Mode",
+        "active": false
+      },
+      {
+        "key": "i",
+        "label": "Intvl",
+        "active": false
+      },
+      {
+        "key": "h",
+        "label": "Hiber",
+        "active": false
+      }
+    ]
+  },
+  "tray": {
+    "state": "recording",
+    "label": "recording",
+    "mode": "caution",
+    "connections": "86,503",
+    "open_alerts": 3,
+    "latest": [
+      "198.51.100.7",
+      "raw_ip"
+    ],
+    "hibernating": false,
+    "detail": null
+  },
+  "loading": null
+}

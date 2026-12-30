@@ -8,6 +8,7 @@ The UI talks to `scribed` only through the local API, so every UI test runs agai
 | `components/` | Vitest + Testing Library | Host table, counters, mode switch, alert list, live view, trees, kperf page; empty / loading / error states |
 | `e2e/` | Playwright, Chromium | The built pages with the Tauri IPC mocked from the view-model fixtures (`e2e/app.ts`): switch mode, acknowledge an alert and add its host to the baseline, the confirmation of marked rows, search, filter, clicks and sort headers, the kperf page, column sets; each key or click must reach the app as its command |
 | `visual/` | Playwright screenshots | The main pages light and dark, the smallest window (900 × 600), long host names, the tray popover; kept per platform in `visual/screens/<platform>/` |
+| `readme/` | Playwright, own config | Not a test: writes the readme's pictures (`scripts/gen-readme-screenshots.sh`) |
 | `smoke/` | `tauri-driver` (plain WebDriver) | The built app against `scribe-mock-api`: it opens, lists the hosts, applies a view switch (Linux and Windows in the UI tests workflow; macOS by hand) |
 | `mocks/api-scenarios/` | JSON | What the mock API returns for each scenario below |
 | `mocks/view-models/` | JSON | Desktop screens `scribe-ui-core` makes from the scenarios (generated, see below) |
@@ -60,6 +61,7 @@ then `SCRIBE_SOCKET=/tmp/scribe-mock.sock scribe status` (or point the UI at the
 | `hibernating.json` | Daemon hibernating on purpose: banner with the planned end, `hibernated` alert, wakeup action |
 | `degraded-drops.json` | Degraded daemon: fallback sensor, spooling sink, drops; critical metrics listed first |
 | `module-failed.json` | A module switched off after a fault; the rest keeps working |
+| `showcase.json` | A busy, healthy computer: the pictures in the readme and guides (`scripts/gen-readme-screenshots.sh`) |
 | `kperf.json` | kperf running: summary and section live views, stored connection times (quality columns), captures |
 
 Status messages carry the run state, live counters, critical metrics and a per-module section

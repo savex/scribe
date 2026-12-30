@@ -125,6 +125,34 @@ impl Shot {
         self.serve(reads);
     }
 
+    /// scribed's answer to the cleanup asked for: `count` records of `kind`, `kept` held by rules.
+    fn counted(&mut self, kind: &str, count: u64, kept: u64) {
+        use scribe_api::pb;
+        use scribe_ui_core::action::{Effect, Outcome};
+        let (cleanup, _) = self.ui.model.cleanup.clone().expect("a cleanup is open");
+        let reply = pb::PruneHistoryReply {
+            sinks: vec![pb::PrunedSink {
+                name: "local".into(),
+                records: vec![pb::KindCount {
+                    kind: kind.into(),
+                    count,
+                }],
+                kept,
+                ..Default::default()
+            }],
+        };
+        let reads = self
+            .ui
+            .event(scribe_ui_core::data::Event::Done(Box::new(Outcome {
+                message: scribe_ui_core::Message::info("clean up: counted"),
+                effect: Effect {
+                    preview: Some((cleanup, reply)),
+                    ..Default::default()
+                },
+            })));
+        self.serve(reads);
+    }
+
     /// Moves the Programs cursor onto `path`.
     fn select_program(&mut self, path: &str) {
         self.key(Key::Home);
@@ -280,10 +308,104 @@ fn every_screen() -> Vec<(String, String)> {
         search.key(Key::Char(c));
     }
     out.push(("many-hosts-search-typing.txt".into(), search.text()));
+    out.extend(narrowed_screens());
+    out.extend(showcase_shots().into_iter().map(|(name, mut shot)| {
+        let text = shot.text();
+        (format!("showcase-{name}.txt"), text)
+    }));
     // The live view (ui-spec 2.6 tier A).
     out.extend(live_screens());
     // The kperf page and the column sets (phase 16 step 6).
     out.extend(kperf_screens());
+    out
+}
+
+/// `scribe tui` on the showcase scenario, as the readme and docs/tui.md show it
+/// (scripts/gen-readme-screenshots.sh).
+fn showcase_shots() -> Vec<(&'static str, Shot)> {
+    let new = || Shot::sized("showcase", 120, 34);
+    let hosts = new();
+    let mut filtered = new();
+    filtered.key(Key::Char('f'));
+    filtered.key(Key::Char('t'));
+    filtered.key(Key::Char('g'));
+    let mut programs = new();
+    programs.go(Page::Programs);
+    programs.select_program("/usr/lib/firefox/firefox");
+    programs.key(Key::Right);
+    let mut alert = new();
+    alert.go(Page::Alerts);
+    alert.key(Key::Down);
+    alert.key(Key::Char('D'));
+    let mut cleanup = new();
+    cleanup.key(Key::Char('C'));
+    cleanup.counted("flow", 48_210, 1_904);
+    let mut kperf = new();
+    kperf.go(Page::Module("kperf".into()));
+    vec![
+        ("hosts", hosts),
+        ("filtered", filtered),
+        ("programs", programs),
+        ("alert", alert),
+        ("cleanup", cleanup),
+        ("kperf", kperf),
+    ]
+}
+
+/// The line of filters above the lists and the cleanup panels, small terminals too.
+fn narrowed_screens() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (file, width, ascii) in [
+        ("typical-filters.txt", 100, false),
+        ("typical-filters-narrow-40x30.txt", 40, false),
+        ("typical-filters-ascii.txt", 100, true),
+    ] {
+        let mut shot = Shot::sized("typical", width, 30);
+        shot.look.ascii = ascii;
+        shot.key(Key::Char('f'));
+        shot.key(Key::Char('t'));
+        shot.key(Key::Char('/'));
+        shot.key(Key::Char('d'));
+        shot.key(Key::Enter);
+        out.push((file.into(), shot.text()));
+    }
+    for (file, page, kind, count, width, height) in [
+        (
+            "typical-cleanup-history.txt",
+            Page::Hosts,
+            "flow",
+            86_503,
+            100,
+            30,
+        ),
+        (
+            "typical-cleanup-alerts.txt",
+            Page::Alerts,
+            "alert",
+            140,
+            100,
+            30,
+        ),
+        (
+            "typical-cleanup-narrow-72x20.txt",
+            Page::Hosts,
+            "flow",
+            0,
+            72,
+            20,
+        ),
+    ] {
+        let mut shot = Shot::sized("typical", width, height);
+        shot.go(page);
+        shot.key(Key::Char('C'));
+        shot.counted(kind, count, 12);
+        out.push((file.into(), shot.text()));
+    }
+    let mut picked = Shot::new("typical");
+    picked.daemon.status.mode = "alert".into();
+    picked.poll(2);
+    picked.key(Key::Char('m'));
+    out.push(("typical-mode-picked.txt".into(), picked.text()));
     out
 }
 
@@ -720,6 +842,127 @@ fn clicks_on_tabs_keys_and_rows() {
 }
 
 #[test]
+fn a_click_takes_one_filter_away_and_x_takes_all() {
+    let mut shot = Shot::new("typical");
+    shot.key(Key::Char('f'));
+    shot.key(Key::Char('t'));
+    let (buffer, areas) = shot.draw();
+    let text = text_of(&buffer);
+    let y = text.lines().position(|l| l.contains(" New ✕ ")).unwrap();
+    let line = text.lines().nth(y).unwrap();
+    assert!(
+        line.contains("HTTPS ✕") && line.ends_with("X shows all"),
+        "{line}"
+    );
+    let x = line.find("New").unwrap() as u16;
+    let id = match input::read(&click(x, y as u16), &areas) {
+        Some(Input::Id(id)) => id,
+        other => panic!("{other:?}"),
+    };
+    let reads = shot.ui.click(&id);
+    shot.serve(reads);
+    assert_eq!(
+        (
+            shot.ui.settings().filter.as_str(),
+            shot.ui.settings().conn_type.as_str()
+        ),
+        ("all", "https")
+    );
+    shot.key(Key::Char('X'));
+    let text = shot.text();
+    assert!(!text.contains('✕'), "the line goes with them: {text}");
+    // The rows below it are still where a click finds them.
+    shot.key(Key::Char('f'));
+    let (buffer, areas) = shot.draw();
+    let text = text_of(&buffer);
+    let y = text
+        .lines()
+        .position(|l| l.starts_with(" docs.example.com"))
+        .unwrap();
+    assert!(matches!(areas.hit(3, y as u16), Some(Click::Row(_))));
+}
+
+/// The buffer as a page of HTML, for the readme's screenshots.
+fn html_of(buffer: &Buffer) -> String {
+    use ratatui::style::Modifier;
+    use std::fmt::Write;
+    let css = |c: Color, other: &str| match c {
+        Color::Red => "#ff7b72".into(),
+        Color::Green => "#7ee787".into(),
+        Color::Yellow => "#e3b341".into(),
+        Color::Cyan => "#56d4dd".into(),
+        Color::Black => "#0d1117".into(),
+        _ => other.to_owned(),
+    };
+    let mut out = String::new();
+    for y in 0..buffer.area.height {
+        for x in 0..buffer.area.width {
+            let c = &buffer[(x, y)];
+            let (mut fg, mut bg) = (css(c.fg, "#d5dae0"), css(c.bg, "transparent"));
+            if c.modifier.contains(Modifier::REVERSED) {
+                (fg, bg) = ("#0d1117".into(), css(c.fg, "#c9d1d9"));
+            } else if c.modifier.contains(Modifier::DIM) {
+                fg = "#8b949e".into();
+            }
+            let bold = if c.modifier.contains(Modifier::BOLD) {
+                ";font-weight:700"
+            } else {
+                ""
+            };
+            let line = if c.modifier.contains(Modifier::UNDERLINED) {
+                ";text-decoration:underline"
+            } else {
+                ""
+            };
+            let symbol = match c.symbol() {
+                "&" => "&amp;",
+                "<" => "&lt;",
+                ">" => "&gt;",
+                s => s,
+            };
+            write!(
+                out,
+                "<i style=\"left:{x}ch;top:calc({y}*var(--h));color:{fg};background:{bg}{bold}{line}\">{symbol}</i>"
+            )
+            .unwrap();
+        }
+    }
+    format!(
+        "<!doctype html><meta charset=utf-8><style>:root{{--h:18px}}body{{margin:0;background:#0d1117;\
+         font:14px/18px Menlo,'DejaVu Sans Mono',monospace}}main{{position:relative;margin:14px;\
+         width:{}ch;height:calc({}*var(--h))}}i{{position:absolute;width:1ch;height:var(--h);\
+         font-style:normal;white-space:pre;overflow:hidden}}</style><main>{out}</main>",
+        buffer.area.width, buffer.area.height
+    )
+}
+
+/// What the readme's terminal screenshots show; `SCRIBE_README_HTML=<dir>` writes them as HTML
+/// for scripts/gen-readme-screenshots.sh.
+#[test]
+fn the_showcase_shows_what_the_readme_says() {
+    let dir = std::env::var_os("SCRIBE_README_HTML").map(PathBuf::from);
+    let says = [
+        ("hosts", "sync.example.net"),
+        ("filtered", "New ✕"),
+        ("programs", "└ www.example.com"),
+        ("alert", "k3x9q7vz1p.example.net"),
+        ("cleanup", "Deletes 48,210 records for good"),
+        ("kperf", "How full?"),
+    ];
+    for ((name, mut shot), (said, part)) in showcase_shots().into_iter().zip(says) {
+        assert_eq!(name, said);
+        let (buffer, _) = shot.draw();
+        let text = text_of(&buffer);
+        assert!(text.contains(part), "{name}: {text}");
+        let html = html_of(&buffer);
+        assert!(html.contains("<i style="));
+        if let Some(dir) = &dir {
+            std::fs::write(dir.join(format!("{name}.html")), html).unwrap();
+        }
+    }
+}
+
+#[test]
 fn view_settings_are_remembered_in_the_users_config_folder() {
     let p = prefs::path(
         Some("/x/cfg".into()),
@@ -827,7 +1070,8 @@ fn live_view_screens_fit_and_stay_ascii_with_ascii() {
         .find(|(f, _)| f == "typical-marks-confirm.txt")
         .unwrap();
     let lines: Vec<&str> = marks.lines().collect();
-    assert!(lines[13].starts_with("*api.example.com"), "{}", lines[13]);
+    assert_eq!(lines[12], "  2 marked ✕");
+    assert!(lines[14].starts_with("*api.example.com"), "{}", lines[14]);
     assert!(
         lines[28].contains("add to the baseline 2 hosts marked?"),
         "{}",

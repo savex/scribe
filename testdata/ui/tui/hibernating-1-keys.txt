@@ -15,7 +15,8 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres degraded 
   a / M / u on Alerts: acknowledge / mute for a w…  Backspace back to the alert or program a page w…
   D Enter p…on Alerts: details / show the host / …  e         on a module's page: turn it on or off
   b / B     add the host to the baseline / remove…  ? F1      this page
-  /         search hosts or programs by name        q         quit
+  /         search hosts or programs by name        C         delete old alerts or connections
+  X         clear every filter and the search       q         quit
   f Alerts  list open, acknowledged or all alerts…
  Switches  s f t x g at once, others after 3 s · again: next value · Enter now · Esc cancel
   m  mode           learn / caution / alert
@@ -23,8 +24,7 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres degraded 
   i  refresh        1s / 2s / 5s / 10s
   w  window         1h / 24h / 7d
   s  sort           last seen / connections / sent / name
-  f  filter         all / new / plaintext / unresolved / alerted
-  +8 more: t type (all) · z freeze (live) · d counters (totals) · x show (all) · g group (hosts) · …
+  +9 more: f filter (all) · t type (all) · z freeze (live) · d counters (totals) · x show (all) · g…
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ! hibernating: hibernating until 10:00 UTC                    connected · /var/run/scribe/api.sock
 1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  qQuit

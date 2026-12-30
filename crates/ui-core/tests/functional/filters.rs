@@ -116,6 +116,44 @@ fn every_filter_that_is_on_can_be_taken_away_by_itself() {
 }
 
 /// Settings says whether the mode is scribe.toml's or one that is remembered.
+/// `X` and the terminal's clicks: all filters of the list at once, or the one clicked.
+#[test]
+fn all_filters_go_at_once() {
+    let clock = FakeClock::at_unix(SCENARIO_NOW);
+    let (mut ui, s) = ui_for("typical", &clock);
+    let press = |ui: &mut Ui, key| {
+        let reads = ui.key(key);
+        serve(ui, &s, reads);
+    };
+    press(&mut ui, Key::Char('X'));
+    assert_eq!(ui.screen().status_bar.text, "no filter is on");
+    for c in "fxt/d".chars() {
+        press(&mut ui, Key::Char(c));
+    }
+    press(&mut ui, Key::Enter);
+    let labels = |ui: &Ui| -> Vec<String> {
+        let all = scribe_ui_core::view::narrowed(&ui.screen().page);
+        all.into_iter().map(|n| n.label).collect()
+    };
+    assert_eq!(labels(&ui), ["Active", "New", "HTTPS", "\"d\""]);
+    let reads = ui.click("search");
+    serve(&mut ui, &s, reads);
+    assert_eq!(labels(&ui), ["Active", "New", "HTTPS"]);
+    press(&mut ui, Key::Char('X'));
+    assert_eq!(labels(&ui), Vec::<String>::new());
+    // Alerts and Programs have their own.
+    press(&mut ui, Key::Char('g'));
+    let reads = ui.go(Page::Alerts);
+    serve(&mut ui, &s, reads);
+    press(&mut ui, Key::Char('f'));
+    assert_eq!(labels(&ui), ["Open"]);
+    press(&mut ui, Key::Char('X'));
+    assert_eq!(labels(&ui), Vec::<String>::new());
+    let reads = ui.go(Page::Hosts);
+    serve(&mut ui, &s, reads);
+    assert_eq!(labels(&ui), ["by domain"], "X leaves the grouping");
+}
+
 #[test]
 fn settings_tells_a_picked_mode_from_the_configs() {
     let clock = FakeClock::at_unix(SCENARIO_NOW);

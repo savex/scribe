@@ -849,11 +849,10 @@ impl Ui {
         }
     }
 
-    /// The keep rules behind the desktop's *Keep history* buttons and whether it can clean up
-    /// alerts, once per connection.
+    /// The keep rules behind the desktop's *Keep history* buttons and whether history and alerts
+    /// can be cleaned up, once per connection.
     fn keep_reads(&self) -> Option<Request> {
-        let wanted = self.flavor == Flavor::Desktop && self.model.storage.is_none();
-        wanted.then_some(Request::Storage)
+        self.model.storage.is_none().then_some(Request::Storage)
     }
 
     fn hours_request(&self, host: &str) -> Request {
@@ -1213,6 +1212,11 @@ impl Ui {
                 _ => {}
             }
         }
+        if self.flavor == Flavor::Terminal && self.model.cleanup.is_some() {
+            if let Some(requests) = self.cleanup_key(key) {
+                return requests;
+            }
+        }
         match key {
             Key::Enter if !self.switches.is_empty() => {
                 let due = self.switches.enter();
@@ -1257,6 +1261,10 @@ impl Ui {
                         let sort = self.settings.sort.clone();
                         return self.set_sort(&sort, reverse);
                     }
+                    'X' if self.lists() => return self.clear_filters(),
+                    'C' if self.lists() && self.flavor == Flavor::Terminal => {
+                        return self.open_cleanup()
+                    }
                     _ => {}
                 }
             }
@@ -1289,6 +1297,8 @@ impl Ui {
             'B' => "on Hosts",
             'b' | ' ' | 'U' => "on Hosts and Alerts",
             'F' | '/' | '<' | '>' | 'r' => "on Hosts and Programs",
+            'X' => "on Hosts, Alerts and Programs",
+            'C' if self.flavor == Flavor::Terminal => "on Hosts, Alerts and Programs",
             'e' => "on a module's page",
             _ => return vec![],
         };
@@ -1298,13 +1308,137 @@ impl Ui {
             c.to_string()
         };
         // On the host list these wait for the details to close.
-        let text = if self.page == Page::Hosts && self.detail.is_some() && " F/".contains(c) {
+        let text = if self.page == Page::Hosts && self.detail.is_some() && " F/XC".contains(c) {
             format!("{key}: close the details first (Esc)")
         } else {
             format!("{key}: works {place}")
         };
         self.say(Message::info(text));
         vec![]
+    }
+
+    /// Whether a list is on the screen (not a host's details).
+    fn lists(&self) -> bool {
+        match self.page {
+            Page::Hosts => self.detail.is_none(),
+            Page::Alerts | Page::Programs => true,
+            _ => false,
+        }
+    }
+
+    /// `X`: takes away every filter and the search of the list shown.
+    fn clear_filters(&mut self) -> Vec<Request> {
+        let narrowed = match self.page {
+            Page::Alerts => self.alert_show != view::AlertShow::All,
+            Page::Programs => self.settings.active_only() || !self.program_search.is_empty(),
+            _ => {
+                let q = self.model.hosts.query();
+                self.settings.active_only()
+                    || self.settings.host_filter() != "all"
+                    || !self.settings.host_type().is_empty()
+                    || !q.process.is_empty()
+                    || !q.name_contains.is_empty()
+            }
+        };
+        if !narrowed {
+            self.say(Message::info("no filter is on"));
+            return vec![];
+        }
+        self.say(Message::info("filters cleared: showing all"));
+        match self.page {
+            Page::Alerts => self.filter("alerts:all"),
+            Page::Programs => {
+                let mut requests = self.filter("programs:all");
+                requests.extend(self.search_programs(String::new()));
+                requests
+            }
+            _ => {
+                let mut requests = self.filter("hosts:all");
+                requests.extend(self.filter("hosts:type:all"));
+                requests.extend(self.set_host_query(|q| {
+                    q.process.clear();
+                    q.name_contains.clear();
+                }));
+                requests
+            }
+        }
+    }
+
+    /// A click on something the terminal draws that has no key of its own, by the id it was
+    /// drawn with: what narrows a list ([`view::narrowed`]) or a cleanup's age.
+    pub fn click(&mut self, id: &str) -> Vec<Request> {
+        self.model.mark_dirty();
+        self.editing = None;
+        match id {
+            "search" => self.clear_search(),
+            "process" => self.clear_process(),
+            "marks" => self.key(Key::Char('U')),
+            "follow" => self.key(Key::Char('F')),
+            _ => match (id.strip_prefix("older:"), &self.model.cleanup) {
+                (Some(age), Some((c, _))) => {
+                    let (alerts, kept) = (c.alerts, c.request.include_kept);
+                    match view::CLEANUP_AGES.iter().find(|a| a.0 == age) {
+                        Some(&(_, s)) => self.preview_cleanup(alerts, s, kept),
+                        None => vec![],
+                    }
+                }
+                _ => self.filter(id),
+            },
+        }
+    }
+
+    /// `C`: the terminal's cleanup panel, of alerts on Alerts and of the history elsewhere;
+    /// scribed counts at once, nothing goes before Enter.
+    fn open_cleanup(&mut self) -> Vec<Request> {
+        let alerts = self.page == Page::Alerts;
+        let mut requests = self.preview_cleanup(alerts, view::CLEANUP_AGES[1].1, false);
+        if !requests.is_empty() {
+            // The sizes beside it as they are now.
+            requests.push(Request::Storage);
+        }
+        requests
+    }
+
+    /// Keys of the cleanup panel. `None`: another key, which closes it and does what it does.
+    fn cleanup_key(&mut self, key: Key) -> Option<Vec<Request>> {
+        let (cleanup, reply) = self.model.cleanup.as_ref()?;
+        let (alerts, kept) = (cleanup.alerts, cleanup.request.include_kept);
+        let age = cleanup.request.older_than_s.unwrap_or(0);
+        let counted = reply.as_ref().map(action::pruned_total);
+        let ages = view::CLEANUP_AGES;
+        let at = ages.iter().position(|a| a.1 == age).unwrap_or(1);
+        Some(match key {
+            Key::Left | Key::Right => {
+                let to = match key {
+                    Key::Left => at.saturating_sub(1),
+                    _ => (at + 1).min(ages.len() - 1),
+                };
+                if to == at {
+                    return Some(vec![]);
+                }
+                self.preview_cleanup(alerts, ages[to].1, kept)
+            }
+            Key::Char('k') => self.preview_cleanup(alerts, age, !kept),
+            Key::Enter => match counted {
+                None => {
+                    self.say(Message::info("clean up: still counting"));
+                    vec![]
+                }
+                Some(0) => {
+                    self.say(Message::info("clean up: nothing to delete"));
+                    vec![]
+                }
+                Some(_) => self.clean_up(),
+            },
+            Key::Esc | Key::Char('C') => {
+                self.say(Message::info("clean up: nothing deleted"));
+                self.cancel_cleanup()
+            }
+            _ => {
+                self.model.cleanup = None;
+                return None;
+            }
+        })
     }
 
     /// Keys on the kperf page: `j k ↑ ↓ Home End` move over the summary and the sections (the
@@ -2560,7 +2694,13 @@ impl Ui {
     fn mode_question(&self) -> String {
         let now = self.current(SwitchKey::Mode);
         let now = if now.is_empty() { "?".to_owned() } else { now };
-        format!("mode (now {now}): l learn · c caution · a alert · Esc keep")
+        match view::picked_over(&self.model) {
+            // Picking the file's mode forgets the remembered one.
+            Some(file) => {
+                format!("mode (now {now}, scribe.toml: {file}): l · c · a · Esc keep")
+            }
+            None => format!("mode (now {now}): l learn · c caution · a alert · Esc keep"),
+        }
     }
 
     /// A filter button above a list (`hosts:new`, `alerts:open`, `programs:active`, …):
@@ -2655,10 +2795,15 @@ impl Ui {
         }
         if switch == SwitchKey::Mode {
             // A chooser instead of a cycle: a wrong press can't land on alert.
-            if self.control_refused(switch).is_none() {
-                self.choosing_mode = true;
+            if self.control_refused(switch).is_some() {
+                return vec![];
             }
-            return vec![];
+            self.choosing_mode = true;
+            // Whether the mode is a picked one shows in the question.
+            return match self.flavor {
+                Flavor::Terminal => vec![Request::Config],
+                Flavor::Desktop => vec![],
+            };
         }
         let on_kperf = self.page == Page::Module("kperf".into());
         if matches!(switch, SwitchKey::KperfSections | SwitchKey::KperfCapture) && !on_kperf {
@@ -3236,7 +3381,6 @@ impl Ui {
                 ("F", "Follow", following),
             ]);
         }
-        // The terminal's line is full with Quit; its footer names the key.
         if self.page == Page::Hosts && self.flavor == Flavor::Desktop {
             switches.push(("g", "Domain", self.settings.domains()));
         }
@@ -3253,6 +3397,28 @@ impl Ui {
                 label: "Quit".into(),
                 active: false,
             });
+            // After Quit, so a narrow terminal drops these first.
+            let more: &[(&str, &str, bool)] = match self.page {
+                Page::Hosts if self.detail.is_none() => &[
+                    ("g", "Domain", self.settings.domains()),
+                    ("C", "Clean", false),
+                ],
+                Page::Alerts => &[
+                    ("a", "Ack", false),
+                    ("M", "Mute", false),
+                    ("C", "Clean", false),
+                    ("D", "Detail", self.alert_details),
+                ],
+                Page::Programs => &[("C", "Clean", false)],
+                _ => &[],
+            };
+            for (key, label, active) in more {
+                key_items.push(KeyItem {
+                    key: (*key).into(),
+                    label: (*label).into(),
+                    active: *active,
+                });
+            }
         }
         let page = self.page_view(&tabs, now_ms);
         let banners: Vec<Banner> = view::banners(&self.model);
@@ -3286,6 +3452,11 @@ impl Ui {
             t.duration_since(SystemTime::UNIX_EPOCH)
                 .map_or(now_ms, |d| d.as_millis() as i64)
         });
+        if self.flavor == Flavor::Terminal && self.lists() {
+            if let Some(page) = view::cleanup_page(&self.model) {
+                return PageView::Cleanup(page);
+            }
+        }
         match &self.page {
             Page::Keys => PageView::Keys(view::keys_page(
                 tabs,

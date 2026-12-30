@@ -1,0 +1,34 @@
+scribe 0.4.0 - 09:00:00 up 9d 3:04, ● running, mode caution, profile —, refresh 2s
+Flows:  86,503 total, 3.5 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic held
+Hosts:  16 total, 4 new, 2 plaintext, 1 unresolved, 3 alerts open, 2 acked
+Sensor: linux-ebpf ok  Mods: url kperf
+Store:  state sqlite ok · local-history sqlite ok
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 Kperf  7 Doctor
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ █ firefox  6,498 of 14,576 connections in 24 h
+    ▄▄ ▄▄ ▄▄ ▅▅ ▃▃                                           ▁▁ ▆▆ ██
+ ▇▇ ▂▂ ▃▃ ▃▃ ▃▃ ▂▂ ▆▆ ▃▃ ▃▃ ▁▁                               ██ ▄▄ ▅▅ ▂▂
+ ▇▇ ██ ██ ██ ██ ██ ▇▇ ▅▅ ▄▄ ▃▃ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ▂▂ ██ ██ ██ ▅▅
+ 24 h ago                                                            now   an hour: · 0  ░ 1+  ▒ 10+  ▓ 100+  █ 300+
+ program                                             hosts    conns     sent  new hosts  last▼ last 24 h
+ ▸ /usr/bin/curl                                         1    2,947    21.3M             0s    ▓▓▓▒▓▓▓▓▓▓▒▓▓▓▒▓▓▓▓▓▓▒▓▒
+ ▾ /usr/lib/firefox/firefox                              5    6,499    66.7M  1          0s    ███████▓▓▓▒▒▒▒▒▒▒▒▒▓███▓
+   └ api.example.com                                          4,210    30.4M             0s    ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓
+   └ www.example.com                                          1,840    46.1M             2s    ▓▓▓▓▓▓▓▒▒▒▒▒▒▒▒▒▒▒▒▒▓▓▓▒
+   └ cdn.example.net                                          2,960     9.0M             4s    ▓▓▓▓▓▓▓▓▒▒▒▒▒▒▒▒▒▒▒▒▓▓█▓
+   └ docs.example.com                                           310     1.8M             1m    ▒▒▒▒▒▒▒▒░░░░░░░░░░░░▒▒▒▒
+   └ video.example.com                                          126     703K  new alert  45m   ····················▒▒▒▒
+ ▸ /usr/lib/systemd/systemd-resolved                     1    3,120     402K             1s    ▓▓▓█▓▓▓▓▒▒▒▒▒▒▒▒▒▒▒▒▓██▓
+ ▸ /opt/example-sync/bin/syncd                           1    1,435   202.2M             11s   ▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒
+ ▸ /opt/agent/bin/agent                                  2       19       6K  2          30s   ····················░░░░
+ ▸ /usr/lib/thunderbird/thunderbird                      1      288     5.8M             48s   ▒▒▒░▒▒▒▒▒▒░▒▒▒░▒▒▒▒▒▒░▒░
+ ▸ /usr/sbin/chronyd                                     1       96       9K             2m    ░░░░░░░░░░░░░░░░░░░░░░░░
+ ▸ /usr/bin/python3.12                                   2       53     3.1M  1          3m    ░░░░░░░░░░··········░▒░░
+ ▸ /usr/bin/ssh                                          2       35     6.8M             16m   ░░░░░░░░░░░·········░░░░
+ ▸ /usr/lib/git-core/git-remote-https                    1       51    14.3M             16m   ░░░░░░░░░░░·········░░░░
+ ▸ /usr/lib/apt/methods/http                             1       41      86K             55m   ······················▒·
+
+ 11 programs · sorted by last seen (s < > r) · / search · → its hosts here · Enter: hosts of this program · F follow · …
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ready                                                                             connected · /var/run/scribe/api.sock
+1Keys   2Hosts  3Alerts 4Procs  5Url    6Kperf  mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit   CClean

@@ -10,13 +10,13 @@ Store:  state sqlite ok · local-history sqlite ok · central postgres degraded 
                                        ▃ ▇ █ █ █
                          ▃ ▄ ▂ ▂ ▂ ▃ ▇ █ █ █ ▁ █
  24 h ago                                    now   an hour: · 0  ░ 1+  ▒ 10+  ▓ 100+  █ 300+
+  2 marked ✕
  host              type                conns     sent  last▼ security  last 24 h    flags
 *api.example.com   HTTPS               1,532     7.0M  0s    tls       ······▒▒▒▓▓█
 *198.51.100.7      Other                   4      64B  30s   plain     ···········░ new unres alert
  an-extremely-lon… HTTPS?                  1     517B  1m    tls       ···········░ new
  docs.example.com  HTTPS                   1     517B  5m    tls       ···········░ new
  plain.example.com HTTP, HTTPS            12      20K  50m   tls·plain ··········░░ alert
-
 
 
 

@@ -1,0 +1,1119 @@
+{
+  "scenario": "showcase",
+  "description": "A busy, healthy computer in caution mode: what the readme's and guides' screenshots show (scripts/gen-readme-screenshots.sh)",
+  "extends": "kperf.json",
+  "status": {
+    "daemon_version": "0.4.0",
+    "mode": "caution",
+    "uptime_s": 788640,
+    "storage": {
+      "state": {
+        "kind": "sqlite",
+        "health": "ok"
+      },
+      "sinks": [
+        {
+          "name": "local-history",
+          "kind": "sqlite",
+          "health": "ok"
+        }
+      ]
+    },
+    "counters": {
+      "flows": 86503,
+      "flows_per_s": 3.5,
+      "events_per_s": 3.9,
+      "new_hosts": 4,
+      "alerts": 3,
+      "drops": 0
+    },
+    "critical": []
+  },
+  "hosts": {
+    "total": 16,
+    "items": [
+      {
+        "name": "www.example.com",
+        "on_list": true,
+        "conn_count": 1840,
+        "req_count": 0,
+        "bytes_out": 48300000,
+        "tls_seen": true,
+        "plaintext_seen": false,
+        "processes": [
+          "/usr/lib/firefox/firefox"
+        ],
+        "unresolved": false,
+        "ech": false,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700038798000,
+        "types": [
+          {"conn_type": "https", "conn_count": 1840, "sure_count": 1840}
+        ]
+      },
+      {
+        "name": "api.example.com",
+        "on_list": true,
+        "conn_count": 4210,
+        "req_count": 0,
+        "bytes_out": 31900000,
+        "tls_seen": true,
+        "plaintext_seen": false,
+        "processes": [
+          "/usr/bin/curl",
+          "/usr/lib/firefox/firefox"
+        ],
+        "unresolved": false,
+        "ech": false,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700038800000,
+        "types": [
+          {"conn_type": "https", "conn_count": 4210, "sure_count": 4210}
+        ]
+      },
+      {
+        "name": "cdn.example.net",
+        "on_list": true,
+        "conn_count": 2960,
+        "req_count": 0,
+        "bytes_out": 9400000,
+        "tls_seen": true,
+        "plaintext_seen": false,
+        "processes": [
+          "/usr/lib/firefox/firefox"
+        ],
+        "unresolved": false,
+        "ech": false,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700038796000,
+        "types": [
+          {"conn_type": "https", "conn_count": 2960, "sure_count": 2960}
+        ]
+      },
+      {
+        "name": "sync.example.net",
+        "on_list": true,
+        "conn_count": 1435,
+        "req_count": 0,
+        "bytes_out": 212000000,
+        "tls_seen": true,
+        "plaintext_seen": false,
+        "processes": [
+          "/opt/example-sync/bin/syncd"
+        ],
+        "unresolved": false,
+        "ech": false,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700038789000,
+        "types": [
+          {"conn_type": "https", "conn_count": 1435, "sure_count": 1435}
+        ]
+      },
+      {
+        "name": "mail.example.com",
+        "on_list": true,
+        "conn_count": 288,
+        "req_count": 0,
+        "bytes_out": 6100000,
+        "tls_seen": true,
+        "plaintext_seen": false,
+        "processes": [
+          "/usr/lib/thunderbird/thunderbird"
+        ],
+        "unresolved": false,
+        "ech": false,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700038752000,
+        "types": [
+          {"conn_type": "mail", "conn_count": 288, "sure_count": 288}
+        ]
+      },
+      {
+        "name": "git.example.com",
+        "on_list": true,
+        "conn_count": 64,
+        "req_count": 0,
+        "bytes_out": 18700000,
+        "tls_seen": true,
+        "plaintext_seen": false,
+        "processes": [
+          "/usr/bin/ssh",
+          "/usr/lib/git-core/git-remote-https"
+        ],
+        "unresolved": false,
+        "ech": false,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700037840000,
+        "types": [
+          {"conn_type": "https", "conn_count": 51, "sure_count": 51},
+          {"conn_type": "ssh", "conn_count": 13, "sure_count": 13}
+        ]
+      },
+      {
+        "name": "build.example.com",
+        "on_list": true,
+        "conn_count": 22,
+        "req_count": 0,
+        "bytes_out": 3350000,
+        "tls_seen": false,
+        "plaintext_seen": false,
+        "processes": [
+          "/usr/bin/ssh"
+        ],
+        "unresolved": false,
+        "ech": false,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700037540000,
+        "types": [
+          {"conn_type": "ssh", "conn_count": 22, "sure_count": 22}
+        ]
+      },
+      {
+        "name": "dns.example.net",
+        "on_list": true,
+        "conn_count": 3120,
+        "req_count": 0,
+        "bytes_out": 412000,
+        "tls_seen": false,
+        "plaintext_seen": false,
+        "processes": [
+          "/usr/lib/systemd/systemd-resolved"
+        ],
+        "unresolved": false,
+        "ech": false,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700038799000,
+        "types": [
+          {"conn_type": "dns", "conn_count": 3120, "sure_count": 3120}
+        ]
+      },
+      {
+        "name": "time.example.net",
+        "on_list": true,
+        "conn_count": 96,
+        "req_count": 0,
+        "bytes_out": 9216,
+        "tls_seen": false,
+        "plaintext_seen": false,
+        "processes": [
+          "/usr/sbin/chronyd"
+        ],
+        "unresolved": false,
+        "ech": false,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700038660000,
+        "types": [
+          {"conn_type": "ntp", "conn_count": 96, "sure_count": 96}
+        ]
+      },
+      {
+        "name": "docs.example.com",
+        "on_list": true,
+        "conn_count": 310,
+        "req_count": 0,
+        "bytes_out": 1900000,
+        "tls_seen": true,
+        "plaintext_seen": false,
+        "processes": [
+          "/usr/lib/firefox/firefox"
+        ],
+        "unresolved": false,
+        "ech": false,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700038705000,
+        "types": [
+          {"conn_type": "https", "conn_count": 310, "sure_count": 310}
+        ]
+      },
+      {
+        "name": "packages.example.net",
+        "on_list": true,
+        "conn_count": 41,
+        "req_count": 41,
+        "bytes_out": 88000,
+        "tls_seen": false,
+        "plaintext_seen": true,
+        "processes": [
+          "/usr/lib/apt/methods/http"
+        ],
+        "unresolved": false,
+        "ech": false,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700035500000,
+        "types": [
+          {"conn_type": "http", "conn_count": 41, "sure_count": 41}
+        ]
+      },
+      {
+        "name": "telemetry.example.net",
+        "on_list": false,
+        "conn_count": 18,
+        "req_count": 0,
+        "bytes_out": 2240000,
+        "tls_seen": true,
+        "plaintext_seen": false,
+        "processes": [
+          "/usr/bin/python3.12"
+        ],
+        "unresolved": false,
+        "ech": false,
+        "first_seen_ms": 1700027998530,
+        "last_seen_ms": 1700038590000,
+        "types": [
+          {"conn_type": "https", "conn_count": 18, "sure_count": 18}
+        ]
+      },
+      {
+        "name": "video.example.com",
+        "on_list": false,
+        "conn_count": 126,
+        "req_count": 0,
+        "bytes_out": 720000,
+        "tls_seen": true,
+        "plaintext_seen": false,
+        "processes": [
+          "/usr/lib/firefox/firefox"
+        ],
+        "unresolved": false,
+        "ech": true,
+        "first_seen_ms": 1700027981100,
+        "last_seen_ms": 1700036100000,
+        "types": [
+          {"conn_type": "https", "conn_count": 126, "sure_count": 126}
+        ]
+      },
+      {
+        "name": "k3x9q7vz1p.example.net",
+        "on_list": false,
+        "conn_count": 7,
+        "req_count": 0,
+        "bytes_out": 5120,
+        "tls_seen": true,
+        "plaintext_seen": false,
+        "processes": [
+          "/opt/agent/bin/agent"
+        ],
+        "unresolved": false,
+        "ech": false,
+        "first_seen_ms": 1700027999475,
+        "last_seen_ms": 1700038725000,
+        "types": [
+          {"conn_type": "https", "conn_count": 7, "sure_count": 0}
+        ]
+      },
+      {
+        "name": "198.51.100.7",
+        "on_list": false,
+        "conn_count": 12,
+        "req_count": 0,
+        "bytes_out": 640,
+        "tls_seen": false,
+        "plaintext_seen": true,
+        "processes": [
+          "/opt/agent/bin/agent"
+        ],
+        "unresolved": true,
+        "ech": false,
+        "first_seen_ms": 1700027999790,
+        "last_seen_ms": 1700038770000,
+        "types": [
+          {"conn_type": "other", "conn_count": 12, "sure_count": 12}
+        ]
+      },
+      {
+        "name": "db.example.com",
+        "on_list": true,
+        "conn_count": 35,
+        "req_count": 0,
+        "bytes_out": 1050000,
+        "tls_seen": true,
+        "plaintext_seen": false,
+        "processes": [
+          "/usr/bin/python3.12"
+        ],
+        "unresolved": false,
+        "ech": false,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700036990000,
+        "types": [
+          {"conn_type": "database", "conn_count": 35, "sure_count": 35}
+        ]
+      }
+    ]
+  },
+  "alerts": {
+    "total": 5,
+    "items": [
+      {
+        "id": 27,
+        "dst": "198.51.100.7:8443",
+        "process_path": "/opt/agent/bin/agent",
+        "score": 85,
+        "reason": "raw_ip",
+        "acknowledged": false,
+        "notes": {},
+        "ts_ms": 1700038770000,
+        "conn_type": "other"
+      },
+      {
+        "id": 26,
+        "dst": "203.0.113.41:443",
+        "process_path": "/opt/agent/bin/agent",
+        "score": 75,
+        "reason": "high_entropy",
+        "acknowledged": false,
+        "notes": {},
+        "ts_ms": 1700038725000,
+        "conn_type": "https",
+        "host": "k3x9q7vz1p.example.net"
+      },
+      {
+        "id": 25,
+        "dst": "203.0.113.18:4443",
+        "process_path": "/usr/bin/python3.12",
+        "score": 55,
+        "reason": "unusual_port",
+        "acknowledged": false,
+        "notes": {},
+        "ts_ms": 1700038590000,
+        "conn_type": "https",
+        "host": "telemetry.example.net"
+      },
+      {
+        "id": 24,
+        "dst": "192.0.2.80:80",
+        "process_path": "/usr/lib/apt/methods/http",
+        "score": 0,
+        "reason": "plaintext",
+        "acknowledged": true,
+        "notes": {
+          "url": "http://packages.example.net/stable/InRelease?id=<redacted>"
+        },
+        "ts_ms": 1700035500000,
+        "conn_type": "http",
+        "host": "packages.example.net"
+      },
+      {
+        "id": 23,
+        "dst": "203.0.113.77:443",
+        "process_path": "/usr/lib/firefox/firefox",
+        "score": 50,
+        "reason": "new_process",
+        "acknowledged": true,
+        "notes": {},
+        "ts_ms": 1700029400000,
+        "conn_type": "https",
+        "host": "video.example.com"
+      }
+    ]
+  },
+  "baseline": {
+    "profile": "default",
+    "entries": [
+      {"host": "www.example.com", "source": "learned", "added_at_ms": 1699261200000},
+      {"host": "api.example.com", "source": "learned", "added_at_ms": 1699261200000},
+      {"host": "cdn.example.net", "source": "learned", "added_at_ms": 1699261200000},
+      {"host": "sync.example.net", "source": "learned", "added_at_ms": 1699261200000},
+      {"host": "mail.example.com", "source": "learned", "added_at_ms": 1699261200000},
+      {"host": "git.example.com", "source": "learned", "added_at_ms": 1699261200000},
+      {"host": "build.example.com", "source": "learned", "added_at_ms": 1699261200000},
+      {"host": "dns.example.net", "source": "learned", "added_at_ms": 1699261200000},
+      {"host": "time.example.net", "source": "learned", "added_at_ms": 1699261200000},
+      {"host": "docs.example.com", "source": "learned", "added_at_ms": 1699261200000},
+      {"host": "packages.example.net", "source": "learned", "added_at_ms": 1699261200000},
+      {"host": "db.example.com", "source": "learned", "added_at_ms": 1699261200000}
+    ]
+  },
+  "processes": {
+    "total": 11,
+    "items": [
+      {
+        "path": "/usr/lib/firefox/firefox",
+        "hosts": 5,
+        "conns": 6499,
+        "bytes_out": 69890000,
+        "new_hosts": 1,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700038800000
+      },
+      {
+        "path": "/usr/bin/curl",
+        "hosts": 1,
+        "conns": 2947,
+        "bytes_out": 22330000,
+        "new_hosts": 0,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700038800000
+      },
+      {
+        "path": "/opt/example-sync/bin/syncd",
+        "hosts": 1,
+        "conns": 1435,
+        "bytes_out": 212000000,
+        "new_hosts": 0,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700038789000
+      },
+      {
+        "path": "/usr/lib/thunderbird/thunderbird",
+        "hosts": 1,
+        "conns": 288,
+        "bytes_out": 6100000,
+        "new_hosts": 0,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700038752000
+      },
+      {
+        "path": "/usr/lib/git-core/git-remote-https",
+        "hosts": 1,
+        "conns": 51,
+        "bytes_out": 14960000,
+        "new_hosts": 0,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700037840000
+      },
+      {
+        "path": "/usr/bin/ssh",
+        "hosts": 2,
+        "conns": 35,
+        "bytes_out": 7090000,
+        "new_hosts": 0,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700037840000
+      },
+      {
+        "path": "/usr/lib/systemd/systemd-resolved",
+        "hosts": 1,
+        "conns": 3120,
+        "bytes_out": 412000,
+        "new_hosts": 0,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700038799000
+      },
+      {
+        "path": "/usr/sbin/chronyd",
+        "hosts": 1,
+        "conns": 96,
+        "bytes_out": 9216,
+        "new_hosts": 0,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700038660000
+      },
+      {
+        "path": "/usr/lib/apt/methods/http",
+        "hosts": 1,
+        "conns": 41,
+        "bytes_out": 88000,
+        "new_hosts": 0,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700035500000
+      },
+      {
+        "path": "/usr/bin/python3.12",
+        "hosts": 2,
+        "conns": 53,
+        "bytes_out": 3290000,
+        "new_hosts": 1,
+        "first_seen_ms": 1699261200000,
+        "last_seen_ms": 1700038590000
+      },
+      {
+        "path": "/opt/agent/bin/agent",
+        "hosts": 2,
+        "conns": 19,
+        "bytes_out": 5760,
+        "new_hosts": 2,
+        "first_seen_ms": 1700027999475,
+        "last_seen_ms": 1700038770000
+      }
+    ]
+  },
+  "config": {
+    "path": "/etc/scribe/scribe.toml",
+    "loaded_ms": 1699250160000,
+    "toml": "# Effective scribed configuration (source: /etc/scribe/scribe.toml)\n\nmode = \"learn\"\nprofile = \"default\"\ndata_dir = \"/var/lib/scribe\"\n\n[storage.retention]\ndefault = \"7d\"\nmax_size = \"500MiB\"\n\n[modules]\nenabled = [\"url\", \"encdns\", \"kperf\"]\n"
+  },
+  "host_hours": [
+    {
+      "host": "www.example.com",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 107, "req_count": 0, "bytes_out": 2806085},
+        {"hour_ms": 1699959600000, "conn_count": 142, "req_count": 0, "bytes_out": 3737394},
+        {"hour_ms": 1699963200000, "conn_count": 170, "req_count": 0, "bytes_out": 4453024},
+        {"hour_ms": 1699966800000, "conn_count": 180, "req_count": 0, "bytes_out": 4722978},
+        {"hour_ms": 1699970400000, "conn_count": 170, "req_count": 0, "bytes_out": 4453024},
+        {"hour_ms": 1699974000000, "conn_count": 142, "req_count": 0, "bytes_out": 3737394},
+        {"hour_ms": 1699977600000, "conn_count": 107, "req_count": 0, "bytes_out": 2806085},
+        {"hour_ms": 1699981200000, "conn_count": 73, "req_count": 0, "bytes_out": 1906476},
+        {"hour_ms": 1699984800000, "conn_count": 46, "req_count": 0, "bytes_out": 1201291},
+        {"hour_ms": 1699988400000, "conn_count": 28, "req_count": 0, "bytes_out": 736959},
+        {"hour_ms": 1699992000000, "conn_count": 18, "req_count": 0, "bytes_out": 475731},
+        {"hour_ms": 1699995600000, "conn_count": 13, "req_count": 0, "bytes_out": 348946},
+        {"hour_ms": 1699999200000, "conn_count": 11, "req_count": 0, "bytes_out": 295541},
+        {"hour_ms": 1700002800000, "conn_count": 11, "req_count": 0, "bytes_out": 275940},
+        {"hour_ms": 1700006400000, "conn_count": 10, "req_count": 0, "bytes_out": 267454},
+        {"hour_ms": 1700010000000, "conn_count": 10, "req_count": 0, "bytes_out": 267888},
+        {"hour_ms": 1700013600000, "conn_count": 10, "req_count": 0, "bytes_out": 269653},
+        {"hour_ms": 1700017200000, "conn_count": 11, "req_count": 0, "bytes_out": 275940},
+        {"hour_ms": 1700020800000, "conn_count": 11, "req_count": 0, "bytes_out": 295541},
+        {"hour_ms": 1700024400000, "conn_count": 13, "req_count": 0, "bytes_out": 348946},
+        {"hour_ms": 1700028000000, "conn_count": 111, "req_count": 0, "bytes_out": 2926333},
+        {"hour_ms": 1700031600000, "conn_count": 181, "req_count": 0, "bytes_out": 4747035},
+        {"hour_ms": 1700035200000, "conn_count": 199, "req_count": 0, "bytes_out": 5211366},
+        {"hour_ms": 1700038800000, "conn_count": 66, "req_count": 0, "bytes_out": 1732975}
+      ]
+    },
+    {
+      "host": "api.example.com",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 178, "req_count": 0, "bytes_out": 1352197},
+        {"hour_ms": 1699959600000, "conn_count": 223, "req_count": 0, "bytes_out": 1687428},
+        {"hour_ms": 1699963200000, "conn_count": 167, "req_count": 0, "bytes_out": 1265811},
+        {"hour_ms": 1699966800000, "conn_count": 137, "req_count": 0, "bytes_out": 1039226},
+        {"hour_ms": 1699970400000, "conn_count": 201, "req_count": 0, "bytes_out": 1519231},
+        {"hour_ms": 1699974000000, "conn_count": 214, "req_count": 0, "bytes_out": 1622125},
+        {"hour_ms": 1699977600000, "conn_count": 147, "req_count": 0, "bytes_out": 1115605},
+        {"hour_ms": 1699981200000, "conn_count": 151, "req_count": 0, "bytes_out": 1143236},
+        {"hour_ms": 1699984800000, "conn_count": 217, "req_count": 0, "bytes_out": 1642636},
+        {"hour_ms": 1699988400000, "conn_count": 196, "req_count": 0, "bytes_out": 1486315},
+        {"hour_ms": 1699992000000, "conn_count": 136, "req_count": 0, "bytes_out": 1027197},
+        {"hour_ms": 1699995600000, "conn_count": 172, "req_count": 0, "bytes_out": 1301828},
+        {"hour_ms": 1699999200000, "conn_count": 223, "req_count": 0, "bytes_out": 1690176},
+        {"hour_ms": 1700002800000, "conn_count": 174, "req_count": 0, "bytes_out": 1315472},
+        {"hour_ms": 1700006400000, "conn_count": 135, "req_count": 0, "bytes_out": 1023681},
+        {"hour_ms": 1700010000000, "conn_count": 194, "req_count": 0, "bytes_out": 1473576},
+        {"hour_ms": 1700013600000, "conn_count": 218, "req_count": 0, "bytes_out": 1649434},
+        {"hour_ms": 1700017200000, "conn_count": 152, "req_count": 0, "bytes_out": 1154223},
+        {"hour_ms": 1700020800000, "conn_count": 146, "req_count": 0, "bytes_out": 1105975},
+        {"hour_ms": 1700024400000, "conn_count": 213, "req_count": 0, "bytes_out": 1613620},
+        {"hour_ms": 1700028000000, "conn_count": 202, "req_count": 0, "bytes_out": 1531053},
+        {"hour_ms": 1700031600000, "conn_count": 138, "req_count": 0, "bytes_out": 1044685},
+        {"hour_ms": 1700035200000, "conn_count": 165, "req_count": 0, "bytes_out": 1252583},
+        {"hour_ms": 1700038800000, "conn_count": 111, "req_count": 0, "bytes_out": 842689}
+      ]
+    },
+    {
+      "host": "cdn.example.net",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 172, "req_count": 0, "bytes_out": 546112},
+        {"hour_ms": 1699959600000, "conn_count": 229, "req_count": 0, "bytes_out": 727360},
+        {"hour_ms": 1699963200000, "conn_count": 273, "req_count": 0, "bytes_out": 866634},
+        {"hour_ms": 1699966800000, "conn_count": 289, "req_count": 0, "bytes_out": 919172},
+        {"hour_ms": 1699970400000, "conn_count": 273, "req_count": 0, "bytes_out": 866634},
+        {"hour_ms": 1699974000000, "conn_count": 229, "req_count": 0, "bytes_out": 727360},
+        {"hour_ms": 1699977600000, "conn_count": 172, "req_count": 0, "bytes_out": 546112},
+        {"hour_ms": 1699981200000, "conn_count": 117, "req_count": 0, "bytes_out": 371033},
+        {"hour_ms": 1699984800000, "conn_count": 74, "req_count": 0, "bytes_out": 233792},
+        {"hour_ms": 1699988400000, "conn_count": 45, "req_count": 0, "bytes_out": 143425},
+        {"hour_ms": 1699992000000, "conn_count": 29, "req_count": 0, "bytes_out": 92585},
+        {"hour_ms": 1699995600000, "conn_count": 21, "req_count": 0, "bytes_out": 67911},
+        {"hour_ms": 1699999200000, "conn_count": 18, "req_count": 0, "bytes_out": 57517},
+        {"hour_ms": 1700002800000, "conn_count": 17, "req_count": 0, "bytes_out": 53703},
+        {"hour_ms": 1700006400000, "conn_count": 16, "req_count": 0, "bytes_out": 52051},
+        {"hour_ms": 1700010000000, "conn_count": 16, "req_count": 0, "bytes_out": 52136},
+        {"hour_ms": 1700013600000, "conn_count": 17, "req_count": 0, "bytes_out": 52479},
+        {"hour_ms": 1700017200000, "conn_count": 17, "req_count": 0, "bytes_out": 53703},
+        {"hour_ms": 1700020800000, "conn_count": 18, "req_count": 0, "bytes_out": 57517},
+        {"hour_ms": 1700024400000, "conn_count": 21, "req_count": 0, "bytes_out": 67911},
+        {"hour_ms": 1700028000000, "conn_count": 179, "req_count": 0, "bytes_out": 569514},
+        {"hour_ms": 1700031600000, "conn_count": 291, "req_count": 0, "bytes_out": 923854},
+        {"hour_ms": 1700035200000, "conn_count": 319, "req_count": 0, "bytes_out": 1014220},
+        {"hour_ms": 1700038800000, "conn_count": 106, "req_count": 0, "bytes_out": 337266}
+      ]
+    },
+    {
+      "host": "sync.example.net",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 61, "req_count": 0, "bytes_out": 8986386},
+        {"hour_ms": 1699959600000, "conn_count": 76, "req_count": 0, "bytes_out": 11214256},
+        {"hour_ms": 1699963200000, "conn_count": 57, "req_count": 0, "bytes_out": 8412288},
+        {"hour_ms": 1699966800000, "conn_count": 47, "req_count": 0, "bytes_out": 6906454},
+        {"hour_ms": 1699970400000, "conn_count": 68, "req_count": 0, "bytes_out": 10096459},
+        {"hour_ms": 1699974000000, "conn_count": 73, "req_count": 0, "bytes_out": 10780264},
+        {"hour_ms": 1699977600000, "conn_count": 50, "req_count": 0, "bytes_out": 7414050},
+        {"hour_ms": 1699981200000, "conn_count": 51, "req_count": 0, "bytes_out": 7597681},
+        {"hour_ms": 1699984800000, "conn_count": 74, "req_count": 0, "bytes_out": 10916576},
+        {"hour_ms": 1699988400000, "conn_count": 67, "req_count": 0, "bytes_out": 9877702},
+        {"hour_ms": 1699992000000, "conn_count": 46, "req_count": 0, "bytes_out": 6826514},
+        {"hour_ms": 1699995600000, "conn_count": 59, "req_count": 0, "bytes_out": 8651645},
+        {"hour_ms": 1699999200000, "conn_count": 76, "req_count": 0, "bytes_out": 11232517},
+        {"hour_ms": 1700002800000, "conn_count": 59, "req_count": 0, "bytes_out": 8742323},
+        {"hour_ms": 1700006400000, "conn_count": 46, "req_count": 0, "bytes_out": 6803147},
+        {"hour_ms": 1700010000000, "conn_count": 66, "req_count": 0, "bytes_out": 9793045},
+        {"hour_ms": 1700013600000, "conn_count": 74, "req_count": 0, "bytes_out": 10961758},
+        {"hour_ms": 1700017200000, "conn_count": 52, "req_count": 0, "bytes_out": 7670695},
+        {"hour_ms": 1700020800000, "conn_count": 50, "req_count": 0, "bytes_out": 7350053},
+        {"hour_ms": 1700024400000, "conn_count": 73, "req_count": 0, "bytes_out": 10723741},
+        {"hour_ms": 1700028000000, "conn_count": 69, "req_count": 0, "bytes_out": 10175021},
+        {"hour_ms": 1700031600000, "conn_count": 47, "req_count": 0, "bytes_out": 6942732},
+        {"hour_ms": 1700035200000, "conn_count": 56, "req_count": 0, "bytes_out": 8324378},
+        {"hour_ms": 1700038800000, "conn_count": 38, "req_count": 0, "bytes_out": 5600316}
+      ]
+    },
+    {
+      "host": "mail.example.com",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 12, "req_count": 0, "bytes_out": 258571},
+        {"hour_ms": 1699959600000, "conn_count": 15, "req_count": 0, "bytes_out": 322674},
+        {"hour_ms": 1699963200000, "conn_count": 11, "req_count": 0, "bytes_out": 242052},
+        {"hour_ms": 1699966800000, "conn_count": 9, "req_count": 0, "bytes_out": 198723},
+        {"hour_ms": 1699970400000, "conn_count": 14, "req_count": 0, "bytes_out": 290511},
+        {"hour_ms": 1699974000000, "conn_count": 15, "req_count": 0, "bytes_out": 310187},
+        {"hour_ms": 1699977600000, "conn_count": 10, "req_count": 0, "bytes_out": 213329},
+        {"hour_ms": 1699981200000, "conn_count": 10, "req_count": 0, "bytes_out": 218613},
+        {"hour_ms": 1699984800000, "conn_count": 15, "req_count": 0, "bytes_out": 314109},
+        {"hour_ms": 1699988400000, "conn_count": 13, "req_count": 0, "bytes_out": 284217},
+        {"hour_ms": 1699992000000, "conn_count": 9, "req_count": 0, "bytes_out": 196423},
+        {"hour_ms": 1699995600000, "conn_count": 12, "req_count": 0, "bytes_out": 248939},
+        {"hour_ms": 1699999200000, "conn_count": 15, "req_count": 0, "bytes_out": 323200},
+        {"hour_ms": 1700002800000, "conn_count": 12, "req_count": 0, "bytes_out": 251548},
+        {"hour_ms": 1700006400000, "conn_count": 9, "req_count": 0, "bytes_out": 195751},
+        {"hour_ms": 1700010000000, "conn_count": 13, "req_count": 0, "bytes_out": 281781},
+        {"hour_ms": 1700013600000, "conn_count": 15, "req_count": 0, "bytes_out": 315409},
+        {"hour_ms": 1700017200000, "conn_count": 10, "req_count": 0, "bytes_out": 220713},
+        {"hour_ms": 1700020800000, "conn_count": 10, "req_count": 0, "bytes_out": 211487},
+        {"hour_ms": 1700024400000, "conn_count": 15, "req_count": 0, "bytes_out": 308560},
+        {"hour_ms": 1700028000000, "conn_count": 14, "req_count": 0, "bytes_out": 292772},
+        {"hour_ms": 1700031600000, "conn_count": 9, "req_count": 0, "bytes_out": 199767},
+        {"hour_ms": 1700035200000, "conn_count": 11, "req_count": 0, "bytes_out": 239522},
+        {"hour_ms": 1700038800000, "conn_count": 8, "req_count": 0, "bytes_out": 161141}
+      ]
+    },
+    {
+      "host": "git.example.com",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 4, "req_count": 0, "bytes_out": 1086414},
+        {"hour_ms": 1699959600000, "conn_count": 5, "req_count": 0, "bytes_out": 1446983},
+        {"hour_ms": 1699963200000, "conn_count": 6, "req_count": 0, "bytes_out": 1724049},
+        {"hour_ms": 1699966800000, "conn_count": 6, "req_count": 0, "bytes_out": 1828565},
+        {"hour_ms": 1699970400000, "conn_count": 6, "req_count": 0, "bytes_out": 1724049},
+        {"hour_ms": 1699974000000, "conn_count": 5, "req_count": 0, "bytes_out": 1446983},
+        {"hour_ms": 1699977600000, "conn_count": 4, "req_count": 0, "bytes_out": 1086414},
+        {"hour_ms": 1699981200000, "conn_count": 3, "req_count": 0, "bytes_out": 738118},
+        {"hour_ms": 1699984800000, "conn_count": 2, "req_count": 0, "bytes_out": 465096},
+        {"hour_ms": 1699988400000, "conn_count": 1, "req_count": 0, "bytes_out": 285324},
+        {"hour_ms": 1699992000000, "conn_count": 1, "req_count": 0, "bytes_out": 184186},
+        {"hour_ms": 1700028000000, "conn_count": 4, "req_count": 0, "bytes_out": 1132969},
+        {"hour_ms": 1700031600000, "conn_count": 6, "req_count": 0, "bytes_out": 1837879},
+        {"hour_ms": 1700035200000, "conn_count": 7, "req_count": 0, "bytes_out": 2017651},
+        {"hour_ms": 1700038800000, "conn_count": 2, "req_count": 0, "bytes_out": 670945}
+      ]
+    },
+    {
+      "host": "build.example.com",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 1, "req_count": 0, "bytes_out": 194625},
+        {"hour_ms": 1699959600000, "conn_count": 2, "req_count": 0, "bytes_out": 259219},
+        {"hour_ms": 1699963200000, "conn_count": 2, "req_count": 0, "bytes_out": 308854},
+        {"hour_ms": 1699966800000, "conn_count": 2, "req_count": 0, "bytes_out": 327577},
+        {"hour_ms": 1699970400000, "conn_count": 2, "req_count": 0, "bytes_out": 308854},
+        {"hour_ms": 1699974000000, "conn_count": 2, "req_count": 0, "bytes_out": 259219},
+        {"hour_ms": 1699977600000, "conn_count": 1, "req_count": 0, "bytes_out": 194625},
+        {"hour_ms": 1699981200000, "conn_count": 1, "req_count": 0, "bytes_out": 132230},
+        {"hour_ms": 1699984800000, "conn_count": 1, "req_count": 0, "bytes_out": 83319},
+        {"hour_ms": 1700028000000, "conn_count": 1, "req_count": 0, "bytes_out": 202965},
+        {"hour_ms": 1700031600000, "conn_count": 2, "req_count": 0, "bytes_out": 329246},
+        {"hour_ms": 1700035200000, "conn_count": 2, "req_count": 0, "bytes_out": 361451},
+        {"hour_ms": 1700038800000, "conn_count": 1, "req_count": 0, "bytes_out": 120196}
+      ]
+    },
+    {
+      "host": "dns.example.net",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 181, "req_count": 0, "bytes_out": 23936},
+        {"hour_ms": 1699959600000, "conn_count": 241, "req_count": 0, "bytes_out": 31880},
+        {"hour_ms": 1699963200000, "conn_count": 288, "req_count": 0, "bytes_out": 37984},
+        {"hour_ms": 1699966800000, "conn_count": 305, "req_count": 0, "bytes_out": 40287},
+        {"hour_ms": 1699970400000, "conn_count": 288, "req_count": 0, "bytes_out": 37984},
+        {"hour_ms": 1699974000000, "conn_count": 241, "req_count": 0, "bytes_out": 31880},
+        {"hour_ms": 1699977600000, "conn_count": 181, "req_count": 0, "bytes_out": 23936},
+        {"hour_ms": 1699981200000, "conn_count": 123, "req_count": 0, "bytes_out": 16262},
+        {"hour_ms": 1699984800000, "conn_count": 78, "req_count": 0, "bytes_out": 10247},
+        {"hour_ms": 1699988400000, "conn_count": 48, "req_count": 0, "bytes_out": 6286},
+        {"hour_ms": 1699992000000, "conn_count": 31, "req_count": 0, "bytes_out": 4058},
+        {"hour_ms": 1699995600000, "conn_count": 23, "req_count": 0, "bytes_out": 2977},
+        {"hour_ms": 1699999200000, "conn_count": 19, "req_count": 0, "bytes_out": 2521},
+        {"hour_ms": 1700002800000, "conn_count": 18, "req_count": 0, "bytes_out": 2354},
+        {"hour_ms": 1700006400000, "conn_count": 17, "req_count": 0, "bytes_out": 2281},
+        {"hour_ms": 1700010000000, "conn_count": 17, "req_count": 0, "bytes_out": 2285},
+        {"hour_ms": 1700013600000, "conn_count": 17, "req_count": 0, "bytes_out": 2300},
+        {"hour_ms": 1700017200000, "conn_count": 18, "req_count": 0, "bytes_out": 2354},
+        {"hour_ms": 1700020800000, "conn_count": 19, "req_count": 0, "bytes_out": 2521},
+        {"hour_ms": 1700024400000, "conn_count": 23, "req_count": 0, "bytes_out": 2977},
+        {"hour_ms": 1700028000000, "conn_count": 189, "req_count": 0, "bytes_out": 24962},
+        {"hour_ms": 1700031600000, "conn_count": 307, "req_count": 0, "bytes_out": 40492},
+        {"hour_ms": 1700035200000, "conn_count": 337, "req_count": 0, "bytes_out": 44453},
+        {"hour_ms": 1700038800000, "conn_count": 112, "req_count": 0, "bytes_out": 14782}
+      ]
+    },
+    {
+      "host": "time.example.net",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 4, "req_count": 0, "bytes_out": 391},
+        {"hour_ms": 1699959600000, "conn_count": 5, "req_count": 0, "bytes_out": 488},
+        {"hour_ms": 1699963200000, "conn_count": 4, "req_count": 0, "bytes_out": 366},
+        {"hour_ms": 1699966800000, "conn_count": 3, "req_count": 0, "bytes_out": 300},
+        {"hour_ms": 1699970400000, "conn_count": 5, "req_count": 0, "bytes_out": 439},
+        {"hour_ms": 1699974000000, "conn_count": 5, "req_count": 0, "bytes_out": 469},
+        {"hour_ms": 1699977600000, "conn_count": 3, "req_count": 0, "bytes_out": 322},
+        {"hour_ms": 1699981200000, "conn_count": 3, "req_count": 0, "bytes_out": 330},
+        {"hour_ms": 1699984800000, "conn_count": 5, "req_count": 0, "bytes_out": 475},
+        {"hour_ms": 1699988400000, "conn_count": 4, "req_count": 0, "bytes_out": 429},
+        {"hour_ms": 1699992000000, "conn_count": 3, "req_count": 0, "bytes_out": 297},
+        {"hour_ms": 1699995600000, "conn_count": 4, "req_count": 0, "bytes_out": 376},
+        {"hour_ms": 1699999200000, "conn_count": 5, "req_count": 0, "bytes_out": 488},
+        {"hour_ms": 1700002800000, "conn_count": 4, "req_count": 0, "bytes_out": 380},
+        {"hour_ms": 1700006400000, "conn_count": 3, "req_count": 0, "bytes_out": 296},
+        {"hour_ms": 1700010000000, "conn_count": 4, "req_count": 0, "bytes_out": 426},
+        {"hour_ms": 1700013600000, "conn_count": 5, "req_count": 0, "bytes_out": 477},
+        {"hour_ms": 1700017200000, "conn_count": 3, "req_count": 0, "bytes_out": 333},
+        {"hour_ms": 1700020800000, "conn_count": 3, "req_count": 0, "bytes_out": 320},
+        {"hour_ms": 1700024400000, "conn_count": 5, "req_count": 0, "bytes_out": 466},
+        {"hour_ms": 1700028000000, "conn_count": 5, "req_count": 0, "bytes_out": 442},
+        {"hour_ms": 1700031600000, "conn_count": 3, "req_count": 0, "bytes_out": 302},
+        {"hour_ms": 1700035200000, "conn_count": 4, "req_count": 0, "bytes_out": 362},
+        {"hour_ms": 1700038800000, "conn_count": 3, "req_count": 0, "bytes_out": 243}
+      ]
+    },
+    {
+      "host": "docs.example.com",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 18, "req_count": 0, "bytes_out": 110384},
+        {"hour_ms": 1699959600000, "conn_count": 24, "req_count": 0, "bytes_out": 147020},
+        {"hour_ms": 1699963200000, "conn_count": 29, "req_count": 0, "bytes_out": 175171},
+        {"hour_ms": 1699966800000, "conn_count": 30, "req_count": 0, "bytes_out": 185790},
+        {"hour_ms": 1699970400000, "conn_count": 29, "req_count": 0, "bytes_out": 175171},
+        {"hour_ms": 1699974000000, "conn_count": 24, "req_count": 0, "bytes_out": 147020},
+        {"hour_ms": 1699977600000, "conn_count": 18, "req_count": 0, "bytes_out": 110384},
+        {"hour_ms": 1699981200000, "conn_count": 12, "req_count": 0, "bytes_out": 74996},
+        {"hour_ms": 1699984800000, "conn_count": 8, "req_count": 0, "bytes_out": 47256},
+        {"hour_ms": 1699988400000, "conn_count": 5, "req_count": 0, "bytes_out": 28990},
+        {"hour_ms": 1699992000000, "conn_count": 3, "req_count": 0, "bytes_out": 18714},
+        {"hour_ms": 1699995600000, "conn_count": 2, "req_count": 0, "bytes_out": 13727},
+        {"hour_ms": 1699999200000, "conn_count": 2, "req_count": 0, "bytes_out": 11626},
+        {"hour_ms": 1700002800000, "conn_count": 2, "req_count": 0, "bytes_out": 10855},
+        {"hour_ms": 1700006400000, "conn_count": 2, "req_count": 0, "bytes_out": 10521},
+        {"hour_ms": 1700010000000, "conn_count": 2, "req_count": 0, "bytes_out": 10538},
+        {"hour_ms": 1700013600000, "conn_count": 2, "req_count": 0, "bytes_out": 10607},
+        {"hour_ms": 1700017200000, "conn_count": 2, "req_count": 0, "bytes_out": 10855},
+        {"hour_ms": 1700020800000, "conn_count": 2, "req_count": 0, "bytes_out": 11626},
+        {"hour_ms": 1700024400000, "conn_count": 2, "req_count": 0, "bytes_out": 13727},
+        {"hour_ms": 1700028000000, "conn_count": 19, "req_count": 0, "bytes_out": 115115},
+        {"hour_ms": 1700031600000, "conn_count": 30, "req_count": 0, "bytes_out": 186736},
+        {"hour_ms": 1700035200000, "conn_count": 33, "req_count": 0, "bytes_out": 205002},
+        {"hour_ms": 1700038800000, "conn_count": 11, "req_count": 0, "bytes_out": 68171}
+      ]
+    },
+    {
+      "host": "packages.example.net",
+      "items": [
+        {"hour_ms": 1700035200000, "conn_count": 41, "req_count": 0, "bytes_out": 88000}
+      ]
+    },
+    {
+      "host": "telemetry.example.net",
+      "items": [
+        {"hour_ms": 1700028000000, "conn_count": 4, "req_count": 0, "bytes_out": 509091},
+        {"hour_ms": 1700031600000, "conn_count": 7, "req_count": 0, "bytes_out": 814545},
+        {"hour_ms": 1700035200000, "conn_count": 4, "req_count": 0, "bytes_out": 509091},
+        {"hour_ms": 1700038800000, "conn_count": 3, "req_count": 0, "bytes_out": 407273}
+      ]
+    },
+    {
+      "host": "video.example.com",
+      "items": [
+        {"hour_ms": 1700028000000, "conn_count": 29, "req_count": 0, "bytes_out": 163636},
+        {"hour_ms": 1700031600000, "conn_count": 46, "req_count": 0, "bytes_out": 261818},
+        {"hour_ms": 1700035200000, "conn_count": 29, "req_count": 0, "bytes_out": 163636},
+        {"hour_ms": 1700038800000, "conn_count": 23, "req_count": 0, "bytes_out": 130909}
+      ]
+    },
+    {
+      "host": "k3x9q7vz1p.example.net",
+      "items": [
+        {"hour_ms": 1700028000000, "conn_count": 2, "req_count": 0, "bytes_out": 1164},
+        {"hour_ms": 1700031600000, "conn_count": 3, "req_count": 0, "bytes_out": 1862},
+        {"hour_ms": 1700035200000, "conn_count": 2, "req_count": 0, "bytes_out": 1164},
+        {"hour_ms": 1700038800000, "conn_count": 1, "req_count": 0, "bytes_out": 931}
+      ]
+    },
+    {
+      "host": "198.51.100.7",
+      "items": [
+        {"hour_ms": 1700028000000, "conn_count": 3, "req_count": 0, "bytes_out": 145},
+        {"hour_ms": 1700031600000, "conn_count": 4, "req_count": 0, "bytes_out": 233},
+        {"hour_ms": 1700035200000, "conn_count": 3, "req_count": 0, "bytes_out": 145},
+        {"hour_ms": 1700038800000, "conn_count": 2, "req_count": 0, "bytes_out": 116}
+      ]
+    },
+    {
+      "host": "db.example.com",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 2, "req_count": 0, "bytes_out": 61002},
+        {"hour_ms": 1699959600000, "conn_count": 3, "req_count": 0, "bytes_out": 81248},
+        {"hour_ms": 1699963200000, "conn_count": 3, "req_count": 0, "bytes_out": 96805},
+        {"hour_ms": 1699966800000, "conn_count": 3, "req_count": 0, "bytes_out": 102673},
+        {"hour_ms": 1699970400000, "conn_count": 3, "req_count": 0, "bytes_out": 96805},
+        {"hour_ms": 1699974000000, "conn_count": 3, "req_count": 0, "bytes_out": 81248},
+        {"hour_ms": 1699977600000, "conn_count": 2, "req_count": 0, "bytes_out": 61002},
+        {"hour_ms": 1699981200000, "conn_count": 1, "req_count": 0, "bytes_out": 41445},
+        {"hour_ms": 1699984800000, "conn_count": 1, "req_count": 0, "bytes_out": 26115},
+        {"hour_ms": 1699988400000, "conn_count": 1, "req_count": 0, "bytes_out": 16021},
+        {"hour_ms": 1700028000000, "conn_count": 2, "req_count": 0, "bytes_out": 63616},
+        {"hour_ms": 1700031600000, "conn_count": 3, "req_count": 0, "bytes_out": 103196},
+        {"hour_ms": 1700035200000, "conn_count": 4, "req_count": 0, "bytes_out": 113291},
+        {"hour_ms": 1700038800000, "conn_count": 1, "req_count": 0, "bytes_out": 37673}
+      ]
+    }
+  ],
+  "process_hours": [
+    {
+      "host": "/usr/lib/firefox/firefox",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 350, "req_count": 0, "bytes_out": 525000},
+        {"hour_ms": 1699959600000, "conn_count": 462, "req_count": 0, "bytes_out": 693000},
+        {"hour_ms": 1699963200000, "conn_count": 522, "req_count": 0, "bytes_out": 783000},
+        {"hour_ms": 1699966800000, "conn_count": 540, "req_count": 0, "bytes_out": 810000},
+        {"hour_ms": 1699970400000, "conn_count": 532, "req_count": 0, "bytes_out": 798000},
+        {"hour_ms": 1699974000000, "conn_count": 459, "req_count": 0, "bytes_out": 688500},
+        {"hour_ms": 1699977600000, "conn_count": 341, "req_count": 0, "bytes_out": 511500},
+        {"hour_ms": 1699981200000, "conn_count": 247, "req_count": 0, "bytes_out": 370500},
+        {"hour_ms": 1699984800000, "conn_count": 193, "req_count": 0, "bytes_out": 289500},
+        {"hour_ms": 1699988400000, "conn_count": 137, "req_count": 0, "bytes_out": 205500},
+        {"hour_ms": 1699992000000, "conn_count": 91, "req_count": 0, "bytes_out": 136500},
+        {"hour_ms": 1699995600000, "conn_count": 88, "req_count": 0, "bytes_out": 132000},
+        {"hour_ms": 1699999200000, "conn_count": 98, "req_count": 0, "bytes_out": 147000},
+        {"hour_ms": 1700002800000, "conn_count": 82, "req_count": 0, "bytes_out": 123000},
+        {"hour_ms": 1700006400000, "conn_count": 68, "req_count": 0, "bytes_out": 102000},
+        {"hour_ms": 1700010000000, "conn_count": 86, "req_count": 0, "bytes_out": 129000},
+        {"hour_ms": 1700013600000, "conn_count": 94, "req_count": 0, "bytes_out": 141000},
+        {"hour_ms": 1700017200000, "conn_count": 76, "req_count": 0, "bytes_out": 114000},
+        {"hour_ms": 1700020800000, "conn_count": 75, "req_count": 0, "bytes_out": 112500},
+        {"hour_ms": 1700024400000, "conn_count": 100, "req_count": 0, "bytes_out": 150000},
+        {"hour_ms": 1700028000000, "conn_count": 399, "req_count": 0, "bytes_out": 598500},
+        {"hour_ms": 1700031600000, "conn_count": 589, "req_count": 0, "bytes_out": 883500},
+        {"hour_ms": 1700035200000, "conn_count": 630, "req_count": 0, "bytes_out": 945000},
+        {"hour_ms": 1700038800000, "conn_count": 239, "req_count": 0, "bytes_out": 358500}
+      ]
+    },
+    {
+      "host": "/usr/bin/curl",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 125, "req_count": 0, "bytes_out": 187500},
+        {"hour_ms": 1699959600000, "conn_count": 156, "req_count": 0, "bytes_out": 234000},
+        {"hour_ms": 1699963200000, "conn_count": 117, "req_count": 0, "bytes_out": 175500},
+        {"hour_ms": 1699966800000, "conn_count": 96, "req_count": 0, "bytes_out": 144000},
+        {"hour_ms": 1699970400000, "conn_count": 141, "req_count": 0, "bytes_out": 211500},
+        {"hour_ms": 1699974000000, "conn_count": 150, "req_count": 0, "bytes_out": 225000},
+        {"hour_ms": 1699977600000, "conn_count": 103, "req_count": 0, "bytes_out": 154500},
+        {"hour_ms": 1699981200000, "conn_count": 106, "req_count": 0, "bytes_out": 159000},
+        {"hour_ms": 1699984800000, "conn_count": 152, "req_count": 0, "bytes_out": 228000},
+        {"hour_ms": 1699988400000, "conn_count": 137, "req_count": 0, "bytes_out": 205500},
+        {"hour_ms": 1699992000000, "conn_count": 95, "req_count": 0, "bytes_out": 142500},
+        {"hour_ms": 1699995600000, "conn_count": 120, "req_count": 0, "bytes_out": 180000},
+        {"hour_ms": 1699999200000, "conn_count": 156, "req_count": 0, "bytes_out": 234000},
+        {"hour_ms": 1700002800000, "conn_count": 122, "req_count": 0, "bytes_out": 183000},
+        {"hour_ms": 1700006400000, "conn_count": 94, "req_count": 0, "bytes_out": 141000},
+        {"hour_ms": 1700010000000, "conn_count": 136, "req_count": 0, "bytes_out": 204000},
+        {"hour_ms": 1700013600000, "conn_count": 153, "req_count": 0, "bytes_out": 229500},
+        {"hour_ms": 1700017200000, "conn_count": 106, "req_count": 0, "bytes_out": 159000},
+        {"hour_ms": 1700020800000, "conn_count": 102, "req_count": 0, "bytes_out": 153000},
+        {"hour_ms": 1700024400000, "conn_count": 149, "req_count": 0, "bytes_out": 223500},
+        {"hour_ms": 1700028000000, "conn_count": 141, "req_count": 0, "bytes_out": 211500},
+        {"hour_ms": 1700031600000, "conn_count": 97, "req_count": 0, "bytes_out": 145500},
+        {"hour_ms": 1700035200000, "conn_count": 115, "req_count": 0, "bytes_out": 172500},
+        {"hour_ms": 1700038800000, "conn_count": 78, "req_count": 0, "bytes_out": 117000}
+      ]
+    },
+    {
+      "host": "/opt/example-sync/bin/syncd",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 61, "req_count": 0, "bytes_out": 91500},
+        {"hour_ms": 1699959600000, "conn_count": 76, "req_count": 0, "bytes_out": 114000},
+        {"hour_ms": 1699963200000, "conn_count": 57, "req_count": 0, "bytes_out": 85500},
+        {"hour_ms": 1699966800000, "conn_count": 47, "req_count": 0, "bytes_out": 70500},
+        {"hour_ms": 1699970400000, "conn_count": 68, "req_count": 0, "bytes_out": 102000},
+        {"hour_ms": 1699974000000, "conn_count": 73, "req_count": 0, "bytes_out": 109500},
+        {"hour_ms": 1699977600000, "conn_count": 50, "req_count": 0, "bytes_out": 75000},
+        {"hour_ms": 1699981200000, "conn_count": 51, "req_count": 0, "bytes_out": 76500},
+        {"hour_ms": 1699984800000, "conn_count": 74, "req_count": 0, "bytes_out": 111000},
+        {"hour_ms": 1699988400000, "conn_count": 67, "req_count": 0, "bytes_out": 100500},
+        {"hour_ms": 1699992000000, "conn_count": 46, "req_count": 0, "bytes_out": 69000},
+        {"hour_ms": 1699995600000, "conn_count": 59, "req_count": 0, "bytes_out": 88500},
+        {"hour_ms": 1699999200000, "conn_count": 76, "req_count": 0, "bytes_out": 114000},
+        {"hour_ms": 1700002800000, "conn_count": 59, "req_count": 0, "bytes_out": 88500},
+        {"hour_ms": 1700006400000, "conn_count": 46, "req_count": 0, "bytes_out": 69000},
+        {"hour_ms": 1700010000000, "conn_count": 66, "req_count": 0, "bytes_out": 99000},
+        {"hour_ms": 1700013600000, "conn_count": 74, "req_count": 0, "bytes_out": 111000},
+        {"hour_ms": 1700017200000, "conn_count": 52, "req_count": 0, "bytes_out": 78000},
+        {"hour_ms": 1700020800000, "conn_count": 50, "req_count": 0, "bytes_out": 75000},
+        {"hour_ms": 1700024400000, "conn_count": 73, "req_count": 0, "bytes_out": 109500},
+        {"hour_ms": 1700028000000, "conn_count": 69, "req_count": 0, "bytes_out": 103500},
+        {"hour_ms": 1700031600000, "conn_count": 47, "req_count": 0, "bytes_out": 70500},
+        {"hour_ms": 1700035200000, "conn_count": 56, "req_count": 0, "bytes_out": 84000},
+        {"hour_ms": 1700038800000, "conn_count": 38, "req_count": 0, "bytes_out": 57000}
+      ]
+    },
+    {
+      "host": "/usr/lib/thunderbird/thunderbird",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 12, "req_count": 0, "bytes_out": 18000},
+        {"hour_ms": 1699959600000, "conn_count": 15, "req_count": 0, "bytes_out": 22500},
+        {"hour_ms": 1699963200000, "conn_count": 11, "req_count": 0, "bytes_out": 16500},
+        {"hour_ms": 1699966800000, "conn_count": 9, "req_count": 0, "bytes_out": 13500},
+        {"hour_ms": 1699970400000, "conn_count": 14, "req_count": 0, "bytes_out": 21000},
+        {"hour_ms": 1699974000000, "conn_count": 15, "req_count": 0, "bytes_out": 22500},
+        {"hour_ms": 1699977600000, "conn_count": 10, "req_count": 0, "bytes_out": 15000},
+        {"hour_ms": 1699981200000, "conn_count": 10, "req_count": 0, "bytes_out": 15000},
+        {"hour_ms": 1699984800000, "conn_count": 15, "req_count": 0, "bytes_out": 22500},
+        {"hour_ms": 1699988400000, "conn_count": 13, "req_count": 0, "bytes_out": 19500},
+        {"hour_ms": 1699992000000, "conn_count": 9, "req_count": 0, "bytes_out": 13500},
+        {"hour_ms": 1699995600000, "conn_count": 12, "req_count": 0, "bytes_out": 18000},
+        {"hour_ms": 1699999200000, "conn_count": 15, "req_count": 0, "bytes_out": 22500},
+        {"hour_ms": 1700002800000, "conn_count": 12, "req_count": 0, "bytes_out": 18000},
+        {"hour_ms": 1700006400000, "conn_count": 9, "req_count": 0, "bytes_out": 13500},
+        {"hour_ms": 1700010000000, "conn_count": 13, "req_count": 0, "bytes_out": 19500},
+        {"hour_ms": 1700013600000, "conn_count": 15, "req_count": 0, "bytes_out": 22500},
+        {"hour_ms": 1700017200000, "conn_count": 10, "req_count": 0, "bytes_out": 15000},
+        {"hour_ms": 1700020800000, "conn_count": 10, "req_count": 0, "bytes_out": 15000},
+        {"hour_ms": 1700024400000, "conn_count": 15, "req_count": 0, "bytes_out": 22500},
+        {"hour_ms": 1700028000000, "conn_count": 14, "req_count": 0, "bytes_out": 21000},
+        {"hour_ms": 1700031600000, "conn_count": 9, "req_count": 0, "bytes_out": 13500},
+        {"hour_ms": 1700035200000, "conn_count": 11, "req_count": 0, "bytes_out": 16500},
+        {"hour_ms": 1700038800000, "conn_count": 8, "req_count": 0, "bytes_out": 12000}
+      ]
+    },
+    {
+      "host": "/usr/lib/git-core/git-remote-https",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1699959600000, "conn_count": 4, "req_count": 0, "bytes_out": 6000},
+        {"hour_ms": 1699963200000, "conn_count": 5, "req_count": 0, "bytes_out": 7500},
+        {"hour_ms": 1699966800000, "conn_count": 5, "req_count": 0, "bytes_out": 7500},
+        {"hour_ms": 1699970400000, "conn_count": 5, "req_count": 0, "bytes_out": 7500},
+        {"hour_ms": 1699974000000, "conn_count": 4, "req_count": 0, "bytes_out": 6000},
+        {"hour_ms": 1699977600000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1699981200000, "conn_count": 2, "req_count": 0, "bytes_out": 3000},
+        {"hour_ms": 1699984800000, "conn_count": 2, "req_count": 0, "bytes_out": 3000},
+        {"hour_ms": 1699988400000, "conn_count": 1, "req_count": 0, "bytes_out": 1500},
+        {"hour_ms": 1699992000000, "conn_count": 1, "req_count": 0, "bytes_out": 1500},
+        {"hour_ms": 1700028000000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1700031600000, "conn_count": 5, "req_count": 0, "bytes_out": 7500},
+        {"hour_ms": 1700035200000, "conn_count": 6, "req_count": 0, "bytes_out": 9000},
+        {"hour_ms": 1700038800000, "conn_count": 2, "req_count": 0, "bytes_out": 3000}
+      ]
+    },
+    {
+      "host": "/usr/bin/ssh",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 2, "req_count": 0, "bytes_out": 3000},
+        {"hour_ms": 1699959600000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1699963200000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1699966800000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1699970400000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1699974000000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1699977600000, "conn_count": 2, "req_count": 0, "bytes_out": 3000},
+        {"hour_ms": 1699981200000, "conn_count": 2, "req_count": 0, "bytes_out": 3000},
+        {"hour_ms": 1699984800000, "conn_count": 1, "req_count": 0, "bytes_out": 1500},
+        {"hour_ms": 1699988400000, "conn_count": 1, "req_count": 0, "bytes_out": 0},
+        {"hour_ms": 1699992000000, "conn_count": 1, "req_count": 0, "bytes_out": 0},
+        {"hour_ms": 1700028000000, "conn_count": 2, "req_count": 0, "bytes_out": 3000},
+        {"hour_ms": 1700031600000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1700035200000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1700038800000, "conn_count": 1, "req_count": 0, "bytes_out": 1500}
+      ]
+    },
+    {
+      "host": "/usr/lib/systemd/systemd-resolved",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 181, "req_count": 0, "bytes_out": 271500},
+        {"hour_ms": 1699959600000, "conn_count": 241, "req_count": 0, "bytes_out": 361500},
+        {"hour_ms": 1699963200000, "conn_count": 288, "req_count": 0, "bytes_out": 432000},
+        {"hour_ms": 1699966800000, "conn_count": 305, "req_count": 0, "bytes_out": 457500},
+        {"hour_ms": 1699970400000, "conn_count": 288, "req_count": 0, "bytes_out": 432000},
+        {"hour_ms": 1699974000000, "conn_count": 241, "req_count": 0, "bytes_out": 361500},
+        {"hour_ms": 1699977600000, "conn_count": 181, "req_count": 0, "bytes_out": 271500},
+        {"hour_ms": 1699981200000, "conn_count": 123, "req_count": 0, "bytes_out": 184500},
+        {"hour_ms": 1699984800000, "conn_count": 78, "req_count": 0, "bytes_out": 117000},
+        {"hour_ms": 1699988400000, "conn_count": 48, "req_count": 0, "bytes_out": 72000},
+        {"hour_ms": 1699992000000, "conn_count": 31, "req_count": 0, "bytes_out": 46500},
+        {"hour_ms": 1699995600000, "conn_count": 23, "req_count": 0, "bytes_out": 34500},
+        {"hour_ms": 1699999200000, "conn_count": 19, "req_count": 0, "bytes_out": 28500},
+        {"hour_ms": 1700002800000, "conn_count": 18, "req_count": 0, "bytes_out": 27000},
+        {"hour_ms": 1700006400000, "conn_count": 17, "req_count": 0, "bytes_out": 25500},
+        {"hour_ms": 1700010000000, "conn_count": 17, "req_count": 0, "bytes_out": 25500},
+        {"hour_ms": 1700013600000, "conn_count": 17, "req_count": 0, "bytes_out": 25500},
+        {"hour_ms": 1700017200000, "conn_count": 18, "req_count": 0, "bytes_out": 27000},
+        {"hour_ms": 1700020800000, "conn_count": 19, "req_count": 0, "bytes_out": 28500},
+        {"hour_ms": 1700024400000, "conn_count": 23, "req_count": 0, "bytes_out": 34500},
+        {"hour_ms": 1700028000000, "conn_count": 189, "req_count": 0, "bytes_out": 283500},
+        {"hour_ms": 1700031600000, "conn_count": 307, "req_count": 0, "bytes_out": 460500},
+        {"hour_ms": 1700035200000, "conn_count": 337, "req_count": 0, "bytes_out": 505500},
+        {"hour_ms": 1700038800000, "conn_count": 112, "req_count": 0, "bytes_out": 168000}
+      ]
+    },
+    {
+      "host": "/usr/sbin/chronyd",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 4, "req_count": 0, "bytes_out": 6000},
+        {"hour_ms": 1699959600000, "conn_count": 5, "req_count": 0, "bytes_out": 7500},
+        {"hour_ms": 1699963200000, "conn_count": 4, "req_count": 0, "bytes_out": 6000},
+        {"hour_ms": 1699966800000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1699970400000, "conn_count": 5, "req_count": 0, "bytes_out": 7500},
+        {"hour_ms": 1699974000000, "conn_count": 5, "req_count": 0, "bytes_out": 7500},
+        {"hour_ms": 1699977600000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1699981200000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1699984800000, "conn_count": 5, "req_count": 0, "bytes_out": 7500},
+        {"hour_ms": 1699988400000, "conn_count": 4, "req_count": 0, "bytes_out": 6000},
+        {"hour_ms": 1699992000000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1699995600000, "conn_count": 4, "req_count": 0, "bytes_out": 6000},
+        {"hour_ms": 1699999200000, "conn_count": 5, "req_count": 0, "bytes_out": 7500},
+        {"hour_ms": 1700002800000, "conn_count": 4, "req_count": 0, "bytes_out": 6000},
+        {"hour_ms": 1700006400000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1700010000000, "conn_count": 4, "req_count": 0, "bytes_out": 6000},
+        {"hour_ms": 1700013600000, "conn_count": 5, "req_count": 0, "bytes_out": 7500},
+        {"hour_ms": 1700017200000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1700020800000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1700024400000, "conn_count": 5, "req_count": 0, "bytes_out": 7500},
+        {"hour_ms": 1700028000000, "conn_count": 5, "req_count": 0, "bytes_out": 7500},
+        {"hour_ms": 1700031600000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1700035200000, "conn_count": 4, "req_count": 0, "bytes_out": 6000},
+        {"hour_ms": 1700038800000, "conn_count": 3, "req_count": 0, "bytes_out": 4500}
+      ]
+    },
+    {
+      "host": "/usr/lib/apt/methods/http",
+      "items": [
+        {"hour_ms": 1700035200000, "conn_count": 41, "req_count": 0, "bytes_out": 61500}
+      ]
+    },
+    {
+      "host": "/usr/bin/python3.12",
+      "items": [
+        {"hour_ms": 1699956000000, "conn_count": 2, "req_count": 0, "bytes_out": 3000},
+        {"hour_ms": 1699959600000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1699963200000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1699966800000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1699970400000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1699974000000, "conn_count": 3, "req_count": 0, "bytes_out": 4500},
+        {"hour_ms": 1699977600000, "conn_count": 2, "req_count": 0, "bytes_out": 3000},
+        {"hour_ms": 1699981200000, "conn_count": 1, "req_count": 0, "bytes_out": 1500},
+        {"hour_ms": 1699984800000, "conn_count": 1, "req_count": 0, "bytes_out": 1500},
+        {"hour_ms": 1699988400000, "conn_count": 1, "req_count": 0, "bytes_out": 1500},
+        {"hour_ms": 1700028000000, "conn_count": 6, "req_count": 0, "bytes_out": 9000},
+        {"hour_ms": 1700031600000, "conn_count": 10, "req_count": 0, "bytes_out": 15000},
+        {"hour_ms": 1700035200000, "conn_count": 8, "req_count": 0, "bytes_out": 12000},
+        {"hour_ms": 1700038800000, "conn_count": 4, "req_count": 0, "bytes_out": 6000}
+      ]
+    },
+    {
+      "host": "/opt/agent/bin/agent",
+      "items": [
+        {"hour_ms": 1700028000000, "conn_count": 5, "req_count": 0, "bytes_out": 7500},
+        {"hour_ms": 1700031600000, "conn_count": 7, "req_count": 0, "bytes_out": 10500},
+        {"hour_ms": 1700035200000, "conn_count": 5, "req_count": 0, "bytes_out": 7500},
+        {"hour_ms": 1700038800000, "conn_count": 3, "req_count": 0, "bytes_out": 4500}
+      ]
+    }
+  ]
+}

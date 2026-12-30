@@ -9,9 +9,11 @@ use scribe_ui_core::ui::Key;
 use super::draw::{Areas, Click};
 
 /// What a terminal event asks for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Input {
     Key(Key),
+    /// A click on a part drawn with an id (`Ui::click`).
+    Id(String),
     /// A click on list row `n` of the whole list.
     Row(u64),
     Quit,
@@ -68,6 +70,7 @@ fn mouse_input(mouse: &MouseEvent, areas: &Areas) -> Option<Input> {
     match mouse.kind {
         MouseEventKind::Down(MouseButton::Left) => match areas.hit(mouse.column, mouse.row)? {
             Click::Key(c) => Some(Input::Key(Key::Char(c))),
+            Click::Id(id) => Some(Input::Id(id)),
             Click::Row(n) => Some(Input::Row(n)),
         },
         MouseEventKind::ScrollUp => Some(Input::Key(Key::Up)),

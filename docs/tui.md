@@ -11,6 +11,8 @@ makes it the interface for servers. The [desktop app](desktop.md) shows the same
 scribe tui
 ```
 
+![The Hosts page of scribe tui](images/readme/tui-hosts.png)
+
 You need to be able to read scribed: be in the `scribe` group (see [Install](install.md)), or use
 `sudo`. Press `q` to quit.
 
@@ -34,6 +36,8 @@ get fewer columns and rows rather than a broken layout.
   working and what to do, also when scribed can't be reached.
 - **Page**: the list for that page. Enter opens a host's details (programs, a chart of its
   connections, the URL requests the `url` module saw) or a program's hosts.
+- **What narrows a list** stands on a line of its own above it: filters, type, search, program, grouping,
+  marks and *following*. Click one (✕) to take just that away; `X` clears the filters and the search.
 - **Status bar**: what just happened (a switch counting down, an error, a warning from scribed) and
   where you are connected.
 - **Key line** (bottom): the keys for this page.
@@ -47,7 +51,9 @@ Page 1 (`?` or F1) lists every key, and the switches with their values.
 | `j` `k` `↑` `↓`, PgUp PgDn Home End | move |
 | Enter / Esc | open / go back (Esc also cancels a switch) |
 | `/` | search hosts or programs by name |
-| `m`, then `l` `c` `a` | choose the mode: learn, caution, alert (Esc keeps it); counts down like a switch |
+| `X` | clear every filter and the search of the list |
+| `C` | clean up: old alerts on Alerts, old connections on Hosts and Programs (see [below](#cleaning-up)) |
+| `m`, then `l` `c` `a` | choose the mode: learn, caution, alert (Esc keeps it); counts down like a switch. A mode you pick stays after a restart; when scribe.toml has another one, the question names it, and picking that one forgets yours |
 | Alt+L, Alt+C, Alt+A | the same in one go (Option on a Mac; in a terminal, Option has to send Esc+, as in iTerm2's or Terminal's "Use Option as Meta key") |
 | `a` | acknowledge the selected alert |
 | `M`, then `1` `2` `3` | on Alerts: mute the alert for an hour, a day or a week |
@@ -87,10 +93,26 @@ elsewhere changes nothing and says where it works.
 View settings (refresh, sort, columns and the like) are kept per user in `tui.toml` in your
 config folder; they never change scribed.
 
+## Cleaning up
+
+`C` opens a panel that deletes old alerts (on Alerts) or old connections (on Hosts and Programs).
+scribed counts first; nothing is deleted before you press Enter.
+
+![The clean-up panel of scribe tui](images/readme/tui-cleanup.png)
+
+- `←` `→`, or a click, choose the age: 1, 3 (the default), 7, 30 or 90 days.
+- `k` says whether what a keep rule holds goes too. It stays unless you change this.
+- Esc goes back without deleting. So does any other key, which then does its own work.
+
+Open alerts go too, but what you acknowledged or muted stays silent. The panel for connections also
+shows the history's size, how long it stays and the keep rules; add or remove rules with
+`scribe storage keep`. For other ages and for one host or program, use `scribe storage prune` and
+`scribe alerts prune`.
+
 ## Changing things
 
-Reading needs the `scribe` group. Changes (mode, hibernate, the baseline, acknowledging alerts) are
-checked by scribed itself:
+Reading needs the `scribe` group. Changes (mode, hibernate, the baseline, acknowledging alerts,
+clean-up) are checked by scribed itself:
 
 - members of `scribe-admin`, and root / Administrators, may change things without a prompt;
 - other members of `scribe` are asked for an administrator's password: polkit on Linux (in the

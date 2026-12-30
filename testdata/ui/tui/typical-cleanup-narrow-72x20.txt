@@ -1,0 +1,20 @@
+scribe 0.1.0 - 09:00:00 up 1d 0:00, ● running, mode caution, profile —,
+Flows:  18,342 total, 2.4 new/s  Hosts: 5 total, 3 new, 1 alerts open
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 EncDNS·off  7 Beat·off
+────────────────────────────────────────────────────────────────────────
+ Clean up history   Esc back, nothing deleted
+
+ Older than     1 day   3 days   7 days   30 days   90 days   ← →
+ Keep rules     what they hold stays  k changes
+
+ Nothing to delete; keep rules hold 12
+ Host and program totals, alerts (C on Alerts) and the audit log are
+ not touched.
+
+ History now
+  Size          94.0M · of 500.0M at most
+  Records       86,538 · 86,503 connections
+ ← → older than · k keep rules · Esc back
+────────────────────────────────────────────────────────────────────────
+ clean up: counted                                            connected
+1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec

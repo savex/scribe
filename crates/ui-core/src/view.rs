@@ -667,6 +667,8 @@ pub enum PageView {
     Doctor(crate::doctor::DoctorPage),
     Hosts(HostsPage),
     HostDetail(HostDetail),
+    /// The terminal's cleanup panel (`C`), over the list it was opened from.
+    Cleanup(CleanupPage),
     Alerts(AlertsPage),
     Programs(ProgramsPage),
     Module(ModulePage),
@@ -724,6 +726,10 @@ pub fn keys_page(
         ),
         ("/".into(), "search hosts or programs by name".into()),
         (
+            "X".into(),
+            "clear every filter and the search".into(),
+        ),
+        (
             "f Alerts".into(),
             "list open, acknowledged or all alerts, at once".into(),
         ),
@@ -753,6 +759,7 @@ pub fn keys_page(
         ("? F1".into(), "this page".into()),
     ];
     if quits {
+        keys.push(("C".into(), "delete old alerts or connections".into()));
         keys.push(("q".into(), "quit".into()));
     }
     if let Some(why) = access.refusal() {
@@ -2087,6 +2094,96 @@ pub fn cleanup_view(model: &Model, alerts: bool) -> Option<CleanupView> {
     })
 }
 
+/// How old a cleanup's records are: the label and the seconds, 3 days unless changed.
+pub const CLEANUP_AGES: [(&str, u64); 5] = [
+    ("1 day", 86_400),
+    ("3 days", 3 * 86_400),
+    ("7 days", 7 * 86_400),
+    ("30 days", 30 * 86_400),
+    ("90 days", 90 * 86_400),
+];
+
+/// The terminal's cleanup panel.
+#[derive(Debug, Clone, Serialize)]
+pub struct CleanupPage {
+    pub cleanup: CleanupView,
+    /// The ages to choose from (`← →` or a click) and whether each is the chosen one.
+    pub ages: Vec<(String, bool)>,
+    /// Of the history: its size and periods, and the keep rules.
+    pub rows: Vec<CardRow>,
+    pub rules: Vec<RuleRow>,
+}
+
+pub fn cleanup_page(model: &Model) -> Option<CleanupPage> {
+    let cleanup = cleanup_view(model, true).or_else(|| cleanup_view(model, false))?;
+    let card = history_card(model).filter(|_| !cleanup.alerts);
+    let (rows, rules) = card.map_or_else(Default::default, |c| (c.rows, c.rules));
+    Some(CleanupPage {
+        ages: CLEANUP_AGES
+            .iter()
+            .map(|(label, s)| ((*label).to_owned(), *s == cleanup.older_than_s))
+            .collect(),
+        cleanup,
+        rows,
+        rules,
+    })
+}
+
+/// Something that narrows or marks the list shown, and the id a click on its ✕ sends
+/// (`Ui::click`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Narrowing {
+    pub label: String,
+    pub clear: String,
+}
+
+/// Everything that narrows the list of `page` now, as the desktop's buttons with a ✕.
+pub fn narrowed(page: &PageView) -> Vec<Narrowing> {
+    let one = |label: String, clear: &str| Narrowing {
+        label,
+        clear: clear.to_owned(),
+    };
+    let on = |buttons: &[FilterButton]| -> Vec<Narrowing> {
+        buttons
+            .iter()
+            .filter_map(|b| Some(one(b.label.clone(), b.clear.as_deref()?)))
+            .collect()
+    };
+    let search = |s: &Option<String>| s.as_ref().map(|s| one(format!("\"{s}\""), "search"));
+    let follow = |s: &Option<String>| {
+        let name = format::program_name(s.as_deref()?);
+        Some(one(format!("following {name}"), "follow"))
+    };
+    let marks = |n: u64| (n > 0).then(|| one(format!("{n} marked"), "marks"));
+    let mut all = Vec::new();
+    match page {
+        PageView::Hosts(p) => {
+            all.extend(on(&p.filters));
+            all.extend(on(&p.types));
+            all.extend(
+                p.process
+                    .as_ref()
+                    .map(|path| one(format!("program {}", format::program_name(path)), "process")),
+            );
+            all.extend(search(&p.search));
+            all.extend(p.domains.then(|| one("by domain".into(), "hosts:hosts")));
+            all.extend(follow(&p.following));
+            all.extend(marks(p.marked));
+        }
+        PageView::Alerts(p) => {
+            all.extend(on(&p.filters));
+            all.extend(marks(p.marked));
+        }
+        PageView::Programs(p) => {
+            all.extend(on(&p.filters));
+            all.extend(search(&p.search));
+            all.extend(follow(&p.following));
+        }
+        _ => {}
+    }
+    all
+}
+
 fn history_card(model: &Model) -> Option<HistoryCard> {
     let info = model.storage.as_ref()?;
     let row = |label: &str, value: String| CardRow {
@@ -2280,6 +2377,14 @@ fn file_mode(toml: &str) -> &str {
         .unwrap_or_default()
 }
 
+/// The mode in scribe.toml when scribed runs in another one: a picked mode, which stays after a
+/// restart. `None` too until the config is read.
+pub fn picked_over(model: &Model) -> Option<&str> {
+    let file = file_mode(&model.config.as_ref()?.toml);
+    let mode = &model.status()?.mode;
+    (!mode.is_empty() && !file.is_empty() && mode != file).then_some(file)
+}
+
 pub fn settings_page(model: &Model, access: &Access, now_ms: i64) -> SettingsPage {
     let status = model.status();
     let config = model.config.as_ref();
@@ -2288,7 +2393,7 @@ pub fn settings_page(model: &Model, access: &Access, now_ms: i64) -> SettingsPag
         .map(|c| file_mode(&c.toml).to_owned())
         .unwrap_or_default();
     SettingsPage {
-        mode_picked: !mode.is_empty() && !mode_file.is_empty() && mode != mode_file,
+        mode_picked: picked_over(model).is_some(),
         mode_file,
         mode,
         available: config.is_some(),

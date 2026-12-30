@@ -53,7 +53,23 @@ fn counted(ui: &mut Ui, alerts: bool, kind: &str, count: u64, kept: u64) {
 
 /// Each fixture: its file, its scenario, and what is done after connecting.
 #[allow(clippy::type_complexity)]
-const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 41] = [
+const FIXTURES: [(&str, &str, fn(&mut Ui, &Daemon, &FakeClock)); 46] = [
+    // What the readme and docs/desktop.md show (scripts/gen-readme-screenshots.sh).
+    ("readme-overview", "showcase", |_, _, _| {}),
+    ("readme-hosts", "showcase", |ui, d, _| {
+        go(ui, d, Page::Hosts)
+    }),
+    ("readme-programs", "showcase", |ui, d, clock| {
+        go(ui, d, Page::Programs);
+        keys(ui, d, clock, &[Key::Down, Key::Right]);
+    }),
+    ("readme-alerts", "showcase", |ui, d, clock| {
+        go(ui, d, Page::Alerts);
+        keys(ui, d, clock, &[Key::Down, Key::Char('D')]);
+    }),
+    ("readme-kperf", "showcase", |ui, d, _| {
+        go(ui, d, Page::Module("kperf".into()))
+    }),
     // The screen the app starts on.
     ("typical", "typical", |_, _, _| {}),
     ("hosts", "typical", |ui, d, _| go(ui, d, Page::Hosts)),

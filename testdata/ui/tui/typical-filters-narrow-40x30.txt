@@ -1,0 +1,30 @@
+scribe 0.1.0 - 09:00:00 up 1d 0:00, ● ru
+Flows:  18,342 total, 2.4 new/s, 0.0 pay
+Hosts:  5 total, 3 new, 2 plaintext, 1 u
+Sensor: linux-ebpf ok  Mods: url
+Store:  state sqlite ok · local-history
+ 1 Keys  2 Hosts: “d” (Esc)  3 Alerts  4
+────────────────────────────────────────
+ █ an-extr…  1 of 1,550 connections in 2
+                      ▃█▇
+                    ▃▇███
+             ▃▄▂▂▂▃▇███▁█
+ 24 h ago             now
+  New ✕   HTTPS ✕   "d" ✕   X shows all
+ host            conns     sent  last▼ s
+ an-extremel…        1     517B  1m    …
+ docs.exampl…        1     517B  5m    t
+
+
+
+
+
+
+
+
+
+
+ 2 hosts · matching "d" (Esc: all) · on…
+────────────────────────────────────────
+ type: all → https            connected
+1Keys   2Hosts  3Alerts 4Procs  5Url

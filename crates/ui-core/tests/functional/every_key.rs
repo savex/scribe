@@ -107,7 +107,7 @@ fn effect(place: &str, scenario: &str, key: Key) -> Option<String> {
 /// it works. A key that is silent looks broken.
 #[test]
 fn every_key_works_or_says_where_it_does() {
-    let keys = " abuMDApBUFe/<>rmhiwsftzdxgvoc".chars().map(Key::Char);
+    let keys = " abuMDApBUFXe/<>rmhiwsftzdxgvoc".chars().map(Key::Char);
     let keys: Vec<Key> = keys.chain("lca".chars().map(Key::Alt)).collect();
     let mut silent = Vec::new();
     for (place, scenario) in PLACES {
@@ -176,6 +176,75 @@ fn a_switch_of_another_page_changes_nothing_unseen() {
     assert!(!ui.settings().domains());
     press(&mut ui, &s, Key::Char('r'));
     assert!(!ui.settings().reverse);
+}
+
+/// `C` is the terminal's: the desktop has buttons for it.
+#[test]
+fn the_terminal_cleans_up_what_it_counted() {
+    use scribe_api::pb;
+    use scribe_ui_core::action::{Action, Effect, Outcome};
+    use scribe_ui_core::data::Event;
+    use scribe_ui_core::settings::ViewSettings;
+    use scribe_ui_core::ui::Flavor;
+    use scribe_ui_core::view::PageView;
+
+    let clock = FakeClock::at_unix(SCENARIO_NOW);
+    let s = crate::scenarios::ui_for("typical", &clock).1;
+    let mut ui = Ui::new(
+        Flavor::Terminal,
+        std::sync::Arc::new(clock.clone()),
+        ViewSettings::default(),
+        Access::Allowed,
+    );
+    crate::scenarios::daemon(&s).connect(&mut ui, scribe_core::Clock::now(&clock));
+    press(&mut ui, &s, Key::Char('3'));
+    let preview = |r: &[Request]| match r {
+        [Request::Act(Action::PreviewCleanup(c)), ..] => c.clone(),
+        other => panic!("{other:?}"),
+    };
+    // Alerts on Alerts, 3 days first; → and ← change the age, k the kept ones.
+    let first = preview(&press(&mut ui, &s, Key::Char('C')));
+    assert!(first.alerts);
+    assert_eq!(first.request.older_than_s, Some(3 * 86_400));
+    let longer = preview(&press(&mut ui, &s, Key::Right));
+    assert_eq!(longer.request.older_than_s, Some(7 * 86_400));
+    let asked = preview(&press(&mut ui, &s, Key::Char('k')));
+    assert!(asked.request.include_kept);
+    // Nothing is deleted before it was counted.
+    assert!(press(&mut ui, &s, Key::Enter).is_empty());
+    ui.event(Event::Done(Box::new(Outcome {
+        message: scribe_ui_core::Message::info("counted"),
+        effect: Effect {
+            preview: Some((
+                asked.clone(),
+                pb::PruneHistoryReply {
+                    sinks: vec![pb::PrunedSink {
+                        records: vec![pb::KindCount {
+                            kind: "alert".into(),
+                            count: 2,
+                        }],
+                        ..Default::default()
+                    }],
+                },
+            )),
+            ..Default::default()
+        },
+    })));
+    assert_eq!(
+        press(&mut ui, &s, Key::Enter),
+        [Request::Act(Action::CleanUp(asked))]
+    );
+    // Esc goes back to the list; elsewhere C is about the history. Another key closes the panel
+    // and does its own work, so Enter there never deletes.
+    press(&mut ui, &s, Key::Esc);
+    assert!(matches!(ui.screen().page, PageView::Alerts(_)));
+    press(&mut ui, &s, Key::Char('2'));
+    assert!(!preview(&press(&mut ui, &s, Key::Char('C'))).alerts);
+    assert!(matches!(ui.screen().page, PageView::Cleanup(_)));
+    press(&mut ui, &s, Key::Char('4'));
+    assert!(matches!(ui.screen().page, PageView::Programs(_)));
+    let r = press(&mut ui, &s, Key::Enter);
+    assert!(!r.iter().any(|r| matches!(r, Request::Act(_))), "{r:?}");
 }
 
 /// The *By domain* button of the desktop's Hosts page.

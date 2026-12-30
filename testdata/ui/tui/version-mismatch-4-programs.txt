@@ -27,4 +27,4 @@
  sorted by last seen (s < > r) · / search · → its hosts here · Enter: hosts of this program · F fol…
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ready                                                                         API version mismatch
-1Keys   2Hosts  3Alerts 4Procs  mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit
+1Keys   2Hosts  3Alerts 4Procs  mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit   CClean

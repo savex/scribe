@@ -21,6 +21,14 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   1, 3 (the default), 7, 30 or 90 days, after showing how many go; `scribe alerts prune` (`--older-than`, `--host`,
   `--program` …, `--include-kept`, `--dry-run`, `--yes`) does the same. Open alerts go too; what was
   acknowledged or muted stays silent, keep rules hold, and it is audited. API: `PruneAlerts` (additive).
+- Terminal UI: a line above Hosts, Alerts and Programs shows what narrows the list (filters, type, search,
+  program, grouping, marks, *following*), each with a ✕ to click. `X`, in the desktop app too, clears the
+  filters and the search at once.
+- Terminal UI: `C` cleans up old alerts (on Alerts) or old connections (on Hosts and Programs), as *Clean up…*
+  does in the desktop app: 1, 3, 7, 30 or 90 days, counted first, deleted on Enter. It also shows the
+  history's size, periods and keep rules.
+- Terminal UI: the mode question names the mode in scribe.toml when scribed runs in a picked one; the key line
+  has `g`, `C` and the keys of Alerts where there is room.
 - Programs can be searched like Hosts: `/`, or *Search programs…* in the desktop app (Hosts has the same
   button), lists the programs whose path contains the text; ✕ or Esc shows all again.
 - Desktop app: Settings has a *Mode* section: the mode, whether it is remembered after a restart, the one in
@@ -204,6 +212,8 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   (reviewed in `workfiles/security-review.md`).
 
 ### Changed
+- Readme rewritten where it was out of date (modules on by default, packages, history limits), with new pictures
+  of both interfaces; `scripts/gen-readme-screenshots.sh` makes them from a made-up scenario (`showcase`).
 - Plan and status: where the tests stand on each system, and what is left before `v0.4.0`.
 - macOS: the `.pkg` and `scripts/install/macos.sh` start `scribe notify` for everyone logged in, and restart it on
   an upgrade; no `launchctl` command is needed any more. Turned off with `launchctl disable`, it stays off.

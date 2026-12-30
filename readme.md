@@ -11,9 +11,11 @@
 It tells you which hosts are contacted, by which program, how often, and whether the traffic is encrypted.
 It learns what is normal for your machine and warns you when something new or unusual appears.
 
-> **Status: preview.** scribe captures live traffic on Linux, macOS and Windows and runs as a service.
-> Signed packages come with each release. The terminal and desktop interfaces are written and packaged;
-> hand checks of the desktop app remain. See [Project status](#project-status).
+> **Status: preview.** scribe captures live traffic on Linux, macOS and Windows and runs as a service,
+> with a terminal and a desktop interface. The latest build is the pre-release `v0.4.0-rc.1`.
+> See [Project status](#project-status).
+
+![The scribe desktop app: hosts contacted, by how much, how safely and when](docs/images/readme/desktop-hosts.png)
 
 ## Why use it
 
@@ -28,7 +30,8 @@ It learns what is normal for your machine and warns you when something new or un
 scribe has two programs:
 
 - **`scribed`** is a background service. It watches the network, records what it sees and raises alerts.
-- **`scribe`** is the command-line tool. You use it to look at the data and change settings.
+- **`scribe`** is the command-line tool. You use it to look at the data and change settings;
+  `scribe tui` is its full-screen view. The optional desktop app shows the same in a window.
 
 ```mermaid
 flowchart LR
@@ -39,7 +42,7 @@ flowchart LR
     modules --> policy["Policy<br/>is this normal?"]
     policy --> storage[("Storage<br/>SQLite or PostgreSQL")]
     policy --> alerts["Alerts<br/>notification, log, webhook"]
-    cli["scribe CLI"] <-->|local API| storage
+    cli["scribe, scribe tui,<br/>desktop app"] <-->|local API| storage
 ```
 
 ### 1. The sensor sees a new connection
@@ -72,14 +75,16 @@ scribe then records the public name it can see and marks the connection as `ech`
 
 ### 3. Modules add details
 
-Modules are built-in features that you can switch on or off.
-**URL tracking** (on by default) records the address of each plain HTTP request.
-**Encrypted DNS detection** (off by default) shows which programs look up names over DNS over
-HTTPS, TLS or QUIC instead of the system's resolver.
-**Heartbeats** (off by default) let a central database notice a computer that stops reporting.
-**Kernel metrics** (`kperf`, off by default and not yet in default builds) adds connection quality per
-host and system counters: about 10–30 MB a day at the default interval (see
-[configuration](docs/configuration.md#modules-modules)).
+Modules are built-in features that you can switch on or off
+([configuration](docs/configuration.md#modules-modules)):
+
+| Module | Default | What it adds |
+|---|---|---|
+| **URL tracking** (`url`) | on | the address of each plain HTTP request |
+| **Encrypted DNS detection** (`encdns`) | on | which programs look up names over DNS over HTTPS, TLS or QUIC instead of the system's resolver |
+| **Heartbeats** (`heartbeat`) | on | lets a central database notice a computer that stops reporting |
+| **Kernel metrics** (`kperf`) | off | connection quality per host, and system counters; about 10–30 MB a day |
+| **Full URLs inside TLS** (`tlsproxy`) | off | full `https` addresses, through a local proxy, only for the programs and hosts you choose |
 
 ### 4. The policy decides if it is normal
 
@@ -105,6 +110,8 @@ uses an uncommon port, or uses a random-looking name.
 ### 5. Storage and alerts
 
 - Data is kept in a local **SQLite** database by default. **PostgreSQL** can collect data from many machines.
+- **History has limits**: a new install keeps connections for 7 days and at most 500 MiB, and alerts for
+  90 days. Keep rules hold what matters to you longer, by program, host, port or type.
 - If storage is down for a while, scribe keeps the data on disk and sends it later.
 - Alerts go to **desktop notifications** (`scribe notify`, started at login), the **log** and
   **webhooks** (JSON signed with HMAC-SHA256, HTTPS only). Repeated alerts for the same host are
@@ -126,15 +133,17 @@ uses an uncommon port, or uses a random-looking name.
 | `hash` | `…/v1/users/1234?<hash:a41f9c>` (repeats can be matched, values cannot be read) |
 
 - User names and passwords inside URLs are always removed.
-- Data leaves the machine only if you set up a remote database or a webhook.
+- Your data leaves the machine only if you set up a remote database or a webhook.
 - Passwords and keys are never written in the config file. The config points to a protected file
   or to the system key store (macOS keychain, Windows DPAPI, Linux Secret Service);
   `scribed --set-secret <reference>` puts one there.
 
 ## Using scribe
 
-Packages (`.deb`, `.rpm`, MSI, macOS `.pkg`) come with the next release; see [docs/install.md](docs/install.md).
-Until then, build from source (see [For developers](#for-developers)).
+Packages (`.deb`, `.rpm`, MSI, macOS `.pkg`) are on the
+[releases page](https://github.com/savex/scribe/releases); [docs/install.md](docs/install.md) explains the
+steps, and [Check a download](docs/check-a-download.md) how to verify the signatures. To build from source,
+see [For developers](#for-developers).
 
 Check your settings, then start the service:
 
@@ -155,6 +164,7 @@ scribe hosts --hourly example.com   # one host's traffic per hour
 scribe hosts --only new --sort last_seen   # hosts not on the baseline, newest first
 scribe hosts --type ssh             # hosts reached over SSH (SSH? = a guess from the port)
 scribe programs                     # programs by connections, with their new hosts
+scribe storage keep add --program /usr/bin/ssh   # keep these connections longer than the rest
 scribe mode caution                 # switch mode
 scribe storage status               # the history: size, how long it stays, keep rules
 scribe storage prune --older-than 3d   # delete older connections now (shows what goes, then asks)
@@ -162,6 +172,7 @@ scribe interfaces                   # the network adapters capture uses; `set en
 scribe alerts                       # list alerts, with the URL for plaintext requests
 scribe alerts ack 12                # stop an alert from repeating
 scribe alerts mute 12 --for 1d      # the same for a day only; `alerts unack 12` takes either back
+scribe alerts prune --older-than 30d   # delete older alerts (shows how many, then asks)
 scribe alerts --watch               # new alerts as they happen
 scribe notify                       # desktop notifications (see packaging/README.md for login)
 scribe baseline add example.com     # mark a host as known
@@ -209,68 +220,66 @@ Every setting is explained in [docs/configuration.md](docs/configuration.md), wi
 
 ## User interfaces
 
-Besides the command line, scribe has two interfaces on the same local API (plan phase 16,
-[ui-spec.md](workfiles/ui-spec.md)): `scribe tui` in the terminal, inside `scribe` everywhere
-([guide](docs/tui.md)), and a desktop and tray app: the `scribe-desktop` package on Linux, a choice
-in the macOS installer, a feature of the Windows MSI that is off by default until the app is code
-signed ([guide](docs/desktop.md)). Both draw from one shared Rust crate, so they behave the
-same. They are read-only for members of the `scribe` group; a change asks the system for an
-administrator (polkit on Linux, Authorization Services on macOS, UAC on Windows). The examples
-below come from the interfaces' tests, drawn from the mock API's made-up data: the desktop app's
-screenshots (`ui/tests/visual/screens/`) and the terminal UI's expected screens (`testdata/ui/tui/`).
+Besides the command line, scribe has two interfaces with the same pages and keys:
 
-**Desktop and tray app** (Tauri 2 with Svelte 5; [mockup](workfiles/ui_mockup/tauri.html)): a five-line summary
-at the top, one page per module, and switches such as mode that apply after a 3-second countdown
-in the status bar. Changes ask for an administrator's password.
+- **`scribe tui`** runs in the terminal and is part of `scribe` everywhere, so it works over SSH too
+  ([guide](docs/tui.md)).
+- **The desktop app**, with an icon in the menu bar or system tray, is optional: a choice in the macOS
+  installer, the `scribe-desktop` package on Linux, and a feature of the Windows MSI that is off until
+  the app is code signed ([guide](docs/desktop.md)).
 
-![Desktop app: the Hosts page with the summary, the host list, the status bar and the key line](ui/tests/visual/screens/darwin/hosts-light.png)
+Members of the `scribe` group can look at everything; a change asks for an administrator's password.
+The pictures show made-up data (`scripts/gen-readme-screenshots.sh` makes them).
 
-The tray icon's popover: the state, mode, connections, open alerts and the latest alert.
+### Desktop app
 
-![Desktop app: the tray popover](ui/tests/visual/screens/darwin/tray-typical.png)
+**Overview**: is everything running, what happened lately, and who talks the most.
 
-**Terminal UI** (`scribe tui`; [mockup](workfiles/ui_mockup/tui.html)): the same layout
-for servers over SSH, with a `top`-style summary and a HIEW-style key line.
+![Desktop app: the Overview with counters, the latest alerts, connections per hour and the busiest hosts](docs/images/readme/desktop-overview.png)
 
-Both have the same live-view keys, after htop, atop and nettop: `d` shows connections and bytes
-per second instead of totals, `x` hides hosts and programs with nothing new, `F` keeps the cursor
-on its row while the order changes, `<` `>` change the sort column and `r` reverses it (on the
-desktop a click on a column header does the same), Space marks rows and `U` clears the marks, so
-`b` / `B` / `a` act on all of them after one confirmation, `→` / `←` open and close a program's
-hosts in place, and `g` folds hosts under their domain. Items past a limit (drops, a sensor or
-store not `ok`, a growing spool) turn yellow or red, and hosts, programs and new flows per second
-have trend lines.
+**Hosts** (the picture at the top): every host contacted, with the type of its connections, how they were
+protected, and a strip of its last 24 hours. The chart above shows the selected host's part of all connections.
 
-The Hosts page of `scribe tui` (100 × 30, blank lines left out):
+**Alerts**: what looked unusual and why. Acknowledge an alert, mute it for a while, add its host to the
+baseline, or delete old ones with *Clean up…*.
 
-```text
-scribe 0.1.0 - 09:00:00 up 1d 0:00, ● running, mode caution, profile —, refresh 2s
-Flows:  18,342 total, 2.4 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic held
-Hosts:  5 total, 3 new, 2 plaintext, 1 unresolved, 1 alerts open, 1 acked
-Sensor: linux-ebpf ok  Mods: url
-Store:  state sqlite ok · local-history sqlite ok · central postgres degraded (spooling: 1,204 event
- 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url
-────────────────────────────────────────────────────────────────────────────────────────────────────
- host              type                conns     sent  last▼ security  last 24 h    flags
- api.example.com   HTTPS               1,532     7.0M  0s    tls       ······▒▒▒▓▓█
- 198.51.100.7      Other                   4      64B  30s   plain     ···········░ new unres alert
- an-extremely-lon… HTTPS?                  1     517B  1m    tls       ···········░ new
- docs.example.com  HTTPS                   1     517B  5m    tls       ···········░ new
- plain.example.com HTTP, HTTPS            12      20K  50m   tls·plain ··········░░ alert
- 5 hosts · sorted by last seen (s < > r) · filter all (f) · Enter details · b baseline · / search
-────────────────────────────────────────────────────────────────────────────────────────────────────
- ! sink_spooling: central: spooling 1,204 events               connected · /var/run/scribe/api.sock
-1Keys   2Hosts  3Alerts 4Procs  5Url    mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit
-```
+![Desktop app: the Alerts page with one alert's details open](docs/images/readme/desktop-alerts.png)
 
-Both have a **kperf** page for the kernel metrics module ([kperf-spec.md](workfiles/kperf-spec.md)):
-the summary and the sections (CPU, scheduler, system calls, file systems, disk, network, memory,
-tracepoints) with their modes, the selected one's live view beside them with trend lines, and the
-captures; `c` captures the selected section every second. The `v` switch shows other columns on
-the host and program lists: *security* (TLS, ECH, score, flags) or *quality* (handshake time,
-round-trip time and retransmits from kperf's last hour).
+**Programs**: which program opened the connections; open one to see its hosts.
 
-![Desktop app, dark: the kperf page with the sections, the summary and the captures](ui/tests/visual/screens/darwin/kperf-dark.png)
+![Desktop app: the Programs page with one program's hosts open](docs/images/readme/desktop-programs.png)
+
+**Kperf**: how the computer and its network are doing, live (the page of the `kperf` module).
+
+![Desktop app, dark: the kperf page with the sections and the live summary](docs/images/readme/desktop-kperf.png)
+
+### Terminal UI
+
+The same Hosts page in `scribe tui`: a `top`-style summary, the pages as tabs, and the keys at the bottom.
+
+![Terminal UI: the Hosts page with the 24-hour chart and the host list](docs/images/readme/tui-hosts.png)
+
+Filters apply at once. What narrows a list stands above it, each with a ✕ to click; `X` clears them all.
+
+![Terminal UI: Hosts showing only new HTTPS hosts, grouped by domain](docs/images/readme/tui-filtered.png)
+
+`C` deletes old connections, or old alerts on the Alerts page. It counts first and deletes only on Enter.
+
+![Terminal UI: the clean-up panel with the ages, the count, the history's size and the keep rules](docs/images/readme/tui-cleanup.png)
+
+### Keys worth knowing
+
+| Key | Does |
+|---|---|
+| `?` | every key |
+| `/` | search hosts or programs |
+| `f`, `t`, `x` | filter by state, by type, only what is active now |
+| `g` | group hosts by domain |
+| `s`, `<` `>`, `r` | sort, sort by the column beside, reverse |
+| `d` | connections and bytes per second instead of totals |
+| `v` | other columns: traffic, security or quality (from `kperf`) |
+| Space, then `a` `b` `B` | mark rows, then acknowledge, add to or remove from the baseline |
+| `m` | choose the mode: learn, caution or alert |
 
 ## Documentation
 
@@ -304,7 +313,7 @@ The [docs](docs/README.md) folder has guides in plain language:
 | Hardening: load tests, fuzzing, security review | Mostly done: under 2 % of one core at 50 new connections/s on macOS and Linux, about 13–14 % at 1,000/s, about 31 MiB of memory at most; 735 million fuzz inputs without a crash; review against the security design done; a 24-hour soak test on Linux met the targets (2026-12-20) |
 | Kernel metrics module (`kperf`) | Done (2026-12-18; built by default, off until enabled) |
 | Full URLs inside TLS (`tlsproxy`) | Done (2026-12-29; a local proxy for programs and hosts you choose, off until enabled) |
-| Terminal UI and desktop app | In progress (phase 16): `scribe tui` and the desktop app have every page, the live view, the kperf page and elevation for changes; tested with view models, browser flows and screenshots, and a smoke test of the built app; packaged (`scribe-desktop` on Linux, a choice in the macOS `.pkg`, an MSI feature off by default) and documented ([tui](docs/tui.md), [desktop](docs/desktop.md)). Checked by hand on macOS and Windows. Still to come: a hand check on Linux and the first release with it |
+| Terminal UI and desktop app | Nearly done (phase 16): both have every page, the live view, filters, clean-up, the kperf page and elevation for changes; packaged (`scribe-desktop` on Linux, a choice in the macOS `.pkg`, an MSI feature off by default) and documented ([tui](docs/tui.md), [desktop](docs/desktop.md)). Checked by hand on macOS and Windows. Still to come: a hand check of the desktop app on Linux |
 
 Details: [workfiles/status.md](workfiles/status.md), [workfiles/plan.md](workfiles/plan.md),
 [load tests](workfiles/load-test.md) and the [security review](workfiles/security-review.md).
@@ -378,6 +387,7 @@ crates/
   module-url/           URL tracking module (feature `url`, on by default)
   module-heartbeat/     heartbeats for a central sink (feature `heartbeat`, enabled in config)
   module-encdns/        encrypted DNS detection (feature `encdns`, enabled in config)
+  module-kperf/         kernel and network metrics (feature `kperf`, off until enabled)
   module-tlsproxy/      full URLs inside TLS through a local proxy (feature `tlsproxy`, off until enabled)
   *-conformance/        test suites every storage backend, sensor and module must pass
   test-support/         test helpers, packet builders, fixture generator

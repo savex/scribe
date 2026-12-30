@@ -1,0 +1,836 @@
+{
+  "summary": {
+    "header": {
+      "version": "0.4.0",
+      "clock": "09:00:00",
+      "uptime": "9d 3:04",
+      "run_state": "running",
+      "run_detail": "",
+      "mode": "caution",
+      "profile": "",
+      "refresh": "2s",
+      "frozen": false,
+      "learn_left": null
+    },
+    "flows": {
+      "total": "86,503",
+      "new_per_s": "3.5",
+      "new_trend": "",
+      "new_trend_values": [
+        35
+      ],
+      "payloads_per_s": "0.0",
+      "dns_per_s": "0.0",
+      "dropped": "0",
+      "dropped_critical": false,
+      "dropped_tone": "normal",
+      "quic_held": "0",
+      "quic_tone": "normal"
+    },
+    "hosts": {
+      "total": "16",
+      "new": "4",
+      "plaintext": "2",
+      "unresolved": "1",
+      "alerts_open": "3",
+      "alerts_acked": "2",
+      "alerts_critical": true
+    },
+    "sensor": {
+      "name": "linux-ebpf",
+      "health": "ok",
+      "attribution": null,
+      "critical": false,
+      "tone": "normal"
+    },
+    "store": {
+      "state": {
+        "name": "",
+        "kind": "sqlite",
+        "health": "ok",
+        "detail": "",
+        "critical": false,
+        "tone": "normal",
+        "spooled": null
+      },
+      "sinks": [
+        {
+          "name": "local-history",
+          "kind": "sqlite",
+          "health": "ok",
+          "detail": "",
+          "critical": false,
+          "tone": "normal",
+          "spooled": null
+        }
+      ],
+      "modules": [
+        {
+          "id": "url",
+          "state": "running",
+          "critical": false,
+          "tone": "normal"
+        },
+        {
+          "id": "kperf",
+          "state": "running",
+          "critical": false,
+          "tone": "normal"
+        }
+      ]
+    },
+    "critical": []
+  },
+  "tabs": [
+    {
+      "key": "1",
+      "label": "Keys",
+      "active": false,
+      "off": false,
+      "section": "more"
+    },
+    {
+      "key": "2",
+      "label": "Overview",
+      "active": true,
+      "off": false,
+      "section": "main"
+    },
+    {
+      "key": "3",
+      "label": "Hosts",
+      "active": false,
+      "off": false,
+      "section": "main"
+    },
+    {
+      "key": "4",
+      "label": "Alerts",
+      "active": false,
+      "off": false,
+      "section": "main"
+    },
+    {
+      "key": "5",
+      "label": "Programs",
+      "active": false,
+      "off": false,
+      "section": "main"
+    },
+    {
+      "key": "6",
+      "label": "Url",
+      "active": false,
+      "off": false,
+      "section": "modules"
+    },
+    {
+      "key": "7",
+      "label": "Kperf",
+      "active": false,
+      "off": false,
+      "section": "modules"
+    },
+    {
+      "key": "8",
+      "label": "Settings",
+      "active": false,
+      "off": false,
+      "section": "more"
+    },
+    {
+      "key": "9",
+      "label": "Doctor",
+      "active": false,
+      "off": false,
+      "section": "more"
+    }
+  ],
+  "page": {
+    "page": "overview",
+    "kpis": [
+      {
+        "label": "Connections",
+        "value": "86,503",
+        "tone": ""
+      },
+      {
+        "label": "Per second",
+        "value": "3.5",
+        "tone": ""
+      },
+      {
+        "label": "Hosts",
+        "value": "16",
+        "tone": ""
+      },
+      {
+        "label": "New hosts",
+        "value": "4",
+        "tone": "warn"
+      },
+      {
+        "label": "Open alerts",
+        "value": "3",
+        "tone": "error"
+      }
+    ],
+    "chart": {
+      "window": "24h",
+      "sparkline": "▅▇▇▇▇▆▅▄▄▃▃▃▃▃▂▃▃▃▂▃▆▇█▄",
+      "values": [
+        740,
+        965,
+        1010,
+        1011,
+        1059,
+        953,
+        695,
+        545,
+        521,
+        408,
+        276,
+        306,
+        369,
+        297,
+        238,
+        322,
+        358,
+        265,
+        259,
+        365,
+        833,
+        1077,
+        1216,
+        488
+      ],
+      "total": "14,576"
+    },
+    "busiest": [
+      {
+        "index": 0,
+        "name": "api.example.com",
+        "conns": "4,210",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "30.4M",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "day_values": [],
+        "day": [],
+        "active": false,
+        "marked": false,
+        "last": "0s",
+        "types": "HTTPS",
+        "security": "tls",
+        "flags": [],
+        "plaintext": false,
+        "new": false,
+        "alerted": false,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": []
+      },
+      {
+        "index": 1,
+        "name": "dns.example.net",
+        "conns": "3,120",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "402K",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "day_values": [],
+        "day": [],
+        "active": false,
+        "marked": false,
+        "last": "1s",
+        "types": "DNS",
+        "security": "—",
+        "flags": [],
+        "plaintext": false,
+        "new": false,
+        "alerted": false,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": []
+      },
+      {
+        "index": 2,
+        "name": "cdn.example.net",
+        "conns": "2,960",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "9.0M",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "day_values": [],
+        "day": [],
+        "active": false,
+        "marked": false,
+        "last": "4s",
+        "types": "HTTPS",
+        "security": "tls",
+        "flags": [],
+        "plaintext": false,
+        "new": false,
+        "alerted": false,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": []
+      },
+      {
+        "index": 3,
+        "name": "www.example.com",
+        "conns": "1,840",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "46.1M",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "day_values": [],
+        "day": [],
+        "active": false,
+        "marked": false,
+        "last": "2s",
+        "types": "HTTPS",
+        "security": "tls",
+        "flags": [],
+        "plaintext": false,
+        "new": false,
+        "alerted": false,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": []
+      },
+      {
+        "index": 4,
+        "name": "sync.example.net",
+        "conns": "1,435",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "202.2M",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "day_values": [],
+        "day": [],
+        "active": false,
+        "marked": false,
+        "last": "11s",
+        "types": "HTTPS",
+        "security": "tls",
+        "flags": [],
+        "plaintext": false,
+        "new": false,
+        "alerted": false,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": []
+      },
+      {
+        "index": 5,
+        "name": "docs.example.com",
+        "conns": "310",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "1.8M",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "day_values": [],
+        "day": [],
+        "active": false,
+        "marked": false,
+        "last": "1m",
+        "types": "HTTPS",
+        "security": "tls",
+        "flags": [],
+        "plaintext": false,
+        "new": false,
+        "alerted": false,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": []
+      },
+      {
+        "index": 6,
+        "name": "mail.example.com",
+        "conns": "288",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "5.8M",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "day_values": [],
+        "day": [],
+        "active": false,
+        "marked": false,
+        "last": "48s",
+        "types": "Mail",
+        "security": "tls",
+        "flags": [],
+        "plaintext": false,
+        "new": false,
+        "alerted": false,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": []
+      },
+      {
+        "index": 7,
+        "name": "video.example.com",
+        "conns": "126",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "703K",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "day_values": [],
+        "day": [],
+        "active": false,
+        "marked": false,
+        "last": "45m",
+        "types": "HTTPS",
+        "security": "tls·ech",
+        "flags": [
+          "new",
+          "alert"
+        ],
+        "plaintext": false,
+        "new": true,
+        "alerted": true,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": []
+      },
+      {
+        "index": 8,
+        "name": "time.example.net",
+        "conns": "96",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "9K",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "day_values": [],
+        "day": [],
+        "active": false,
+        "marked": false,
+        "last": "2m",
+        "types": "NTP",
+        "security": "—",
+        "flags": [],
+        "plaintext": false,
+        "new": false,
+        "alerted": false,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": []
+      },
+      {
+        "index": 9,
+        "name": "git.example.com",
+        "conns": "64",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "17.8M",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "day_values": [],
+        "day": [],
+        "active": false,
+        "marked": false,
+        "last": "16m",
+        "types": "HTTPS, SSH",
+        "security": "tls",
+        "flags": [],
+        "plaintext": false,
+        "new": false,
+        "alerted": false,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": []
+      },
+      {
+        "index": 10,
+        "name": "packages.example.net",
+        "conns": "41",
+        "conns_rate": "—",
+        "requests": "41",
+        "sent": "86K",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "day_values": [],
+        "day": [],
+        "active": false,
+        "marked": false,
+        "last": "55m",
+        "types": "HTTP",
+        "security": "plain",
+        "flags": [
+          "alert"
+        ],
+        "plaintext": true,
+        "new": false,
+        "alerted": true,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": []
+      },
+      {
+        "index": 11,
+        "name": "db.example.com",
+        "conns": "35",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "1.0M",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "day_values": [],
+        "day": [],
+        "active": false,
+        "marked": false,
+        "last": "30m",
+        "types": "Database",
+        "security": "tls",
+        "flags": [],
+        "plaintext": false,
+        "new": false,
+        "alerted": false,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": []
+      },
+      {
+        "index": 12,
+        "name": "build.example.com",
+        "conns": "22",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "3.2M",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "day_values": [],
+        "day": [],
+        "active": false,
+        "marked": false,
+        "last": "21m",
+        "types": "SSH",
+        "security": "—",
+        "flags": [],
+        "plaintext": false,
+        "new": false,
+        "alerted": false,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": []
+      },
+      {
+        "index": 13,
+        "name": "telemetry.example.net",
+        "conns": "18",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "2.1M",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "day_values": [],
+        "day": [],
+        "active": false,
+        "marked": false,
+        "last": "3m",
+        "types": "HTTPS",
+        "security": "tls",
+        "flags": [
+          "new",
+          "alert"
+        ],
+        "plaintext": false,
+        "new": true,
+        "alerted": true,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": []
+      },
+      {
+        "index": 14,
+        "name": "198.51.100.7",
+        "conns": "12",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "640B",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "day_values": [],
+        "day": [],
+        "active": false,
+        "marked": false,
+        "last": "30s",
+        "types": "Other",
+        "security": "plain",
+        "flags": [
+          "new",
+          "unres",
+          "alert"
+        ],
+        "plaintext": true,
+        "new": true,
+        "alerted": true,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": []
+      },
+      {
+        "index": 15,
+        "name": "k3x9q7vz1p.example.net",
+        "conns": "7",
+        "conns_rate": "—",
+        "requests": "0",
+        "sent": "5K",
+        "sent_rate": "—",
+        "trend": "",
+        "trend_values": [],
+        "day_values": [],
+        "day": [],
+        "active": false,
+        "marked": false,
+        "last": "1m",
+        "types": "HTTPS?",
+        "security": "tls",
+        "flags": [
+          "new",
+          "alert"
+        ],
+        "plaintext": false,
+        "new": true,
+        "alerted": true,
+        "selected": false,
+        "depth": 0,
+        "group": null,
+        "open": false,
+        "cells": []
+      }
+    ],
+    "latest_alerts": [
+      {
+        "id": 27,
+        "acknowledged": false,
+        "when": "30s",
+        "host": "198.51.100.7",
+        "reason": "raw_ip",
+        "score": "85",
+        "process": "/opt/agent/bin/agent",
+        "note": null,
+        "selected": false,
+        "marked": false,
+        "muted": null
+      },
+      {
+        "id": 26,
+        "acknowledged": false,
+        "when": "1m",
+        "host": "k3x9q7vz1p.example.net",
+        "reason": "high_entropy",
+        "score": "75",
+        "process": "/opt/agent/bin/agent",
+        "note": null,
+        "selected": false,
+        "marked": false,
+        "muted": null
+      },
+      {
+        "id": 25,
+        "acknowledged": false,
+        "when": "3m",
+        "host": "telemetry.example.net",
+        "reason": "unusual_port",
+        "score": "55",
+        "process": "/usr/bin/python3.12",
+        "note": null,
+        "selected": false,
+        "marked": false,
+        "muted": null
+      },
+      {
+        "id": 24,
+        "acknowledged": true,
+        "when": "55m",
+        "host": "packages.example.net",
+        "reason": "plaintext",
+        "score": "—",
+        "process": "/usr/lib/apt/methods/http",
+        "note": "http://packages.example.net/stable/InRelease?id=<redacted>",
+        "selected": false,
+        "marked": false,
+        "muted": null
+      }
+    ],
+    "daemon": [
+      {
+        "label": "State",
+        "value": "running",
+        "tone": "ok"
+      },
+      {
+        "label": "Mode",
+        "value": "caution",
+        "tone": ""
+      },
+      {
+        "label": "Sensor",
+        "value": "linux-ebpf",
+        "tone": ""
+      },
+      {
+        "label": "state (sqlite)",
+        "value": "ok",
+        "tone": "ok"
+      },
+      {
+        "label": "local-history (sqlite)",
+        "value": "ok",
+        "tone": "ok"
+      },
+      {
+        "label": "Up",
+        "value": "9d 3:04",
+        "tone": ""
+      },
+      {
+        "label": "Version",
+        "value": "0.4.0",
+        "tone": ""
+      }
+    ],
+    "first_launch": null
+  },
+  "banners": [],
+  "status_bar": {
+    "pending": [],
+    "confirm": null,
+    "choice": false,
+    "message": null,
+    "critical": [],
+    "connection": "connected · /var/run/scribe/api.sock",
+    "connected": true,
+    "text": "ready",
+    "tone": "quiet"
+  },
+  "key_line": {
+    "items": [
+      {
+        "key": "1",
+        "label": "Keys",
+        "active": false
+      },
+      {
+        "key": "2",
+        "label": "Overview",
+        "active": true
+      },
+      {
+        "key": "3",
+        "label": "Hosts",
+        "active": false
+      },
+      {
+        "key": "4",
+        "label": "Alerts",
+        "active": false
+      },
+      {
+        "key": "5",
+        "label": "Programs",
+        "active": false
+      },
+      {
+        "key": "6",
+        "label": "Url",
+        "active": false
+      },
+      {
+        "key": "7",
+        "label": "Kperf",
+        "active": false
+      },
+      {
+        "key": "8",
+        "label": "Settings",
+        "active": false
+      },
+      {
+        "key": "m",
+        "label": "Mode",
+        "active": false
+      },
+      {
+        "key": "i",
+        "label": "Intvl",
+        "active": false
+      },
+      {
+        "key": "h",
+        "label": "Hiber",
+        "active": false
+      }
+    ]
+  },
+  "tray": {
+    "state": "recording",
+    "label": "recording",
+    "mode": "caution",
+    "connections": "86,503",
+    "open_alerts": 3,
+    "latest": [
+      "198.51.100.7",
+      "raw_ip"
+    ],
+    "hibernating": false,
+    "detail": null
+  },
+  "loading": null
+}

@@ -1,0 +1,34 @@
+scribe 0.4.0 - 09:00:00 up 9d 3:04, ● running, mode caution, profile —, refresh 2s
+Flows:  86,503 total, 3.5 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic held
+Hosts:  16 total, 4 new, 2 plaintext, 1 unresolved, 3 alerts open, 2 acked
+Sensor: linux-ebpf ok  Mods: url kperf
+Store:  state sqlite ok · local-history sqlite ok
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 Kperf  7 Doctor
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ █ example.net  26 of 14,576 connections in 24 h
+    ▄▄ ▄▄ ▄▄ ▅▅ ▃▃                                           ▁▁ ▆▆ ██
+ ▇▇ ██ ██ ██ ██ ██ ▆▆ ▃▃ ▃▃ ▁▁                               ██ ██ ██ ▂▂
+ ██ ██ ██ ██ ██ ██ ██ ██ ██ ██ ▆▆ ▇▇ ██ ▆▆ ▅▅ ▇▇ ██ ▆▆ ▆▆ ██ ▁▁ ▁▁ ▁▁ ▁▁
+ 24 h ago                                                            now   an hour: · 0  ░ 1+  ▒ 10+  ▓ 100+  █ 300+
+  New ✕   HTTPS ✕   by domain ✕   X shows all
+ host                      type                conns     sent  last▼ security  last 24 h                flags
+ ▸ example.net (2)         HTTPS                  25     2.1M  1m    tls       ····················░▒░░ new alert
+ video.example.com         HTTPS                 126     703K  45m   tls·ech   ····················▒▒▒▒ new alert
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ 2 rows · by domain (g: back to single hosts) · 1 domain with several hosts · Enter or → open · ← close · only HTTPS (t…
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ group: hosts → domains                                                            connected · /var/run/scribe/api.sock
+1Keys   2Hosts  3Alerts 4Procs  5Url    6Kperf  mMode   iIntvl  hHiber  dPerSec xActive FFollow qQuit   gDomain CClean

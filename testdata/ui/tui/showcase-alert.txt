@@ -1,0 +1,34 @@
+scribe 0.4.0 - 09:00:00 up 9d 3:04, ● running, mode caution, profile —, refresh 2s
+Flows:  86,503 total, 3.5 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic held
+Hosts:  16 total, 4 new, 2 plaintext, 1 unresolved, 3 alerts open, 2 acked
+Sensor: linux-ebpf ok  Mods: url kperf
+Store:  state sqlite ok · local-history sqlite ok
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 Kperf  7 Doctor
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ k3x9q7vz1p.example.net  open   Esc back · j k other alerts
+
+ Random-looking host name (high_entropy)
+ The name looks made up by a program, not chosen by a person.
+
+ Raised                  2023-11-15 08:58:45 UTC
+ Age                     1m
+ Score                   75 of 100
+ Host                    k3x9q7vz1p.example.net
+ Address                 203.0.113.41
+ Port                    443
+ Type                    HTTPS
+ On the baseline         no
+ Program                 /opt/agent/bin/agent
+ Alert number            26
+
+
+
+
+
+
+
+
+ streamed live · D details · a acknowledge · M mute · u undo · b add host to baseline · Enter host · p program · Space …
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ready                                                                             connected · /var/run/scribe/api.sock
+1Keys   2Hosts  3Alerts 4Procs  5Url    6Kperf  mMode   iIntvl  hHiber  qQuit   aAck    MMute   CClean  DDetail

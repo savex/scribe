@@ -160,6 +160,10 @@ pub async fn run(socket: &Path, args: &TuiArgs) -> Result<ExitCode, Failure> {
                         send(&handle, ui.key(k));
                         draw_now = true;
                     }
+                    Some(Input::Id(id)) => {
+                        send(&handle, ui.click(&id));
+                        draw_now = true;
+                    }
                     Some(Input::Row(n)) => {
                         send(&handle, ui.click_row(n));
                         draw_now = true;

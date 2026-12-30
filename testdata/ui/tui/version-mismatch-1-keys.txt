@@ -10,7 +10,8 @@
   a / M / u on Alerts: acknowledge / mute for a w…  Backspace back to the alert or program a page w…
   D Enter p…on Alerts: details / show the host / …  e         on a module's page: turn it on or off
   b / B     add the host to the baseline / remove…  ? F1      this page
-  /         search hosts or programs by name        q         quit
+  /         search hosts or programs by name        C         delete old alerts or connections
+  X         clear every filter and the search       q         quit
   f Alerts  list open, acknowledged or all alerts…
  Switches  s f t x g at once, others after 3 s · again: next value · Enter now · Esc cancel
   m  mode           learn / caution / alert
@@ -23,8 +24,7 @@
   z  freeze         live / frozen
   d  counters       totals / per second
   x  show           all / active
-  g  group          hosts / domains
-  +3 more: v columns (traffic) · o kperf section (—) · c kperf capture (off)
+  +4 more: g group (hosts) · v columns (traffic) · o kperf section (—) · c kperf capture (off)
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ready                                                                         API version mismatch
 1Keys   2Hosts  3Alerts 4Procs  mMode   iIntvl  hHiber  qQuit

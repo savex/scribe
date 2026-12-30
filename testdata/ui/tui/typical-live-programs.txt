@@ -5,11 +5,11 @@ Sensor: linux-ebpf ok  Mods: url
 Store:  state sqlite ok · local-history sqlite ok · central postgres degraded (spooling: 1,204 event
  1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 EncDNS·off  7 Beat·off  8 Kperf·off  9 Doctor
 ────────────────────────────────────────────────────────────────────────────────────────────────────
+  Active ✕   X shows all
  program                                       hosts  conns/s   sent/s  new hosts  last▼ trend
  ▸ /usr/bin/apt                                    1      0.5     1K/s             0s    ▁█▃
  ▸ /usr/lib/firefox/firefox                        2      0.5     1K/s  1          0s    █▁▅
  ▸ C:\Program Files\Example Corp\Example Appl…     1      0.5     1K/s  1          0s    █▁▅
-
 
 
 

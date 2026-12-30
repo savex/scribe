@@ -1,0 +1,34 @@
+scribe 0.4.0 - 09:00:00 up 9d 3:04, ● running, mode caution, profile —, refresh 2s
+Flows:  86,503 total, 3.5 new/s, 0.0 payload/s, 0.0 dns/s, 0 dropped, 0 quic held
+Hosts:  16 total, 4 new, 2 plaintext, 1 unresolved, 3 alerts open, 2 acked
+Sensor: linux-ebpf ok  Mods: url kperf
+Store:  state sqlite ok · local-history sqlite ok
+ 1 Keys  2 Hosts  3 Alerts  4 Programs  5 Url  6 Kperf  7 Doctor
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ kperf  v1  ● running  ok
+ interval 1m · summary logged · connection times by host and program · captures up to 10m
+ ······················································································································
+ ▸ Summary            │ Summary  live, by what the values tell  09:00:00
+   CPU          live  │ How full?  share, 0–100%                         How slow?  one scale, 1–1,000 ms
+   Scheduler    live  │ CPU used                       22.4% ███······   Run queue p99                1.20 ms ●··│·····
+   System calls off   │ CPU pressure                   3.10% █··│·····   Disk I/O p99                 4.80 ms ··●······
+   File systems off   │ Memory pressure               0.500% █········   Connect p50                    18 ms ···●·····
+   Disk         live  │ Disk busy                         9% █········   DNS p90                        21 ms ···●····│
+   Network      log   │ How busy?  each on its own scale                 Anything failing?  bar: share of the limit
+   Memory       live  │ Switches                     8,400/s ▆▇█         Retransmits                   0.400% █········
+   Tracepoints  off   │ Disk IOPS                      180/s ▆▇█         Interface errors                 0/s ·········
+                      │ Network in                    892K/s ▆▇█         Failed connects              0.200/s
+                      │ Network out                   134K/s ▆▇█         Timeouts                     0.400/s
+                      │ Disk traffic               6.20 MB/s ▆▇█
+                      │ Execs                         3.20/s ▆▇█
+                      │ Major faults                 0.600/s ███
+                      │ Also  IPC 1.42  Cache misses 3.10%  Memory available 5,120 MB
+                      │
+
+ captures
+   20231115-083000  done  net every 1s for 1m  540 rows  30m ago
+   20231114-221500  stopped (stopped by alice (uid 1000, pid 4242))  summary every 1s for 5m  1,350 rows  10h ago
+ j k section · c capture the summary every 1s · scribe kperf summary | live | capture
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ready                                                                             connected · /var/run/scribe/api.sock
+1Keys   2Hosts  3Alerts 4Procs  5Url    6Kperf  mMode   iIntvl  hHiber  qQuit
