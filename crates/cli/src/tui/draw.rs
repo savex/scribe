@@ -317,6 +317,7 @@ fn short_label(label: &str) -> &str {
     match label {
         "Programs" => "Procs",
         "Settings" => "Setup",
+        "TLS proxy" => "Proxy",
         other => other,
     }
 }

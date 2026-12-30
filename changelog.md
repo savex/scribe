@@ -304,6 +304,7 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
 - The `n` switch (host names / addresses): Hosts always shows names, and never had addresses to show.
 
 ### Fixed
+- Terminal UI: the key line names the TLS proxy page `Proxy` instead of cutting it to `TLS p…`.
 - TLS proxy (`tlsproxy`): a host with a dead address, such as broken IPv6, no longer takes seconds or fails: the
   next address is tried after a quarter of a second.
 - Desktop app: Programs no longer jumps back when a refresh lands right as you scroll.

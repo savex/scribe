@@ -842,6 +842,24 @@ fn clicks_on_tabs_keys_and_rows() {
 }
 
 #[test]
+fn the_key_line_cuts_no_module_name() {
+    let mut shot = Shot::sized("typical", 200, 30);
+    let mut module = shot.daemon.status.modules[0].clone();
+    shot.daemon.status.modules = ["url", "encdns", "tlsproxy", "heartbeat", "kperf"]
+        .iter()
+        .map(|id| {
+            module.id = (*id).into();
+            module.clone()
+        })
+        .collect();
+    shot.poll(2);
+    let text = shot.text();
+    let keys = text.lines().last().unwrap();
+    assert!(keys.contains("7Proxy ") && !keys.contains('…'), "{keys}");
+    assert!(text.contains("7 TLS proxy"), "the tab has the whole name");
+}
+
+#[test]
 fn a_click_takes_one_filter_away_and_x_takes_all() {
     let mut shot = Shot::new("typical");
     shot.key(Key::Char('f'));
