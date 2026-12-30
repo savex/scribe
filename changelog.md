@@ -195,6 +195,9 @@ Sections: **Added**, **Changed**, **Deprecated**, **Removed**, **Fixed**, **Secu
   scribed answers *host required*).
 
 ### Security
+- `zbus` 6.11.0 (desktop app: 5.19.2) instead of 6.5.0 (5.19.0): on Linux, one message from another local
+  program could cut scribed or the apps off from D-Bus or make them use up to 3 GiB of memory
+  (RUSTSEC-2026-0724, RUSTSEC-2026-0740). `pin-project-lite` 0.2.19 replaces a withdrawn release.
 - Desktop app: a navigation guard keeps the web views on the app's own pages; `scribe://` links are
   parsed strictly and only open a page; the tray popover has its own capability (its screen, its
   two buttons); the deep-link, single-instance and autostart plugins are used from Rust only
